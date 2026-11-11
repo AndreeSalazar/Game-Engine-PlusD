@@ -1,0 +1,360 @@
+//! GLB decoding for opaque, rigid animated scenes.
+
+use std::{error::Error, fmt, fs::File, io::Read, path::Path};
+
+use gltf::{
+    accessor::{DataType, Dimensions},
+    animation::{Property, util::ReadOutputs},
+    mesh::Semantic,
+    scene::Transform,
+};
+
+const MAX_BYTES: usize = 32 * 1024 * 1024;
+
+pub struct Model {
+    pub nodes: Vec<Node>,
+    pub vertices: Vec<[f32; 6]>,
+    pub indices: Vec<u32>,
+    pub parts: Vec<Part>,
+    pub clips: Vec<Clip>,
+}
+
+pub struct Node {
+    pub parent: Option<usize>,
+    pub translation: [f32; 3],
+    pub rotation: [f32; 4],
+    pub scale: f32,
+}
+
+pub struct Part {
+    pub node: usize,
+    pub indices: core::ops::Range<u32>,
+    pub color: [f32; 3],
+}
+
+pub struct Clip {
+    pub name: String,
+    pub channels: Vec<Channel>,
+}
+
+pub struct Channel {
+    pub node: usize,
+    pub times: Vec<f32>,
+    pub values: Values,
+    pub step: bool,
+}
+
+pub enum Values {
+    Translation(Vec<[f32; 3]>),
+    Rotation(Vec<[f32; 4]>),
+}
+
+#[derive(Debug)]
+pub struct ImportError(String);
+
+impl fmt::Display for ImportError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl Error for ImportError {}
+
+pub fn load_glb(path: &Path) -> Result<Model, ImportError> {
+    let with_path =
+        |message: &dyn fmt::Display| ImportError(format!("{}: {message}", path.display()));
+    let mut bytes = Vec::new();
+    File::open(path)
+        .and_then(|file| file.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes))
+        .map_err(|error| with_path(&error))?;
+    decode_glb(&bytes).map_err(|error| with_path(&error))
+}
+
+pub fn decode_glb(bytes: &[u8]) -> Result<Model, ImportError> {
+    let reject = |reason: &str| ImportError(reason.into());
+    if bytes.len() > MAX_BYTES || !bytes.starts_with(b"glTF") {
+        return Err(reject("expected a binary glTF asset of at most 32 MiB"));
+    }
+    let asset = gltf::Gltf::from_slice(bytes).map_err(|error| ImportError(error.to_string()))?;
+    let blob = asset
+        .blob
+        .as_deref()
+        .ok_or_else(|| reject("GLB is missing its binary chunk"))?;
+    if asset.buffers().len() != 1
+        || asset.buffers().any(|buffer| {
+            !matches!(buffer.source(), gltf::buffer::Source::Bin) || buffer.length() > blob.len()
+        })
+        || asset.skins().next().is_some()
+        || asset.textures().next().is_some()
+        || asset.extensions_required().next().is_some()
+    {
+        return Err(reject(
+            "only embedded, rigid, untextured GLB scenes are supported",
+        ));
+    }
+    validate_ranges(&asset.document, blob.len())?;
+
+    let scene = asset
+        .default_scene()
+        .or_else(|| asset.scenes().next())
+        .ok_or_else(|| reject("GLB is missing a scene"))?;
+    if asset.nodes().len() > 256 {
+        return Err(reject("scene has more than 256 nodes"));
+    }
+    let mut parents = vec![None; asset.nodes().len()];
+    let mut visited = vec![false; parents.len()];
+    let mut pending: Vec<_> = scene.nodes().map(|node| (None, node)).collect();
+    while let Some((parent, node)) = pending.pop() {
+        let index = node.index();
+        if visited[index] {
+            return Err(reject(
+                "scene hierarchy has a cycle or a node with multiple parents",
+            ));
+        }
+        visited[index] = true;
+        parents[index] = parent;
+        pending.extend(node.children().map(|child| (Some(index), child)));
+    }
+    if visited.contains(&false) {
+        return Err(reject("every node must belong to the active scene"));
+    }
+
+    let mut model = Model {
+        nodes: Vec::new(),
+        vertices: Vec::new(),
+        indices: Vec::new(),
+        parts: Vec::new(),
+        clips: Vec::new(),
+    };
+    for node in asset.nodes() {
+        let Transform::Decomposed {
+            translation,
+            rotation,
+            scale,
+        } = node.transform()
+        else {
+            return Err(reject(
+                "node matrices must be exported as translation, rotation and scale",
+            ));
+        };
+        if !scale[0].is_finite() || scale[0] <= 0.0 || scale[1] != scale[0] || scale[2] != scale[0]
+        {
+            return Err(reject("only positive uniform node scales are supported"));
+        }
+        model.nodes.push(Node {
+            parent: parents[node.index()],
+            translation,
+            rotation,
+            scale: scale[0],
+        });
+        if let Some(mesh) = node.mesh() {
+            for primitive in mesh.primitives() {
+                append_part(&mut model, node.index(), primitive, blob)?;
+            }
+        }
+    }
+    if model.parts.is_empty() {
+        return Err(reject("scene does not contain a renderable mesh"));
+    }
+
+    for animation in asset.animations() {
+        let mut channels = Vec::new();
+        for channel in animation.channels() {
+            let sampler = channel.sampler();
+            let step = match sampler.interpolation() {
+                gltf::animation::Interpolation::Linear => false,
+                gltf::animation::Interpolation::Step => true,
+                gltf::animation::Interpolation::CubicSpline => {
+                    return Err(reject("cubic spline animation is not supported"));
+                }
+            };
+            let dimensions = match channel.target().property() {
+                Property::Translation => Dimensions::Vec3,
+                Property::Rotation => Dimensions::Vec4,
+                _ => {
+                    return Err(reject(
+                        "only translation and rotation animation channels are supported",
+                    ));
+                }
+            };
+            if !is_float(&sampler.input(), Dimensions::Scalar)
+                || !is_float(&sampler.output(), dimensions)
+            {
+                return Err(reject("animation needs float times and float vector keys"));
+            }
+            let reader = channel.reader(|_| Some(blob));
+            let times = reader
+                .read_inputs()
+                .ok_or_else(|| reject("missing animation input times"))?
+                .collect();
+            let values = match reader.read_outputs() {
+                Some(ReadOutputs::Translations(keys)) => Values::Translation(keys.collect()),
+                Some(ReadOutputs::Rotations(keys)) => Values::Rotation(keys.into_f32().collect()),
+                _ => {
+                    return Err(reject(
+                        "only translation and rotation animation channels are supported",
+                    ));
+                }
+            };
+            channels.push(Channel {
+                node: channel.target().node().index(),
+                times,
+                values,
+                step,
+            });
+        }
+        model.clips.push(Clip {
+            name: animation.name().unwrap_or("").into(),
+            channels,
+        });
+    }
+    Ok(model)
+}
+
+fn validate_ranges(document: &gltf::Document, bytes: usize) -> Result<(), ImportError> {
+    for view in document.views() {
+        if view
+            .offset()
+            .checked_add(view.length())
+            .is_none_or(|end| end > bytes)
+        {
+            return Err(ImportError("buffer view exceeds the binary chunk".into()));
+        }
+    }
+    for accessor in document.accessors() {
+        let Some(view) = accessor.view() else {
+            return Err(ImportError("accessor needs a buffer view".into()));
+        };
+        let size = accessor.size();
+        let stride = view.stride().unwrap_or(size);
+        let end = accessor
+            .count()
+            .checked_sub(1)
+            .and_then(|count| count.checked_mul(stride))
+            .and_then(|offset| offset.checked_add(accessor.offset()))
+            .and_then(|offset| offset.checked_add(size));
+        if accessor.sparse().is_some() || stride < size || end.is_none_or(|end| end > view.length())
+        {
+            return Err(ImportError("sparse, empty or out-of-range accessor".into()));
+        }
+    }
+    Ok(())
+}
+
+fn is_float(accessor: &gltf::Accessor<'_>, dimensions: Dimensions) -> bool {
+    accessor.dimensions() == dimensions && accessor.data_type() == DataType::F32
+}
+
+fn append_part(
+    model: &mut Model,
+    node: usize,
+    primitive: gltf::Primitive<'_>,
+    blob: &[u8],
+) -> Result<(), ImportError> {
+    let reject = |reason: &str| ImportError(reason.into());
+    let material = primitive.material();
+    if primitive.mode() != gltf::mesh::Mode::Triangles
+        || material.alpha_mode() != gltf::material::AlphaMode::Opaque
+        || material.double_sided()
+        || primitive.morph_targets().next().is_some()
+    {
+        return Err(reject("only opaque single-sided triangles are supported"));
+    }
+    if [Semantic::Positions, Semantic::Normals]
+        .iter()
+        .any(|semantic| {
+            primitive
+                .get(semantic)
+                .is_none_or(|accessor| !is_float(&accessor, Dimensions::Vec3))
+        })
+    {
+        return Err(reject("mesh needs float positions and normals"));
+    }
+    if primitive.indices().is_some_and(|indices| {
+        indices.dimensions() != Dimensions::Scalar
+            || !matches!(
+                indices.data_type(),
+                DataType::U8 | DataType::U16 | DataType::U32
+            )
+    }) {
+        return Err(reject("mesh indices need unsigned scalar values"));
+    }
+    let reader = primitive.reader(|_| Some(blob));
+    let positions = reader
+        .read_positions()
+        .ok_or_else(|| reject("mesh needs positions"))?;
+    let normals = reader
+        .read_normals()
+        .ok_or_else(|| reject("mesh needs normals"))?;
+    if positions.len() != normals.len()
+        || positions.len() > 500_000usize.saturating_sub(model.vertices.len())
+    {
+        return Err(reject(
+            "invalid mesh attribute counts or vertex limit exceeded",
+        ));
+    }
+    let vertex_count = positions.len() as u32;
+    let offset = model.vertices.len() as u32;
+    let begin = model.indices.len() as u32;
+    for ([x, y, z], [nx, ny, nz]) in positions.zip(normals) {
+        if ![x, y, z, nx, ny, nz].iter().all(|value| value.is_finite()) || [nx, ny, nz] == [0.0; 3]
+        {
+            return Err(reject("mesh has an invalid position or normal"));
+        }
+        model.vertices.push([x, y, z, nx, ny, nz]);
+    }
+    let mut append = |index| {
+        if index >= vertex_count || model.indices.len() >= 3_000_000 {
+            return Err(reject(
+                "mesh index is out of bounds or index limit exceeded",
+            ));
+        }
+        model.indices.push(offset + index);
+        Ok(())
+    };
+    if let Some(indices) = reader.read_indices() {
+        for index in indices.into_u32() {
+            append(index)?;
+        }
+    } else {
+        for index in 0..vertex_count {
+            append(index)?;
+        }
+    }
+    let end = model.indices.len() as u32;
+    if end == begin || !(end - begin).is_multiple_of(3) {
+        return Err(reject("mesh must contain complete triangles"));
+    }
+    let [r, g, b, _] = material.pbr_metallic_roughness().base_color_factor();
+    model.parts.push(Part {
+        node,
+        indices: begin..end,
+        color: [r, g, b],
+    });
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_demo_mesh_hierarchy_and_clips() {
+        let model = decode_glb(include_bytes!("../../../assets/demo/pup.glb")).unwrap();
+        assert!(model.nodes.iter().any(|node| node.parent.is_some()));
+        assert!(model.parts.len() > 4);
+        assert_eq!(
+            model
+                .clips
+                .iter()
+                .map(|clip| clip.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Idle", "Celebrate"]
+        );
+    }
+
+    #[test]
+    fn rejects_a_truncated_glb() {
+        assert!(decode_glb(b"glTF\x02\0\0\0").is_err());
+    }
+}

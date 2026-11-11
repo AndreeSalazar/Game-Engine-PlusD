@@ -2,19 +2,17 @@ use alloc::borrow::Cow;
 use wgpu::util::DeviceExt;
 
 use crate::Marker;
+use crate::model::{IDENTITY, Instance, Mesh, Model, instance};
 
 pub(crate) const MAX_MARKERS: usize = 16;
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 2] =
     wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3];
-const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 2] =
-    wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x4];
-const IDENTITY_INSTANCE: [f32; 8] = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0];
+const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4];
 
 pub(crate) struct Raster {
-    vertices: wgpu::Buffer,
-    indices: wgpu::Buffer,
-    index_count: u32,
+    terrain: Mesh,
+    pub(crate) model: Option<Model>,
     camera: wgpu::Buffer,
     terrain_instance: wgpu::Buffer,
     marker_vertices: wgpu::Buffer,
@@ -29,33 +27,7 @@ impl Raster {
         vertices: &[[f32; 6]],
         indices: &[u32],
     ) -> Result<Self, &'static str> {
-        let index_count = u32::try_from(indices.len()).map_err(|_| "too many indices")?;
-        if index_count == 0
-            || !index_count.is_multiple_of(3)
-            || indices
-                .iter()
-                .any(|&index| index as usize >= vertices.len())
-            || vertices.iter().flatten().any(|value| !value.is_finite())
-        {
-            return Err("invalid mesh data");
-        }
-        let vertex_bytes = bytemuck::cast_slice(vertices);
-        let index_bytes = bytemuck::cast_slice(indices);
-        let limit = device.limits().max_buffer_size;
-        if vertex_bytes.len() as u64 > limit || index_bytes.len() as u64 > limit {
-            return Err("mesh exceeds the device buffer size limit");
-        }
-
-        let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Scene vertices"),
-            contents: vertex_bytes,
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        let indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Scene indices"),
-            contents: index_bytes,
-            usage: wgpu::BufferUsages::INDEX,
-        });
+        let terrain = Mesh::new(device, vertices, indices)?;
         let camera = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Camera basis"),
             size: core::mem::size_of::<[[f32; 4]; 4]>() as u64,
@@ -64,7 +36,7 @@ impl Raster {
         });
         let terrain_instance = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Landscape transform"),
-            contents: bytemuck::bytes_of(&IDENTITY_INSTANCE),
+            contents: bytemuck::bytes_of(&instance(IDENTITY, [0.0; 4])),
             usage: wgpu::BufferUsages::VERTEX,
         });
         let marker_vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -74,14 +46,13 @@ impl Raster {
         });
         let marker_instances = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Marker transforms and colors"),
-            size: core::mem::size_of::<[[f32; 8]; MAX_MARKERS]>() as u64,
+            size: core::mem::size_of::<[Instance; MAX_MARKERS]>() as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         Ok(Self {
-            vertices,
-            indices,
-            index_count,
+            terrain,
+            model: None,
             camera,
             terrain_instance,
             marker_vertices,
@@ -111,11 +82,16 @@ impl Raster {
         ];
         queue.write_buffer(&self.camera, 0, bytemuck::bytes_of(&uniform));
         if !markers.is_empty() {
-            let mut instances = [[0.0; 8]; MAX_MARKERS];
-            for (instance, marker) in instances.iter_mut().zip(markers) {
+            let mut instances = [[[0.0; 4]; 5]; MAX_MARKERS];
+            for (data, marker) in instances.iter_mut().zip(markers) {
                 let [x, y, z] = marker.center;
                 let [r, g, b] = marker.color;
-                *instance = [x, y, z, marker.radius, r, g, b, 1.0];
+                let mut transform = IDENTITY;
+                transform[0][0] = marker.radius;
+                transform[1][1] = marker.radius;
+                transform[2][2] = marker.radius;
+                transform[3] = [x, y, z, 1.0];
+                *data = instance(transform, [r, g, b, 1.0]);
             }
             queue.write_buffer(
                 &self.marker_instances,
@@ -166,10 +142,12 @@ impl Raster {
         });
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &*bind_group, &[]);
-        pass.set_vertex_buffer(0, self.vertices.slice(..));
+        self.terrain.bind(&mut pass);
         pass.set_vertex_buffer(1, self.terrain_instance.slice(..));
-        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-        pass.draw_indexed(0..self.index_count, 0, 0..1);
+        pass.draw_indexed(0..self.terrain.count, 0, 0..1);
+        if let Some(model) = &self.model {
+            model.draw(&mut pass);
+        }
         if !markers.is_empty() {
             pass.set_vertex_buffer(0, self.marker_vertices.slice(..));
             pass.set_vertex_buffer(1, self.marker_instances.slice(..));
@@ -246,7 +224,7 @@ fn make_pipeline(
                     attributes: &VERTEX_ATTRIBUTES,
                 }),
                 Some(wgpu::VertexBufferLayout {
-                    array_stride: core::mem::size_of::<[f32; 8]>() as u64,
+                    array_stride: core::mem::size_of::<Instance>() as u64,
                     step_mode: wgpu::VertexStepMode::Instance,
                     attributes: &INSTANCE_ATTRIBUTES,
                 }),

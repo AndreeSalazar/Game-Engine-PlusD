@@ -1,10 +1,11 @@
-use std::{error::Error, process::ExitCode};
+use std::{error::Error, path::PathBuf, process::ExitCode};
 
 use plusd_game::TrialLayout;
 use plusd_render::{Backend, Renderer};
 use plusd_scene::View;
 use plusd_window::{Event, WindowConfig};
 
+mod animated_prop;
 mod play;
 
 fn main() -> ExitCode {
@@ -18,13 +19,29 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
-    let (backend, seed) = options()?;
+    let (backend, seed, model_path) = options()?;
     let layout = TrialLayout {
         spawn: [0.0, 9.0],
         food: [0.0, 3.0],
         pup: [0.0, -5.0],
     };
     let mut play = play::Play::new(seed, layout).ok_or("playtest layout is outside the valley")?;
+    let asset = match &model_path {
+        Some(path) => plusd_assets::load_glb(path)?,
+        None => plusd_assets::decode_glb(include_bytes!("../assets/demo/pup.glb"))?,
+    };
+    let (mut pup, upload) =
+        animated_prop::AnimatedProp::new(asset).map_err(|error| match &model_path {
+            Some(path) => format!("{}: {error}", path.display()),
+            None => format!("built-in pup: {error}"),
+        })?;
+    let mut upload = Some(upload);
+    let [x, z] = layout.pup;
+    let pup_origin = [
+        x,
+        plusd_terrain::ground_at(seed, x, z).ok_or("pup is outside the valley")?,
+        z,
+    ];
     let title = play.title();
     let mut current_title = title.clone();
 
@@ -42,6 +59,8 @@ fn run() -> Result<(), Box<dyn Error>> {
                     eprintln!("Game PlusD GPU: {}", gpu.adapter_summary());
                     let mesh = plusd_terrain::generate(seed);
                     gpu.set_mesh(&mesh.vertices, &mesh.indices)?;
+                    let asset = upload.take().ok_or("model was already uploaded")?;
+                    gpu.set_model(&asset.vertices, &asset.indices, asset.parts)?;
                     eprintln!(
                         "Game PlusD terrain: seed {seed}, {} m, {} vertices, {} triangles",
                         plusd_terrain::WORLD_SIZE,
@@ -54,6 +73,8 @@ fn run() -> Result<(), Box<dyn Error>> {
                     let size = window.drawable_size();
                     if size.contains(&0) {
                         play.clear_input();
+                        pup.pause();
+                        return Ok(());
                     }
                     play.tick();
                     let View {
@@ -62,18 +83,17 @@ fn run() -> Result<(), Box<dyn Error>> {
                         up,
                         forward,
                     } = play.view();
-                    let (markers, first) = play.markers();
-                    if let Some(gpu) = renderer.as_mut()
-                        && let Some(format) =
-                            gpu.draw(size, [eye, right, up, forward], &markers[first..], || {
+                    if let Some(gpu) = renderer.as_mut() {
+                        gpu.set_model_pose(pup.advance(play.fed())?, pup_origin)?;
+                        if let Some(format) =
+                            gpu.draw(size, [eye, right, up, forward], play.food_markers(), || {
                                 window.pre_present_notify()
                             })?
-                        && last_presented_size != Some(size)
-                    {
-                        eprintln!("Game PlusD presented: {}x{} {format:?}", size[0], size[1]);
-                        last_presented_size = Some(size);
-                    }
-                    if play.moving() && !size.contains(&0) {
+                            && last_presented_size != Some(size)
+                        {
+                            eprintln!("Game PlusD presented: {}x{} {format:?}", size[0], size[1]);
+                            last_presented_size = Some(size);
+                        }
                         window.request_redraw();
                     }
                 }
@@ -81,6 +101,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                     last_presented_size = None;
                     if window.drawable_size().contains(&0) {
                         play.clear_input();
+                        pup.pause();
                     }
                 }
                 Event::FocusLost => play.clear_input(),
@@ -104,17 +125,23 @@ fn run() -> Result<(), Box<dyn Error>> {
     )
 }
 
-fn options() -> Result<(Backend, u32), Box<dyn Error>> {
+fn options() -> Result<(Backend, u32, Option<PathBuf>), Box<dyn Error>> {
     let mut backend = Backend::Dx12;
     let mut seed = 8941;
+    let mut model = None;
     let mut args = std::env::args().skip(1);
     while let Some(argument) = args.next() {
         match (argument.as_str(), args.next().as_deref()) {
             ("--backend", Some("dx12")) => backend = Backend::Dx12,
             ("--backend", Some("vulkan")) => backend = Backend::Vulkan,
             ("--seed", Some(value)) => seed = value.parse().map_err(|_| "seed must be a u32")?,
-            _ => return Err("usage: sandbox [--backend dx12|vulkan] [--seed <u32>]".into()),
+            ("--model", Some(path)) => model = Some(PathBuf::from(path)),
+            _ => {
+                return Err(
+                    "usage: sandbox [--backend dx12|vulkan] [--seed <u32>] [--model <glb>]".into(),
+                );
+            }
         }
     }
-    Ok((backend, seed))
+    Ok((backend, seed, model))
 }

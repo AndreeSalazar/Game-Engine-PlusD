@@ -12,6 +12,7 @@ use core::{
 
 use wgpu::CurrentSurfaceTexture;
 
+mod model;
 mod raster;
 
 #[derive(Clone, Copy)]
@@ -24,6 +25,12 @@ pub enum Backend {
 pub struct Marker {
     pub center: [f32; 3],
     pub radius: f32,
+    pub color: [f32; 3],
+}
+
+pub struct ModelPart {
+    pub node: usize,
+    pub indices: core::ops::Range<u32>,
     pub color: [f32; 3],
 }
 
@@ -91,6 +98,33 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
         indices: &[u32],
     ) -> Result<(), Box<dyn Error>> {
         self.raster = Some(raster::Raster::new(&self.device, vertices, indices)?);
+        Ok(())
+    }
+
+    pub fn set_model(
+        &mut self,
+        vertices: &[[f32; 6]],
+        indices: &[u32],
+        parts: alloc::vec::Vec<ModelPart>,
+    ) -> Result<(), Box<dyn Error>> {
+        let raster = self
+            .raster
+            .as_mut()
+            .ok_or("set the landscape before the model")?;
+        raster.model = Some(model::Model::new(&self.device, vertices, indices, parts)?);
+        Ok(())
+    }
+
+    pub fn set_model_pose(
+        &mut self,
+        matrices: &[[[f32; 4]; 4]],
+        origin: [f32; 3],
+    ) -> Result<(), Box<dyn Error>> {
+        self.raster
+            .as_mut()
+            .and_then(|raster| raster.model.as_mut())
+            .ok_or("there is no model to pose")?
+            .pose(&self.queue, matrices, origin)?;
         Ok(())
     }
 

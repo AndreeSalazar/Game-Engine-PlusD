@@ -1,0 +1,277 @@
+//! Clip playback and hierarchical pose evaluation without a window or GPU.
+#![no_std]
+
+extern crate alloc;
+
+use alloc::{vec, vec::Vec};
+use glam::{Mat4, Quat, Vec3};
+
+pub type Matrix = [[f32; 4]; 4];
+
+#[derive(Clone, Copy)]
+pub struct Transform {
+    pub translation: [f32; 3],
+    pub rotation: [f32; 4],
+    pub scale: f32,
+}
+
+pub struct Node {
+    pub parent: Option<usize>,
+    pub rest: Transform,
+}
+
+#[derive(Clone, Copy)]
+pub enum Interpolation {
+    Step,
+    Linear,
+}
+
+pub enum Keys {
+    Translation(Vec<[f32; 3]>),
+    Rotation(Vec<[f32; 4]>),
+}
+
+pub struct Track {
+    pub node: usize,
+    pub times: Vec<f32>,
+    pub keys: Keys,
+    pub interpolation: Interpolation,
+}
+
+#[derive(Clone, Copy)]
+pub enum Playback {
+    Loop,
+    Once,
+}
+
+pub struct Animator {
+    nodes: Vec<Node>,
+    order: Vec<usize>,
+    clips: Vec<Clip>,
+    local: Vec<Transform>,
+    world: Vec<Mat4>,
+    pose: Vec<Matrix>,
+    active: usize,
+    playback: Playback,
+    time: f32,
+}
+
+struct Clip {
+    tracks: Vec<Track>,
+    duration: f32,
+}
+
+impl Animator {
+    pub fn new(nodes: Vec<Node>, tracks: Vec<Vec<Track>>) -> Result<Self, &'static str> {
+        if nodes.is_empty() || nodes.len() > 256 || tracks.is_empty() {
+            return Err("animation needs 1–256 nodes and at least one clip");
+        }
+        if nodes.iter().any(|node| !valid_transform(node.rest)) {
+            return Err("invalid rest transform");
+        }
+        let order = parent_first(&nodes)?;
+        let mut clips = Vec::with_capacity(tracks.len());
+        for tracks in tracks {
+            let mut channels = vec![[false; 2]; nodes.len()];
+            let mut duration = 0.0_f32;
+            for track in &tracks {
+                if track.node >= nodes.len()
+                    || track.times.is_empty()
+                    || track
+                        .times
+                        .iter()
+                        .any(|time| !time.is_finite() || *time < 0.0)
+                    || track.times.windows(2).any(|pair| pair[0] >= pair[1])
+                {
+                    return Err("invalid animation target or key times");
+                }
+                let (channel, count, valid) = match &track.keys {
+                    Keys::Translation(keys) => {
+                        (0, keys.len(), keys.iter().flatten().all(|x| x.is_finite()))
+                    }
+                    Keys::Rotation(keys) => {
+                        (1, keys.len(), keys.iter().copied().all(valid_rotation))
+                    }
+                };
+                if !valid || count != track.times.len() || channels[track.node][channel] {
+                    return Err("invalid or duplicate animation channel");
+                }
+                channels[track.node][channel] = true;
+                duration = duration.max(track.times[count - 1]);
+            }
+            if duration <= 0.0 {
+                return Err("animation clip must have a positive duration");
+            }
+            clips.push(Clip { tracks, duration });
+        }
+
+        let local = nodes.iter().map(|node| node.rest).collect();
+        let world = vec![Mat4::IDENTITY; nodes.len()];
+        let pose = vec![Mat4::IDENTITY.to_cols_array_2d(); nodes.len()];
+        let mut animator = Self {
+            nodes,
+            order,
+            clips,
+            local,
+            world,
+            pose,
+            active: 0,
+            playback: Playback::Loop,
+            time: 0.0,
+        };
+        animator.evaluate();
+        Ok(animator)
+    }
+
+    pub fn play(&mut self, clip: usize, playback: Playback) -> Result<(), &'static str> {
+        if clip >= self.clips.len() {
+            return Err("animation clip index is out of range");
+        }
+        self.active = clip;
+        self.playback = playback;
+        self.time = 0.0;
+        self.evaluate();
+        Ok(())
+    }
+
+    /// Advances by seconds and returns true when a one-shot reaches its last pose.
+    pub fn advance(&mut self, seconds: f32) -> bool {
+        let duration = self.clips[self.active].duration;
+        if seconds.is_finite() && seconds > 0.0 {
+            self.time = match self.playback {
+                Playback::Loop => {
+                    ((f64::from(self.time) + f64::from(seconds)) % f64::from(duration)) as f32
+                }
+                Playback::Once => (self.time + seconds).min(duration),
+            };
+            self.evaluate();
+        }
+        matches!(self.playback, Playback::Once) && self.time == duration
+    }
+
+    pub fn pose(&self) -> &[Matrix] {
+        &self.pose
+    }
+
+    fn evaluate(&mut self) {
+        for (transform, node) in self.local.iter_mut().zip(&self.nodes) {
+            *transform = node.rest;
+        }
+        for track in &self.clips[self.active].tracks {
+            track.apply(self.time, &mut self.local[track.node]);
+        }
+        for &index in &self.order {
+            let transform = self.local[index];
+            let matrix = Mat4::from_scale_rotation_translation(
+                Vec3::splat(transform.scale),
+                Quat::from_array(transform.rotation).normalize(),
+                Vec3::from_array(transform.translation),
+            );
+            self.world[index] = self.nodes[index]
+                .parent
+                .map_or(matrix, |parent| self.world[parent] * matrix);
+            self.pose[index] = self.world[index].to_cols_array_2d();
+        }
+    }
+}
+
+impl Track {
+    fn apply(&self, time: f32, target: &mut Transform) {
+        let end = self.times.partition_point(|key| *key <= time);
+        let first = end.saturating_sub(1);
+        let next = end.min(self.times.len() - 1);
+        let weight = if first == next || matches!(self.interpolation, Interpolation::Step) {
+            0.0
+        } else {
+            (time - self.times[first]) / (self.times[next] - self.times[first])
+        };
+        match &self.keys {
+            Keys::Translation(keys) => {
+                target.translation = Vec3::from_array(keys[first])
+                    .lerp(Vec3::from_array(keys[next]), weight)
+                    .to_array();
+            }
+            Keys::Rotation(keys) => {
+                target.rotation = Quat::from_array(keys[first])
+                    .normalize()
+                    .slerp(Quat::from_array(keys[next]).normalize(), weight)
+                    .normalize()
+                    .to_array();
+            }
+        }
+    }
+}
+
+fn valid_transform(transform: Transform) -> bool {
+    transform.translation.iter().all(|value| value.is_finite())
+        && valid_rotation(transform.rotation)
+        && transform.scale.is_finite()
+        && transform.scale > 0.0
+}
+
+fn valid_rotation(rotation: [f32; 4]) -> bool {
+    let length = Quat::from_array(rotation).length_squared();
+    length.is_finite() && length > 0.0
+}
+
+fn parent_first(nodes: &[Node]) -> Result<Vec<usize>, &'static str> {
+    let mut seen = vec![false; nodes.len()];
+    let mut order = Vec::with_capacity(nodes.len());
+    while order.len() < nodes.len() {
+        let before = order.len();
+        for (index, node) in nodes.iter().enumerate() {
+            if !seen[index]
+                && node
+                    .parent
+                    .is_none_or(|parent| seen.get(parent) == Some(&true))
+            {
+                seen[index] = true;
+                order.push(index);
+            }
+        }
+        if before == order.len() {
+            return Err("animation hierarchy has a cycle or invalid parent");
+        }
+    }
+    Ok(order)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn interpolates_children_and_holds_the_last_pose_for_a_one_shot() {
+        let rest = Transform {
+            translation: [0.0; 3],
+            rotation: [0.0, 0.0, 0.0, 1.0],
+            scale: 1.0,
+        };
+        let child = Node {
+            parent: Some(1),
+            rest,
+        };
+        let parent = Node {
+            parent: None,
+            rest: Transform {
+                translation: [3.0, 0.0, 0.0],
+                ..rest
+            },
+        };
+        let track = Track {
+            node: 0,
+            times: vec![0.0, 1.0],
+            keys: Keys::Translation(vec![[0.0; 3], [2.0, 0.0, 0.0]]),
+            interpolation: Interpolation::Linear,
+        };
+        let mut animator = Animator::new(vec![child, parent], vec![vec![track]]).unwrap();
+        animator.play(0, Playback::Once).unwrap();
+        assert!(!animator.advance(0.5));
+        assert_eq!(animator.pose()[0][3][0], 4.0);
+        assert!(animator.advance(0.8));
+        assert_eq!(animator.pose()[0][3][0], 5.0);
+        animator.play(0, Playback::Loop).unwrap();
+        assert!(!animator.advance(1.25));
+        assert_eq!(animator.pose()[0][3][0], 3.5);
+    }
+}

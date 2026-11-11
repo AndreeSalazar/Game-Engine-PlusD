@@ -4,13 +4,15 @@ param(
     [switch]$Offline,
     [ValidateSet('dx12', 'vulkan')]
     [string]$Backend = 'dx12',
-    [uint32]$Seed = 8941
+    [uint32]$Seed = 8941,
+    [string]$Model
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = Split-Path -Parent $PSScriptRoot
 $limit = 1000
+$modelPath = if ($Model) { (Resolve-Path -LiteralPath $Model).Path }
 
 function Get-SourceFile([string]$Directory) {
     foreach ($item in Get-ChildItem -LiteralPath $Directory -Force) {
@@ -19,7 +21,7 @@ function Get-SourceFile([string]$Directory) {
                 -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
                 Get-SourceFile $item.FullName
             }
-        } elseif ($item.Extension -in '.rs', '.wgsl', '.ps1') {
+        } elseif ($item.Extension -in '.rs', '.wgsl', '.ps1', '.mjs') {
             $item
         }
     }
@@ -74,7 +76,9 @@ try {
     Invoke-Cargo (@('clippy', '--workspace', '--all-targets') + $mode + @('--', '-D', 'warnings'))
     Invoke-Cargo (@('test', '--workspace') + $mode)
     if ($Run) {
-        Invoke-Cargo (@('run', '--bin', 'sandbox') + $mode + @('--', '--backend', $Backend, '--seed', "$Seed"))
+        $game = @('--backend', $Backend, '--seed', "$Seed")
+        if ($modelPath) { $game += @('--model', $modelPath) }
+        Invoke-Cargo (@('run', '--bin', 'sandbox') + $mode + @('--') + $game)
     }
 } finally {
     Pop-Location

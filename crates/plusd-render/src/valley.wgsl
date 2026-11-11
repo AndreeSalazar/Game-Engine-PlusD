@@ -18,10 +18,14 @@ struct SurfacePoint {
 fn vertex(
     @location(0) position: vec3<f32>,
     @location(1) normal: vec3<f32>,
-    @location(2) transform: vec4<f32>,
-    @location(3) tint: vec4<f32>,
+    @location(2) model_x: vec4<f32>,
+    @location(3) model_y: vec4<f32>,
+    @location(4) model_z: vec4<f32>,
+    @location(5) translation: vec4<f32>,
+    @location(6) tint: vec4<f32>,
 ) -> SurfacePoint {
-    let world = position * transform.w + transform.xyz;
+    let basis = mat3x3(model_x.xyz, model_y.xyz, model_z.xyz);
+    let world = basis * position + translation.xyz;
     let offset = world - camera.eye_and_aspect.xyz;
     let depth = dot(offset, camera.forward.xyz);
     let focal = 1.73;
@@ -33,7 +37,7 @@ fn vertex(
         (depth - near) * far / (far - near),
         depth,
     );
-    return SurfacePoint(clip, world, normal, tint);
+    return SurfacePoint(clip, world, basis * normal, tint);
 }
 
 fn field_sample(cell: vec2<i32>) -> f32 {

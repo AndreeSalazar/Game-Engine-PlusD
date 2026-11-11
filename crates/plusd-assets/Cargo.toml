@@ -1,0 +1,11 @@
+[package]
+name = "plusd-assets"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+gltf = { version = "=1.4.1", default-features = false, features = ["names", "utils"] }

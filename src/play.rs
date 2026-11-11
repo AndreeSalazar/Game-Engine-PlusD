@@ -8,7 +8,7 @@ use plusd_window::Key;
 pub struct Play {
     seed: u32,
     game: Game,
-    markers: [Marker; 2],
+    food: Marker,
     orbital: bool,
     overview: Camera,
     keys: [bool; 8],
@@ -18,20 +18,15 @@ pub struct Play {
 impl Play {
     pub fn new(seed: u32, layout: TrialLayout) -> Option<Self> {
         let ground = |x, z| plusd_terrain::ground_at(seed, x, z);
-        let marker = |[x, z]: [f32; 2], radius: f32, color: [f32; 3]| {
-            Some(Marker {
-                center: [x, ground(x, z)? + radius, z],
-                radius,
-                color,
-            })
-        };
+        let [x, z] = layout.food;
         Some(Self {
             seed,
             game: Game::new(layout, ground)?,
-            markers: [
-                marker(layout.food, 0.40, [1.0, 0.36, 0.04])?,
-                marker(layout.pup, 0.63, [0.08, 0.47, 0.95])?,
-            ],
+            food: Marker {
+                center: [x, ground(x, z)? + 0.40, z],
+                radius: 0.40,
+                color: [1.0, 0.36, 0.04],
+            },
             orbital: false,
             overview: Camera::default(),
             keys: [false; 8],
@@ -45,7 +40,7 @@ impl Play {
         } else {
             match self.game.progress() {
                 Progress::FindFood => "Busca el marcador naranja y pulsa E | WASD + flechas",
-                Progress::Carrying => "Lleva la comida al marcador azul y pulsa E",
+                Progress::Carrying => "Acércate al cachorro y pulsa E para alimentarlo",
                 Progress::Fed => "Cachorro alimentado | R: reiniciar",
             }
         };
@@ -146,12 +141,15 @@ impl Play {
         View::from_eye(eye, yaw, pitch)
     }
 
-    pub fn markers(&self) -> ([Marker; 2], usize) {
-        let mut markers = self.markers;
-        let progress = self.game.progress();
-        if progress == Progress::Fed {
-            markers[1].color = [0.10, 0.82, 0.27];
+    pub fn food_markers(&self) -> &[Marker] {
+        if self.game.progress() == Progress::FindFood {
+            std::slice::from_ref(&self.food)
+        } else {
+            &[]
         }
-        (markers, usize::from(progress != Progress::FindFood))
+    }
+
+    pub fn fed(&self) -> bool {
+        self.game.progress() == Progress::Fed
     }
 }
