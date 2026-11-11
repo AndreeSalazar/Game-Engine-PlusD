@@ -1,0 +1,12 @@
+[package]
+name = "plusd-render"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+bytemuck = "=1.25.2"
+wgpu = { version = "=30.0.1", default-features = false, features = ["std", "dx12", "vulkan", "wgsl"] }

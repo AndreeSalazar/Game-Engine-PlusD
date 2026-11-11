@@ -1,0 +1,189 @@
+//! Owns GPU initialization and presentation. The native wgpu backends use std.
+#![no_std]
+
+extern crate alloc;
+
+use alloc::{boxed::Box, sync::Arc};
+use core::{
+    error::Error,
+    fmt,
+    sync::atomic::{AtomicBool, Ordering},
+};
+
+use wgpu::CurrentSurfaceTexture;
+
+mod raster;
+
+#[derive(Clone, Copy)]
+pub enum Backend {
+    Dx12,
+    Vulkan,
+}
+
+pub struct Renderer<T> {
+    surface: wgpu::Surface<'static>,
+    target: T,
+    instance: wgpu::Instance,
+    adapter: wgpu::Adapter,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    config: Option<wgpu::SurfaceConfiguration>,
+    device_lost: Arc<AtomicBool>,
+    raster: Option<raster::Raster>,
+}
+
+impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
+    pub async fn new(target: T, backend: Backend) -> Result<Self, Box<dyn Error>> {
+        let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+        descriptor.backends = match backend {
+            Backend::Dx12 => wgpu::Backends::DX12,
+            Backend::Vulkan => wgpu::Backends::VULKAN,
+        };
+        let instance = wgpu::Instance::new(descriptor);
+        let surface = instance.create_surface(target.clone())?;
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                compatible_surface: Some(&surface),
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                ..Default::default()
+            })
+            .await?;
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor {
+                label: Some("PlusD device"),
+                ..Default::default()
+            })
+            .await?;
+
+        let device_lost = Arc::new(AtomicBool::new(false));
+        let callback_flag = Arc::clone(&device_lost);
+        device.set_device_lost_callback(move |_, _| callback_flag.store(true, Ordering::Release));
+
+        Ok(Self {
+            surface,
+            target,
+            instance,
+            adapter,
+            device,
+            queue,
+            config: None,
+            device_lost,
+            raster: None,
+        })
+    }
+
+    pub fn adapter_summary(&self) -> impl fmt::Display {
+        let info = self.adapter.get_info();
+        alloc::format!("{:?} / {}", info.backend, info.name)
+    }
+
+    /// Uploads position/normal pairs and a triangle index list.
+    pub fn set_mesh(
+        &mut self,
+        vertices: &[[f32; 6]],
+        indices: &[u32],
+    ) -> Result<(), Box<dyn Error>> {
+        self.raster = Some(raster::Raster::new(&self.device, vertices, indices)?);
+        Ok(())
+    }
+
+    pub fn draw(
+        &mut self,
+        size: [u32; 2],
+        camera: [[f32; 3]; 4],
+        before_present: impl FnOnce(),
+    ) -> Result<Option<impl fmt::Debug>, Box<dyn Error>> {
+        if self.device_lost.load(Ordering::Acquire) {
+            return Err("wgpu device was lost".into());
+        }
+        if size.contains(&0) {
+            self.config = None;
+            return Ok(None);
+        }
+
+        let mut frame = self.acquire(size)?;
+        if matches!(
+            frame,
+            CurrentSurfaceTexture::Lost | CurrentSurfaceTexture::Outdated
+        ) {
+            if matches!(frame, CurrentSurfaceTexture::Lost) {
+                self.surface = self.instance.create_surface(self.target.clone())?;
+            }
+            self.config = None;
+            frame = self.acquire(size)?;
+        }
+
+        let suboptimal = matches!(frame, CurrentSurfaceTexture::Suboptimal(_));
+        let frame = match frame {
+            CurrentSurfaceTexture::Success(frame) | CurrentSurfaceTexture::Suboptimal(frame) => {
+                frame
+            }
+            CurrentSurfaceTexture::Validation => {
+                return Err("wgpu surface validation failed".into());
+            }
+            _ => return Ok(None),
+        };
+        let format = frame.texture.format();
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("PlusD viewport"),
+            });
+        if let Some(raster) = &mut self.raster {
+            raster.draw(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                &frame.texture,
+                camera,
+            );
+        } else {
+            let view = frame.texture.create_view(&Default::default());
+            let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Clear viewport"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: 0.018,
+                            g: 0.036,
+                            b: 0.073,
+                            a: 1.0,
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+        }
+        self.queue.submit([encoder.finish()]);
+        before_present();
+        self.queue.present(frame);
+        if suboptimal {
+            self.config = None;
+        }
+        Ok(Some(format))
+    }
+
+    fn acquire(
+        &mut self,
+        [width, height]: [u32; 2],
+    ) -> Result<CurrentSurfaceTexture, Box<dyn Error>> {
+        let needs_config = self
+            .config
+            .as_ref()
+            .is_none_or(|config| config.width != width || config.height != height);
+        if needs_config {
+            let mut config = self
+                .surface
+                .get_default_config(&self.adapter, width, height)
+                .ok_or("adapter has no compatible surface configuration")?;
+            config.present_mode = wgpu::PresentMode::Fifo;
+            self.surface.configure(&self.device, &config);
+            self.config = Some(config);
+        }
+        Ok(self.surface.get_current_texture())
+    }
+}

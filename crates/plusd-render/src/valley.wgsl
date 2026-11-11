@@ -1,0 +1,68 @@
+struct Camera {
+    eye_and_aspect: vec4<f32>,
+    right: vec4<f32>,
+    up: vec4<f32>,
+    forward: vec4<f32>,
+}
+
+@group(0) @binding(0) var<uniform> camera: Camera;
+
+struct SurfacePoint {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) world: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+}
+
+@vertex
+fn vertex(@location(0) world: vec3<f32>, @location(1) normal: vec3<f32>) -> SurfacePoint {
+    let offset = world - camera.eye_and_aspect.xyz;
+    let depth = dot(offset, camera.forward.xyz);
+    let focal = 1.73;
+    let near = 0.5;
+    let far = 750.0;
+    let clip = vec4(
+        dot(offset, camera.right.xyz) * focal / camera.eye_and_aspect.w,
+        dot(offset, camera.up.xyz) * focal,
+        (depth - near) * far / (far - near),
+        depth,
+    );
+    return SurfacePoint(clip, world, normal);
+}
+
+fn field_sample(cell: vec2<i32>) -> f32 {
+    let coordinates = bitcast<vec2<u32>>(cell);
+    var hash = coordinates.x * 1664525u ^ coordinates.y * 1013904223u;
+    hash = (hash ^ (hash >> 16u)) * 2246822519u;
+    return f32(hash >> 8u) / 16777215.0;
+}
+
+fn field_noise(position: vec2<f32>) -> f32 {
+    let cell = vec2<i32>(floor(position));
+    let fraction = fract(position);
+    let weight = fraction * fraction * (3.0 - 2.0 * fraction);
+    let near = mix(field_sample(cell), field_sample(cell + vec2(1, 0)), weight.x);
+    let far = mix(field_sample(cell + vec2(0, 1)), field_sample(cell + vec2(1, 1)), weight.x);
+    return mix(near, far, weight.y);
+}
+
+@fragment
+fn fragment(point: SurfacePoint) -> @location(0) vec4<f32> {
+    let normal = normalize(point.normal);
+    let sun = normalize(vec3(-0.70, 0.55, -0.40));
+    let light = dot(normal, sun);
+    let band = 0.56 + 0.22 * smoothstep(0.22, 0.28, light)
+        + 0.22 * smoothstep(0.49, 0.55, light);
+
+    let field = 0.75 * field_noise(point.world.xz * 0.052)
+        + 0.25 * field_noise(point.world.xz * 0.18);
+    let green = mix(vec3(0.08, 0.23, 0.056), vec3(0.37, 0.54, 0.12), field);
+    let dry = vec3(0.55, 0.34, 0.11);
+    let earth = smoothstep(0.08, 0.29, 1.0 - normal.y) * 0.76
+        + smoothstep(64.0, 105.0, point.world.y) * 0.23;
+    let lit = mix(green, dry, earth) * band + vec3(0.012, 0.021, 0.027);
+
+    let distance = length(point.world - camera.eye_and_aspect.xyz);
+    let outer = max(abs(point.world.x), abs(point.world.z));
+    let fog = max(0.86 * smoothstep(115.0, 435.0, distance), smoothstep(216.0, 256.0, outer));
+    return vec4(mix(lit, vec3(0.62, 0.70, 0.67), fog), 1.0);
+}
