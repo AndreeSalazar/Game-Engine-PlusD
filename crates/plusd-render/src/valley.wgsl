@@ -11,14 +11,21 @@ struct SurfacePoint {
     @builtin(position) clip: vec4<f32>,
     @location(0) world: vec3<f32>,
     @location(1) normal: vec3<f32>,
+    @location(2) tint: vec4<f32>,
 }
 
 @vertex
-fn vertex(@location(0) world: vec3<f32>, @location(1) normal: vec3<f32>) -> SurfacePoint {
+fn vertex(
+    @location(0) position: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) transform: vec4<f32>,
+    @location(3) tint: vec4<f32>,
+) -> SurfacePoint {
+    let world = position * transform.w + transform.xyz;
     let offset = world - camera.eye_and_aspect.xyz;
     let depth = dot(offset, camera.forward.xyz);
     let focal = 1.73;
-    let near = 0.5;
+    let near = 0.10;
     let far = 750.0;
     let clip = vec4(
         dot(offset, camera.right.xyz) * focal / camera.eye_and_aspect.w,
@@ -26,7 +33,7 @@ fn vertex(@location(0) world: vec3<f32>, @location(1) normal: vec3<f32>) -> Surf
         (depth - near) * far / (far - near),
         depth,
     );
-    return SurfacePoint(clip, world, normal);
+    return SurfacePoint(clip, world, normal, tint);
 }
 
 fn field_sample(cell: vec2<i32>) -> f32 {
@@ -60,9 +67,10 @@ fn fragment(point: SurfacePoint) -> @location(0) vec4<f32> {
     let earth = smoothstep(0.08, 0.29, 1.0 - normal.y) * 0.76
         + smoothstep(64.0, 105.0, point.world.y) * 0.23;
     let lit = mix(green, dry, earth) * band + vec3(0.012, 0.021, 0.027);
+    let color = mix(lit, point.tint.rgb * (0.64 + 0.36 * band), point.tint.a);
 
     let distance = length(point.world - camera.eye_and_aspect.xyz);
     let outer = max(abs(point.world.x), abs(point.world.z));
     let fog = max(0.86 * smoothstep(115.0, 435.0, distance), smoothstep(216.0, 256.0, outer));
-    return vec4(mix(lit, vec3(0.62, 0.70, 0.67), fog), 1.0);
+    return vec4(mix(color, vec3(0.62, 0.70, 0.67), fog), 1.0);
 }

@@ -20,6 +20,13 @@ pub enum Backend {
     Vulkan,
 }
 
+#[derive(Clone, Copy)]
+pub struct Marker {
+    pub center: [f32; 3],
+    pub radius: f32,
+    pub color: [f32; 3],
+}
+
 pub struct Renderer<T> {
     surface: wgpu::Surface<'static>,
     target: T,
@@ -91,6 +98,7 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
         &mut self,
         size: [u32; 2],
         camera: [[f32; 3]; 4],
+        markers: &[Marker],
         before_present: impl FnOnce(),
     ) -> Result<Option<impl fmt::Debug>, Box<dyn Error>> {
         if self.device_lost.load(Ordering::Acquire) {
@@ -99,6 +107,19 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
         if size.contains(&0) {
             self.config = None;
             return Ok(None);
+        }
+        if markers.len() > raster::MAX_MARKERS
+            || markers.iter().any(|marker| {
+                !marker.radius.is_finite()
+                    || marker.radius <= 0.0
+                    || !marker
+                        .center
+                        .iter()
+                        .chain(&marker.color)
+                        .all(|value| value.is_finite())
+            })
+        {
+            return Err("invalid viewport markers".into());
         }
 
         let mut frame = self.acquire(size)?;
@@ -136,6 +157,7 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
                 &mut encoder,
                 &frame.texture,
                 camera,
+                markers,
             );
         } else {
             let view = frame.texture.create_view(&Default::default());

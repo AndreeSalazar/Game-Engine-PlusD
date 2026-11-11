@@ -1,8 +1,11 @@
 use std::{error::Error, process::ExitCode};
 
+use plusd_game::TrialLayout;
 use plusd_render::{Backend, Renderer};
-use plusd_scene::{Camera, View};
-use plusd_window::{Event, Key, WindowConfig};
+use plusd_scene::View;
+use plusd_window::{Event, WindowConfig};
+
+mod play;
 
 fn main() -> ExitCode {
     match run() {
@@ -16,8 +19,14 @@ fn main() -> ExitCode {
 
 fn run() -> Result<(), Box<dyn Error>> {
     let (backend, seed) = options()?;
-    let mut camera = Camera::default();
-    let title = format!("Game PlusD | Valle {seed} | Flechas: orbitar · W/S: zoom · R: reiniciar");
+    let layout = TrialLayout {
+        spawn: [0.0, 9.0],
+        food: [0.0, 3.0],
+        pup: [0.0, -5.0],
+    };
+    let mut play = play::Play::new(seed, layout).ok_or("playtest layout is outside the valley")?;
+    let title = play.title();
+    let mut current_title = title.clone();
 
     let mut renderer = None;
     let mut last_presented_size = None;
@@ -43,32 +52,48 @@ fn run() -> Result<(), Box<dyn Error>> {
                 }
                 Event::RedrawRequested => {
                     let size = window.drawable_size();
+                    if size.contains(&0) {
+                        play.clear_input();
+                    }
+                    play.tick();
                     let View {
                         eye,
                         right,
                         up,
                         forward,
-                    } = camera.view();
+                    } = play.view();
+                    let (markers, first) = play.markers();
                     if let Some(gpu) = renderer.as_mut()
-                        && let Some(format) = gpu.draw(size, [eye, right, up, forward], || {
-                            window.pre_present_notify()
-                        })?
+                        && let Some(format) =
+                            gpu.draw(size, [eye, right, up, forward], &markers[first..], || {
+                                window.pre_present_notify()
+                            })?
                         && last_presented_size != Some(size)
                     {
                         eprintln!("Game PlusD presented: {}x{} {format:?}", size[0], size[1]);
                         last_presented_size = Some(size);
                     }
+                    if play.moving() && !size.contains(&0) {
+                        window.request_redraw();
+                    }
                 }
-                Event::Resized | Event::ScaleFactorChanged => last_presented_size = None,
-                Event::KeyPressed(key) => {
-                    match key {
-                        Key::Left => camera.orbit(-0.065, 0.0),
-                        Key::Right => camera.orbit(0.065, 0.0),
-                        Key::Up => camera.orbit(0.0, 0.045),
-                        Key::Down => camera.orbit(0.0, -0.045),
-                        Key::W => camera.zoom(0.94),
-                        Key::S => camera.zoom(1.065),
-                        Key::R => camera = Camera::default(),
+                Event::Resized | Event::ScaleFactorChanged => {
+                    last_presented_size = None;
+                    if window.drawable_size().contains(&0) {
+                        play.clear_input();
+                    }
+                }
+                Event::FocusLost => play.clear_input(),
+                Event::Key {
+                    key,
+                    pressed,
+                    repeat,
+                } => {
+                    play.key(key, pressed, repeat);
+                    let next_title = play.title();
+                    if next_title != current_title {
+                        window.set_title(&next_title);
+                        current_title = next_title;
                     }
                     window.request_redraw();
                 }

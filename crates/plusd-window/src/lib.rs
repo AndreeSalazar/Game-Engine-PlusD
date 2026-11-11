@@ -43,6 +43,10 @@ impl Window {
     pub fn pre_present_notify(&self) {
         self.0.pre_present_notify();
     }
+
+    pub fn set_title(&self, title: &str) {
+        self.0.set_title(title);
+    }
 }
 
 impl HasDisplayHandle for Window {
@@ -62,18 +66,28 @@ pub enum Event {
     Resized,
     ScaleFactorChanged,
     RedrawRequested,
-    KeyPressed(Key),
+    Key {
+        key: Key,
+        pressed: bool,
+        repeat: bool,
+    },
+    FocusLost,
     CloseRequested,
 }
 
+#[derive(Clone, Copy)]
 pub enum Key {
     Left,
     Right,
     Up,
     Down,
     W,
+    A,
     S,
+    D,
+    E,
     R,
+    F1,
 }
 
 type CallbackResult = Result<(), Box<dyn Error>>;
@@ -147,7 +161,8 @@ impl<F: FnMut(&Window, Event) -> CallbackResult> ApplicationHandler for App<'_, 
             WindowEvent::Resized(_) => Event::Resized,
             WindowEvent::ScaleFactorChanged { .. } => Event::ScaleFactorChanged,
             WindowEvent::RedrawRequested => Event::RedrawRequested,
-            WindowEvent::KeyboardInput { event, .. } if event.state.is_pressed() => {
+            WindowEvent::Focused(false) => Event::FocusLost,
+            WindowEvent::KeyboardInput { event, .. } => {
                 let PhysicalKey::Code(code) = event.physical_key else {
                     return;
                 };
@@ -157,11 +172,19 @@ impl<F: FnMut(&Window, Event) -> CallbackResult> ApplicationHandler for App<'_, 
                     KeyCode::ArrowUp => Key::Up,
                     KeyCode::ArrowDown => Key::Down,
                     KeyCode::KeyW => Key::W,
+                    KeyCode::KeyA => Key::A,
                     KeyCode::KeyS => Key::S,
+                    KeyCode::KeyD => Key::D,
+                    KeyCode::KeyE => Key::E,
                     KeyCode::KeyR => Key::R,
+                    KeyCode::F1 => Key::F1,
                     _ => return,
                 };
-                Event::KeyPressed(key)
+                Event::Key {
+                    key,
+                    pressed: event.state.is_pressed(),
+                    repeat: event.repeat,
+                }
             }
             WindowEvent::CloseRequested => Event::CloseRequested,
             _ => return,

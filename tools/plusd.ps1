@@ -32,6 +32,28 @@ function Invoke-Cargo([string[]]$Arguments) {
     }
 }
 
+function Assert-CrateBoundaries([string[]]$Mode) {
+    $metadata = & cargo metadata --format-version 1 --no-deps @Mode
+    if ($LASTEXITCODE -ne 0) {
+        throw "cargo metadata devolvió $LASTEXITCODE"
+    }
+    $packages = ($metadata | ConvertFrom-Json).packages
+    $mainManifest = Join-Path $root 'Cargo.toml'
+    $workspacePaths = @($packages | ForEach-Object { Split-Path -Parent $_.manifest_path })
+    $violations = @(foreach ($package in $packages) {
+        if ($package.manifest_path -eq $mainManifest) { continue }
+        foreach ($dependency in $package.dependencies) {
+            $path = $dependency.PSObject.Properties['path']
+            if ($null -ne $path -and $workspacePaths -contains $path.Value) {
+                "$($package.name) -> $($dependency.name)"
+            }
+        }
+    })
+    if ($violations.Count -gt 0) {
+        throw "Solo el ejecutable puede conectar los crates del workspace:`n$($violations -join "`n")"
+    }
+}
+
 Push-Location -LiteralPath $root
 try {
     $oversized = @(foreach ($file in Get-SourceFile $root) {
@@ -44,9 +66,10 @@ try {
         throw "Límite de $limit líneas por archivo excedido:`n$($oversized -join "`n")"
     }
 
-    Invoke-Cargo @('fmt', '--all', '--check')
     $mode = @('--locked')
     if ($Offline) { $mode += '--offline' }
+    Assert-CrateBoundaries $mode
+    Invoke-Cargo @('fmt', '--all', '--check')
 
     Invoke-Cargo (@('clippy', '--workspace', '--all-targets') + $mode + @('--', '-D', 'warnings'))
     Invoke-Cargo (@('test', '--workspace') + $mode)

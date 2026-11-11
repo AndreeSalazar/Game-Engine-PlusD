@@ -16,6 +16,29 @@ pub struct TerrainMesh {
     pub indices: Vec<u32>,
 }
 
+/// Samples the same triangles as the mesh at a world-space X/Z coordinate.
+pub fn ground_at(seed: u32, x: f32, z: f32) -> Option<f32> {
+    let half = WORLD_SIZE as f32 * 0.5;
+    let bounds = -half..=half;
+    if !bounds.contains(&x) || !bounds.contains(&z) {
+        return None;
+    }
+
+    let cell_x = libm::floorf(x).min(half - 1.0);
+    let cell_z = libm::floorf(z).min(half - 1.0);
+    let u = x - cell_x;
+    let v = z - cell_z;
+    let right = height(seed, cell_x + 1.0, cell_z);
+    let bottom = height(seed, cell_x, cell_z + 1.0);
+    if u + v <= 1.0 {
+        let top = height(seed, cell_x, cell_z);
+        Some(top * (1.0 - u - v) + right * u + bottom * v)
+    } else {
+        let corner = height(seed, cell_x + 1.0, cell_z + 1.0);
+        Some(corner * (u + v - 1.0) + right * (1.0 - v) + bottom * (1.0 - u))
+    }
+}
+
 /// Generates 16 × 16 chunks. Adjacent chunks sample the same world coordinates.
 pub fn generate(seed: u32) -> TerrainMesh {
     let chunks = (CHUNKS_PER_SIDE * CHUNKS_PER_SIDE) as usize;
@@ -99,6 +122,25 @@ fn hash(seed: u32, x: i32, z: i32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ground_queries_match_both_triangles_and_reject_outside_coordinates() {
+        let mesh = generate(8941);
+        for triangle in mesh.indices.as_chunks::<3>().0.iter().take(2) {
+            let a = mesh.vertices[triangle[0] as usize];
+            let b = mesh.vertices[triangle[1] as usize];
+            let c = mesh.vertices[triangle[2] as usize];
+            let center = |axis: usize| (a[axis] + b[axis] + c[axis]) / 3.0;
+            let y = ground_at(8941, center(0), center(2)).unwrap();
+            assert!((y - center(1)).abs() < 0.001);
+        }
+        assert_eq!(
+            ground_at(8941, 256.0, 256.0),
+            Some(height(8941, 256.0, 256.0))
+        );
+        assert_eq!(ground_at(8941, 256.01, 0.0), None);
+        assert_eq!(ground_at(8941, f32::NAN, 0.0), None);
+    }
 
     #[test]
     fn seed_controls_the_heightfield() {

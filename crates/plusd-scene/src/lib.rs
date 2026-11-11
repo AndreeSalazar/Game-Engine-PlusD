@@ -14,6 +14,19 @@ pub struct View {
     pub forward: [f32; 3],
 }
 
+impl View {
+    pub fn from_eye(eye: [f32; 3], yaw: f32, pitch: f32) -> Self {
+        let (sin_yaw, cos_yaw) = libm::sincosf(yaw);
+        let (sin_pitch, cos_pitch) = libm::sincosf(pitch);
+        Self {
+            eye,
+            forward: [-sin_yaw * cos_pitch, -sin_pitch, -cos_yaw * cos_pitch],
+            right: [cos_yaw, 0.0, -sin_yaw],
+            up: [-sin_yaw * sin_pitch, cos_pitch, -cos_yaw * sin_pitch],
+        }
+    }
+}
+
 impl Default for Camera {
     fn default() -> Self {
         Self {
@@ -35,18 +48,9 @@ impl Camera {
     }
 
     pub fn view(&self) -> View {
-        let (sin_yaw, cos_yaw) = libm::sincosf(self.yaw);
-        let (sin_pitch, cos_pitch) = libm::sincosf(self.elevation);
-        let forward = [-sin_yaw * cos_pitch, -sin_pitch, -cos_yaw * cos_pitch];
-        let right = [cos_yaw, 0.0, -sin_yaw];
-        let up = [-sin_yaw * sin_pitch, cos_pitch, -cos_yaw * sin_pitch];
+        let mut view = View::from_eye([0.0; 3], self.yaw, self.elevation);
         let target = [0.0, 31.0, -24.0];
-        let eye = core::array::from_fn(|axis| target[axis] - forward[axis] * self.distance);
-        View {
-            eye,
-            right,
-            up,
-            forward,
-        }
+        view.eye = core::array::from_fn(|axis| target[axis] - view.forward[axis] * self.distance);
+        view
     }
 }

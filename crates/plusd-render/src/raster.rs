@@ -1,15 +1,24 @@
 use alloc::borrow::Cow;
 use wgpu::util::DeviceExt;
 
+use crate::Marker;
+
+pub(crate) const MAX_MARKERS: usize = 16;
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 2] =
     wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3];
+const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 2] =
+    wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x4];
+const IDENTITY_INSTANCE: [f32; 8] = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0];
 
 pub(crate) struct Raster {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     index_count: u32,
     camera: wgpu::Buffer,
+    terrain_instance: wgpu::Buffer,
+    marker_vertices: wgpu::Buffer,
+    marker_instances: wgpu::Buffer,
     pipeline: Option<(wgpu::TextureFormat, wgpu::RenderPipeline, wgpu::BindGroup)>,
     depth: Option<([u32; 2], wgpu::TextureView)>,
 }
@@ -53,11 +62,30 @@ impl Raster {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let terrain_instance = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Landscape transform"),
+            contents: bytemuck::bytes_of(&IDENTITY_INSTANCE),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let marker_vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Marker octahedron"),
+            contents: bytemuck::bytes_of(&marker_mesh()),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let marker_instances = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Marker transforms and colors"),
+            size: core::mem::size_of::<[[f32; 8]; MAX_MARKERS]>() as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         Ok(Self {
             vertices,
             indices,
             index_count,
             camera,
+            terrain_instance,
+            marker_vertices,
+            marker_instances,
             pipeline: None,
             depth: None,
         })
@@ -70,6 +98,7 @@ impl Raster {
         encoder: &mut wgpu::CommandEncoder,
         frame: &wgpu::Texture,
         camera: [[f32; 3]; 4],
+        markers: &[Marker],
     ) {
         let size = [frame.width(), frame.height()];
         let aspect = size[0] as f32 / size[1] as f32;
@@ -81,6 +110,19 @@ impl Raster {
             [forward[0], forward[1], forward[2], 0.0],
         ];
         queue.write_buffer(&self.camera, 0, bytemuck::bytes_of(&uniform));
+        if !markers.is_empty() {
+            let mut instances = [[0.0; 8]; MAX_MARKERS];
+            for (instance, marker) in instances.iter_mut().zip(markers) {
+                let [x, y, z] = marker.center;
+                let [r, g, b] = marker.color;
+                *instance = [x, y, z, marker.radius, r, g, b, 1.0];
+            }
+            queue.write_buffer(
+                &self.marker_instances,
+                0,
+                bytemuck::cast_slice(&instances[..markers.len()]),
+            );
+        }
 
         let (format, pipeline, bind_group) = self
             .pipeline
@@ -125,9 +167,41 @@ impl Raster {
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &*bind_group, &[]);
         pass.set_vertex_buffer(0, self.vertices.slice(..));
+        pass.set_vertex_buffer(1, self.terrain_instance.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
         pass.draw_indexed(0..self.index_count, 0, 0..1);
+        if !markers.is_empty() {
+            pass.set_vertex_buffer(0, self.marker_vertices.slice(..));
+            pass.set_vertex_buffer(1, self.marker_instances.slice(..));
+            pass.draw(0..24, 0..markers.len() as u32);
+        }
     }
+}
+
+fn marker_mesh() -> [[f32; 6]; 24] {
+    let ring = [
+        [1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0],
+        [-1.0, 0.0, 0.0],
+        [0.0, 0.0, -1.0],
+    ];
+    let mut mesh = [[0.0; 6]; 24];
+    for (face, vertices) in mesh.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+        let a = ring[face % 4];
+        let b = ring[(face + 1) % 4];
+        let cap = if face < 4 {
+            [0.0, 1.0, 0.0]
+        } else {
+            [0.0, -1.0, 0.0]
+        };
+        let [nx, ny, nz] =
+            core::array::from_fn(|axis| (a[axis] + b[axis] + cap[axis]) * 0.577_350_26);
+        let corners = if face < 4 { [cap, b, a] } else { [cap, a, b] };
+        for (vertex, [x, y, z]) in vertices.iter_mut().zip(corners) {
+            *vertex = [x, y, z, nx, ny, nz];
+        }
+    }
+    mesh
 }
 
 fn make_depth(device: &wgpu::Device, [width, height]: [u32; 2]) -> wgpu::TextureView {
@@ -165,11 +239,18 @@ fn make_pipeline(
             module: &shader,
             entry_point: Some("vertex"),
             compilation_options: Default::default(),
-            buffers: &[Some(wgpu::VertexBufferLayout {
-                array_stride: core::mem::size_of::<[f32; 6]>() as u64,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &VERTEX_ATTRIBUTES,
-            })],
+            buffers: &[
+                Some(wgpu::VertexBufferLayout {
+                    array_stride: core::mem::size_of::<[f32; 6]>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &VERTEX_ATTRIBUTES,
+                }),
+                Some(wgpu::VertexBufferLayout {
+                    array_stride: core::mem::size_of::<[f32; 8]>() as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &INSTANCE_ATTRIBUTES,
+                }),
+            ],
         },
         primitive: wgpu::PrimitiveState {
             cull_mode: Some(wgpu::Face::Back),
