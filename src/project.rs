@@ -1,0 +1,190 @@
+use std::{
+    error::Error,
+    fs::{self, File},
+    io::Read,
+    path::{Component, Path, PathBuf},
+};
+
+use plusd_game::TrialLayout;
+use serde::Deserialize;
+
+const MAX_JSON_BYTES: u64 = 64 * 1024;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Settings {
+    format_version: u32,
+    name: String,
+    start_scene: PathBuf,
+    window_size: [u32; 2],
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Scene {
+    seed: u32,
+    spawn: [f32; 2],
+    food: [f32; 2],
+    pup: [f32; 2],
+    prop: [f32; 2],
+    pup_model: Option<PathBuf>,
+    prop_model: Option<PathBuf>,
+}
+
+pub struct Project {
+    pub name: String,
+    pub window_size: [u32; 2],
+    pub seed: u32,
+    pub layout: TrialLayout,
+    pub prop_position: [f32; 2],
+    pub pup_model: Option<PathBuf>,
+    pub prop_model: Option<PathBuf>,
+}
+
+impl Default for Project {
+    fn default() -> Self {
+        Self {
+            name: "Game PlusD".into(),
+            window_size: [1280, 720],
+            seed: 8941,
+            layout: TrialLayout {
+                spawn: [0.0, 9.0],
+                food: [0.0, 3.0],
+                pup: [0.0, -5.0],
+            },
+            prop_position: [-1.05, 4.9],
+            pup_model: None,
+            prop_model: None,
+        }
+    }
+}
+
+impl Project {
+    pub fn load(directory: &Path) -> Result<Self, Box<dyn Error>> {
+        let root = fs::canonicalize(directory)
+            .map_err(|error| format!("{}: {error}", directory.display()))?;
+        let settings_path = root.join("ProjectSettings/Project.json");
+        let settings: Settings = read_json(&settings_path)?;
+        if settings.format_version != 1
+            || settings.name.trim().is_empty()
+            || settings.window_size.contains(&0)
+        {
+            return Err(format!(
+                "{}: expected format_version 1, a name and a nonzero window size",
+                settings_path.display()
+            )
+            .into());
+        }
+        let scene_path = asset_path(&root, &settings.start_scene)?;
+        let scene: Scene = read_json(&scene_path)?;
+        Ok(Self {
+            name: settings.name,
+            window_size: settings.window_size,
+            seed: scene.seed,
+            layout: TrialLayout {
+                spawn: scene.spawn,
+                food: scene.food,
+                pup: scene.pup,
+            },
+            prop_position: scene.prop,
+            pup_model: scene
+                .pup_model
+                .map(|path| asset_path(&root, &path))
+                .transpose()?,
+            prop_model: scene
+                .prop_model
+                .map(|path| asset_path(&root, &path))
+                .transpose()?,
+        })
+    }
+}
+
+fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, Box<dyn Error>> {
+    let mut bytes = Vec::new();
+    File::open(path)
+        .and_then(|file| file.take(MAX_JSON_BYTES + 1).read_to_end(&mut bytes))
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    if bytes.len() as u64 > MAX_JSON_BYTES {
+        return Err(format!("{}: JSON exceeds 64 KiB", path.display()).into());
+    }
+    serde_json::from_slice(&bytes).map_err(|error| format!("{}: {error}", path.display()).into())
+}
+
+fn asset_path(root: &Path, relative: &Path) -> Result<PathBuf, Box<dyn Error>> {
+    if !relative.starts_with("Assets")
+        || relative == Path::new("Assets")
+        || relative
+            .components()
+            .any(|component| !matches!(component, Component::Normal(_)))
+    {
+        return Err(format!(
+            "{}: expected a project-relative path inside Assets",
+            relative.display()
+        )
+        .into());
+    }
+    let path = root.join(relative);
+    let resolved =
+        fs::canonicalize(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    if !resolved.starts_with(root.join("Assets")) || !resolved.is_file() {
+        return Err(format!("{}: expected a file inside project Assets", path.display()).into());
+    }
+    Ok(resolved)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    struct TestProject(PathBuf);
+
+    impl Drop for TestProject {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn loads_a_project_with_spaces_and_keeps_asset_paths_inside_it() {
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let directory =
+            std::env::temp_dir().join(format!("PlusD test {} {timestamp}", std::process::id()));
+        fs::create_dir(&directory).unwrap();
+        let test = TestProject(directory);
+        let root = test.0.canonicalize().unwrap();
+        fs::create_dir(root.join("ProjectSettings")).unwrap();
+        fs::create_dir_all(root.join("Assets/Scenes")).unwrap();
+        fs::write(
+            root.join("ProjectSettings/Project.json"),
+            br#"{
+            "format_version": 1, "name": "Test Valley", "window_size": [960, 540],
+            "start_scene": "Assets/Scenes/Play test.json"
+        }"#,
+        )
+        .unwrap();
+        fs::write(
+            root.join("Assets/Scenes/Play test.json"),
+            br#"{
+            "seed": 4321, "spawn": [1, 9], "food": [1, 3], "pup": [1, -5],
+            "prop": [-1, 4], "prop_model": "Assets/Test log.glb"
+        }"#,
+        )
+        .unwrap();
+        let model = root.join("Assets/Test log.glb");
+        fs::write(&model, []).unwrap();
+
+        let project = Project::load(&test.0).unwrap();
+        assert_eq!(project.name, "Test Valley");
+        assert_eq!(project.window_size, [960, 540]);
+        assert_eq!(project.seed, 4321);
+        assert_eq!(project.layout.spawn, [1.0, 9.0]);
+        assert_eq!(project.prop_position, [-1.0, 4.0]);
+        assert_eq!(project.prop_model, Some(model.clone()));
+        assert!(asset_path(&root, &model).is_err());
+        assert!(asset_path(&root, Path::new("Assets/../ProjectSettings/Project.json")).is_err());
+    }
+}

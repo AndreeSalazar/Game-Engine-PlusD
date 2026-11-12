@@ -34,7 +34,7 @@ impl Play {
         })
     }
 
-    pub fn title(&self) -> String {
+    pub fn title(&self, project_name: &str) -> String {
         let hint = if self.orbital {
             "Vista orbital | Flechas: orbitar | W/S: zoom | F1: jugar"
         } else {
@@ -44,7 +44,7 @@ impl Play {
                 Progress::Fed => "Cachorro alimentado | R: reiniciar",
             }
         };
-        format!("Game PlusD | Valle {} | {hint}", self.seed)
+        format!("{project_name} | Valle {} | {hint}", self.seed)
     }
 
     pub fn key(&mut self, key: Key, pressed: bool, repeat: bool) {

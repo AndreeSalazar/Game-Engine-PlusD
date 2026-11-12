@@ -1,6 +1,5 @@
 use std::{error::Error, path::PathBuf, process::ExitCode};
 
-use plusd_game::TrialLayout;
 use plusd_render::{Backend, Renderer};
 use plusd_scene::View;
 use plusd_window::{Event, WindowConfig};
@@ -8,6 +7,9 @@ use plusd_window::{Event, WindowConfig};
 mod animated_prop;
 mod model_asset;
 mod play;
+mod project;
+
+use project::Project;
 
 fn main() -> ExitCode {
     match run() {
@@ -20,17 +22,19 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
-    let Options {
-        backend,
-        seed,
-        model_path,
-        prop_path,
-    } = options()?;
-    let layout = TrialLayout {
-        spawn: [0.0, 9.0],
-        food: [0.0, 3.0],
-        pup: [0.0, -5.0],
+    let options = options()?;
+    let project = match &options.project_path {
+        Some(path) => {
+            let project = Project::load(path)?;
+            eprintln!("Game PlusD project: {} ({})", project.name, path.display());
+            project
+        }
+        None => Project::default(),
     };
+    let seed = options.seed.unwrap_or(project.seed);
+    let layout = project.layout;
+    let model_path = options.model_path.or(project.pup_model);
+    let prop_path = options.prop_path.or(project.prop_model);
     let mut play = play::Play::new(seed, layout).ok_or("playtest layout is outside the valley")?;
     let asset = match &model_path {
         Some(path) => plusd_assets::load_glb(path)?,
@@ -52,7 +56,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         None => format!("built-in log: {error}"),
     })?;
     let mut prop_upload = Some(prop_upload);
-    let [log_x, log_z] = [-1.05, 4.9];
+    let [log_x, log_z] = project.prop_position;
     let log_origin = [
         log_x,
         plusd_terrain::ground_at(seed, log_x, log_z).ok_or("prop is outside the valley")?,
@@ -64,7 +68,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         plusd_terrain::ground_at(seed, x, z).ok_or("pup is outside the valley")?,
         z,
     ];
-    let title = play.title();
+    let title = play.title(&project.name);
     let mut current_title = title.clone();
 
     let mut renderer = None;
@@ -72,12 +76,13 @@ fn run() -> Result<(), Box<dyn Error>> {
     plusd_window::run(
         WindowConfig {
             title: &title,
-            logical_size: [1280, 720],
+            logical_size: project.window_size,
         },
         |window, event| {
             match event {
                 Event::Ready => {
-                    let mut gpu = pollster::block_on(Renderer::new(window.clone(), backend))?;
+                    let mut gpu =
+                        pollster::block_on(Renderer::new(window.clone(), options.backend))?;
                     eprintln!("Game PlusD GPU: {}", gpu.adapter_summary());
                     let mesh = plusd_terrain::generate(seed);
                     gpu.set_mesh(&mesh.vertices, &mesh.indices)?;
@@ -140,7 +145,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                     repeat,
                 } => {
                     play.key(key, pressed, repeat);
-                    let next_title = play.title();
+                    let next_title = play.title(&project.name);
                     if next_title != current_title {
                         window.set_title(&next_title);
                         current_title = next_title;
@@ -156,7 +161,8 @@ fn run() -> Result<(), Box<dyn Error>> {
 
 struct Options {
     backend: Backend,
-    seed: u32,
+    seed: Option<u32>,
+    project_path: Option<PathBuf>,
     model_path: Option<PathBuf>,
     prop_path: Option<PathBuf>,
 }
@@ -164,7 +170,8 @@ struct Options {
 fn options() -> Result<Options, Box<dyn Error>> {
     let mut options = Options {
         backend: Backend::Dx12,
-        seed: 8941,
+        seed: None,
+        project_path: None,
         model_path: None,
         prop_path: None,
     };
@@ -174,13 +181,14 @@ fn options() -> Result<Options, Box<dyn Error>> {
             ("--backend", Some("dx12")) => options.backend = Backend::Dx12,
             ("--backend", Some("vulkan")) => options.backend = Backend::Vulkan,
             ("--seed", Some(value)) => {
-                options.seed = value.parse().map_err(|_| "seed must be a u32")?
+                options.seed = Some(value.parse().map_err(|_| "seed must be a u32")?)
             }
+            ("--project", Some(path)) => options.project_path = Some(PathBuf::from(path)),
             ("--model", Some(path)) => options.model_path = Some(PathBuf::from(path)),
             ("--prop", Some(path)) => options.prop_path = Some(PathBuf::from(path)),
             _ => {
                 return Err(
-                    "usage: sandbox [--backend dx12|vulkan] [--seed <u32>] [--model <glb>] [--prop <glb>]".into(),
+                    "usage: sandbox [--project <directory>] [--backend dx12|vulkan] [--seed <u32>] [--model <glb>] [--prop <glb>]".into(),
                 );
             }
         }

@@ -4,7 +4,8 @@ param(
     [switch]$Offline,
     [ValidateSet('dx12', 'vulkan')]
     [string]$Backend = 'dx12',
-    [uint32]$Seed = 8941,
+    [uint32]$Seed,
+    [string]$Project,
     [string]$Model,
     [string]$Prop
 )
@@ -13,6 +14,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = Split-Path -Parent $PSScriptRoot
 $limit = 1000
+$projectPath = if ($Project) { (Resolve-Path -LiteralPath $Project).Path }
 $modelPath = if ($Model) { (Resolve-Path -LiteralPath $Model).Path }
 $propPath = if ($Prop) { (Resolve-Path -LiteralPath $Prop).Path }
 
@@ -78,7 +80,9 @@ try {
     Invoke-Cargo (@('clippy', '--workspace', '--all-targets') + $mode + @('--', '-D', 'warnings'))
     Invoke-Cargo (@('test', '--workspace') + $mode)
     if ($Run) {
-        $game = @('--backend', $Backend, '--seed', "$Seed")
+        $game = @('--backend', $Backend)
+        if ($PSBoundParameters.ContainsKey('Seed')) { $game += @('--seed', "$Seed") }
+        if ($projectPath) { $game += @('--project', $projectPath) }
         if ($modelPath) { $game += @('--model', $modelPath) }
         if ($propPath) { $game += @('--prop', $propPath) }
         Invoke-Cargo (@('run', '--bin', 'sandbox') + $mode + @('--') + $game)

@@ -26,6 +26,14 @@ El script comprueba el máximo de 1000 líneas por archivo de código propio y e
 
 Cada crate puede construirse por separado. La verificación previa comprueba que el ejecutable sea quien conecte los paquetes. `TrialLayout` permite configurar la posición inicial, la comida y el cachorro al crear el juego.
 
+## Abrir el proyecto Family time test
+
+```powershell
+.\tools\plusd.ps1 -Run -Project ".\Family time test"
+```
+
+El [proyecto de contenido](Family%20time%20test/README.md) reúne la escena editable, sus ajustes y los recursos locales. `sandbox` carga el proyecto y compone los crates.
+
 ## Probar otro GLB
 
 ```powershell
