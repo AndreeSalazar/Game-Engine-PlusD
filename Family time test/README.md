@@ -6,7 +6,7 @@ Proyecto de contenido de Family Time para Game PlusD. `sandbox` abre esta carpet
 | --- | --- |
 | `ProjectSettings/Project.json` | Nombre, tamaño lógico de ventana y escena de arranque. |
 | `Assets/Scenes/Morning.scene.json` | Semilla, posiciones del inicio, comida, cachorro, tronco y cama, y duración de la jornada. |
-| `Assets/Imported/` | GLB locales convertidos. `Props/log1.glb` y `Props/bed_small.glb` son recursos recuperados de la build. |
+| `Assets/Imported/` | GLB locales convertidos. Incluye `Props/log1.glb`, `Props/bed_small.glb` y `Characters/wolf_girl.glb`. |
 | `Assets/Source/UnityRecovered/` | Recuperación por lote de la build. `Media/` guarda archivos exportados, `Structure/` guarda datos de Unity y `manifest.json` los relaciona con el contenedor y PathID de origen. |
 | `ProjectSettings/LocalModels.json` | Selección local de modelos recuperados para los campos que la escena deja vacíos. |
 
@@ -20,10 +20,11 @@ Desde la raíz de Game PlusD, ejecutar:
 .\tools\plusd.ps1 -Run -Project ".\Family time test"
 ```
 
-Para seleccionar el tronco y la cama originales localmente, guardar este JSON como `ProjectSettings/LocalModels.json` con los GLB en las rutas indicadas.
+Para seleccionar el personaje, el tronco y la cama originales localmente, guardar este JSON como `ProjectSettings/LocalModels.json` con los GLB en las rutas indicadas.
 
 ```json
 {
+  "pup_model": "Assets/Imported/Characters/wolf_girl.glb",
   "prop_model": "Assets/Imported/Props/log1.glb",
   "bed_model": "Assets/Imported/Props/bed_small.glb"
 }
@@ -48,3 +49,5 @@ python .\tools\recover-family-time.py "C:\Users\Salazar\Downloads\Nueva carpeta 
 ```
 
 El script trabaja en lectura sobre `FamilyTime_Data`. Copia sus contenedores y archivos de datos asociados, exporta los medios y escribe el manifiesto al completar la recuperación. Para otra pasada, usar `--output` con una carpeta nueva. Los OBJ, PNG, WAV y datos de Unity son fuentes para preparar los recursos de PlusD. La escena usa los GLB validados de `Imported/`.
+
+Con esa recuperación disponible, ejecutar `node tools/convert-wolf-girl.mjs` para regenerar el GLB del personaje y su procedencia. La malla, el albedo, el esqueleto y los pesos vienen de la build. Los clips de espera, celebración y sueño del GLB son animaciones de prueba de PlusD. El material usa el albedo, por lo que faltan los efectos del shader de Unity.

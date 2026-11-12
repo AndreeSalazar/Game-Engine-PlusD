@@ -6,6 +6,9 @@ extern crate alloc;
 use alloc::{vec, vec::Vec};
 use glam::{Mat4, Quat, Vec3};
 
+mod skin;
+pub use skin::Skin;
+
 pub type Matrix = [[f32; 4]; 4];
 
 #[derive(Clone, Copy)]

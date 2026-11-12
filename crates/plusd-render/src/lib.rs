@@ -170,6 +170,18 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
         Ok(())
     }
 
+    pub fn set_model_vertices(
+        &mut self,
+        model: ModelId,
+        vertices: &[[f32; 6]],
+    ) -> Result<(), &'static str> {
+        self.raster
+            .as_ref()
+            .and_then(|raster| raster.models.get(model.0))
+            .ok_or("model ID is out of range")?
+            .write_vertices(&self.queue, vertices)
+    }
+
     pub fn set_lighting(&mut self, lighting: Lighting) -> Result<(), &'static str> {
         if !lighting
             .sky

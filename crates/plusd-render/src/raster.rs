@@ -38,7 +38,7 @@ impl Raster {
         vertices: &[[f32; 6]],
         indices: &[u32],
     ) -> Result<Self, &'static str> {
-        let terrain = Mesh::new(device, vertices, indices)?;
+        let terrain = Mesh::new(device, vertices, indices, false)?;
         let camera = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Camera and lighting"),
             size: core::mem::size_of::<[[f32; 4]; 5]>() as u64,
@@ -107,7 +107,7 @@ impl Raster {
         vertices: &[[f32; 6]],
         indices: &[u32],
     ) -> Result<(), &'static str> {
-        self.terrain = Mesh::new(device, vertices, indices)?;
+        self.terrain = Mesh::new(device, vertices, indices, false)?;
         Ok(())
     }
 

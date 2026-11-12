@@ -1,11 +1,12 @@
 use std::{error::Error, time::Instant};
 
 use crate::model_asset::{self, Upload};
-use plusd_animation::{Animator, Interpolation, Keys, Matrix, Playback, Track};
+use plusd_animation::{Animator, Interpolation, Keys, Matrix, Playback, Skin, Track};
 use plusd_assets::{Model, Values};
 
 pub struct AnimatedProp {
     animator: Animator,
+    skin: Option<Skin>,
     idle: usize,
     celebrate: usize,
     sleep: Option<usize>,
@@ -14,8 +15,35 @@ pub struct AnimatedProp {
     last_tick: Option<Instant>,
 }
 
+pub struct Pose<'a> {
+    pub nodes: &'a [Matrix],
+    pub vertices: Option<&'a [[f32; 6]]>,
+}
+
+const IDENTITY: Matrix = [
+    [1.0, 0.0, 0.0, 0.0],
+    [0.0, 1.0, 0.0, 0.0],
+    [0.0, 0.0, 1.0, 0.0],
+    [0.0, 0.0, 0.0, 1.0],
+];
+
 impl AnimatedProp {
-    pub fn new(model: Model) -> Result<(Self, Upload), Box<dyn Error>> {
+    pub fn new(mut model: Model) -> Result<(Self, Upload), Box<dyn Error>> {
+        let skin = if let Some(skin) = model.skin.take() {
+            let deformer = Skin::new(
+                model.vertices.clone(),
+                skin.influences,
+                skin.joints,
+                skin.inverse_bind,
+            )?;
+            // Skinning produces model-space geometry, so the draw uses a single identity instance.
+            for part in &mut model.parts {
+                part.node = 0;
+            }
+            Some(deformer)
+        } else {
+            None
+        };
         let (nodes, clips, upload) = model_asset::split(model);
         let find = |name| {
             clips
@@ -52,6 +80,7 @@ impl AnimatedProp {
         Ok((
             Self {
                 animator,
+                skin,
                 idle,
                 celebrate,
                 sleep,
@@ -63,7 +92,7 @@ impl AnimatedProp {
         ))
     }
 
-    pub fn advance(&mut self, fed: bool, sleeping: bool) -> Result<&[Matrix], &'static str> {
+    pub fn advance(&mut self, fed: bool, sleeping: bool) -> Result<Pose<'_>, &'static str> {
         let now = Instant::now();
         let delta = self
             .last_tick
@@ -88,7 +117,17 @@ impl AnimatedProp {
             self.animator.play(self.idle, Playback::Loop)?;
             eprintln!("Game PlusD animation: Idle");
         }
-        Ok(self.animator.pose())
+        let pose = self.animator.pose();
+        match &mut self.skin {
+            Some(skin) => Ok(Pose {
+                nodes: core::slice::from_ref(&IDENTITY),
+                vertices: Some(skin.deform(pose)?),
+            }),
+            None => Ok(Pose {
+                nodes: pose,
+                vertices: None,
+            }),
+        }
     }
 
     pub fn pause(&mut self) {

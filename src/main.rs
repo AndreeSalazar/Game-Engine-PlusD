@@ -47,6 +47,9 @@ fn run() -> Result<(), Box<dyn Error>> {
             Some(path) => format!("{}: {error}", path.display()),
             None => format!("built-in pup: {error}"),
         })?;
+    if let Some(path) = &model_path {
+        eprintln!("Game PlusD animated model: {}", path.display());
+    }
     let mut upload = Some(upload);
     let [log_x, log_z] = project.prop_position;
     let log_origin = [
@@ -135,7 +138,11 @@ fn run() -> Result<(), Box<dyn Error>> {
                         } else {
                             pup_origin
                         };
-                        gpu.set_model_pose(*pup_id, pup.advance(play.fed(), sleeping)?, origin)?;
+                        let pose = pup.advance(play.fed(), sleeping)?;
+                        if let Some(vertices) = pose.vertices {
+                            gpu.set_model_vertices(*pup_id, vertices)?;
+                        }
+                        gpu.set_model_pose(*pup_id, pose.nodes, origin)?;
                         gpu.set_lighting(play.lighting())?;
                         if let Some(format) =
                             gpu.draw(size, [eye, right, up, forward], play.food_markers(), || {

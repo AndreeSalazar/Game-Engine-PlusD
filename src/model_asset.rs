@@ -21,6 +21,9 @@ impl StaticProp {
             Some(path) => plusd_assets::load_glb(path)?,
             None => plusd_assets::decode_glb(built_in)?,
         };
+        if model.skin.is_some() {
+            return Err("a skinned GLB needs the animated model slot".into());
+        }
         let (nodes, _, upload) = split(model);
         let pose = plusd_animation::rest_pose(&nodes)?;
         if let Some(path) = path {

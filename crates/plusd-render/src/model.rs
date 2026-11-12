@@ -20,6 +20,7 @@ pub(crate) struct Mesh {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     pub(crate) count: u32,
+    vertex_count: usize,
 }
 
 impl Mesh {
@@ -27,6 +28,7 @@ impl Mesh {
         device: &wgpu::Device,
         vertices: &[[f32; 6]],
         indices: &[u32],
+        dynamic: bool,
     ) -> Result<Self, &'static str> {
         let count = u32::try_from(indices.len()).map_err(|_| "too many indices")?;
         if count == 0
@@ -40,6 +42,7 @@ impl Mesh {
         }
         let vertex_bytes = bytemuck::cast_slice(vertices);
         let index_bytes = bytemuck::cast_slice(indices);
+        let vertex_count = vertices.len();
         let limit = device.limits().max_buffer_size;
         if vertex_bytes.len() as u64 > limit || index_bytes.len() as u64 > limit {
             return Err("mesh exceeds the device buffer size limit");
@@ -47,7 +50,11 @@ impl Mesh {
         let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Scene vertices"),
             contents: vertex_bytes,
-            usage: wgpu::BufferUsages::VERTEX,
+            usage: if dynamic {
+                wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST
+            } else {
+                wgpu::BufferUsages::VERTEX
+            },
         });
         let indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Scene indices"),
@@ -58,6 +65,7 @@ impl Mesh {
             vertices,
             indices,
             count,
+            vertex_count,
         })
     }
 
@@ -107,7 +115,7 @@ impl Model {
         if uvs.len() != vertices.len() || uvs.iter().flatten().any(|value| !value.is_finite()) {
             return Err("invalid model UVs");
         }
-        let mesh = Mesh::new(device, vertices, indices)?;
+        let mesh = Mesh::new(device, vertices, indices, true)?;
         let uvs = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Model UVs"),
             contents: bytemuck::cast_slice(uvs),
@@ -157,6 +165,20 @@ impl Model {
             0,
             bytemuck::cast_slice(&self.instances),
         );
+        Ok(())
+    }
+
+    pub(crate) fn write_vertices(
+        &self,
+        queue: &wgpu::Queue,
+        vertices: &[[f32; 6]],
+    ) -> Result<(), &'static str> {
+        if vertices.len() != self.mesh.vertex_count
+            || vertices.iter().flatten().any(|value| !value.is_finite())
+        {
+            return Err("invalid model vertex update");
+        }
+        queue.write_buffer(&self.mesh.vertices, 0, bytemuck::cast_slice(vertices));
         Ok(())
     }
 

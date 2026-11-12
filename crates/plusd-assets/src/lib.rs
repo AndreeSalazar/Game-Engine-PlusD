@@ -1,4 +1,4 @@
-//! GLB decoding for opaque, rigid models and animated scenes.
+//! GLB decoding for opaque models and animated scenes.
 
 use std::{error::Error, fmt, fs::File, io::Read, path::Path};
 
@@ -12,7 +12,9 @@ use gltf::{
 const MAX_BYTES: usize = 32 * 1024 * 1024;
 const TEXTURE_BUDGET: u64 = 64 * 1024 * 1024;
 
+mod skin;
 mod texture;
+pub use skin::Skin;
 pub use texture::{Filter, Texture, Wrap};
 
 pub struct Model {
@@ -23,6 +25,7 @@ pub struct Model {
     pub parts: Vec<Part>,
     pub textures: Vec<Texture>,
     pub clips: Vec<Clip>,
+    pub skin: Option<Skin>,
 }
 
 pub struct Node {
@@ -91,11 +94,10 @@ pub fn decode_glb(bytes: &[u8]) -> Result<Model, ImportError> {
         || asset.buffers().any(|buffer| {
             !matches!(buffer.source(), gltf::buffer::Source::Bin) || buffer.length() > blob.len()
         })
-        || asset.skins().next().is_some()
         || asset.extensions_required().next().is_some()
     {
         return Err(reject(
-            "only embedded, rigid GLB scenes without required extensions are supported",
+            "only embedded GLB scenes without required extensions are supported",
         ));
     }
     validate_ranges(&asset.document, blob.len())?;
@@ -133,6 +135,7 @@ pub fn decode_glb(bytes: &[u8]) -> Result<Model, ImportError> {
         parts: Vec::new(),
         textures: Vec::new(),
         clips: Vec::new(),
+        skin: Skin::read(&asset.document, blob)?,
     };
     let mut texture_slots = vec![None; asset.textures().len()];
     for node in asset.nodes() {
@@ -338,6 +341,9 @@ fn append_part(
         ));
     }
     let vertex_count = positions.len() as u32;
+    if let Some(skin) = &mut model.skin {
+        skin.append(&primitive, blob, positions.len())?;
+    }
     if let Some(uv) = primitive.get(&Semantic::TexCoords(0)) {
         let valid_type = uv.data_type() == DataType::F32
             || (matches!(uv.data_type(), DataType::U8 | DataType::U16) && uv.normalized());
