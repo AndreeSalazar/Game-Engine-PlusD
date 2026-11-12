@@ -24,6 +24,13 @@ pub enum Progress {
     Fed,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InteractionTarget {
+    Food,
+    Pup,
+    Bed,
+}
+
 #[derive(Clone, Copy)]
 pub struct Motion {
     pub strafe: f32,
@@ -85,14 +92,7 @@ impl Game {
     }
 
     pub fn assign_bed(&mut self) -> bool {
-        let Some(day) = &mut self.day else {
-            return false;
-        };
-        if day.ended() || day.assigned || !in_reach(self.feet, day.config.bed) {
-            return false;
-        }
-        day.assigned = true;
-        true
+        self.interact_with(InteractionTarget::Bed)
     }
 
     pub fn layout(&self) -> TrialLayout {
@@ -106,6 +106,16 @@ impl Game {
 
     pub fn progress(&self) -> Progress {
         self.progress
+    }
+
+    /// Applies a relative camera turn in radians, independent of the simulation step.
+    pub fn look(&mut self, yaw_delta: f32, pitch_delta: f32) {
+        if !yaw_delta.is_finite() || !pitch_delta.is_finite() {
+            return;
+        }
+        let turn = core::f32::consts::TAU;
+        self.yaw = libm::fmodf(self.yaw + libm::fmodf(yaw_delta, turn), turn);
+        self.pitch = (self.pitch + pitch_delta).clamp(-1.25, 1.25);
     }
 
     pub fn step(&mut self, seconds: f32, motion: Motion, ground: impl Fn(f32, f32) -> Option<f32>) {
@@ -122,12 +132,10 @@ impl Game {
             return;
         }
         let seconds = seconds.clamp(0.0, 0.05);
-        self.yaw = libm::fmodf(
-            self.yaw + motion.turn_left.clamp(-1.0, 1.0) * seconds * 1.85,
-            core::f32::consts::TAU,
+        self.look(
+            motion.turn_left.clamp(-1.0, 1.0) * seconds * 1.85,
+            motion.look_down.clamp(-1.0, 1.0) * seconds * 1.4,
         );
-        self.pitch =
-            (self.pitch + motion.look_down.clamp(-1.0, 1.0) * seconds * 1.4).clamp(-1.25, 1.25);
 
         let strafe = motion.strafe.clamp(-1.0, 1.0);
         let forward = motion.forward.clamp(-1.0, 1.0);
@@ -144,15 +152,46 @@ impl Game {
 
     /// The phase advances once per successful interaction and tracks the carried ration.
     pub fn interact(&mut self) -> Option<Progress> {
-        if self.day.as_ref().is_some_and(Day::ended) {
-            return None;
-        }
-        self.progress = match self.progress {
-            Progress::FindFood if in_reach(self.feet, self.layout.food) => Progress::Carrying,
-            Progress::Carrying if in_reach(self.feet, self.layout.pup) => Progress::Fed,
-            _ => return None,
+        let target = match self.progress {
+            Progress::FindFood => InteractionTarget::Food,
+            Progress::Carrying => InteractionTarget::Pup,
+            Progress::Fed => return None,
         };
-        Some(self.progress)
+        self.interact_with(target).then_some(self.progress)
+    }
+
+    pub fn can_interact(&self, target: InteractionTarget) -> bool {
+        if self.day.as_ref().is_some_and(Day::ended) {
+            return false;
+        }
+        match target {
+            InteractionTarget::Food => {
+                self.progress == Progress::FindFood && in_reach(self.feet, self.layout.food)
+            }
+            InteractionTarget::Pup => {
+                self.progress == Progress::Carrying && in_reach(self.feet, self.layout.pup)
+            }
+            InteractionTarget::Bed => self
+                .day
+                .as_ref()
+                .is_some_and(|day| !day.assigned && in_reach(self.feet, day.config.bed)),
+        }
+    }
+
+    pub fn interact_with(&mut self, target: InteractionTarget) -> bool {
+        if !self.can_interact(target) {
+            return false;
+        }
+        match target {
+            InteractionTarget::Food => self.progress = Progress::Carrying,
+            InteractionTarget::Pup => self.progress = Progress::Fed,
+            InteractionTarget::Bed => {
+                if let Some(day) = &mut self.day {
+                    day.assigned = true;
+                }
+            }
+        }
+        true
     }
 }
 
@@ -217,6 +256,23 @@ mod tests {
         let ([_, eye_y, z], _, _) = game.camera();
         assert!((0.0..=0.23).contains(&z));
         assert_eq!(eye_y, z * 0.5 + EYE_HEIGHT);
+    }
+
+    #[test]
+    fn relative_look_clamps_pitch_and_turns_the_walking_direction() {
+        let ground = |_, _| Some(0.0);
+        let mut game = Game::new(LAYOUT, ground).unwrap();
+        let (before, _, _) = game.camera();
+        let right = -core::f32::consts::FRAC_PI_2;
+        game.look(right, 10.0);
+        assert_eq!(game.camera(), (before, right, 1.25));
+        game.look(f32::NAN, -10.0);
+        assert_eq!(game.camera(), (before, right, 1.25));
+        game.look(0.0, -10.0);
+        game.step(0.05, FORWARD, ground);
+        let ([x, _, z], _, pitch) = game.camera();
+        assert!(x > before[0] && (z - before[2]).abs() < 1e-5);
+        assert_eq!(pitch, -1.25);
     }
 
     #[test]

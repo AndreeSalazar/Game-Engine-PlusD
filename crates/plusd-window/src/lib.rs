@@ -1,6 +1,12 @@
 //! Owns the native window and dispatches its lifecycle on the main thread.
 
-use std::{error::Error, sync::Arc};
+use std::{
+    error::Error,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 use raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle,
@@ -8,10 +14,10 @@ use raw_window_handle::{
 use winit::{
     application::ApplicationHandler,
     dpi::LogicalSize,
-    event::WindowEvent,
+    event::{DeviceEvent, DeviceId, ElementState, MouseButton, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     keyboard::{KeyCode, PhysicalKey},
-    window::WindowId,
+    window::{CursorGrabMode, WindowId},
 };
 
 pub struct WindowConfig<'a> {
@@ -20,44 +26,78 @@ pub struct WindowConfig<'a> {
 }
 
 #[derive(Clone)]
-pub struct Window(Arc<winit::window::Window>);
+pub struct Window(Arc<NativeWindow>);
+
+struct NativeWindow {
+    window: winit::window::Window,
+    cursor_captured: AtomicBool,
+}
 
 impl Window {
     /// Returns zero size while minimized so presentation can suspend.
     pub fn drawable_size(&self) -> [u32; 2] {
-        if self.0.is_minimized() == Some(true) {
+        if self.0.window.is_minimized() == Some(true) {
             return [0, 0];
         }
-        let size = self.0.inner_size();
+        let size = self.0.window.inner_size();
         [size.width, size.height]
     }
 
     pub fn scale_factor(&self) -> f64 {
-        self.0.scale_factor()
+        self.0.window.scale_factor()
     }
 
     pub fn request_redraw(&self) {
-        self.0.request_redraw();
+        self.0.window.request_redraw();
     }
 
     pub fn pre_present_notify(&self) {
-        self.0.pre_present_notify();
+        self.0.window.pre_present_notify();
     }
 
     pub fn set_title(&self, title: &str) {
-        self.0.set_title(title);
+        self.0.window.set_title(title);
+    }
+
+    pub fn cursor_captured(&self) -> bool {
+        self.0.cursor_captured.load(Ordering::Relaxed)
+    }
+
+    /// Call from the window callback in response to a user gesture.
+    pub fn capture_cursor(&self) -> Result<(), Box<dyn Error>> {
+        let native = &self.0.window;
+        if self.cursor_captured() || !native.has_focus() || self.drawable_size().contains(&0) {
+            return Ok(());
+        }
+        native
+            .set_cursor_grab(CursorGrabMode::Locked)
+            .or_else(|_| native.set_cursor_grab(CursorGrabMode::Confined))?;
+        native.set_cursor_visible(false);
+        self.0.cursor_captured.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+
+    pub fn release_cursor(&self) {
+        if self.0.cursor_captured.swap(false, Ordering::Relaxed) {
+            let native = &self.0.window;
+            let released = native.set_cursor_grab(CursorGrabMode::None);
+            native.set_cursor_visible(true);
+            if let Err(error) = released {
+                eprintln!("Game PlusD window: could not release cursor: {error}");
+            }
+        }
     }
 }
 
 impl HasDisplayHandle for Window {
     fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
-        self.0.display_handle()
+        self.0.window.display_handle()
     }
 }
 
 impl HasWindowHandle for Window {
     fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
-        self.0.window_handle()
+        self.0.window.window_handle()
     }
 }
 
@@ -66,6 +106,10 @@ pub enum Event {
     Resized,
     ScaleFactorChanged,
     RedrawRequested,
+    PrimaryClick,
+    MouseMotion {
+        delta: [f64; 2],
+    },
     Key {
         key: Key,
         pressed: bool,
@@ -88,6 +132,7 @@ pub enum Key {
     E,
     R,
     F1,
+    Escape,
 }
 
 type CallbackResult = Result<(), Box<dyn Error>>;
@@ -127,7 +172,10 @@ impl<F: FnMut(&Window, Event) -> CallbackResult> ApplicationHandler for App<'_, 
             .with_title(self.config.title)
             .with_inner_size(LogicalSize::new(width, height));
         let window = match event_loop.create_window(attributes) {
-            Ok(window) => Window(Arc::new(window)),
+            Ok(window) => Window(Arc::new(NativeWindow {
+                window,
+                cursor_captured: AtomicBool::new(false),
+            })),
             Err(error) => {
                 self.error = Some(error.into());
                 event_loop.exit();
@@ -153,7 +201,7 @@ impl<F: FnMut(&Window, Event) -> CallbackResult> ApplicationHandler for App<'_, 
         let Some(window) = &self.window else {
             return;
         };
-        if window.0.id() != window_id || self.error.is_some() {
+        if window.0.window.id() != window_id || self.error.is_some() {
             return;
         }
 
@@ -162,6 +210,11 @@ impl<F: FnMut(&Window, Event) -> CallbackResult> ApplicationHandler for App<'_, 
             WindowEvent::ScaleFactorChanged { .. } => Event::ScaleFactorChanged,
             WindowEvent::RedrawRequested => Event::RedrawRequested,
             WindowEvent::Focused(false) => Event::FocusLost,
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Left,
+                ..
+            } => Event::PrimaryClick,
             WindowEvent::KeyboardInput { event, .. } => {
                 let PhysicalKey::Code(code) = event.physical_key else {
                     return;
@@ -178,6 +231,7 @@ impl<F: FnMut(&Window, Event) -> CallbackResult> ApplicationHandler for App<'_, 
                     KeyCode::KeyE => Key::E,
                     KeyCode::KeyR => Key::R,
                     KeyCode::F1 => Key::F1,
+                    KeyCode::Escape => Key::Escape,
                     _ => return,
                 };
                 Event::Key {
@@ -191,6 +245,12 @@ impl<F: FnMut(&Window, Event) -> CallbackResult> ApplicationHandler for App<'_, 
         };
         let request_redraw = matches!(event, Event::Resized | Event::ScaleFactorChanged);
         let close = matches!(event, Event::CloseRequested);
+        if close
+            || matches!(event, Event::FocusLost)
+            || (request_redraw && window.drawable_size().contains(&0))
+        {
+            window.release_cursor();
+        }
         if let Err(error) = (self.callback)(window, event) {
             self.error = Some(error);
             event_loop.exit();
@@ -198,6 +258,35 @@ impl<F: FnMut(&Window, Event) -> CallbackResult> ApplicationHandler for App<'_, 
             event_loop.exit();
         } else if request_redraw && !window.drawable_size().contains(&0) {
             window.request_redraw();
+        }
+    }
+
+    fn device_event(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        _device_id: DeviceId,
+        event: DeviceEvent,
+    ) {
+        let Some(window) = &self.window else {
+            return;
+        };
+        if self.error.is_some() || !window.cursor_captured() || !window.0.window.has_focus() {
+            return;
+        }
+        if let DeviceEvent::MouseMotion { delta: (x, y) } = event
+            && x.is_finite()
+            && y.is_finite()
+            && (x != 0.0 || y != 0.0)
+            && let Err(error) = (self.callback)(window, Event::MouseMotion { delta: [x, y] })
+        {
+            self.error = Some(error);
+            event_loop.exit();
+        }
+    }
+
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        if let Some(window) = &self.window {
+            window.release_cursor();
         }
     }
 }

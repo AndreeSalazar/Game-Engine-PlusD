@@ -1,8 +1,8 @@
 use std::{error::Error, path::PathBuf, process::ExitCode};
 
-use plusd_render::{Backend, Renderer};
+use plusd_render::{Backend, Renderer, Reticle};
 use plusd_scene::View;
-use plusd_window::{Event, WindowConfig};
+use plusd_window::{Event, Key, Window, WindowConfig};
 
 mod animated_prop;
 mod model_asset;
@@ -81,8 +81,15 @@ fn run() -> Result<(), Box<dyn Error>> {
         plusd_terrain::ground_at(seed, x, z).ok_or("pup is outside the valley")?,
         z,
     ];
-    let title = play.title(&project.name);
+    let title = play.title(&project.name, false);
     let mut current_title = title.clone();
+    let mut update_title = |window: &Window, play: &play::Play| {
+        let next = play.title(&project.name, window.cursor_captured());
+        if next != current_title {
+            window.set_title(&next);
+            current_title = next;
+        }
+    };
 
     let mut renderer = None;
     let mut last_presented_size = None;
@@ -122,15 +129,9 @@ fn run() -> Result<(), Box<dyn Error>> {
                         return Ok(());
                     }
                     if play.tick() {
-                        current_title = play.title(&project.name);
-                        window.set_title(&current_title);
+                        update_title(window, &play);
                     }
-                    let View {
-                        eye,
-                        right,
-                        up,
-                        forward,
-                    } = play.view();
+                    let view = play.view();
                     if let Some((gpu, pup_id)) = renderer.as_mut() {
                         let sleeping = play.sleeping();
                         let origin = if sleeping {
@@ -144,6 +145,19 @@ fn run() -> Result<(), Box<dyn Error>> {
                         }
                         gpu.set_model_pose(*pup_id, pose.nodes, origin)?;
                         gpu.set_lighting(play.lighting())?;
+                        gpu.set_reticle((!play.is_orbital()).then(|| {
+                            if play.target(&view).is_some() {
+                                Reticle::Ready
+                            } else {
+                                Reticle::Idle
+                            }
+                        }));
+                        let View {
+                            eye,
+                            right,
+                            up,
+                            forward,
+                        } = view;
                         if let Some(format) =
                             gpu.draw(size, [eye, right, up, forward], play.food_markers(), || {
                                 window.pre_present_notify()
@@ -162,19 +176,34 @@ fn run() -> Result<(), Box<dyn Error>> {
                         play.clear_input();
                         pup.pause();
                     }
+                    update_title(window, &play);
                 }
-                Event::FocusLost => play.clear_input(),
+                Event::FocusLost => {
+                    play.clear_input();
+                    update_title(window, &play);
+                }
+                Event::PrimaryClick => {
+                    if !play.is_orbital() {
+                        if let Err(error) = window.capture_cursor() {
+                            eprintln!("Game PlusD window: could not capture cursor: {error}");
+                        }
+                        update_title(window, &play);
+                    }
+                }
+                Event::MouseMotion { delta } => {
+                    play.mouse_look(delta, project.mouse_sensitivity);
+                    window.request_redraw();
+                }
                 Event::Key {
                     key,
                     pressed,
                     repeat,
                 } => {
                     play.key(key, pressed, repeat);
-                    let next_title = play.title(&project.name);
-                    if next_title != current_title {
-                        window.set_title(&next_title);
-                        current_title = next_title;
+                    if play.is_orbital() || (matches!(key, Key::Escape) && pressed) {
+                        window.release_cursor();
                     }
+                    update_title(window, &play);
                     window.request_redraw();
                 }
                 Event::CloseRequested => drop(renderer.take()),

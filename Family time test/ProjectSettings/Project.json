@@ -2,5 +2,6 @@
   "format_version": 1,
   "name": "Family time test",
   "start_scene": "Assets/Scenes/Morning.scene.json",
-  "window_size": [1280, 720]
+  "window_size": [1280, 720],
+  "mouse_sensitivity": 0.0025
 }

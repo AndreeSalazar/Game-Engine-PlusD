@@ -9,6 +9,7 @@ use plusd_game::{DayConfig, TrialLayout};
 use serde::Deserialize;
 
 const MAX_JSON_BYTES: u64 = 64 * 1024;
+const DEFAULT_MOUSE_SENSITIVITY: f32 = 0.0025;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -17,6 +18,7 @@ struct Settings {
     name: String,
     start_scene: PathBuf,
     window_size: [u32; 2],
+    mouse_sensitivity: Option<f32>,
 }
 
 #[derive(Deserialize)]
@@ -58,6 +60,7 @@ pub struct ProjectDay {
 pub struct Project {
     pub name: String,
     pub window_size: [u32; 2],
+    pub mouse_sensitivity: f32,
     pub seed: u32,
     pub layout: TrialLayout,
     pub prop_position: [f32; 2],
@@ -71,6 +74,7 @@ impl Default for Project {
         Self {
             name: "Game PlusD".into(),
             window_size: [1280, 720],
+            mouse_sensitivity: DEFAULT_MOUSE_SENSITIVITY,
             seed: 8941,
             layout: TrialLayout {
                 spawn: [0.0, 9.0],
@@ -91,12 +95,22 @@ impl Project {
             .map_err(|error| format!("{}: {error}", directory.display()))?;
         let settings_path = root.join("ProjectSettings/Project.json");
         let settings: Settings = read_json(&settings_path)?;
+        let mouse_sensitivity = settings
+            .mouse_sensitivity
+            .unwrap_or(DEFAULT_MOUSE_SENSITIVITY);
         if settings.format_version != 1
             || settings.name.trim().is_empty()
             || settings.window_size.contains(&0)
         {
             return Err(format!(
                 "{}: expected format_version 1, a name and a nonzero window size",
+                settings_path.display()
+            )
+            .into());
+        }
+        if !mouse_sensitivity.is_finite() || mouse_sensitivity <= 0.0 {
+            return Err(format!(
+                "{}: mouse_sensitivity must be finite and positive",
                 settings_path.display()
             )
             .into());
@@ -140,6 +154,7 @@ impl Project {
         Ok(Self {
             name: settings.name,
             window_size: settings.window_size,
+            mouse_sensitivity,
             seed: scene.seed,
             layout: TrialLayout {
                 spawn: scene.spawn,
@@ -232,7 +247,7 @@ mod tests {
         fs::write(
             root.join("ProjectSettings/Project.json"),
             br#"{
-            "format_version": 1, "name": "Test Valley", "window_size": [960, 540],
+            "format_version": 1, "name": "Test Valley", "window_size": [960, 540], "mouse_sensitivity": 0.004,
             "start_scene": "Assets/Scenes/Play test.json"
         }"#,
         )
@@ -254,6 +269,7 @@ mod tests {
         let project = Project::load(&test.0).unwrap();
         assert_eq!(project.name, "Test Valley");
         assert_eq!(project.window_size, [960, 540]);
+        assert_eq!(project.mouse_sensitivity, 0.004);
         assert_eq!(project.seed, 4321);
         assert_eq!(project.layout.spawn, [1.0, 9.0]);
         assert_eq!(project.prop_position, [-1.0, 4.0]);

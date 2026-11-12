@@ -15,8 +15,10 @@ use wgpu::CurrentSurfaceTexture;
 mod material;
 mod model;
 mod raster;
+mod reticle;
 
 pub use material::{Filter, TextureData, Wrap};
+pub use reticle::Reticle;
 
 #[derive(Clone, Copy)]
 pub enum Backend {
@@ -75,6 +77,7 @@ pub struct Renderer<T> {
     config: Option<wgpu::SurfaceConfiguration>,
     device_lost: Arc<AtomicBool>,
     raster: Option<raster::Raster>,
+    reticle: reticle::Overlay,
 }
 
 impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
@@ -114,6 +117,7 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
             config: None,
             device_lost,
             raster: None,
+            reticle: reticle::Overlay::default(),
         })
     }
 
@@ -196,6 +200,10 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
             .ok_or("set the landscape before lighting")?
             .lighting = lighting;
         Ok(())
+    }
+
+    pub fn set_reticle(&mut self, reticle: Option<Reticle>) {
+        self.reticle.style = reticle;
     }
 
     pub fn draw(
@@ -284,6 +292,8 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
                 ..Default::default()
             });
         }
+        self.reticle
+            .draw(&self.device, &mut encoder, &frame.texture);
         self.queue.submit([encoder.finish()]);
         before_present();
         self.queue.present(frame);

@@ -25,6 +25,29 @@ impl View {
             up: [-sin_yaw * sin_pitch, cos_pitch, -cos_yaw * sin_pitch],
         }
     }
+
+    /// Distance in meters to the first point in a sphere along the center of the view.
+    pub fn sphere_hit(&self, center: [f32; 3], radius: f32) -> Option<f32> {
+        if !radius.is_finite() || radius <= 0.0 {
+            return None;
+        }
+        let offset = core::array::from_fn(|axis| center[axis] - self.eye[axis]);
+        let length_squared = dot(self.forward, self.forward);
+        if !length_squared.is_finite() || length_squared <= 0.0 {
+            return None;
+        }
+        let along = dot(offset, self.forward) / libm::sqrtf(length_squared);
+        let discriminant = along * along - dot(offset, offset) + radius * radius;
+        if !discriminant.is_finite() || discriminant < 0.0 {
+            return None;
+        }
+        let half_chord = libm::sqrtf(discriminant);
+        (along + half_chord >= 0.0).then_some((along - half_chord).max(0.0))
+    }
+}
+
+fn dot([ax, ay, az]: [f32; 3], [bx, by, bz]: [f32; 3]) -> f32 {
+    ax * bx + ay * by + az * bz
 }
 
 impl Default for Camera {
@@ -52,5 +75,20 @@ impl Camera {
         let target = [0.0, 31.0, -24.0];
         view.eye = core::array::from_fn(|axis| target[axis] - view.forward[axis] * self.distance);
         view
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::View;
+
+    #[test]
+    fn center_ray_hits_in_front_and_rejects_misses() {
+        let view = View::from_eye([0.0; 3], 0.0, 0.0);
+        assert_eq!(view.sphere_hit([0.0, 0.0, -2.0], 0.5), Some(1.5));
+        assert_eq!(view.sphere_hit([0.0, 0.0, 0.0], 0.5), Some(0.0));
+        assert_eq!(view.sphere_hit([0.7, 0.0, -2.0], 0.5), None);
+        assert_eq!(view.sphere_hit([0.0, 0.0, 2.0], 0.5), None);
+        assert_eq!(view.sphere_hit([0.0, 0.0, -2.0], f32::NAN), None);
     }
 }

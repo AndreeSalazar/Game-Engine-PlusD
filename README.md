@@ -18,9 +18,9 @@ Con Rust para `x86_64-pc-windows-msvc`, las herramientas C++ de Visual Studio y 
 .\tools\plusd.ps1 -Run -Backend vulkan -Seed 8942
 ```
 
-La ventana abre el valle de 512 × 512 m con la semilla 8941, un tronco texturizado y un cachorro animado. Usa **WASD** para caminar y las **flechas** para mirar. Acércate al marcador naranja y pulsa **E** para recoger una ración. Acércate al cachorro y pulsa **E** para alimentarlo y ver su animación de celebración. **R** reinicia la prueba.
+La ventana abre el valle de 512 × 512 m con la semilla 8941, un tronco texturizado y un cachorro animado. Usa **WASD** para caminar. Haz **clic izquierdo** dentro de la ventana para mirar con el ratón. **Esc** libera el cursor y las **flechas** también permiten mirar. Acércate a la comida, apunta hasta que la mira se vuelva dorada y pulsa **E** para recogerla. Apunta al cachorro desde cerca y pulsa **E** para alimentarlo. **R** reinicia la prueba.
 
-**F1** alterna entre primera persona y el visor orbital. En el visor, las flechas orbitan, **W/S** ajustan el zoom y **R** reinicia la vista.
+**F1** alterna entre primera persona y el visor orbital. Al entrar en el visor se libera el cursor. En el visor, las flechas orbitan, **W/S** ajustan el zoom y **R** reinicia la vista.
 
 El script comprueba el máximo de 1000 líneas por archivo de código propio y el formato antes de compilar. Después ejecuta Clippy y las pruebas del workspace. Añadir `-Offline` para trabajar con dependencias ya disponibles en la caché.
 
@@ -32,7 +32,7 @@ Cada crate puede construirse por separado. La verificación previa comprueba que
 .\tools\plusd.ps1 -Run -Project ".\Family time test"
 ```
 
-El [proyecto de contenido](Family%20time%20test/README.md) reúne la escena editable, sus ajustes y los recursos locales. `sandbox` carga el proyecto y compone los crates. En esta escena, **E** recoge y entrega comida o asigna la cama cuando estás cerca. Al anochecer, el título de la ventana muestra si el cachorro recibió comida y cama. **R** vuelve a la mañana.
+El [proyecto de contenido](Family%20time%20test/README.md) reúne la escena editable, sus ajustes y los recursos locales. `sandbox` carga el proyecto y compone los crates. La mira también selecciona la cama. Al anochecer, el título de la ventana muestra si el cachorro recibió comida y cama. **R** vuelve a la mañana.
 
 ## Probar otro GLB
 

@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use plusd_game::{DayConfig, DayStatus, Game, Motion, Progress, TrialLayout};
+use plusd_game::{DayConfig, DayStatus, Game, InteractionTarget, Motion, Progress, TrialLayout};
 use plusd_render::{Lighting, Marker};
 use plusd_scene::{Camera, View};
 use plusd_window::Key;
@@ -10,30 +10,50 @@ pub struct Play {
     game: Game,
     day: Option<DayConfig>,
     food: Marker,
+    targets: [Option<Target>; 3],
     orbital: bool,
     overview: Camera,
     keys: [bool; 8],
     last_tick: Option<Instant>,
 }
 
+struct Target {
+    kind: InteractionTarget,
+    center: [f32; 3],
+    radius: f32,
+}
+
 impl Play {
     pub fn new(seed: u32, layout: TrialLayout, day: Option<DayConfig>) -> Option<Self> {
         let ground = |x, z| plusd_terrain::ground_at(seed, x, z);
-        let [x, z] = layout.food;
+        let target = |kind, [x, z]: [f32; 2], height, radius| -> Option<Target> {
+            Some(Target {
+                kind,
+                center: [x, ground(x, z)? + height, z],
+                radius,
+            })
+        };
         let game = Game::new(layout, ground)?;
         let game = match day {
             Some(config) => game.with_day(config, ground)?,
             None => game,
+        };
+        let food = target(InteractionTarget::Food, layout.food, 0.40, 0.40)?;
+        let pup = target(InteractionTarget::Pup, layout.pup, 0.49, 0.50)?;
+        let bed = match day {
+            Some(config) => Some(target(InteractionTarget::Bed, config.bed, 0.19, 0.57)?),
+            None => None,
         };
         Some(Self {
             seed,
             game,
             day,
             food: Marker {
-                center: [x, ground(x, z)? + 0.40, z],
-                radius: 0.40,
+                center: food.center,
+                radius: food.radius,
                 color: [1.0, 0.36, 0.04],
             },
+            targets: [Some(food), Some(pup), bed],
             orbital: false,
             overview: Camera::default(),
             keys: [false; 8],
@@ -41,7 +61,7 @@ impl Play {
         })
     }
 
-    pub fn title(&self, project_name: &str) -> String {
+    pub fn title(&self, project_name: &str, cursor_captured: bool) -> String {
         let status = self.game.day_status();
         let hint = if self.orbital {
             "Vista orbital | Flechas: orbitar | W/S: zoom | F1: jugar".into()
@@ -59,15 +79,15 @@ impl Play {
             format!("{food}, {rest} | R: reiniciar")
         } else {
             let food = match self.game.progress() {
-                Progress::FindFood => "Busca el marcador naranja y pulsa E | WASD + flechas",
-                Progress::Carrying => "Acércate al cachorro y pulsa E para alimentarlo",
+                Progress::FindFood => "Apunta al marcador naranja y pulsa E | WASD + flechas",
+                Progress::Carrying => "Apunta al cachorro y pulsa E para alimentarlo",
                 Progress::Fed => "Cachorro alimentado | R: reiniciar",
             };
             if status.is_some() {
                 let bed = if self.game.bed_assigned() {
                     "Cama asignada"
                 } else {
-                    "E junto a la cama para asignarla"
+                    "Apunta a la cama y pulsa E"
                 };
                 format!("{food} | {bed}")
             } else {
@@ -80,7 +100,28 @@ impl Play {
             Some(DayStatus::Night(_)) => " | Noche",
             None => "",
         };
-        format!("{project_name} | Valle {}{phase} | {hint}", self.seed)
+        let mouse = if self.orbital {
+            ""
+        } else if cursor_captured {
+            " | Esc: soltar ratón"
+        } else {
+            " | Clic: mirar con ratón"
+        };
+        format!(
+            "{project_name} | Valle {}{phase} | {hint}{mouse}",
+            self.seed
+        )
+    }
+
+    pub fn is_orbital(&self) -> bool {
+        self.orbital
+    }
+
+    pub fn mouse_look(&mut self, [x, y]: [f64; 2], sensitivity: f32) {
+        if !self.orbital {
+            let radians = f64::from(sensitivity);
+            self.game.look((-x * radians) as f32, (y * radians) as f32);
+        }
     }
 
     pub fn key(&mut self, key: Key, pressed: bool, repeat: bool) {
@@ -114,11 +155,14 @@ impl Play {
             Key::Up => 6,
             Key::Down => 7,
             Key::E => {
-                if pressed && !repeat {
-                    if let Some(progress) = self.game.interact() {
-                        eprintln!("Game PlusD trial: {progress:?}");
-                    } else if self.game.assign_bed() {
-                        eprintln!("Game PlusD bed: Assigned");
+                if pressed
+                    && !repeat
+                    && let Some(target) = self.target(&self.view())
+                    && self.game.interact_with(target)
+                {
+                    match target {
+                        InteractionTarget::Bed => eprintln!("Game PlusD bed: Assigned"),
+                        _ => eprintln!("Game PlusD trial: {:?}", self.game.progress()),
                     }
                 }
                 return;
@@ -132,7 +176,7 @@ impl Play {
                 }
                 return;
             }
-            Key::F1 => return,
+            Key::F1 | Key::Escape => return,
         };
         self.keys[index] = pressed;
     }
@@ -186,6 +230,22 @@ impl Play {
         View::from_eye(eye, yaw, pitch)
     }
 
+    pub fn target(&self, view: &View) -> Option<InteractionTarget> {
+        if self.orbital {
+            return None;
+        }
+        self.targets
+            .iter()
+            .flatten()
+            .filter(|target| self.game.can_interact(target.kind))
+            .filter_map(|target| {
+                view.sphere_hit(target.center, target.radius)
+                    .map(|distance| (distance, target.kind))
+            })
+            .min_by(|left, right| left.0.total_cmp(&right.0))
+            .map(|(_, kind)| kind)
+    }
+
     pub fn food_markers(&self) -> &[Marker] {
         if self.game.progress() == Progress::FindFood
             && !matches!(self.game.day_status(), Some(DayStatus::Night(_)))
@@ -216,5 +276,67 @@ impl Play {
             },
             _ => Lighting::default(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aim_selects_only_the_available_target_and_e_applies_its_action() {
+        let layout = TrialLayout {
+            spawn: [0.0, 0.0],
+            food: [0.0, -1.6],
+            pup: [0.0, 1.6],
+        };
+        let day = DayConfig {
+            bed: [1.6, 0.0],
+            duration_seconds: 60.0,
+        };
+        let mut play = Play::new(8941, layout, Some(day)).unwrap();
+        play.key(Key::E, true, false);
+        assert_eq!(play.game.progress(), Progress::FindFood);
+
+        for (index, kind) in [
+            InteractionTarget::Food,
+            InteractionTarget::Pup,
+            InteractionTarget::Bed,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let center = play.targets[index].as_ref().unwrap().center;
+            let (eye, yaw, pitch) = play.game.camera();
+            let [x, y, z]: [f32; 3] = core::array::from_fn(|axis| center[axis] - eye[axis]);
+            play.game
+                .look((-x).atan2(-z) - yaw, (-y).atan2(x.hypot(z)) - pitch);
+            assert_eq!(play.target(&play.view()), Some(kind));
+            play.key(Key::E, true, false);
+            assert_eq!(play.target(&play.view()), None);
+        }
+        assert!(play.fed());
+        assert!(play.game.bed_assigned());
+        play.key(Key::F1, true, false);
+        assert!(play.is_orbital());
+        assert_eq!(play.target(&play.view()), None);
+    }
+
+    #[test]
+    fn mouse_turns_both_axes_in_first_person_only() {
+        let layout = TrialLayout {
+            spawn: [0.0, 0.0],
+            food: [0.0, -1.6],
+            pup: [0.0, 1.6],
+        };
+        let mut play = Play::new(8941, layout, None).unwrap();
+        let (eye, yaw, pitch) = play.game.camera();
+        play.mouse_look([120.0, 80.0], 0.0025);
+        let (after, right, down) = play.game.camera();
+        assert_eq!(after, eye);
+        assert!(right < yaw && down > pitch);
+        play.key(Key::F1, true, false);
+        play.mouse_look([120.0, 80.0], 0.0025);
+        assert_eq!(play.game.camera(), (after, right, down));
     }
 }
