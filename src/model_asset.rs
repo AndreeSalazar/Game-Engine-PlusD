@@ -1,8 +1,40 @@
-use std::error::Error;
+use std::{error::Error, path::Path};
 
-use plusd_animation::{Node, Transform};
+use plusd_animation::{Matrix, Node, Transform};
 use plusd_assets::{Clip, Filter, Model, Texture, Wrap};
-use plusd_render::{ModelData, ModelId, ModelPart, TextureData};
+use plusd_render::{ModelData, ModelId, ModelPart, Renderer, TextureData};
+use plusd_window::Window;
+
+pub struct StaticProp {
+    upload: Upload,
+    pose: Vec<Matrix>,
+    origin: [f32; 3],
+}
+
+impl StaticProp {
+    pub fn load(
+        path: Option<&Path>,
+        built_in: &[u8],
+        origin: [f32; 3],
+    ) -> Result<Self, Box<dyn Error>> {
+        let model = match path {
+            Some(path) => plusd_assets::load_glb(path)?,
+            None => plusd_assets::decode_glb(built_in)?,
+        };
+        let (nodes, _, upload) = split(model);
+        let pose = plusd_animation::rest_pose(&nodes)?;
+        Ok(Self {
+            upload,
+            pose,
+            origin,
+        })
+    }
+
+    pub fn submit(self, gpu: &mut Renderer<Window>) -> Result<(), Box<dyn Error>> {
+        let id = self.upload.submit(|data| gpu.add_model(data))?;
+        gpu.set_model_pose(id, &self.pose, self.origin)
+    }
+}
 
 pub struct Upload {
     vertices: Vec<[f32; 6]>,

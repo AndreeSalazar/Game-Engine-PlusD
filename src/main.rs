@@ -9,6 +9,7 @@ mod model_asset;
 mod play;
 mod project;
 
+use model_asset::StaticProp;
 use project::Project;
 
 fn main() -> ExitCode {
@@ -35,7 +36,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     let layout = project.layout;
     let model_path = options.model_path.or(project.pup_model);
     let prop_path = options.prop_path.or(project.prop_model);
-    let mut play = play::Play::new(seed, layout).ok_or("playtest layout is outside the valley")?;
+    let mut play = play::Play::new(seed, layout, project.day.as_ref().map(|day| day.config))
+        .ok_or("playtest layout or bed is outside the valley")?;
     let asset = match &model_path {
         Some(path) => plusd_assets::load_glb(path)?,
         None => plusd_assets::decode_glb(include_bytes!("../assets/demo/pup.glb"))?,
@@ -46,22 +48,30 @@ fn run() -> Result<(), Box<dyn Error>> {
             None => format!("built-in pup: {error}"),
         })?;
     let mut upload = Some(upload);
-    let prop = match &prop_path {
-        Some(path) => plusd_assets::load_glb(path)?,
-        None => plusd_assets::decode_glb(include_bytes!("../assets/demo/log.glb"))?,
-    };
-    let (prop_nodes, _, prop_upload) = model_asset::split(prop);
-    let prop_pose = plusd_animation::rest_pose(&prop_nodes).map_err(|error| match &prop_path {
-        Some(path) => format!("{}: {error}", path.display()),
-        None => format!("built-in log: {error}"),
-    })?;
-    let mut prop_upload = Some(prop_upload);
     let [log_x, log_z] = project.prop_position;
     let log_origin = [
         log_x,
         plusd_terrain::ground_at(seed, log_x, log_z).ok_or("prop is outside the valley")?,
         log_z,
     ];
+    let log = StaticProp::load(
+        prop_path.as_deref(),
+        include_bytes!("../assets/demo/log.glb"),
+        log_origin,
+    )?;
+    let (bed, sleep_origin) = if let Some(day) = &project.day {
+        let [x, z] = day.config.bed;
+        let y = plusd_terrain::ground_at(seed, x, z).ok_or("bed is outside the valley")?;
+        let bed = StaticProp::load(
+            day.bed_model.as_deref(),
+            include_bytes!("../assets/demo/bed.glb"),
+            [x, y, z],
+        )?;
+        (Some(bed), Some([x, y + day.bed_surface_height, z]))
+    } else {
+        (None, None)
+    };
+    let mut props = [Some(log), bed];
     let [x, z] = layout.pup;
     let pup_origin = [
         x,
@@ -90,11 +100,9 @@ fn run() -> Result<(), Box<dyn Error>> {
                         .take()
                         .ok_or("model was already uploaded")?
                         .submit(|data| gpu.add_model(data))?;
-                    let log_id = prop_upload
-                        .take()
-                        .ok_or("prop was already uploaded")?
-                        .submit(|data| gpu.add_model(data))?;
-                    gpu.set_model_pose(log_id, &prop_pose, log_origin)?;
+                    for prop in props.iter_mut().filter_map(Option::take) {
+                        prop.submit(&mut gpu)?;
+                    }
                     eprintln!(
                         "Game PlusD terrain: seed {seed}, {} m, {} vertices, {} triangles",
                         plusd_terrain::WORLD_SIZE,
@@ -110,7 +118,10 @@ fn run() -> Result<(), Box<dyn Error>> {
                         pup.pause();
                         return Ok(());
                     }
-                    play.tick();
+                    if play.tick() {
+                        current_title = play.title(&project.name);
+                        window.set_title(&current_title);
+                    }
                     let View {
                         eye,
                         right,
@@ -118,7 +129,14 @@ fn run() -> Result<(), Box<dyn Error>> {
                         forward,
                     } = play.view();
                     if let Some((gpu, pup_id)) = renderer.as_mut() {
-                        gpu.set_model_pose(*pup_id, pup.advance(play.fed())?, pup_origin)?;
+                        let sleeping = play.sleeping();
+                        let origin = if sleeping {
+                            sleep_origin.unwrap_or(pup_origin)
+                        } else {
+                            pup_origin
+                        };
+                        gpu.set_model_pose(*pup_id, pup.advance(play.fed(), sleeping)?, origin)?;
+                        gpu.set_lighting(play.lighting())?;
                         if let Some(format) =
                             gpu.draw(size, [eye, right, up, forward], play.food_markers(), || {
                                 window.pre_present_notify()

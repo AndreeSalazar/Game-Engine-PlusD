@@ -90,7 +90,7 @@ function part(name, parent, translation, shapes) {
     return node;
 }
 
-part("Body", 0, [0, 0.57, 0], [
+const body = part("Body", 0, [0, 0.57, 0], [
     [[0, 0, 0], [0.28, 0.32, 0.53], fur],
     [[0, -0.06, 0.34], [0.22, 0.24, 0.23], cream],
 ]);
@@ -108,12 +108,14 @@ const tail = part("Tail", 0, [0, 0.69, -0.43], [
     [[0, 0.07, -0.24], [0.115, 0.124, 0.30], fur],
     [[0, 0.10, -0.43], [0.104, 0.102, 0.13], cream],
 ]);
+const legs = [];
 for (const x of [-0.17, 0.17]) {
     for (const z of [-0.30, 0.31]) {
-        part("Leg", 0, [x, 0.29, z], [
+        const node = part("Leg", 0, [x, 0.29, z], [
             [[0, 0, 0], [0.093, 0.27, 0.101], fur],
             [[0, -0.225, 0.047], [0.102, 0.066, 0.128], cream],
         ]);
+        legs.push({ node, x, z });
     }
 }
 
@@ -140,6 +142,22 @@ clip("Celebrate", [
         values: [0, 0.06, 0.64, 0, 0.24, 0].map(height => [0, height, 0]) },
     turn(head, [1, 0, 0], [0, 0.24, 0.53, 0.84, 1.18], [0, -0.36, 0.28, -0.15, 0]),
     turn(tail, [0, 1, 0], [0, 0.18, 0.36, 0.54, 0.72, 0.90, 1.18], [-0.75, 0.9, -0.9, 0.9, -0.9, 0.75, -0.6]),
+]);
+const sleepTimes = [0, 0.9, 1.8];
+const settle = (node, x, y, z, rise = 0) => ({
+    node, path: "translation", times: sleepTimes,
+    values: [[x, y, z], [x, y + rise, z], [x, y, z]],
+});
+clip("Sleep", [
+    settle(body, 0, 0.32, -0.08, 0.015),
+    settle(head, 0.04, 0.29, 0.35, 0.008),
+    turn(head, [0, 0, 1], sleepTimes, [-0.27, -0.25, -0.27]),
+    settle(tail, -0.05, 0.23, -0.35),
+    turn(tail, [0, 1, 0], sleepTimes, [1.21, 1.21, 1.21]),
+    ...legs.flatMap(({ node, x, z }) => [
+        settle(node, x, 0.11, z * 0.72),
+        turn(node, [1, 0, 0], sleepTimes, [1.32, 1.32, 1.32]),
+    ]),
 ]);
 
 writeGlb(new URL("../assets/demo/pup.glb", import.meta.url), document, Buffer.concat(chunks));

@@ -2,7 +2,7 @@ use alloc::{borrow::Cow, vec::Vec};
 use wgpu::util::DeviceExt;
 
 use crate::model::{IDENTITY, Instance, Mesh, Model, instance};
-use crate::{Marker, material};
+use crate::{Lighting, Marker, material};
 
 pub(crate) const MAX_MARKERS: usize = 16;
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -15,6 +15,7 @@ pub(crate) struct Raster {
     terrain: Mesh,
     pub(crate) models: Vec<Model>,
     pub(crate) material_layout: wgpu::BindGroupLayout,
+    pub(crate) lighting: Lighting,
     white: wgpu::BindGroup,
     camera: wgpu::Buffer,
     camera_layout: wgpu::BindGroupLayout,
@@ -39,8 +40,8 @@ impl Raster {
     ) -> Result<Self, &'static str> {
         let terrain = Mesh::new(device, vertices, indices)?;
         let camera = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("Camera basis"),
-            size: core::mem::size_of::<[[f32; 4]; 4]>() as u64,
+            label: Some("Camera and lighting"),
+            size: core::mem::size_of::<[[f32; 4]; 5]>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -87,6 +88,7 @@ impl Raster {
             terrain,
             models: Vec::new(),
             material_layout,
+            lighting: Lighting::default(),
             white,
             camera,
             camera_layout,
@@ -121,11 +123,13 @@ impl Raster {
         let size = [frame.width(), frame.height()];
         let aspect = size[0] as f32 / size[1] as f32;
         let [eye, right, up, forward] = camera;
+        let [r, g, b] = self.lighting.sky;
         let uniform = [
             [eye[0], eye[1], eye[2], aspect],
             [right[0], right[1], right[2], 0.0],
             [up[0], up[1], up[2], 0.0],
             [forward[0], forward[1], forward[2], 0.0],
+            [r, g, b, self.lighting.brightness],
         ];
         queue.write_buffer(&self.camera, 0, bytemuck::bytes_of(&uniform));
         if !markers.is_empty() {
@@ -184,9 +188,9 @@ impl Raster {
                 resolve_target: None,
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Clear(wgpu::Color {
-                        r: 0.62,
-                        g: 0.70,
-                        b: 0.67,
+                        r: f64::from(r),
+                        g: f64::from(g),
+                        b: f64::from(b),
                         a: 1.0,
                     }),
                     store: wgpu::StoreOp::Store,

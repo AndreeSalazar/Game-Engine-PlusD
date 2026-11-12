@@ -5,7 +5,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-use plusd_game::TrialLayout;
+use plusd_game::{DayConfig, TrialLayout};
 use serde::Deserialize;
 
 const MAX_JSON_BYTES: u64 = 64 * 1024;
@@ -29,6 +29,22 @@ struct Scene {
     prop: [f32; 2],
     pup_model: Option<PathBuf>,
     prop_model: Option<PathBuf>,
+    day: Option<SceneDay>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SceneDay {
+    bed: [f32; 2],
+    duration_seconds: f32,
+    bed_surface_height: f32,
+    bed_model: Option<PathBuf>,
+}
+
+pub struct ProjectDay {
+    pub config: DayConfig,
+    pub bed_surface_height: f32,
+    pub bed_model: Option<PathBuf>,
 }
 
 pub struct Project {
@@ -39,6 +55,7 @@ pub struct Project {
     pub prop_position: [f32; 2],
     pub pup_model: Option<PathBuf>,
     pub prop_model: Option<PathBuf>,
+    pub day: Option<ProjectDay>,
 }
 
 impl Default for Project {
@@ -55,6 +72,7 @@ impl Default for Project {
             prop_position: [-1.05, 4.9],
             pup_model: None,
             prop_model: None,
+            day: None,
         }
     }
 }
@@ -77,6 +95,33 @@ impl Project {
         }
         let scene_path = asset_path(&root, &settings.start_scene)?;
         let scene: Scene = read_json(&scene_path)?;
+        let day = scene
+            .day
+            .map(|day| -> Result<_, Box<dyn Error>> {
+                if !day.duration_seconds.is_finite()
+                    || day.duration_seconds <= 0.0
+                    || !day.bed_surface_height.is_finite()
+                    || day.bed_surface_height < 0.0
+                {
+                    return Err(format!(
+                        "{}: expected a positive day duration and nonnegative bed surface height",
+                        scene_path.display()
+                    )
+                    .into());
+                }
+                Ok(ProjectDay {
+                    config: DayConfig {
+                        bed: day.bed,
+                        duration_seconds: day.duration_seconds,
+                    },
+                    bed_surface_height: day.bed_surface_height,
+                    bed_model: day
+                        .bed_model
+                        .map(|path| asset_path(&root, &path))
+                        .transpose()?,
+                })
+            })
+            .transpose()?;
         Ok(Self {
             name: settings.name,
             window_size: settings.window_size,
@@ -95,6 +140,7 @@ impl Project {
                 .prop_model
                 .map(|path| asset_path(&root, &path))
                 .transpose()?,
+            day,
         })
     }
 }
@@ -170,12 +216,16 @@ mod tests {
             root.join("Assets/Scenes/Play test.json"),
             br#"{
             "seed": 4321, "spawn": [1, 9], "food": [1, 3], "pup": [1, -5],
-            "prop": [-1, 4], "prop_model": "Assets/Test log.glb"
+            "prop": [-1, 4], "prop_model": "Assets/Test log.glb",
+            "day": { "bed": [1, -6], "duration_seconds": 25, "bed_surface_height": 0.24,
+                "bed_model": "Assets/Test bed.glb" }
         }"#,
         )
         .unwrap();
         let model = root.join("Assets/Test log.glb");
         fs::write(&model, []).unwrap();
+        let bed = root.join("Assets/Test bed.glb");
+        fs::write(&bed, []).unwrap();
 
         let project = Project::load(&test.0).unwrap();
         assert_eq!(project.name, "Test Valley");
@@ -184,6 +234,11 @@ mod tests {
         assert_eq!(project.layout.spawn, [1.0, 9.0]);
         assert_eq!(project.prop_position, [-1.0, 4.0]);
         assert_eq!(project.prop_model, Some(model.clone()));
+        let day = project.day.unwrap();
+        assert_eq!(day.config.bed, [1.0, -6.0]);
+        assert_eq!(day.config.duration_seconds, 25.0);
+        assert_eq!(day.bed_surface_height, 0.24);
+        assert_eq!(day.bed_model, Some(bed));
         assert!(asset_path(&root, &model).is_err());
         assert!(asset_path(&root, Path::new("Assets/../ProjectSettings/Project.json")).is_err());
     }

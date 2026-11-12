@@ -32,7 +32,7 @@ Cada crate puede construirse por separado. La verificación previa comprueba que
 .\tools\plusd.ps1 -Run -Project ".\Family time test"
 ```
 
-El [proyecto de contenido](Family%20time%20test/README.md) reúne la escena editable, sus ajustes y los recursos locales. `sandbox` carga el proyecto y compone los crates.
+El [proyecto de contenido](Family%20time%20test/README.md) reúne la escena editable, sus ajustes y los recursos locales. `sandbox` carga el proyecto y compone los crates. En esta escena, **E** recoge y entrega comida o asigna la cama cuando estás cerca. Al anochecer, el título de la ventana muestra si el cachorro recibió comida y cama. **R** vuelve a la mañana.
 
 ## Probar otro GLB
 

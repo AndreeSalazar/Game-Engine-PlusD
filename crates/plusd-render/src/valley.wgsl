@@ -3,6 +3,7 @@ struct Camera {
     right: vec4<f32>,
     up: vec4<f32>,
     forward: vec4<f32>,
+    sky_and_brightness: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -89,7 +90,7 @@ fn with_fog(color: vec3<f32>, world: vec3<f32>) -> vec4<f32> {
     let distance = length(world - camera.eye_and_aspect.xyz);
     let outer = max(abs(world.x), abs(world.z));
     let fog = max(0.86 * smoothstep(115.0, 435.0, distance), smoothstep(216.0, 256.0, outer));
-    return vec4(mix(color, vec3(0.62, 0.70, 0.67), fog), 1.0);
+    return vec4(mix(color * camera.sky_and_brightness.w, camera.sky_and_brightness.xyz, fog), 1.0);
 }
 
 @fragment

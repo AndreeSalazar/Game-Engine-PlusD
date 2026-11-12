@@ -8,7 +8,9 @@ pub struct AnimatedProp {
     animator: Animator,
     idle: usize,
     celebrate: usize,
+    sleep: Option<usize>,
     fed: bool,
+    sleeping: bool,
     last_tick: Option<Instant>,
 }
 
@@ -23,6 +25,7 @@ impl AnimatedProp {
         };
         let idle = find("Idle")?;
         let celebrate = find("Celebrate")?;
+        let sleep = clips.iter().position(|clip| clip.name == "Sleep");
         let tracks = clips
             .into_iter()
             .map(|clip| {
@@ -51,31 +54,36 @@ impl AnimatedProp {
                 animator,
                 idle,
                 celebrate,
+                sleep,
                 fed: false,
+                sleeping: false,
                 last_tick: None,
             },
             upload,
         ))
     }
 
-    pub fn advance(&mut self, fed: bool) -> Result<&[Matrix], &'static str> {
+    pub fn advance(&mut self, fed: bool, sleeping: bool) -> Result<&[Matrix], &'static str> {
         let now = Instant::now();
         let delta = self
             .last_tick
             .replace(now)
             .map_or(0.0, |last| (now - last).as_secs_f32().min(0.1));
-        if self.fed != fed {
-            let (clip, playback) = if fed {
-                (self.celebrate, Playback::Once)
+        if self.fed != fed || self.sleeping != sleeping {
+            let (clip, playback, name) = if sleeping {
+                self.sleep
+                    .map_or((self.idle, Playback::Loop, "Idle"), |clip| {
+                        (clip, Playback::Loop, "Sleep")
+                    })
+            } else if fed {
+                (self.celebrate, Playback::Once, "Celebrate")
             } else {
-                (self.idle, Playback::Loop)
+                (self.idle, Playback::Loop, "Idle")
             };
             self.animator.play(clip, playback)?;
             self.fed = fed;
-            eprintln!(
-                "Game PlusD animation: {}",
-                if fed { "Celebrate" } else { "Idle" }
-            );
+            self.sleeping = sleeping;
+            eprintln!("Game PlusD animation: {name}");
         } else if self.animator.advance(delta) {
             self.animator.play(self.idle, Playback::Loop)?;
             eprintln!("Game PlusD animation: Idle");

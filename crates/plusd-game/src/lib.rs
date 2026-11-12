@@ -1,5 +1,10 @@
-//! Rules for the first playable food delivery. Coordinates and distances use meters.
+//! Rules for the first playable day. Coordinates and distances use meters.
 #![no_std]
+
+mod day;
+
+use day::Day;
+pub use day::{DayConfig, DayStatus, NightReport};
 
 const REACH_SQUARED: f32 = 2.2 * 2.2;
 const SPEED: f32 = 4.5;
@@ -33,6 +38,7 @@ pub struct Game {
     yaw: f32,
     pitch: f32,
     progress: Progress,
+    day: Option<Day>,
 }
 
 impl Game {
@@ -47,7 +53,46 @@ impl Game {
             yaw: 0.0,
             pitch: 0.11,
             progress: Progress::FindFood,
+            day: None,
         })
+    }
+
+    pub fn with_day(
+        mut self,
+        config: DayConfig,
+        ground: impl Fn(f32, f32) -> Option<f32>,
+    ) -> Option<Self> {
+        let [x, z] = config.bed;
+        ground_height(x, z, &ground)?;
+        self.day = Some(Day::new(config)?);
+        Some(self)
+    }
+
+    pub fn advance_day(&mut self, seconds: f32) {
+        if let Some(day) = &mut self.day {
+            day.advance(seconds);
+        }
+    }
+
+    pub fn day_status(&self) -> Option<DayStatus> {
+        self.day
+            .as_ref()
+            .map(|day| day.status(self.progress == Progress::Fed))
+    }
+
+    pub fn bed_assigned(&self) -> bool {
+        self.day.as_ref().is_some_and(|day| day.assigned)
+    }
+
+    pub fn assign_bed(&mut self) -> bool {
+        let Some(day) = &mut self.day else {
+            return false;
+        };
+        if day.ended() || day.assigned || !in_reach(self.feet, day.config.bed) {
+            return false;
+        }
+        day.assigned = true;
+        true
     }
 
     pub fn layout(&self) -> TrialLayout {
@@ -99,19 +144,22 @@ impl Game {
 
     /// The phase advances once per successful interaction and tracks the carried ration.
     pub fn interact(&mut self) -> Option<Progress> {
+        if self.day.as_ref().is_some_and(Day::ended) {
+            return None;
+        }
         self.progress = match self.progress {
-            Progress::FindFood if self.in_reach(self.layout.food) => Progress::Carrying,
-            Progress::Carrying if self.in_reach(self.layout.pup) => Progress::Fed,
+            Progress::FindFood if in_reach(self.feet, self.layout.food) => Progress::Carrying,
+            Progress::Carrying if in_reach(self.feet, self.layout.pup) => Progress::Fed,
             _ => return None,
         };
         Some(self.progress)
     }
+}
 
-    fn in_reach(&self, [target_x, target_z]: [f32; 2]) -> bool {
-        let dx = self.feet[0] - target_x;
-        let dz = self.feet[2] - target_z;
-        dx * dx + dz * dz <= REACH_SQUARED
-    }
+fn in_reach([x, _, z]: [f32; 3], [target_x, target_z]: [f32; 2]) -> bool {
+    let dx = x - target_x;
+    let dz = z - target_z;
+    dx * dx + dz * dz <= REACH_SQUARED
 }
 
 fn ground_height(x: f32, z: f32, ground: &impl Fn(f32, f32) -> Option<f32>) -> Option<f32> {
@@ -192,5 +240,70 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    #[test]
+    fn sunset_reports_each_need_and_closes_interactions() {
+        let ground = |_, _| Some(0.0);
+        let layout = TrialLayout {
+            spawn: [0.0, 0.0],
+            food: [0.0, 0.0],
+            pup: [0.0, 0.0],
+        };
+        let day = DayConfig {
+            bed: [0.0, 0.0],
+            duration_seconds: 60.0,
+        };
+        for (fed, rested) in [(true, true), (true, false), (false, true), (false, false)] {
+            let mut game = Game::new(layout, ground)
+                .unwrap()
+                .with_day(day, ground)
+                .unwrap();
+            assert_eq!(game.day_status(), Some(DayStatus::Morning));
+            game.advance_day(f32::NAN);
+            game.advance_day(29.0);
+            assert_eq!(game.day_status(), Some(DayStatus::Morning));
+            if fed {
+                assert_eq!(game.interact(), Some(Progress::Carrying));
+                assert_eq!(game.interact(), Some(Progress::Fed));
+            }
+            if rested {
+                assert!(game.assign_bed());
+                assert!(!game.assign_bed());
+            }
+            game.advance_day(1.0);
+            assert_eq!(game.day_status(), Some(DayStatus::Afternoon));
+            game.advance_day(30.0);
+            assert_eq!(
+                game.day_status(),
+                Some(DayStatus::Night(NightReport { fed, rested }))
+            );
+            assert_eq!(game.interact(), None);
+            assert!(!game.assign_bed());
+        }
+    }
+
+    #[test]
+    fn bed_requires_reach_and_valid_settings() {
+        let ground = |_, _| Some(0.0);
+        let day = DayConfig {
+            bed: [0.0, -9.0],
+            duration_seconds: 60.0,
+        };
+        let new = || Game::new(LAYOUT, ground).unwrap();
+        assert!(
+            new()
+                .with_day(
+                    DayConfig {
+                        duration_seconds: 0.0,
+                        ..day
+                    },
+                    ground
+                )
+                .is_none()
+        );
+        assert!(new().with_day(day, |_, _| None).is_none());
+        let mut game = new().with_day(day, ground).unwrap();
+        assert!(!game.assign_bed());
     }
 }

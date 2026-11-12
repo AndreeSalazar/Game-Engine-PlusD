@@ -31,6 +31,22 @@ pub struct Marker {
     pub color: [f32; 3],
 }
 
+#[derive(Clone, Copy)]
+pub struct Lighting {
+    /// Linear color shared by the clear and distant fog.
+    pub sky: [f32; 3],
+    pub brightness: f32,
+}
+
+impl Default for Lighting {
+    fn default() -> Self {
+        Self {
+            sky: [0.62, 0.70, 0.67],
+            brightness: 1.0,
+        }
+    }
+}
+
 pub struct ModelPart {
     pub node: usize,
     pub indices: core::ops::Range<u32>,
@@ -151,6 +167,22 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
             .and_then(|raster| raster.models.get_mut(model.0))
             .ok_or("model ID is out of range")?
             .pose(&self.queue, matrices, origin)?;
+        Ok(())
+    }
+
+    pub fn set_lighting(&mut self, lighting: Lighting) -> Result<(), &'static str> {
+        if !lighting
+            .sky
+            .into_iter()
+            .chain([lighting.brightness])
+            .all(|value| (0.0..=1.0).contains(&value))
+        {
+            return Err("invalid raster lighting");
+        }
+        self.raster
+            .as_mut()
+            .ok_or("set the landscape before lighting")?
+            .lighting = lighting;
         Ok(())
     }
 

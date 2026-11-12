@@ -416,7 +416,7 @@ mod tests {
                 .iter()
                 .map(|clip| clip.name.as_str())
                 .collect::<Vec<_>>(),
-            ["Idle", "Celebrate"]
+            ["Idle", "Celebrate", "Sleep"]
         );
     }
 
