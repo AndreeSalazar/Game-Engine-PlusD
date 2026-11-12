@@ -1,4 +1,4 @@
-use alloc::{vec, vec::Vec};
+use alloc::vec::Vec;
 use wgpu::util::DeviceExt;
 
 use crate::{ModelData, ModelPart, material};
@@ -76,6 +76,7 @@ impl Mesh {
 }
 
 pub(crate) struct Model {
+    pub(crate) visible: bool,
     mesh: Mesh,
     parts: Vec<ModelPart>,
     instances: Vec<Instance>,
@@ -105,6 +106,9 @@ impl Model {
                     || part.indices.end as usize > indices.len()
                     || !part.indices.len().is_multiple_of(3)
                     || !part.color.iter().all(|value| value.is_finite())
+                    || part.alpha_mask.is_some_and(|(factor, cutoff)| {
+                        !(0.0..=1.0).contains(&factor) || !cutoff.is_finite() || cutoff < 0.0
+                    })
                     || part
                         .texture
                         .is_some_and(|texture| texture >= textures.len())
@@ -125,13 +129,17 @@ impl Model {
             .iter()
             .map(|texture| material::upload(device, queue, material_layout, texture))
             .collect::<Result<Vec<_>, _>>()?;
-        let instances = vec![instance(IDENTITY, [1.0; 4]); parts.len()];
+        let instances: Vec<_> = parts
+            .iter()
+            .map(|part| material_instance(IDENTITY, part))
+            .collect();
         let instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Model node transforms"),
             contents: bytemuck::cast_slice(&instances),
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         });
         Ok(Self {
+            visible: true,
             mesh,
             parts,
             instances,
@@ -157,8 +165,7 @@ impl Model {
             if !matrix.iter().flatten().all(|value| value.is_finite()) {
                 return Err("model pose is not finite");
             }
-            let [r, g, b] = part.color;
-            *instance_data = instance(matrix, [r, g, b, 1.0]);
+            *instance_data = material_instance(matrix, part);
         }
         queue.write_buffer(
             &self.instance_buffer,
@@ -182,11 +189,17 @@ impl Model {
         Ok(())
     }
 
-    pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, fallback: &wgpu::BindGroup) {
+    pub(crate) fn draw(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        fallback: &wgpu::BindGroup,
+        pipelines: [&wgpu::RenderPipeline; 2],
+    ) {
         self.mesh.bind(pass);
         pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
         pass.set_vertex_buffer(2, self.uvs.slice(..));
         for (index, part) in self.parts.iter().enumerate() {
+            pass.set_pipeline(pipelines[usize::from(part.double_sided)]);
             let material = part
                 .texture
                 .map_or(fallback, |texture| &self.textures[texture]);
@@ -195,4 +208,12 @@ impl Model {
             pass.draw_indexed(part.indices.clone(), 0, index..index + 1);
         }
     }
+}
+
+fn material_instance(matrix: [[f32; 4]; 4], part: &ModelPart) -> Instance {
+    let [r, g, b] = part.color;
+    let (alpha, cutoff) = part.alpha_mask.unwrap_or((1.0, -1.0));
+    let mut data = instance(matrix, [r, g, b, alpha]);
+    data[0][3] = cutoff;
+    data
 }

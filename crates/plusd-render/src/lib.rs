@@ -62,6 +62,8 @@ pub struct ModelPart {
     pub indices: core::ops::Range<u32>,
     pub color: [f32; 3],
     pub texture: Option<usize>,
+    pub alpha_mask: Option<(f32, f32)>,
+    pub double_sided: bool,
 }
 
 pub struct ModelData<'a> {
@@ -179,6 +181,15 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
             .and_then(|raster| raster.models.get_mut(model.0))
             .ok_or("model ID is out of range")?
             .pose(&self.queue, matrices, origin)?;
+        Ok(())
+    }
+
+    pub fn set_model_visible(&mut self, model: ModelId, visible: bool) -> Result<(), &'static str> {
+        self.raster
+            .as_mut()
+            .and_then(|raster| raster.models.get_mut(model.0))
+            .ok_or("model ID is out of range")?
+            .visible = visible;
         Ok(())
     }
 

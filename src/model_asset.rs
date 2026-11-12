@@ -37,8 +37,22 @@ impl StaticProp {
     }
 
     pub fn submit(self, gpu: &mut Renderer<Window>) -> Result<(), Box<dyn Error>> {
+        self.submit_with_id(gpu)?;
+        Ok(())
+    }
+
+    pub fn height(&self) -> f32 {
+        self.upload
+            .vertices
+            .iter()
+            .map(|vertex| vertex[1])
+            .fold(0.0, f32::max)
+    }
+
+    pub fn submit_with_id(self, gpu: &mut Renderer<Window>) -> Result<ModelId, Box<dyn Error>> {
         let id = self.upload.submit(|data| gpu.add_model(data))?;
-        gpu.set_model_pose(id, &self.pose, self.origin)
+        gpu.set_model_pose(id, &self.pose, self.origin)?;
+        Ok(id)
     }
 }
 
@@ -106,6 +120,8 @@ pub fn split(model: Model) -> (Vec<Node>, Vec<Clip>, Upload) {
             indices: part.indices,
             color: part.color,
             texture: part.texture,
+            alpha_mask: part.alpha_mask,
+            double_sided: part.double_sided,
         })
         .collect();
     (

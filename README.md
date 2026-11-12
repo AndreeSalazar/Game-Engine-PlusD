@@ -45,7 +45,7 @@ El [proyecto de contenido](Family%20time%20test/README.md) reúne la escena edit
 .\tools\plusd.ps1 -Run -Prop .\assets\demo\log.glb
 ```
 
-El importador admite GLB con buffer interno, mallas triangulares opacas de una cara, normales y nodos TRS con escala uniforme positiva. El color base combina el factor del material y, si existe, una textura PNG o JPEG embebida con `TEXCOORD_0`. El renderer usa sRGB y un nivel de textura. Un personaje puede traer un nodo de malla con un esqueleto y hasta cuatro influencias por vértice. `plusd-animation` deforma las posiciones y normales en CPU.
+El importador admite GLB con buffer interno, mallas triangulares opacas o con recorte alfa, materiales de una o dos caras, normales y nodos TRS con escala uniforme positiva. El color base combina el factor del material y, si existe, una textura PNG o JPEG embebida con `TEXCOORD_0`. El renderer usa sRGB y un nivel de textura. Un personaje puede traer un nodo de malla con un esqueleto y hasta cuatro influencias por vértice. `plusd-animation` deforma las posiciones y normales en CPU.
 
 `-Prop` coloca la pose de reposo junto a la comida. `-Model` sustituye al cachorro y requiere los clips `Idle` y `Celebrate`. Sus canales admiten traslación y rotación con claves float en modo `LINEAR` o `STEP`.
 

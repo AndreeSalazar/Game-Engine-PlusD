@@ -38,6 +38,14 @@ struct Scene {
     feed_sound: Option<PathBuf>,
     step_sounds: Option<Vec<PathBuf>>,
     day: Option<SceneDay>,
+    tree: Option<SceneTree>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SceneTree {
+    position: [f32; 2],
+    lod_pixels: f32,
 }
 
 #[derive(Deserialize)]
@@ -55,6 +63,7 @@ struct LocalModels {
     pup_model: Option<PathBuf>,
     prop_model: Option<PathBuf>,
     bed_model: Option<PathBuf>,
+    tree_models: Option<[PathBuf; 2]>,
 }
 
 #[derive(Default, Deserialize)]
@@ -68,6 +77,13 @@ pub struct ProjectDay {
     pub config: DayConfig,
     pub bed_surface_height: f32,
     pub bed_model: Option<PathBuf>,
+}
+
+pub struct ProjectTree {
+    pub position: [f32; 2],
+    pub lod_pixels: f32,
+    pub near: PathBuf,
+    pub far: PathBuf,
 }
 
 pub struct Project {
@@ -84,6 +100,7 @@ pub struct Project {
     pub feed_sound: Option<PathBuf>,
     pub step_sounds: Option<Vec<PathBuf>>,
     pub day: Option<ProjectDay>,
+    pub tree: Option<ProjectTree>,
 }
 
 impl Default for Project {
@@ -106,6 +123,7 @@ impl Default for Project {
             feed_sound: None,
             step_sounds: None,
             day: None,
+            tree: None,
         }
     }
 }
@@ -187,6 +205,26 @@ impl Project {
                 })
             })
             .transpose()?;
+        let tree = scene
+            .tree
+            .map(|tree| -> Result<_, Box<dyn Error>> {
+                if !valid_terrain_lod(tree.lod_pixels) {
+                    return Err("tree lod_pixels must be finite and nonnegative".into());
+                }
+                local
+                    .tree_models
+                    .map(|[near, far]| -> Result<_, Box<dyn Error>> {
+                        Ok(ProjectTree {
+                            position: tree.position,
+                            lod_pixels: tree.lod_pixels,
+                            near: asset_path(&root, &near)?,
+                            far: asset_path(&root, &far)?,
+                        })
+                    })
+                    .transpose()
+            })
+            .transpose()?
+            .flatten();
         Ok(Self {
             name: settings.name,
             window_size: settings.window_size,
@@ -221,6 +259,7 @@ impl Project {
                 .map(|paths| paths.iter().map(|path| asset_path(&root, path)).collect())
                 .transpose()?,
             day,
+            tree,
         })
     }
 }
@@ -320,6 +359,7 @@ mod tests {
             br#"{
             "seed": 4321, "spawn": [1, 9], "food": [1, 3], "pup": [1, -5],
             "prop": [-1, 4], "prop_model": "Assets/Test log.glb",
+            "tree": { "position": [-2, -7], "lod_pixels": 90 },
             "day": { "bed": [1, -6], "duration_seconds": 25, "bed_surface_height": 0.24 }
         }"#,
         )
@@ -339,6 +379,7 @@ mod tests {
         assert_eq!(project.layout.spawn, [1.0, 9.0]);
         assert_eq!(project.prop_position, [-1.0, 4.0]);
         assert_eq!(project.prop_model, Some(model.clone()));
+        assert!(project.tree.is_none());
         let day = project.day.unwrap();
         assert_eq!(day.config.bed, [1.0, -6.0]);
         assert_eq!(day.config.duration_seconds, 25.0);
@@ -348,12 +389,20 @@ mod tests {
 
         fs::write(
             root.join("ProjectSettings/LocalModels.json"),
-            br#"{"bed_model": "Assets/Test bed.glb", "prop_model": "Assets/Test bed.glb"}"#,
+            br#"{
+                "bed_model": "Assets/Test bed.glb", "prop_model": "Assets/Test bed.glb",
+                "tree_models": ["Assets/Test log.glb", "Assets/Test bed.glb"]
+            }"#,
         )
         .unwrap();
         let with_local_models = Project::load(&test.0).unwrap();
-        assert_eq!(with_local_models.day.unwrap().bed_model, Some(bed));
+        assert_eq!(with_local_models.day.unwrap().bed_model, Some(bed.clone()));
         assert_eq!(with_local_models.prop_model, Some(model.clone()));
+        let tree = with_local_models.tree.unwrap();
+        assert_eq!(tree.position, [-2.0, -7.0]);
+        assert_eq!(tree.lod_pixels, 90.0);
+        assert_eq!(tree.near, model);
+        assert_eq!(tree.far, bed);
         let feed = root.join("Assets/Test sound.wav");
         fs::write(&feed, []).unwrap();
         fs::write(

@@ -11,6 +11,7 @@ mod model_asset;
 mod play;
 mod project;
 mod terrain_view;
+mod tree;
 
 use model_asset::StaticProp;
 use project::Project;
@@ -87,6 +88,12 @@ fn run() -> Result<(), Box<dyn Error>> {
         (None, None)
     };
     let mut props = [Some(log), bed];
+    let mut tree_asset = project
+        .tree
+        .as_ref()
+        .map(|tree| tree::TreeAsset::load(tree, seed))
+        .transpose()?;
+    let mut tree = None;
     let [x, z] = layout.pup;
     let pup_origin = [
         x,
@@ -127,6 +134,10 @@ fn run() -> Result<(), Box<dyn Error>> {
                     for prop in props.iter_mut().filter_map(Option::take) {
                         prop.submit(&mut gpu)?;
                     }
+                    tree = tree_asset
+                        .take()
+                        .map(|asset| asset.submit(&mut gpu))
+                        .transpose()?;
                     eprintln!(
                         "Game PlusD terrain: seed {seed}, {} m, {} vertices, {} triangles",
                         plusd_terrain::WORLD_SIZE,
@@ -180,6 +191,9 @@ fn run() -> Result<(), Box<dyn Error>> {
                             forward,
                         } = view;
                         let camera = [eye, right, up, forward];
+                        if let Some(tree) = &mut tree {
+                            tree.update(gpu, eye, size[1])?;
+                        }
                         let total = terrain.total();
                         let (ranges, stats) = terrain.select(
                             camera,

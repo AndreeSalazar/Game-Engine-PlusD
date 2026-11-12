@@ -27,6 +27,7 @@ pub(crate) struct Raster {
         wgpu::TextureFormat,
         wgpu::RenderPipeline,
         wgpu::RenderPipeline,
+        wgpu::RenderPipeline,
     )>,
     depth: Option<([u32; 2], wgpu::TextureView)>,
 }
@@ -174,19 +175,35 @@ impl Raster {
             });
             (
                 frame.format(),
-                make_pipeline(device, &shader, &self.camera_layout, None, frame.format()),
+                make_pipeline(
+                    device,
+                    &shader,
+                    &self.camera_layout,
+                    None,
+                    frame.format(),
+                    false,
+                ),
                 make_pipeline(
                     device,
                     &shader,
                     &self.camera_layout,
                     Some(&self.material_layout),
                     frame.format(),
+                    false,
+                ),
+                make_pipeline(
+                    device,
+                    &shader,
+                    &self.camera_layout,
+                    Some(&self.material_layout),
+                    frame.format(),
+                    true,
                 ),
             )
         };
-        let (format, plain, textured) = self.pipelines.get_or_insert_with(create);
+        let (format, plain, textured, two_sided) = self.pipelines.get_or_insert_with(create);
         if *format != frame.format() {
-            (*format, *plain, *textured) = create();
+            (*format, *plain, *textured, *two_sided) = create();
         }
         let (depth_size, depth) = self
             .depth
@@ -239,11 +256,8 @@ impl Raster {
             pass.set_vertex_buffer(1, self.marker_instances.slice(..));
             pass.draw(0..24, 0..markers.len() as u32);
         }
-        if !self.models.is_empty() {
-            pass.set_pipeline(textured);
-            for model in &self.models {
-                model.draw(&mut pass, &self.white);
-            }
+        for model in self.models.iter().filter(|model| model.visible) {
+            model.draw(&mut pass, &self.white, [textured, two_sided]);
         }
         Ok(())
     }
@@ -300,6 +314,7 @@ fn make_pipeline(
     camera: &wgpu::BindGroupLayout,
     material: Option<&wgpu::BindGroupLayout>,
     format: wgpu::TextureFormat,
+    double_sided: bool,
 ) -> wgpu::RenderPipeline {
     let layouts = [Some(camera), material];
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -339,7 +354,7 @@ fn make_pipeline(
             buffers: &buffers[..count],
         },
         primitive: wgpu::PrimitiveState {
-            cull_mode: Some(wgpu::Face::Back),
+            cull_mode: (!double_sided).then_some(wgpu::Face::Back),
             ..Default::default()
         },
         depth_stencil: Some(wgpu::DepthStencilState {

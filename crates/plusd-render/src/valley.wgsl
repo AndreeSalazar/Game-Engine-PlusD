@@ -56,12 +56,13 @@ struct ModelPoint {
     @location(1) normal: vec3<f32>,
     @location(2) tint: vec4<f32>,
     @location(3) uv: vec2<f32>,
+    @location(4) @interpolate(flat) cutoff: f32,
 }
 
 @vertex
 fn model_vertex(input: VertexInput, @location(7) uv: vec2<f32>) -> ModelPoint {
     let point = project(input);
-    return ModelPoint(point.clip, point.world, point.normal, point.tint, uv);
+    return ModelPoint(point.clip, point.world, point.normal, point.tint, uv, input.model_x.w);
 }
 
 fn field_sample(cell: vec2<i32>) -> f32 {
@@ -111,8 +112,11 @@ fn fragment(point: SurfacePoint) -> @location(0) vec4<f32> {
 }
 
 @fragment
-fn model_fragment(point: ModelPoint) -> @location(0) vec4<f32> {
-    let texel = textureSample(base_color, base_sampler, point.uv).rgb;
-    let band = lighting(normalize(point.normal));
-    return with_fog(texel * point.tint.rgb * (0.64 + 0.36 * band), point.world);
+fn model_fragment(point: ModelPoint, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    let texel = textureSample(base_color, base_sampler, point.uv);
+    if texel.a * point.tint.a < point.cutoff {
+        discard;
+    }
+    let band = lighting(normalize(select(-point.normal, point.normal, front)));
+    return with_fog(texel.rgb * point.tint.rgb * (0.64 + 0.36 * band), point.world);
 }

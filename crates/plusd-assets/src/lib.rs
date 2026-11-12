@@ -40,6 +40,8 @@ pub struct Part {
     pub indices: core::ops::Range<u32>,
     pub color: [f32; 3],
     pub texture: Option<usize>,
+    pub alpha_mask: Option<(f32, f32)>,
+    pub double_sided: bool,
 }
 
 pub struct Clip {
@@ -274,11 +276,12 @@ fn append_part(
     let material = primitive.material();
     let base = material.pbr_metallic_roughness();
     if primitive.mode() != gltf::mesh::Mode::Triangles
-        || material.alpha_mode() != gltf::material::AlphaMode::Opaque
-        || material.double_sided()
+        || material.alpha_mode() == gltf::material::AlphaMode::Blend
         || primitive.morph_targets().next().is_some()
     {
-        return Err(reject("only opaque single-sided triangles are supported"));
+        return Err(reject(
+            "only opaque and alpha-masked triangles are supported",
+        ));
     }
     if base.metallic_roughness_texture().is_some()
         || material.normal_texture().is_some()
@@ -397,12 +400,21 @@ fn append_part(
     if end == begin || !(end - begin).is_multiple_of(3) {
         return Err(reject("mesh must contain complete triangles"));
     }
-    let [r, g, b, _] = base.base_color_factor();
+    let [r, g, b, alpha] = base.base_color_factor();
+    let alpha_mask = (material.alpha_mode() == gltf::material::AlphaMode::Mask)
+        .then(|| (alpha, material.alpha_cutoff().unwrap_or(0.5)));
+    if alpha_mask.is_some_and(|(factor, cutoff)| {
+        !(0.0..=1.0).contains(&factor) || !cutoff.is_finite() || cutoff < 0.0
+    }) {
+        return Err(reject("invalid material alpha factor or cutoff"));
+    }
     model.parts.push(Part {
         node,
         indices: begin..end,
         color: [r, g, b],
         texture: color_texture,
+        alpha_mask,
+        double_sided: material.double_sided(),
     });
     Ok(())
 }

@@ -6,6 +6,10 @@
   "prop": [-1.05, 4.9],
   "pup_model": null,
   "prop_model": null,
+  "tree": {
+    "position": [-6.1, -15],
+    "lod_pixels": 90
+  },
   "day": {
     "duration_seconds": 90,
     "bed": [1.55, -5.6],
