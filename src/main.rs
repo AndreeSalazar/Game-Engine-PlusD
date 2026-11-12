@@ -6,6 +6,7 @@ use plusd_scene::View;
 use plusd_window::{Event, WindowConfig};
 
 mod animated_prop;
+mod model_asset;
 mod play;
 
 fn main() -> ExitCode {
@@ -19,7 +20,12 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
-    let (backend, seed, model_path) = options()?;
+    let Options {
+        backend,
+        seed,
+        model_path,
+        prop_path,
+    } = options()?;
     let layout = TrialLayout {
         spawn: [0.0, 9.0],
         food: [0.0, 3.0],
@@ -36,6 +42,22 @@ fn run() -> Result<(), Box<dyn Error>> {
             None => format!("built-in pup: {error}"),
         })?;
     let mut upload = Some(upload);
+    let prop = match &prop_path {
+        Some(path) => plusd_assets::load_glb(path)?,
+        None => plusd_assets::decode_glb(include_bytes!("../assets/demo/log.glb"))?,
+    };
+    let (prop_nodes, _, prop_upload) = model_asset::split(prop);
+    let prop_pose = plusd_animation::rest_pose(&prop_nodes).map_err(|error| match &prop_path {
+        Some(path) => format!("{}: {error}", path.display()),
+        None => format!("built-in log: {error}"),
+    })?;
+    let mut prop_upload = Some(prop_upload);
+    let [log_x, log_z] = [-1.05, 4.9];
+    let log_origin = [
+        log_x,
+        plusd_terrain::ground_at(seed, log_x, log_z).ok_or("prop is outside the valley")?,
+        log_z,
+    ];
     let [x, z] = layout.pup;
     let pup_origin = [
         x,
@@ -59,15 +81,22 @@ fn run() -> Result<(), Box<dyn Error>> {
                     eprintln!("Game PlusD GPU: {}", gpu.adapter_summary());
                     let mesh = plusd_terrain::generate(seed);
                     gpu.set_mesh(&mesh.vertices, &mesh.indices)?;
-                    let asset = upload.take().ok_or("model was already uploaded")?;
-                    gpu.set_model(&asset.vertices, &asset.indices, asset.parts)?;
+                    let pup_id = upload
+                        .take()
+                        .ok_or("model was already uploaded")?
+                        .submit(|data| gpu.add_model(data))?;
+                    let log_id = prop_upload
+                        .take()
+                        .ok_or("prop was already uploaded")?
+                        .submit(|data| gpu.add_model(data))?;
+                    gpu.set_model_pose(log_id, &prop_pose, log_origin)?;
                     eprintln!(
                         "Game PlusD terrain: seed {seed}, {} m, {} vertices, {} triangles",
                         plusd_terrain::WORLD_SIZE,
                         mesh.vertices.len(),
                         mesh.indices.len() / 3,
                     );
-                    renderer = Some(gpu);
+                    renderer = Some((gpu, pup_id));
                 }
                 Event::RedrawRequested => {
                     let size = window.drawable_size();
@@ -83,8 +112,8 @@ fn run() -> Result<(), Box<dyn Error>> {
                         up,
                         forward,
                     } = play.view();
-                    if let Some(gpu) = renderer.as_mut() {
-                        gpu.set_model_pose(pup.advance(play.fed())?, pup_origin)?;
+                    if let Some((gpu, pup_id)) = renderer.as_mut() {
+                        gpu.set_model_pose(*pup_id, pup.advance(play.fed())?, pup_origin)?;
                         if let Some(format) =
                             gpu.draw(size, [eye, right, up, forward], play.food_markers(), || {
                                 window.pre_present_notify()
@@ -125,23 +154,36 @@ fn run() -> Result<(), Box<dyn Error>> {
     )
 }
 
-fn options() -> Result<(Backend, u32, Option<PathBuf>), Box<dyn Error>> {
-    let mut backend = Backend::Dx12;
-    let mut seed = 8941;
-    let mut model = None;
+struct Options {
+    backend: Backend,
+    seed: u32,
+    model_path: Option<PathBuf>,
+    prop_path: Option<PathBuf>,
+}
+
+fn options() -> Result<Options, Box<dyn Error>> {
+    let mut options = Options {
+        backend: Backend::Dx12,
+        seed: 8941,
+        model_path: None,
+        prop_path: None,
+    };
     let mut args = std::env::args().skip(1);
     while let Some(argument) = args.next() {
         match (argument.as_str(), args.next().as_deref()) {
-            ("--backend", Some("dx12")) => backend = Backend::Dx12,
-            ("--backend", Some("vulkan")) => backend = Backend::Vulkan,
-            ("--seed", Some(value)) => seed = value.parse().map_err(|_| "seed must be a u32")?,
-            ("--model", Some(path)) => model = Some(PathBuf::from(path)),
+            ("--backend", Some("dx12")) => options.backend = Backend::Dx12,
+            ("--backend", Some("vulkan")) => options.backend = Backend::Vulkan,
+            ("--seed", Some(value)) => {
+                options.seed = value.parse().map_err(|_| "seed must be a u32")?
+            }
+            ("--model", Some(path)) => options.model_path = Some(PathBuf::from(path)),
+            ("--prop", Some(path)) => options.prop_path = Some(PathBuf::from(path)),
             _ => {
                 return Err(
-                    "usage: sandbox [--backend dx12|vulkan] [--seed <u32>] [--model <glb>]".into(),
+                    "usage: sandbox [--backend dx12|vulkan] [--seed <u32>] [--model <glb>] [--prop <glb>]".into(),
                 );
             }
         }
     }
-    Ok((backend, seed, model))
+    Ok(options)
 }

@@ -5,7 +5,8 @@ param(
     [ValidateSet('dx12', 'vulkan')]
     [string]$Backend = 'dx12',
     [uint32]$Seed = 8941,
-    [string]$Model
+    [string]$Model,
+    [string]$Prop
 )
 
 $ErrorActionPreference = 'Stop'
@@ -13,6 +14,7 @@ Set-StrictMode -Version Latest
 $root = Split-Path -Parent $PSScriptRoot
 $limit = 1000
 $modelPath = if ($Model) { (Resolve-Path -LiteralPath $Model).Path }
+$propPath = if ($Prop) { (Resolve-Path -LiteralPath $Prop).Path }
 
 function Get-SourceFile([string]$Directory) {
     foreach ($item in Get-ChildItem -LiteralPath $Directory -Force) {
@@ -78,6 +80,7 @@ try {
     if ($Run) {
         $game = @('--backend', $Backend, '--seed', "$Seed")
         if ($modelPath) { $game += @('--model', $modelPath) }
+        if ($propPath) { $game += @('--prop', $propPath) }
         Invoke-Cargo (@('run', '--bin', 'sandbox') + $mode + @('--') + $game)
     }
 } finally {

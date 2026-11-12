@@ -1,7 +1,7 @@
 use alloc::{vec, vec::Vec};
 use wgpu::util::DeviceExt;
 
-use crate::ModelPart;
+use crate::{ModelData, ModelPart, material};
 
 pub(crate) type Instance = [[f32; 4]; 5];
 pub(crate) const IDENTITY: [[f32; 4]; 4] = [
@@ -72,15 +72,24 @@ pub(crate) struct Model {
     parts: Vec<ModelPart>,
     instances: Vec<Instance>,
     instance_buffer: wgpu::Buffer,
+    uvs: wgpu::Buffer,
+    textures: Vec<wgpu::BindGroup>,
 }
 
 impl Model {
     pub(crate) fn new(
         device: &wgpu::Device,
-        vertices: &[[f32; 6]],
-        indices: &[u32],
-        parts: Vec<ModelPart>,
+        queue: &wgpu::Queue,
+        material_layout: &wgpu::BindGroupLayout,
+        data: ModelData<'_>,
     ) -> Result<Self, &'static str> {
+        let ModelData {
+            vertices,
+            uvs,
+            indices,
+            parts,
+            textures,
+        } = data;
         if parts.is_empty()
             || parts.len() > 256
             || parts.iter().any(|part| {
@@ -88,11 +97,26 @@ impl Model {
                     || part.indices.end as usize > indices.len()
                     || !part.indices.len().is_multiple_of(3)
                     || !part.color.iter().all(|value| value.is_finite())
+                    || part
+                        .texture
+                        .is_some_and(|texture| texture >= textures.len())
             })
         {
             return Err("invalid model parts");
         }
+        if uvs.len() != vertices.len() || uvs.iter().flatten().any(|value| !value.is_finite()) {
+            return Err("invalid model UVs");
+        }
         let mesh = Mesh::new(device, vertices, indices)?;
+        let uvs = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Model UVs"),
+            contents: bytemuck::cast_slice(uvs),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let textures = textures
+            .iter()
+            .map(|texture| material::upload(device, queue, material_layout, texture))
+            .collect::<Result<Vec<_>, _>>()?;
         let instances = vec![instance(IDENTITY, [1.0; 4]); parts.len()];
         let instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Model node transforms"),
@@ -104,6 +128,8 @@ impl Model {
             parts,
             instances,
             instance_buffer,
+            uvs,
+            textures,
         })
     }
 
@@ -134,10 +160,15 @@ impl Model {
         Ok(())
     }
 
-    pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+    pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, fallback: &wgpu::BindGroup) {
         self.mesh.bind(pass);
         pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
+        pass.set_vertex_buffer(2, self.uvs.slice(..));
         for (index, part) in self.parts.iter().enumerate() {
+            let material = part
+                .texture
+                .map_or(fallback, |texture| &self.textures[texture]);
+            pass.set_bind_group(1, material, &[]);
             let index = index as u32;
             pass.draw_indexed(part.indices.clone(), 0, index..index + 1);
         }

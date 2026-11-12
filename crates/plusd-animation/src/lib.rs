@@ -49,7 +49,6 @@ pub struct Animator {
     order: Vec<usize>,
     clips: Vec<Clip>,
     local: Vec<Transform>,
-    world: Vec<Mat4>,
     pose: Vec<Matrix>,
     active: usize,
     playback: Playback,
@@ -63,11 +62,8 @@ struct Clip {
 
 impl Animator {
     pub fn new(nodes: Vec<Node>, tracks: Vec<Vec<Track>>) -> Result<Self, &'static str> {
-        if nodes.is_empty() || nodes.len() > 256 || tracks.is_empty() {
-            return Err("animation needs 1–256 nodes and at least one clip");
-        }
-        if nodes.iter().any(|node| !valid_transform(node.rest)) {
-            return Err("invalid rest transform");
+        if tracks.is_empty() {
+            return Err("animation needs at least one clip");
         }
         let order = parent_first(&nodes)?;
         let mut clips = Vec::with_capacity(tracks.len());
@@ -106,14 +102,12 @@ impl Animator {
         }
 
         let local = nodes.iter().map(|node| node.rest).collect();
-        let world = vec![Mat4::IDENTITY; nodes.len()];
         let pose = vec![Mat4::IDENTITY.to_cols_array_2d(); nodes.len()];
         let mut animator = Self {
             nodes,
             order,
             clips,
             local,
-            world,
             pose,
             active: 0,
             playback: Playback::Loop,
@@ -160,18 +154,33 @@ impl Animator {
         for track in &self.clips[self.active].tracks {
             track.apply(self.time, &mut self.local[track.node]);
         }
-        for &index in &self.order {
-            let transform = self.local[index];
-            let matrix = Mat4::from_scale_rotation_translation(
-                Vec3::splat(transform.scale),
-                Quat::from_array(transform.rotation).normalize(),
-                Vec3::from_array(transform.translation),
-            );
-            self.world[index] = self.nodes[index]
-                .parent
-                .map_or(matrix, |parent| self.world[parent] * matrix);
-            self.pose[index] = self.world[index].to_cols_array_2d();
-        }
+        resolve_pose(&self.nodes, &self.order, &self.local, &mut self.pose);
+    }
+}
+
+/// Evaluates the node hierarchy in its authored pose, including models without clips.
+pub fn rest_pose(nodes: &[Node]) -> Result<Vec<Matrix>, &'static str> {
+    let order = parent_first(nodes)?;
+    let local: Vec<_> = nodes.iter().map(|node| node.rest).collect();
+    let mut pose = vec![Mat4::IDENTITY.to_cols_array_2d(); nodes.len()];
+    resolve_pose(nodes, &order, &local, &mut pose);
+    Ok(pose)
+}
+
+fn resolve_pose(nodes: &[Node], order: &[usize], local: &[Transform], pose: &mut [Matrix]) {
+    for &index in order {
+        let transform = local[index];
+        let matrix = Mat4::from_scale_rotation_translation(
+            Vec3::splat(transform.scale),
+            Quat::from_array(transform.rotation).normalize(),
+            Vec3::from_array(transform.translation),
+        );
+        pose[index] = nodes[index]
+            .parent
+            .map_or(matrix, |parent| {
+                Mat4::from_cols_array_2d(&pose[parent]) * matrix
+            })
+            .to_cols_array_2d();
     }
 }
 
@@ -215,6 +224,12 @@ fn valid_rotation(rotation: [f32; 4]) -> bool {
 }
 
 fn parent_first(nodes: &[Node]) -> Result<Vec<usize>, &'static str> {
+    if nodes.is_empty() || nodes.len() > 256 {
+        return Err("pose needs 1–256 nodes");
+    }
+    if nodes.iter().any(|node| !valid_transform(node.rest)) {
+        return Err("invalid rest transform");
+    }
     let mut seen = vec![false; nodes.len()];
     let mut order = Vec::with_capacity(nodes.len());
     while order.len() < nodes.len() {
@@ -264,7 +279,9 @@ mod tests {
             keys: Keys::Translation(vec![[0.0; 3], [2.0, 0.0, 0.0]]),
             interpolation: Interpolation::Linear,
         };
-        let mut animator = Animator::new(vec![child, parent], vec![vec![track]]).unwrap();
+        let nodes = vec![child, parent];
+        assert_eq!(rest_pose(&nodes).unwrap()[0][3][0], 3.0);
+        let mut animator = Animator::new(nodes, vec![vec![track]]).unwrap();
         animator.play(0, Playback::Once).unwrap();
         assert!(!animator.advance(0.5));
         assert_eq!(animator.pose()[0][3][0], 4.0);

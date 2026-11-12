@@ -1,29 +1,39 @@
-use alloc::borrow::Cow;
+use alloc::{borrow::Cow, vec::Vec};
 use wgpu::util::DeviceExt;
 
-use crate::Marker;
 use crate::model::{IDENTITY, Instance, Mesh, Model, instance};
+use crate::{Marker, material};
 
 pub(crate) const MAX_MARKERS: usize = 16;
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 2] =
     wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3];
 const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4];
+const UV_ATTRIBUTES: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![7 => Float32x2];
 
 pub(crate) struct Raster {
     terrain: Mesh,
-    pub(crate) model: Option<Model>,
+    pub(crate) models: Vec<Model>,
+    pub(crate) material_layout: wgpu::BindGroupLayout,
+    white: wgpu::BindGroup,
     camera: wgpu::Buffer,
+    camera_layout: wgpu::BindGroupLayout,
+    camera_binding: wgpu::BindGroup,
     terrain_instance: wgpu::Buffer,
     marker_vertices: wgpu::Buffer,
     marker_instances: wgpu::Buffer,
-    pipeline: Option<(wgpu::TextureFormat, wgpu::RenderPipeline, wgpu::BindGroup)>,
+    pipelines: Option<(
+        wgpu::TextureFormat,
+        wgpu::RenderPipeline,
+        wgpu::RenderPipeline,
+    )>,
     depth: Option<([u32; 2], wgpu::TextureView)>,
 }
 
 impl Raster {
     pub(crate) fn new(
         device: &wgpu::Device,
+        queue: &wgpu::Queue,
         vertices: &[[f32; 6]],
         indices: &[u32],
     ) -> Result<Self, &'static str> {
@@ -34,6 +44,29 @@ impl Raster {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("Camera layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let camera_binding = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Valley camera"),
+            layout: &camera_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: camera.as_entire_binding(),
+            }],
+        });
+        let material_layout = material::layout(device);
+        let white = material::upload(device, queue, &material_layout, &material::WHITE)?;
         let terrain_instance = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Landscape transform"),
             contents: bytemuck::bytes_of(&instance(IDENTITY, [0.0; 4])),
@@ -52,14 +85,28 @@ impl Raster {
         });
         Ok(Self {
             terrain,
-            model: None,
+            models: Vec::new(),
+            material_layout,
+            white,
             camera,
+            camera_layout,
+            camera_binding,
             terrain_instance,
             marker_vertices,
             marker_instances,
-            pipeline: None,
+            pipelines: None,
             depth: None,
         })
+    }
+
+    pub(crate) fn replace_terrain(
+        &mut self,
+        device: &wgpu::Device,
+        vertices: &[[f32; 6]],
+        indices: &[u32],
+    ) -> Result<(), &'static str> {
+        self.terrain = Mesh::new(device, vertices, indices)?;
+        Ok(())
     }
 
     pub(crate) fn draw(
@@ -100,11 +147,26 @@ impl Raster {
             );
         }
 
-        let (format, pipeline, bind_group) = self
-            .pipeline
-            .get_or_insert_with(|| make_pipeline(device, &self.camera, frame.format()));
+        let create = || {
+            let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("Valley shading"),
+                source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(include_str!("valley.wgsl"))),
+            });
+            (
+                frame.format(),
+                make_pipeline(device, &shader, &self.camera_layout, None, frame.format()),
+                make_pipeline(
+                    device,
+                    &shader,
+                    &self.camera_layout,
+                    Some(&self.material_layout),
+                    frame.format(),
+                ),
+            )
+        };
+        let (format, plain, textured) = self.pipelines.get_or_insert_with(create);
         if *format != frame.format() {
-            (*format, *pipeline, *bind_group) = make_pipeline(device, &self.camera, frame.format());
+            (*format, *plain, *textured) = create();
         }
         let (depth_size, depth) = self
             .depth
@@ -140,18 +202,21 @@ impl Raster {
             }),
             ..Default::default()
         });
-        pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, &*bind_group, &[]);
+        pass.set_pipeline(plain);
+        pass.set_bind_group(0, &self.camera_binding, &[]);
         self.terrain.bind(&mut pass);
         pass.set_vertex_buffer(1, self.terrain_instance.slice(..));
         pass.draw_indexed(0..self.terrain.count, 0, 0..1);
-        if let Some(model) = &self.model {
-            model.draw(&mut pass);
-        }
         if !markers.is_empty() {
             pass.set_vertex_buffer(0, self.marker_vertices.slice(..));
             pass.set_vertex_buffer(1, self.marker_instances.slice(..));
             pass.draw(0..24, 0..markers.len() as u32);
+        }
+        if !self.models.is_empty() {
+            pass.set_pipeline(textured);
+            for model in &self.models {
+                model.draw(&mut pass, &self.white);
+            }
         }
     }
 }
@@ -203,32 +268,47 @@ fn make_depth(device: &wgpu::Device, [width, height]: [u32; 2]) -> wgpu::Texture
 
 fn make_pipeline(
     device: &wgpu::Device,
-    camera: &wgpu::Buffer,
+    shader: &wgpu::ShaderModule,
+    camera: &wgpu::BindGroupLayout,
+    material: Option<&wgpu::BindGroupLayout>,
     format: wgpu::TextureFormat,
-) -> (wgpu::TextureFormat, wgpu::RenderPipeline, wgpu::BindGroup) {
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("Valley shading"),
-        source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(include_str!("valley.wgsl"))),
+) -> wgpu::RenderPipeline {
+    let layouts = [Some(camera), material];
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("Valley layout"),
+        bind_group_layouts: &layouts[..if material.is_some() { 2 } else { 1 }],
+        immediate_size: 0,
     });
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    let buffers = [
+        Some(wgpu::VertexBufferLayout {
+            array_stride: core::mem::size_of::<[f32; 6]>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &VERTEX_ATTRIBUTES,
+        }),
+        Some(wgpu::VertexBufferLayout {
+            array_stride: core::mem::size_of::<Instance>() as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &INSTANCE_ATTRIBUTES,
+        }),
+        Some(wgpu::VertexBufferLayout {
+            array_stride: core::mem::size_of::<[f32; 2]>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &UV_ATTRIBUTES,
+        }),
+    ];
+    let (vertex, fragment, count) = if material.is_some() {
+        ("model_vertex", "model_fragment", 3)
+    } else {
+        ("vertex", "fragment", 2)
+    };
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("Valley raster pipeline"),
-        layout: None,
+        layout: Some(&layout),
         vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vertex"),
+            module: shader,
+            entry_point: Some(vertex),
             compilation_options: Default::default(),
-            buffers: &[
-                Some(wgpu::VertexBufferLayout {
-                    array_stride: core::mem::size_of::<[f32; 6]>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &VERTEX_ATTRIBUTES,
-                }),
-                Some(wgpu::VertexBufferLayout {
-                    array_stride: core::mem::size_of::<Instance>() as u64,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &INSTANCE_ATTRIBUTES,
-                }),
-            ],
+            buffers: &buffers[..count],
         },
         primitive: wgpu::PrimitiveState {
             cull_mode: Some(wgpu::Face::Back),
@@ -243,21 +323,12 @@ fn make_pipeline(
         }),
         multisample: Default::default(),
         fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some("fragment"),
+            module: shader,
+            entry_point: Some(fragment),
             compilation_options: Default::default(),
             targets: &[Some(format.into())],
         }),
         multiview_mask: None,
         cache: None,
-    });
-    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("Valley camera"),
-        layout: &pipeline.get_bind_group_layout(0),
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: camera.as_entire_binding(),
-        }],
-    });
-    (format, pipeline, bind_group)
+    })
 }

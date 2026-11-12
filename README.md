@@ -7,7 +7,7 @@ Motor gráfico propio en Rust para portar *Family Time* desde Unity. Las [reglas
 - `plusd-render` gestiona wgpu y la presentación. Su código usa `no_std` con `alloc`. Los backends de escritorio de wgpu usan `std`.
 - `plusd-scene` calcula la vista de cámara y `plusd-terrain` genera mallas reproducibles por semilla. Ambos son `no_std`.
 - `plusd-game` es `no_std` y mantiene el movimiento en suelo y las reglas de la entrega de comida.
-- `plusd-assets` lee mallas rígidas, jerarquías y clips de GLB. `plusd-animation` evalúa la pose en `no_std` con `alloc`.
+- `plusd-assets` lee mallas rígidas, texturas embebidas, jerarquías y clips de GLB. `plusd-animation` evalúa la pose en `no_std` con `alloc`.
 
 ## Ejecutar en Windows
 
@@ -18,7 +18,7 @@ Con Rust para `x86_64-pc-windows-msvc`, las herramientas C++ de Visual Studio y 
 .\tools\plusd.ps1 -Run -Backend vulkan -Seed 8942
 ```
 
-La ventana abre el valle de 512 × 512 m con la semilla 8941. Usa **WASD** para caminar y las **flechas** para mirar. Acércate al marcador naranja y pulsa **E** para recoger una ración. Acércate al cachorro y pulsa **E** para alimentarlo y ver su animación de celebración. **R** reinicia la prueba.
+La ventana abre el valle de 512 × 512 m con la semilla 8941, un tronco texturizado y un cachorro animado. Usa **WASD** para caminar y las **flechas** para mirar. Acércate al marcador naranja y pulsa **E** para recoger una ración. Acércate al cachorro y pulsa **E** para alimentarlo y ver su animación de celebración. **R** reinicia la prueba.
 
 **F1** alterna entre primera persona y el visor orbital. En el visor, las flechas orbitan, **W/S** ajustan el zoom y **R** reinicia la vista.
 
@@ -30,9 +30,12 @@ Cada crate puede construirse por separado. La verificación previa comprueba que
 
 ```powershell
 .\tools\plusd.ps1 -Run -Model .\assets\demo\pup.glb
+.\tools\plusd.ps1 -Run -Prop .\assets\demo\log.glb
 ```
 
-Este visor espera un GLB con buffer interno, mallas triangulares opacas con normales y color de material, nodos TRS con escala uniforme positiva y clips llamados `Idle` y `Celebrate`. Los canales admiten traslación y rotación con claves float, en modo `LINEAR` o `STEP`. El próximo alcance del importador incluye texturas y skinning.
+El importador admite GLB con buffer interno, mallas triangulares opacas de una cara, normales y nodos TRS con escala uniforme positiva. El color base combina el factor del material y, si existe, una textura PNG o JPEG embebida con `TEXCOORD_0`. El renderer usa sRGB y un nivel de textura.
+
+`-Prop` coloca la pose de reposo junto a la comida. `-Model` sustituye al cachorro y requiere los clips `Idle` y `Celebrate`. Sus canales admiten traslación y rotación con claves float en modo `LINEAR` o `STEP`.
 
 ```powershell
 .\tools\plusd.ps1

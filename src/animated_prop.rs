@@ -1,14 +1,8 @@
 use std::{error::Error, time::Instant};
 
-use plusd_animation::{Animator, Interpolation, Keys, Matrix, Node, Playback, Track, Transform};
+use crate::model_asset::{self, Upload};
+use plusd_animation::{Animator, Interpolation, Keys, Matrix, Playback, Track};
 use plusd_assets::{Model, Values};
-use plusd_render::ModelPart;
-
-pub struct Upload {
-    pub vertices: Vec<[f32; 6]>,
-    pub indices: Vec<u32>,
-    pub parts: Vec<ModelPart>,
-}
 
 pub struct AnimatedProp {
     animator: Animator,
@@ -20,29 +14,16 @@ pub struct AnimatedProp {
 
 impl AnimatedProp {
     pub fn new(model: Model) -> Result<(Self, Upload), Box<dyn Error>> {
+        let (nodes, clips, upload) = model_asset::split(model);
         let find = |name| {
-            model
-                .clips
+            clips
                 .iter()
                 .position(|clip| clip.name == name)
                 .ok_or_else(|| format!("model is missing the {name} clip"))
         };
         let idle = find("Idle")?;
         let celebrate = find("Celebrate")?;
-        let nodes = model
-            .nodes
-            .into_iter()
-            .map(|node| Node {
-                parent: node.parent,
-                rest: Transform {
-                    translation: node.translation,
-                    rotation: node.rotation,
-                    scale: node.scale,
-                },
-            })
-            .collect();
-        let tracks = model
-            .clips
+        let tracks = clips
             .into_iter()
             .map(|clip| {
                 clip.channels
@@ -65,15 +46,6 @@ impl AnimatedProp {
             .collect();
         let mut animator = Animator::new(nodes, tracks)?;
         animator.play(idle, Playback::Loop)?;
-        let parts = model
-            .parts
-            .into_iter()
-            .map(|part| ModelPart {
-                node: part.node,
-                indices: part.indices,
-                color: part.color,
-            })
-            .collect();
         Ok((
             Self {
                 animator,
@@ -82,11 +54,7 @@ impl AnimatedProp {
                 fed: false,
                 last_tick: None,
             },
-            Upload {
-                vertices: model.vertices,
-                indices: model.indices,
-                parts,
-            },
+            upload,
         ))
     }
 

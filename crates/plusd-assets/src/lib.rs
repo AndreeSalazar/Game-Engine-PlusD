@@ -1,4 +1,4 @@
-//! GLB decoding for opaque, rigid animated scenes.
+//! GLB decoding for opaque, rigid models and animated scenes.
 
 use std::{error::Error, fmt, fs::File, io::Read, path::Path};
 
@@ -10,12 +10,18 @@ use gltf::{
 };
 
 const MAX_BYTES: usize = 32 * 1024 * 1024;
+const TEXTURE_BUDGET: u64 = 64 * 1024 * 1024;
+
+mod texture;
+pub use texture::{Filter, Texture, Wrap};
 
 pub struct Model {
     pub nodes: Vec<Node>,
     pub vertices: Vec<[f32; 6]>,
+    pub uvs: Vec<[f32; 2]>,
     pub indices: Vec<u32>,
     pub parts: Vec<Part>,
+    pub textures: Vec<Texture>,
     pub clips: Vec<Clip>,
 }
 
@@ -30,6 +36,7 @@ pub struct Part {
     pub node: usize,
     pub indices: core::ops::Range<u32>,
     pub color: [f32; 3],
+    pub texture: Option<usize>,
 }
 
 pub struct Clip {
@@ -85,11 +92,10 @@ pub fn decode_glb(bytes: &[u8]) -> Result<Model, ImportError> {
             !matches!(buffer.source(), gltf::buffer::Source::Bin) || buffer.length() > blob.len()
         })
         || asset.skins().next().is_some()
-        || asset.textures().next().is_some()
         || asset.extensions_required().next().is_some()
     {
         return Err(reject(
-            "only embedded, rigid, untextured GLB scenes are supported",
+            "only embedded, rigid GLB scenes without required extensions are supported",
         ));
     }
     validate_ranges(&asset.document, blob.len())?;
@@ -122,10 +128,13 @@ pub fn decode_glb(bytes: &[u8]) -> Result<Model, ImportError> {
     let mut model = Model {
         nodes: Vec::new(),
         vertices: Vec::new(),
+        uvs: Vec::new(),
         indices: Vec::new(),
         parts: Vec::new(),
+        textures: Vec::new(),
         clips: Vec::new(),
     };
+    let mut texture_slots = vec![None; asset.textures().len()];
     for node in asset.nodes() {
         let Transform::Decomposed {
             translation,
@@ -149,7 +158,13 @@ pub fn decode_glb(bytes: &[u8]) -> Result<Model, ImportError> {
         });
         if let Some(mesh) = node.mesh() {
             for primitive in mesh.primitives() {
-                append_part(&mut model, node.index(), primitive, blob)?;
+                append_part(
+                    &mut model,
+                    node.index(),
+                    primitive,
+                    blob,
+                    &mut texture_slots,
+                )?;
             }
         }
     }
@@ -250,9 +265,11 @@ fn append_part(
     node: usize,
     primitive: gltf::Primitive<'_>,
     blob: &[u8],
+    texture_slots: &mut [Option<usize>],
 ) -> Result<(), ImportError> {
     let reject = |reason: &str| ImportError(reason.into());
     let material = primitive.material();
+    let base = material.pbr_metallic_roughness();
     if primitive.mode() != gltf::mesh::Mode::Triangles
         || material.alpha_mode() != gltf::material::AlphaMode::Opaque
         || material.double_sided()
@@ -260,6 +277,33 @@ fn append_part(
     {
         return Err(reject("only opaque single-sided triangles are supported"));
     }
+    if base.metallic_roughness_texture().is_some()
+        || material.normal_texture().is_some()
+        || material.occlusion_texture().is_some()
+        || material.emissive_texture().is_some()
+    {
+        return Err(reject("only the base-color texture is supported"));
+    }
+    let color_texture = if let Some(info) = base.base_color_texture() {
+        if info.tex_coord() != 0 {
+            return Err(reject("base-color textures need TEXCOORD_0"));
+        }
+        let source = info.texture();
+        let slot = &mut texture_slots[source.index()];
+        if slot.is_none() {
+            let used: u64 = model
+                .textures
+                .iter()
+                .map(|texture| texture.rgba8.len() as u64)
+                .sum();
+            let decoded = texture::decode(source, blob, TEXTURE_BUDGET - used)?;
+            *slot = Some(model.textures.len());
+            model.textures.push(decoded);
+        }
+        *slot
+    } else {
+        None
+    };
     if [Semantic::Positions, Semantic::Normals]
         .iter()
         .any(|semantic| {
@@ -294,6 +338,28 @@ fn append_part(
         ));
     }
     let vertex_count = positions.len() as u32;
+    if let Some(uv) = primitive.get(&Semantic::TexCoords(0)) {
+        let valid_type = uv.data_type() == DataType::F32
+            || (matches!(uv.data_type(), DataType::U8 | DataType::U16) && uv.normalized());
+        if uv.dimensions() != Dimensions::Vec2 || !valid_type || uv.count() != positions.len() {
+            return Err(reject("invalid TEXCOORD_0"));
+        }
+        let coordinates = reader
+            .read_tex_coords(0)
+            .ok_or_else(|| reject("unreadable TEXCOORD_0"))?;
+        for coordinate in coordinates.into_f32() {
+            if !coordinate.iter().all(|value| value.is_finite()) {
+                return Err(reject("non-finite TEXCOORD_0"));
+            }
+            model.uvs.push(coordinate);
+        }
+    } else if color_texture.is_some() {
+        return Err(reject("textured mesh is missing TEXCOORD_0"));
+    } else {
+        model
+            .uvs
+            .resize(model.uvs.len() + positions.len(), [0.0; 2]);
+    }
     let offset = model.vertices.len() as u32;
     let begin = model.indices.len() as u32;
     for ([x, y, z], [nx, ny, nz]) in positions.zip(normals) {
@@ -325,11 +391,12 @@ fn append_part(
     if end == begin || !(end - begin).is_multiple_of(3) {
         return Err(reject("mesh must contain complete triangles"));
     }
-    let [r, g, b, _] = material.pbr_metallic_roughness().base_color_factor();
+    let [r, g, b, _] = base.base_color_factor();
     model.parts.push(Part {
         node,
         indices: begin..end,
         color: [r, g, b],
+        texture: color_texture,
     });
     Ok(())
 }
@@ -356,5 +423,18 @@ mod tests {
     #[test]
     fn rejects_a_truncated_glb() {
         assert!(decode_glb(b"glTF\x02\0\0\0").is_err());
+    }
+
+    #[test]
+    fn reads_uvs_and_embedded_base_color_for_a_static_prop() {
+        let model = decode_glb(include_bytes!("../../../assets/demo/log.glb")).unwrap();
+        assert!(model.clips.is_empty());
+        assert_eq!(model.parts[0].texture, Some(0));
+        assert_eq!(model.uvs.len(), model.vertices.len());
+        assert!(model.uvs.iter().any(|&[_, v]| v > 0.5));
+        let texture = &model.textures[0];
+        assert_eq!(texture.size, [128, 128]);
+        assert_eq!(texture.rgba8.len(), 128 * 128 * 4);
+        assert_ne!(texture.rgba8[0], texture.rgba8[96 * 128 * 4]);
     }
 }

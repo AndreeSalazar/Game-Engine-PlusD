@@ -6,6 +6,8 @@ struct Camera {
 }
 
 @group(0) @binding(0) var<uniform> camera: Camera;
+@group(1) @binding(0) var base_color: texture_2d<f32>;
+@group(1) @binding(1) var base_sampler: sampler;
 
 struct SurfacePoint {
     @builtin(position) clip: vec4<f32>,
@@ -14,8 +16,7 @@ struct SurfacePoint {
     @location(2) tint: vec4<f32>,
 }
 
-@vertex
-fn vertex(
+struct VertexInput {
     @location(0) position: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) model_x: vec4<f32>,
@@ -23,9 +24,11 @@ fn vertex(
     @location(4) model_z: vec4<f32>,
     @location(5) translation: vec4<f32>,
     @location(6) tint: vec4<f32>,
-) -> SurfacePoint {
-    let basis = mat3x3(model_x.xyz, model_y.xyz, model_z.xyz);
-    let world = basis * position + translation.xyz;
+}
+
+fn project(input: VertexInput) -> SurfacePoint {
+    let basis = mat3x3(input.model_x.xyz, input.model_y.xyz, input.model_z.xyz);
+    let world = basis * input.position + input.translation.xyz;
     let offset = world - camera.eye_and_aspect.xyz;
     let depth = dot(offset, camera.forward.xyz);
     let focal = 1.73;
@@ -37,7 +40,26 @@ fn vertex(
         (depth - near) * far / (far - near),
         depth,
     );
-    return SurfacePoint(clip, world, basis * normal, tint);
+    return SurfacePoint(clip, world, basis * input.normal, input.tint);
+}
+
+@vertex
+fn vertex(input: VertexInput) -> SurfacePoint {
+    return project(input);
+}
+
+struct ModelPoint {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) world: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) tint: vec4<f32>,
+    @location(3) uv: vec2<f32>,
+}
+
+@vertex
+fn model_vertex(input: VertexInput, @location(7) uv: vec2<f32>) -> ModelPoint {
+    let point = project(input);
+    return ModelPoint(point.clip, point.world, point.normal, point.tint, uv);
 }
 
 fn field_sample(cell: vec2<i32>) -> f32 {
@@ -56,14 +78,24 @@ fn field_noise(position: vec2<f32>) -> f32 {
     return mix(near, far, weight.y);
 }
 
+fn lighting(normal: vec3<f32>) -> f32 {
+    let sun = normalize(vec3(-0.70, 0.55, -0.40));
+    let light = dot(normal, sun);
+    return 0.56 + 0.22 * smoothstep(0.22, 0.28, light)
+        + 0.22 * smoothstep(0.49, 0.55, light);
+}
+
+fn with_fog(color: vec3<f32>, world: vec3<f32>) -> vec4<f32> {
+    let distance = length(world - camera.eye_and_aspect.xyz);
+    let outer = max(abs(world.x), abs(world.z));
+    let fog = max(0.86 * smoothstep(115.0, 435.0, distance), smoothstep(216.0, 256.0, outer));
+    return vec4(mix(color, vec3(0.62, 0.70, 0.67), fog), 1.0);
+}
+
 @fragment
 fn fragment(point: SurfacePoint) -> @location(0) vec4<f32> {
     let normal = normalize(point.normal);
-    let sun = normalize(vec3(-0.70, 0.55, -0.40));
-    let light = dot(normal, sun);
-    let band = 0.56 + 0.22 * smoothstep(0.22, 0.28, light)
-        + 0.22 * smoothstep(0.49, 0.55, light);
-
+    let band = lighting(normal);
     let field = 0.75 * field_noise(point.world.xz * 0.052)
         + 0.25 * field_noise(point.world.xz * 0.18);
     let green = mix(vec3(0.08, 0.23, 0.056), vec3(0.37, 0.54, 0.12), field);
@@ -73,8 +105,12 @@ fn fragment(point: SurfacePoint) -> @location(0) vec4<f32> {
     let lit = mix(green, dry, earth) * band + vec3(0.012, 0.021, 0.027);
     let color = mix(lit, point.tint.rgb * (0.64 + 0.36 * band), point.tint.a);
 
-    let distance = length(point.world - camera.eye_and_aspect.xyz);
-    let outer = max(abs(point.world.x), abs(point.world.z));
-    let fog = max(0.86 * smoothstep(115.0, 435.0, distance), smoothstep(216.0, 256.0, outer));
-    return vec4(mix(color, vec3(0.62, 0.70, 0.67), fog), 1.0);
+    return with_fog(color, point.world);
+}
+
+@fragment
+fn model_fragment(point: ModelPoint) -> @location(0) vec4<f32> {
+    let texel = textureSample(base_color, base_sampler, point.uv).rgb;
+    let band = lighting(normalize(point.normal));
+    return with_fog(texel * point.tint.rgb * (0.64 + 0.36 * band), point.world);
 }

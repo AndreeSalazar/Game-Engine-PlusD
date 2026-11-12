@@ -12,8 +12,11 @@ use core::{
 
 use wgpu::CurrentSurfaceTexture;
 
+mod material;
 mod model;
 mod raster;
+
+pub use material::{Filter, TextureData, Wrap};
 
 #[derive(Clone, Copy)]
 pub enum Backend {
@@ -32,7 +35,19 @@ pub struct ModelPart {
     pub node: usize,
     pub indices: core::ops::Range<u32>,
     pub color: [f32; 3],
+    pub texture: Option<usize>,
 }
+
+pub struct ModelData<'a> {
+    pub vertices: &'a [[f32; 6]],
+    pub uvs: &'a [[f32; 2]],
+    pub indices: &'a [u32],
+    pub parts: alloc::vec::Vec<ModelPart>,
+    pub textures: &'a [TextureData<'a>],
+}
+
+#[derive(Clone, Copy)]
+pub struct ModelId(usize);
 
 pub struct Renderer<T> {
     surface: wgpu::Surface<'static>,
@@ -97,33 +112,44 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
         vertices: &[[f32; 6]],
         indices: &[u32],
     ) -> Result<(), Box<dyn Error>> {
-        self.raster = Some(raster::Raster::new(&self.device, vertices, indices)?);
+        if let Some(raster) = &mut self.raster {
+            raster.replace_terrain(&self.device, vertices, indices)?;
+        } else {
+            self.raster = Some(raster::Raster::new(
+                &self.device,
+                &self.queue,
+                vertices,
+                indices,
+            )?);
+        }
         Ok(())
     }
 
-    pub fn set_model(
-        &mut self,
-        vertices: &[[f32; 6]],
-        indices: &[u32],
-        parts: alloc::vec::Vec<ModelPart>,
-    ) -> Result<(), Box<dyn Error>> {
+    pub fn add_model(&mut self, data: ModelData<'_>) -> Result<ModelId, Box<dyn Error>> {
         let raster = self
             .raster
             .as_mut()
             .ok_or("set the landscape before the model")?;
-        raster.model = Some(model::Model::new(&self.device, vertices, indices, parts)?);
-        Ok(())
+        let id = ModelId(raster.models.len());
+        raster.models.push(model::Model::new(
+            &self.device,
+            &self.queue,
+            &raster.material_layout,
+            data,
+        )?);
+        Ok(id)
     }
 
     pub fn set_model_pose(
         &mut self,
+        model: ModelId,
         matrices: &[[[f32; 4]; 4]],
         origin: [f32; 3],
     ) -> Result<(), Box<dyn Error>> {
         self.raster
             .as_mut()
-            .and_then(|raster| raster.model.as_mut())
-            .ok_or("there is no model to pose")?
+            .and_then(|raster| raster.models.get_mut(model.0))
+            .ok_or("model ID is out of range")?
             .pose(&self.queue, matrices, origin)?;
         Ok(())
     }
@@ -236,6 +262,15 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
                 .surface
                 .get_default_config(&self.adapter, width, height)
                 .ok_or("adapter has no compatible surface configuration")?;
+            if let Some(format) = self
+                .surface
+                .get_capabilities(&self.adapter)
+                .formats
+                .into_iter()
+                .find(wgpu::TextureFormat::is_srgb)
+            {
+                config.format = format;
+            }
             config.present_mode = wgpu::PresentMode::Fifo;
             self.surface.configure(&self.device, &config);
             self.config = Some(config);

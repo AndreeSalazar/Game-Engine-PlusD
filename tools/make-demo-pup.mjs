@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { writeGlb } from "./write-glb.mjs";
 
 const document = {
     asset: { version: "2.0", generator: "Game PlusD demo asset" },
@@ -142,24 +142,4 @@ clip("Celebrate", [
     turn(tail, [0, 1, 0], [0, 0.18, 0.36, 0.54, 0.72, 0.90, 1.18], [-0.75, 0.9, -0.9, 0.9, -0.9, 0.75, -0.6]),
 ]);
 
-document.buffers.push({ byteLength });
-const json = Buffer.from(JSON.stringify(document));
-const paddedJson = Buffer.alloc(Math.ceil(json.length / 4) * 4, 0x20);
-json.copy(paddedJson);
-const binary = Buffer.concat(chunks);
-const header = Buffer.alloc(12);
-header.write("glTF", 0);
-header.writeUInt32LE(2, 4);
-header.writeUInt32LE(12 + 8 + paddedJson.length + 8 + binary.length, 8);
-const chunkHeader = (length, type) => {
-    const data = Buffer.alloc(8);
-    data.writeUInt32LE(length, 0);
-    data.writeUInt32LE(type, 4);
-    return data;
-};
-const destination = new URL("../assets/demo/", import.meta.url);
-mkdirSync(destination, { recursive: true });
-writeFileSync(new URL("pup.glb", destination), Buffer.concat([
-    header, chunkHeader(paddedJson.length, 0x4E4F534A), paddedJson,
-    chunkHeader(binary.length, 0x004E4942), binary,
-]));
+writeGlb(new URL("../assets/demo/pup.glb", import.meta.url), document, Buffer.concat(chunks));
