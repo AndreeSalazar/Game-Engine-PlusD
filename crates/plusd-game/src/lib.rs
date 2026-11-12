@@ -104,6 +104,10 @@ impl Game {
         ([x, y + EYE_HEIGHT, z], self.yaw, self.pitch)
     }
 
+    pub fn feet(&self) -> [f32; 3] {
+        self.feet
+    }
+
     pub fn progress(&self) -> Progress {
         self.progress
     }

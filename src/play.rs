@@ -5,6 +5,8 @@ use plusd_render::{Lighting, Marker};
 use plusd_scene::{Camera, View};
 use plusd_window::Key;
 
+const METERS_PER_FOOTSTEP: f32 = 1.5;
+
 pub struct Play {
     seed: u32,
     game: Game,
@@ -15,6 +17,13 @@ pub struct Play {
     overview: Camera,
     keys: [bool; 8],
     last_tick: Option<Instant>,
+    step_distance: f32,
+}
+
+#[derive(Default)]
+pub struct Tick {
+    pub phase_changed: bool,
+    pub footstep: bool,
 }
 
 struct Target {
@@ -58,6 +67,7 @@ impl Play {
             overview: Camera::default(),
             keys: [false; 8],
             last_tick: None,
+            step_distance: 0.0,
         })
     }
 
@@ -186,18 +196,23 @@ impl Play {
     pub fn clear_input(&mut self) {
         self.keys.fill(false);
         self.last_tick = None;
+        self.step_distance = 0.0;
     }
 
-    pub fn tick(&mut self) -> bool {
+    pub fn tick(&mut self) -> Tick {
         if self.orbital {
             self.last_tick = None;
-            return false;
+            return Tick::default();
         }
         let now = Instant::now();
         let seconds = self
             .last_tick
             .replace(now)
             .map_or(0.0, |last| (now - last).as_secs_f32());
+        self.advance(seconds)
+    }
+
+    fn advance(&mut self, seconds: f32) -> Tick {
         let previous = self.game.day_status();
         self.game.advance_day(seconds);
         let current = self.game.day_status();
@@ -206,11 +221,16 @@ impl Play {
         {
             eprintln!("Game PlusD day: {status:?}");
         }
+        let mut tick = Tick {
+            phase_changed: previous != current,
+            ..Tick::default()
+        };
         if !self.keys.contains(&true) {
-            return previous != current;
+            return tick;
         }
         let [a, d, s, w, left, right, up, down] = self.keys;
         let axis = |positive, negative| f32::from(i8::from(positive) - i8::from(negative));
+        let [x, _, z] = self.game.feet();
         self.game.step(
             seconds,
             Motion {
@@ -221,7 +241,13 @@ impl Play {
             },
             |x, z| plusd_terrain::ground_at(self.seed, x, z),
         );
-        previous != current
+        let [next_x, _, next_z] = self.game.feet();
+        self.step_distance += (next_x - x).hypot(next_z - z);
+        if self.step_distance >= METERS_PER_FOOTSTEP {
+            self.step_distance -= METERS_PER_FOOTSTEP;
+            tick.footstep = true;
+        }
+        tick
     }
 
     pub fn view(&self) -> View {
@@ -284,6 +310,34 @@ impl Play {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn footsteps_follow_distance_and_pause_when_looking_or_blocked() {
+        let layout = TrialLayout {
+            spawn: [0.0, 0.0],
+            food: [0.0, -1.6],
+            pup: [0.0, 1.6],
+        };
+        let mut play = Play::new(8941, layout, None).unwrap();
+        play.key(Key::W, true, false);
+        let steps = (0..21).filter(|_| play.advance(0.05).footstep).count();
+        assert_eq!(steps, 3);
+        play.key(Key::W, false, false);
+        play.key(Key::Right, true, false);
+        assert!((0..20).all(|_| !play.advance(0.05).footstep));
+        play.key(Key::F1, true, false);
+        play.key(Key::W, true, false);
+        assert!(!play.tick().footstep);
+        assert_eq!(play.step_distance, 0.0);
+
+        let edge = TrialLayout {
+            spawn: [0.0, -256.0],
+            ..layout
+        };
+        let mut play = Play::new(8941, edge, None).unwrap();
+        play.key(Key::W, true, false);
+        assert!((0..20).all(|_| !play.advance(0.05).footstep));
+    }
 
     #[test]
     fn aim_selects_only_the_available_target_and_e_applies_its_action() {

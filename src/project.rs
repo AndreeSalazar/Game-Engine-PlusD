@@ -34,6 +34,7 @@ struct Scene {
     pup_model: Option<PathBuf>,
     prop_model: Option<PathBuf>,
     feed_sound: Option<PathBuf>,
+    step_sounds: Option<Vec<PathBuf>>,
     day: Option<SceneDay>,
 }
 
@@ -58,6 +59,7 @@ struct LocalModels {
 #[serde(deny_unknown_fields)]
 struct LocalAudio {
     feed_sound: Option<PathBuf>,
+    step_sounds: Option<Vec<PathBuf>>,
 }
 
 pub struct ProjectDay {
@@ -77,6 +79,7 @@ pub struct Project {
     pub pup_model: Option<PathBuf>,
     pub prop_model: Option<PathBuf>,
     pub feed_sound: Option<PathBuf>,
+    pub step_sounds: Option<Vec<PathBuf>>,
     pub day: Option<ProjectDay>,
 }
 
@@ -97,6 +100,7 @@ impl Default for Project {
             pup_model: None,
             prop_model: None,
             feed_sound: None,
+            step_sounds: None,
             day: None,
         }
     }
@@ -195,6 +199,11 @@ impl Project {
                 .feed_sound
                 .or(audio.feed_sound)
                 .map(|path| asset_path(&root, &path))
+                .transpose()?,
+            step_sounds: scene
+                .step_sounds
+                .or(audio.step_sounds)
+                .map(|paths| paths.iter().map(|path| asset_path(&root, path)).collect())
                 .transpose()?,
             day,
         })
@@ -329,10 +338,12 @@ mod tests {
         fs::write(&feed, []).unwrap();
         fs::write(
             root.join("ProjectSettings/LocalAudio.json"),
-            br#"{"feed_sound": "Assets/Test sound.wav"}"#,
+            br#"{"feed_sound": "Assets/Test sound.wav", "step_sounds": ["Assets/Test sound.wav"]}"#,
         )
         .unwrap();
-        assert_eq!(Project::load(&test.0).unwrap().feed_sound, Some(feed));
+        let with_local_audio = Project::load(&test.0).unwrap();
+        assert_eq!(with_local_audio.feed_sound, Some(feed.clone()));
+        assert_eq!(with_local_audio.step_sounds, Some(vec![feed]));
         assert!(asset_path(&root, &model).is_err());
         assert!(asset_path(&root, Path::new("Assets/../ProjectSettings/Project.json")).is_err());
     }

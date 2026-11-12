@@ -35,7 +35,11 @@ fn run() -> Result<(), Box<dyn Error>> {
         None => Project::default(),
     };
     let seed = options.seed.unwrap_or(project.seed);
-    let mut output = audio::open(project.feed_sound.as_deref(), project.audio_gain)?;
+    let mut output = audio::SceneAudio::open(
+        project.feed_sound.as_deref(),
+        project.step_sounds.as_deref(),
+        project.audio_gain,
+    )?;
     let layout = project.layout;
     let model_path = options.model_path.or(project.pup_model);
     let prop_path = options.prop_path.or(project.prop_model);
@@ -131,8 +135,14 @@ fn run() -> Result<(), Box<dyn Error>> {
                         pup.pause();
                         return Ok(());
                     }
-                    if play.tick() {
+                    let tick = play.tick();
+                    if tick.phase_changed {
                         update_title(window, &play);
+                    }
+                    if tick.footstep
+                        && let Some(output) = &mut output
+                    {
+                        output.footstep();
                     }
                     let view = play.view();
                     if let Some((gpu, pup_id)) = renderer.as_mut() {
@@ -205,7 +215,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                     if play.key(key, pressed, repeat) == Some(InteractionTarget::Pup)
                         && let Some(output) = &mut output
                     {
-                        audio::play_feed(output);
+                        output.feed();
                     }
                     if play.is_orbital() || (matches!(key, Key::Escape) && pressed) {
                         window.release_cursor();
@@ -215,7 +225,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                 }
                 Event::CloseRequested => {
                     if let Some(output) = output.take() {
-                        eprintln!("Game PlusD audio stats: {:?}", output.stats());
+                        output.report();
                     }
                     drop(renderer.take());
                 }

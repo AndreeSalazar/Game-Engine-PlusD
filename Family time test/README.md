@@ -9,7 +9,7 @@ Proyecto de contenido de Family Time para Game PlusD. `sandbox` abre esta carpet
 | `Assets/Imported/` | GLB locales convertidos. Incluye `Props/log1.glb`, `Props/bed_small.glb` y `Characters/wolf_girl.glb`. |
 | `Assets/Source/UnityRecovered/` | Recuperación por lote de la build. `Media/` guarda archivos exportados, `Structure/` guarda datos de Unity y `manifest.json` los relaciona con el contenedor y PathID de origen. |
 | `ProjectSettings/LocalModels.json` | Selección local de modelos recuperados para los campos que la escena deja vacíos. |
-| `ProjectSettings/LocalAudio.json` | Selección local de audio recuperado. El efecto de comida usa `Assets/Imported/Audio/eat1.wav`. |
+| `ProjectSettings/LocalAudio.json` | Selección local de audio recuperado. Incluye el efecto de comida y el banco de pasos de pasto. |
 
 `Source`, `Imported`, `LocalModels.json` y `LocalAudio.json` se excluyen de Git. La escena usa primero los recursos que declara. Para los campos vacíos, busca la selección local y luego los recursos integrados.
 
@@ -44,6 +44,8 @@ Acércate y apunta con la mira. Cuando se vuelva dorada, pulsa **E** para recoge
 En `Morning.scene.json`, `day.duration_seconds` ajusta la duración para probar el ciclo. Si tienes la exportación local, pon `"Assets/Imported/Props/bed_small.glb"` en `day.bed_model` para usar la cama original. `day.bed_surface_height` indica la altura del colchón sobre el suelo en metros. El cachorro integrado incluye `Sleep`. Los modelos externos con solo `Idle` y `Celebrate` usan `Idle` al colocarse sobre la cama.
 
 Al alimentar al personaje se reproduce `feed_sound`. Puedes asignar un WAV PCM16 mono o estéreo desde la escena o desde `LocalAudio.json`. Las rutas se resuelven desde la raíz del proyecto. `audio_gain` en `Project.json` controla el volumen de `0` a `1`. Si falta una salida de audio, el juego registra el error y abre en silencio.
+
+Al caminar en primera persona suena un paso cada 1,5 metros recorridos. `step_sounds` acepta una lista de WAV y reproduce las variantes en el orden de la lista. El proyecto local usa cinco pisadas de pasto de la build. Si el campo se omite, se usa el paso de prueba integrado. Una lista vacía desactiva los pasos. La escena tiene prioridad sobre el ajuste local. Los WAV externos del banco comparten un presupuesto de 32 MiB.
 
 ## Recuperar una build de Unity
 
