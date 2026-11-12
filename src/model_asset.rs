@@ -23,6 +23,9 @@ impl StaticProp {
         };
         let (nodes, _, upload) = split(model);
         let pose = plusd_animation::rest_pose(&nodes)?;
+        if let Some(path) = path {
+            eprintln!("Game PlusD static model: {}", path.display());
+        }
         Ok(Self {
             upload,
             pose,

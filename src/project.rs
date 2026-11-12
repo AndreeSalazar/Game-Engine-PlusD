@@ -1,7 +1,7 @@
 use std::{
     error::Error,
     fs::{self, File},
-    io::Read,
+    io::{ErrorKind, Read},
     path::{Component, Path, PathBuf},
 };
 
@@ -38,6 +38,14 @@ struct SceneDay {
     bed: [f32; 2],
     duration_seconds: f32,
     bed_surface_height: f32,
+    bed_model: Option<PathBuf>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LocalModels {
+    pup_model: Option<PathBuf>,
+    prop_model: Option<PathBuf>,
     bed_model: Option<PathBuf>,
 }
 
@@ -95,6 +103,12 @@ impl Project {
         }
         let scene_path = asset_path(&root, &settings.start_scene)?;
         let scene: Scene = read_json(&scene_path)?;
+        let models_path = root.join("ProjectSettings/LocalModels.json");
+        let local: LocalModels = match File::open(&models_path) {
+            Ok(file) => parse_json(file, &models_path)?,
+            Err(error) if error.kind() == ErrorKind::NotFound => LocalModels::default(),
+            Err(error) => return Err(format!("{}: {error}", models_path.display()).into()),
+        };
         let day = scene
             .day
             .map(|day| -> Result<_, Box<dyn Error>> {
@@ -117,6 +131,7 @@ impl Project {
                     bed_surface_height: day.bed_surface_height,
                     bed_model: day
                         .bed_model
+                        .or(local.bed_model)
                         .map(|path| asset_path(&root, &path))
                         .transpose()?,
                 })
@@ -134,10 +149,12 @@ impl Project {
             prop_position: scene.prop,
             pup_model: scene
                 .pup_model
+                .or(local.pup_model)
                 .map(|path| asset_path(&root, &path))
                 .transpose()?,
             prop_model: scene
                 .prop_model
+                .or(local.prop_model)
                 .map(|path| asset_path(&root, &path))
                 .transpose()?,
             day,
@@ -146,9 +163,17 @@ impl Project {
 }
 
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, Box<dyn Error>> {
+    let file = File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    parse_json(file, path)
+}
+
+fn parse_json<T: serde::de::DeserializeOwned>(
+    file: File,
+    path: &Path,
+) -> Result<T, Box<dyn Error>> {
     let mut bytes = Vec::new();
-    File::open(path)
-        .and_then(|file| file.take(MAX_JSON_BYTES + 1).read_to_end(&mut bytes))
+    file.take(MAX_JSON_BYTES + 1)
+        .read_to_end(&mut bytes)
         .map_err(|error| format!("{}: {error}", path.display()))?;
     if bytes.len() as u64 > MAX_JSON_BYTES {
         return Err(format!("{}: JSON exceeds 64 KiB", path.display()).into());
@@ -217,8 +242,7 @@ mod tests {
             br#"{
             "seed": 4321, "spawn": [1, 9], "food": [1, 3], "pup": [1, -5],
             "prop": [-1, 4], "prop_model": "Assets/Test log.glb",
-            "day": { "bed": [1, -6], "duration_seconds": 25, "bed_surface_height": 0.24,
-                "bed_model": "Assets/Test bed.glb" }
+            "day": { "bed": [1, -6], "duration_seconds": 25, "bed_surface_height": 0.24 }
         }"#,
         )
         .unwrap();
@@ -238,7 +262,16 @@ mod tests {
         assert_eq!(day.config.bed, [1.0, -6.0]);
         assert_eq!(day.config.duration_seconds, 25.0);
         assert_eq!(day.bed_surface_height, 0.24);
-        assert_eq!(day.bed_model, Some(bed));
+        assert_eq!(day.bed_model, None);
+
+        fs::write(
+            root.join("ProjectSettings/LocalModels.json"),
+            br#"{"bed_model": "Assets/Test bed.glb", "prop_model": "Assets/Test bed.glb"}"#,
+        )
+        .unwrap();
+        let with_local_models = Project::load(&test.0).unwrap();
+        assert_eq!(with_local_models.day.unwrap().bed_model, Some(bed));
+        assert_eq!(with_local_models.prop_model, Some(model.clone()));
         assert!(asset_path(&root, &model).is_err());
         assert!(asset_path(&root, Path::new("Assets/../ProjectSettings/Project.json")).is_err());
     }

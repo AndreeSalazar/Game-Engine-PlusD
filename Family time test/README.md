@@ -7,9 +7,10 @@ Proyecto de contenido de Family Time para Game PlusD. `sandbox` abre esta carpet
 | `ProjectSettings/Project.json` | Nombre, tamaño lógico de ventana y escena de arranque. |
 | `Assets/Scenes/Morning.scene.json` | Semilla, posiciones del inicio, comida, cachorro, tronco y cama, y duración de la jornada. |
 | `Assets/Imported/` | GLB locales convertidos. `Props/log1.glb` y `Props/bed_small.glb` son recursos recuperados de la build. |
-| `Assets/Source/` | Mallas y texturas extraídas del tronco, la cama y el primer árbol. |
+| `Assets/Source/UnityRecovered/` | Recuperación por lote de la build. `Media/` guarda archivos exportados, `Structure/` guarda datos de Unity y `manifest.json` los relaciona con el contenedor y PathID de origen. |
+| `ProjectSettings/LocalModels.json` | Selección local de modelos recuperados para los campos que la escena deja vacíos. |
 
-`Source` e `Imported` se excluyen de Git para conservar localmente los archivos recuperados de la build de referencia. La escena versionada usa los modelos de prueba integrados cuando `pup_model`, `prop_model` y `day.bed_model` son `null`.
+`Source`, `Imported` y `LocalModels.json` se excluyen de Git. La escena usa primero los modelos que declara. Para los campos vacíos, busca la selección local y luego los modelos integrados.
 
 ## Abrir y editar
 
@@ -19,13 +20,16 @@ Desde la raíz de Game PlusD, ejecutar:
 .\tools\plusd.ps1 -Run -Project ".\Family time test"
 ```
 
-Para usar el tronco original una vez, pasar la ruta por línea de comandos.
+Para seleccionar el tronco y la cama originales localmente, guardar este JSON como `ProjectSettings/LocalModels.json` con los GLB en las rutas indicadas.
 
-```powershell
-.\tools\plusd.ps1 -Run -Project ".\Family time test" -Prop ".\Family time test\Assets\Imported\Props\log1.glb"
+```json
+{
+  "prop_model": "Assets/Imported/Props/log1.glb",
+  "bed_model": "Assets/Imported/Props/bed_small.glb"
+}
 ```
 
-Para seleccionarlo en la escena, cambiar `prop_model` a `"Assets/Imported/Props/log1.glb"` en `Morning.scene.json`. Las rutas de escena y modelos son relativas a la raíz de este proyecto. Las posiciones se escriben como `[x, z]` en metros. El terreno aporta la altura al iniciar.
+Las rutas de escena y modelos son relativas a la raíz de este proyecto. Las posiciones se escriben como `[x, z]` en metros. El terreno aporta la altura al iniciar.
 
 `-Seed`, `-Model` y `-Prop` permiten probar valores de arranque desde PowerShell. La lógica del juego, la consulta de suelo y el render se implementan en Rust. Los JSON definen la escena y sus recursos.
 
@@ -34,3 +38,13 @@ Para seleccionarlo en la escena, cambiar `prop_model` a `"Assets/Imported/Props/
 Camina con **WASD** y mira con las **flechas**. Acércate a la comida y pulsa **E** para recogerla. Pulsa **E** junto al cachorro para alimentarlo y junto a la cama para asignársela. La cama está a la derecha del cachorro al acercarte desde el inicio. La jornada dura 90 segundos. Al anochecer, el cachorro con cama asignada se acuesta y el título indica qué necesidades quedaron cubiertas. **R** reinicia la jornada. El reloj se pausa mientras usas la vista orbital o la ventana está minimizada.
 
 En `Morning.scene.json`, `day.duration_seconds` ajusta la duración para probar el ciclo. Si tienes la exportación local, pon `"Assets/Imported/Props/bed_small.glb"` en `day.bed_model` para usar la cama original. `day.bed_surface_height` indica la altura del colchón sobre el suelo en metros. El cachorro integrado incluye `Sleep`. Los modelos externos con solo `Idle` y `Celebrate` usan `Idle` al colocarse sobre la cama.
+
+## Recuperar una build de Unity
+
+Con Python 3.12 y UnityPy 1.25.4, ejecutar desde la raíz del motor.
+
+```powershell
+python .\tools\recover-family-time.py "C:\Users\Salazar\Downloads\Nueva carpeta (2)"
+```
+
+El script trabaja en lectura sobre `FamilyTime_Data`. Copia sus contenedores y archivos de datos asociados, exporta los medios y escribe el manifiesto al completar la recuperación. Para otra pasada, usar `--output` con una carpeta nueva. Los OBJ, PNG, WAV y datos de Unity son fuentes para preparar los recursos de PlusD. La escena usa los GLB validados de `Imported/`.
