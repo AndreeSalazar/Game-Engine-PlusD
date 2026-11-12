@@ -1,10 +1,12 @@
 use std::{error::Error, path::PathBuf, process::ExitCode};
 
+use plusd_game::InteractionTarget;
 use plusd_render::{Backend, Renderer, Reticle};
 use plusd_scene::View;
 use plusd_window::{Event, Key, Window, WindowConfig};
 
 mod animated_prop;
+mod audio;
 mod model_asset;
 mod play;
 mod project;
@@ -33,6 +35,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         None => Project::default(),
     };
     let seed = options.seed.unwrap_or(project.seed);
+    let mut output = audio::open(project.feed_sound.as_deref(), project.audio_gain)?;
     let layout = project.layout;
     let model_path = options.model_path.or(project.pup_model);
     let prop_path = options.prop_path.or(project.prop_model);
@@ -199,14 +202,23 @@ fn run() -> Result<(), Box<dyn Error>> {
                     pressed,
                     repeat,
                 } => {
-                    play.key(key, pressed, repeat);
+                    if play.key(key, pressed, repeat) == Some(InteractionTarget::Pup)
+                        && let Some(output) = &mut output
+                    {
+                        audio::play_feed(output);
+                    }
                     if play.is_orbital() || (matches!(key, Key::Escape) && pressed) {
                         window.release_cursor();
                     }
                     update_title(window, &play);
                     window.request_redraw();
                 }
-                Event::CloseRequested => drop(renderer.take()),
+                Event::CloseRequested => {
+                    if let Some(output) = output.take() {
+                        eprintln!("Game PlusD audio stats: {:?}", output.stats());
+                    }
+                    drop(renderer.take());
+                }
             }
             Ok(())
         },

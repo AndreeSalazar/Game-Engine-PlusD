@@ -10,6 +10,7 @@ use serde::Deserialize;
 
 const MAX_JSON_BYTES: u64 = 64 * 1024;
 const DEFAULT_MOUSE_SENSITIVITY: f32 = 0.0025;
+const DEFAULT_AUDIO_GAIN: f32 = 0.65;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -19,6 +20,7 @@ struct Settings {
     start_scene: PathBuf,
     window_size: [u32; 2],
     mouse_sensitivity: Option<f32>,
+    audio_gain: Option<f32>,
 }
 
 #[derive(Deserialize)]
@@ -31,6 +33,7 @@ struct Scene {
     prop: [f32; 2],
     pup_model: Option<PathBuf>,
     prop_model: Option<PathBuf>,
+    feed_sound: Option<PathBuf>,
     day: Option<SceneDay>,
 }
 
@@ -51,6 +54,12 @@ struct LocalModels {
     bed_model: Option<PathBuf>,
 }
 
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LocalAudio {
+    feed_sound: Option<PathBuf>,
+}
+
 pub struct ProjectDay {
     pub config: DayConfig,
     pub bed_surface_height: f32,
@@ -61,11 +70,13 @@ pub struct Project {
     pub name: String,
     pub window_size: [u32; 2],
     pub mouse_sensitivity: f32,
+    pub audio_gain: f32,
     pub seed: u32,
     pub layout: TrialLayout,
     pub prop_position: [f32; 2],
     pub pup_model: Option<PathBuf>,
     pub prop_model: Option<PathBuf>,
+    pub feed_sound: Option<PathBuf>,
     pub day: Option<ProjectDay>,
 }
 
@@ -75,6 +86,7 @@ impl Default for Project {
             name: "Game PlusD".into(),
             window_size: [1280, 720],
             mouse_sensitivity: DEFAULT_MOUSE_SENSITIVITY,
+            audio_gain: DEFAULT_AUDIO_GAIN,
             seed: 8941,
             layout: TrialLayout {
                 spawn: [0.0, 9.0],
@@ -84,6 +96,7 @@ impl Default for Project {
             prop_position: [-1.05, 4.9],
             pup_model: None,
             prop_model: None,
+            feed_sound: None,
             day: None,
         }
     }
@@ -98,6 +111,7 @@ impl Project {
         let mouse_sensitivity = settings
             .mouse_sensitivity
             .unwrap_or(DEFAULT_MOUSE_SENSITIVITY);
+        let audio_gain = settings.audio_gain.unwrap_or(DEFAULT_AUDIO_GAIN);
         if settings.format_version != 1
             || settings.name.trim().is_empty()
             || settings.window_size.contains(&0)
@@ -115,14 +129,18 @@ impl Project {
             )
             .into());
         }
+        if !(0.0..=1.0).contains(&audio_gain) {
+            return Err(format!(
+                "{}: audio_gain must be between 0 and 1",
+                settings_path.display()
+            )
+            .into());
+        }
         let scene_path = asset_path(&root, &settings.start_scene)?;
         let scene: Scene = read_json(&scene_path)?;
-        let models_path = root.join("ProjectSettings/LocalModels.json");
-        let local: LocalModels = match File::open(&models_path) {
-            Ok(file) => parse_json(file, &models_path)?,
-            Err(error) if error.kind() == ErrorKind::NotFound => LocalModels::default(),
-            Err(error) => return Err(format!("{}: {error}", models_path.display()).into()),
-        };
+        let local: LocalModels =
+            read_optional_json(&root.join("ProjectSettings/LocalModels.json"))?;
+        let audio: LocalAudio = read_optional_json(&root.join("ProjectSettings/LocalAudio.json"))?;
         let day = scene
             .day
             .map(|day| -> Result<_, Box<dyn Error>> {
@@ -155,6 +173,7 @@ impl Project {
             name: settings.name,
             window_size: settings.window_size,
             mouse_sensitivity,
+            audio_gain,
             seed: scene.seed,
             layout: TrialLayout {
                 spawn: scene.spawn,
@@ -172,6 +191,11 @@ impl Project {
                 .or(local.prop_model)
                 .map(|path| asset_path(&root, &path))
                 .transpose()?,
+            feed_sound: scene
+                .feed_sound
+                .or(audio.feed_sound)
+                .map(|path| asset_path(&root, &path))
+                .transpose()?,
             day,
         })
     }
@@ -180,6 +204,16 @@ impl Project {
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, Box<dyn Error>> {
     let file = File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
     parse_json(file, path)
+}
+
+fn read_optional_json<T: serde::de::DeserializeOwned + Default>(
+    path: &Path,
+) -> Result<T, Box<dyn Error>> {
+    match File::open(path) {
+        Ok(file) => parse_json(file, path),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(T::default()),
+        Err(error) => Err(format!("{}: {error}", path.display()).into()),
+    }
 }
 
 fn parse_json<T: serde::de::DeserializeOwned>(
@@ -248,6 +282,7 @@ mod tests {
             root.join("ProjectSettings/Project.json"),
             br#"{
             "format_version": 1, "name": "Test Valley", "window_size": [960, 540], "mouse_sensitivity": 0.004,
+            "audio_gain": 0.4,
             "start_scene": "Assets/Scenes/Play test.json"
         }"#,
         )
@@ -270,6 +305,7 @@ mod tests {
         assert_eq!(project.name, "Test Valley");
         assert_eq!(project.window_size, [960, 540]);
         assert_eq!(project.mouse_sensitivity, 0.004);
+        assert_eq!(project.audio_gain, 0.4);
         assert_eq!(project.seed, 4321);
         assert_eq!(project.layout.spawn, [1.0, 9.0]);
         assert_eq!(project.prop_position, [-1.0, 4.0]);
@@ -279,6 +315,7 @@ mod tests {
         assert_eq!(day.config.duration_seconds, 25.0);
         assert_eq!(day.bed_surface_height, 0.24);
         assert_eq!(day.bed_model, None);
+        assert_eq!(project.feed_sound, None);
 
         fs::write(
             root.join("ProjectSettings/LocalModels.json"),
@@ -288,6 +325,14 @@ mod tests {
         let with_local_models = Project::load(&test.0).unwrap();
         assert_eq!(with_local_models.day.unwrap().bed_model, Some(bed));
         assert_eq!(with_local_models.prop_model, Some(model.clone()));
+        let feed = root.join("Assets/Test sound.wav");
+        fs::write(&feed, []).unwrap();
+        fs::write(
+            root.join("ProjectSettings/LocalAudio.json"),
+            br#"{"feed_sound": "Assets/Test sound.wav"}"#,
+        )
+        .unwrap();
+        assert_eq!(Project::load(&test.0).unwrap().feed_sound, Some(feed));
         assert!(asset_path(&root, &model).is_err());
         assert!(asset_path(&root, Path::new("Assets/../ProjectSettings/Project.json")).is_err());
     }

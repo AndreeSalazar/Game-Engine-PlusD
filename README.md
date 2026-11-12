@@ -8,6 +8,7 @@ Motor gráfico propio en Rust para portar *Family Time* desde Unity. Las [reglas
 - `plusd-scene` calcula la vista de cámara y `plusd-terrain` genera mallas reproducibles por semilla. Ambos son `no_std`.
 - `plusd-game` es `no_std` y mantiene el movimiento en suelo y las reglas de la entrega de comida.
 - `plusd-assets` lee mallas rígidas, texturas embebidas, jerarquías y clips de GLB. `plusd-animation` evalúa la pose en `no_std` con `alloc`.
+- `plusd-audio` decodifica WAV PCM16 y mezcla voces en `no_std` con `alloc`. La característica `device` envía las muestras al dispositivo de salida con CPAL.
 
 ## Ejecutar en Windows
 

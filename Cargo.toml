@@ -7,6 +7,7 @@ members = [
     "crates/plusd-game",
     "crates/plusd-assets",
     "crates/plusd-animation",
+    "crates/plusd-audio",
 ]
 resolver = "3"
 
@@ -29,6 +30,7 @@ path = "src/main.rs"
 [dependencies]
 plusd-animation = { path = "crates/plusd-animation" }
 plusd-assets = { path = "crates/plusd-assets" }
+plusd-audio = { path = "crates/plusd-audio", features = ["device"] }
 plusd-game = { path = "crates/plusd-game" }
 plusd-window = { path = "crates/plusd-window" }
 plusd-render = { path = "crates/plusd-render" }

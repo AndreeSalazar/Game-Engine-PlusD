@@ -1,0 +1,15 @@
+[package]
+name = "plusd-audio"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+device = ["dep:cpal", "dep:rtrb"]
+
+[dependencies]
+cpal = { version = "=0.18.2", default-features = false, optional = true }
+rtrb = { version = "=0.4.1", optional = true }

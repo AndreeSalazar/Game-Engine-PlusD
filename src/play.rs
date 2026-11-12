@@ -124,11 +124,11 @@ impl Play {
         }
     }
 
-    pub fn key(&mut self, key: Key, pressed: bool, repeat: bool) {
+    pub fn key(&mut self, key: Key, pressed: bool, repeat: bool) -> Option<InteractionTarget> {
         if matches!(key, Key::F1) && pressed && !repeat {
             self.orbital = !self.orbital;
             self.clear_input();
-            return;
+            return None;
         }
         if self.orbital {
             if pressed {
@@ -143,7 +143,7 @@ impl Play {
                     _ => {}
                 }
             }
-            return;
+            return None;
         }
         let index = match key {
             Key::A => 0,
@@ -164,8 +164,9 @@ impl Play {
                         InteractionTarget::Bed => eprintln!("Game PlusD bed: Assigned"),
                         _ => eprintln!("Game PlusD trial: {:?}", self.game.progress()),
                     }
+                    return Some(target);
                 }
-                return;
+                return None;
             }
             Key::R => {
                 if pressed
@@ -174,11 +175,12 @@ impl Play {
                 {
                     *self = reset;
                 }
-                return;
+                return None;
             }
-            Key::F1 | Key::Escape => return,
+            Key::F1 | Key::Escape => return None,
         };
         self.keys[index] = pressed;
+        None
     }
 
     pub fn clear_input(&mut self) {
@@ -312,7 +314,7 @@ mod tests {
             play.game
                 .look((-x).atan2(-z) - yaw, (-y).atan2(x.hypot(z)) - pitch);
             assert_eq!(play.target(&play.view()), Some(kind));
-            play.key(Key::E, true, false);
+            assert_eq!(play.key(Key::E, true, false), Some(kind));
             assert_eq!(play.target(&play.view()), None);
         }
         assert!(play.fed());
