@@ -7,7 +7,9 @@ param(
     [uint32]$Seed,
     [string]$Project,
     [string]$Model,
-    [string]$Prop
+    [string]$Prop,
+    [ValidateSet('on', 'off')]
+    [string]$TerrainCulling = 'on'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -85,6 +87,7 @@ try {
         if ($projectPath) { $game += @('--project', $projectPath) }
         if ($modelPath) { $game += @('--model', $modelPath) }
         if ($propPath) { $game += @('--prop', $propPath) }
+        $game += @('--terrain-culling', $TerrainCulling)
         Invoke-Cargo (@('run', '--bin', 'sandbox') + $mode + @('--') + $game)
     }
 } finally {

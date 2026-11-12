@@ -10,9 +10,11 @@ mod audio;
 mod model_asset;
 mod play;
 mod project;
+mod terrain_view;
 
 use model_asset::StaticProp;
 use project::Project;
+use terrain_view::TerrainView;
 
 fn main() -> ExitCode {
     match run() {
@@ -99,7 +101,9 @@ fn run() -> Result<(), Box<dyn Error>> {
     };
 
     let mut renderer = None;
+    let mut terrain = TerrainView::default();
     let mut last_presented_size = None;
+    let mut last_reported_view = None;
     plusd_window::run(
         WindowConfig {
             title: &title,
@@ -126,6 +130,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                         mesh.vertices.len(),
                         mesh.indices.len() / 3,
                     );
+                    terrain = TerrainView::new(mesh.chunks);
                     renderer = Some((gpu, pup_id));
                 }
                 Event::RedrawRequested => {
@@ -171,14 +176,33 @@ fn run() -> Result<(), Box<dyn Error>> {
                             up,
                             forward,
                         } = view;
+                        let camera = [eye, right, up, forward];
+                        let total = terrain.total();
+                        let (ranges, stats) = terrain.select(camera, size, options.terrain_culling);
                         if let Some(format) =
-                            gpu.draw(size, [eye, right, up, forward], play.food_markers(), || {
+                            gpu.draw_terrain(size, camera, play.food_markers(), ranges, || {
                                 window.pre_present_notify()
                             })?
-                            && last_presented_size != Some(size)
                         {
-                            eprintln!("Game PlusD presented: {}x{} {format:?}", size[0], size[1]);
-                            last_presented_size = Some(size);
+                            if last_presented_size != Some(size) {
+                                eprintln!(
+                                    "Game PlusD presented: {}x{} {format:?}",
+                                    size[0], size[1]
+                                );
+                                last_presented_size = Some(size);
+                            }
+                            let view_mode = (size, play.is_orbital());
+                            if last_reported_view != Some(view_mode) {
+                                eprintln!(
+                                    "Game PlusD terrain submitted: {}/{} chunks, {}/{} triangles, {} draws",
+                                    stats.chunks,
+                                    total.chunks,
+                                    stats.triangles,
+                                    total.triangles,
+                                    stats.draws
+                                );
+                                last_reported_view = Some(view_mode);
+                            }
                         }
                         window.request_redraw();
                     }
@@ -241,6 +265,7 @@ struct Options {
     project_path: Option<PathBuf>,
     model_path: Option<PathBuf>,
     prop_path: Option<PathBuf>,
+    terrain_culling: bool,
 }
 
 fn options() -> Result<Options, Box<dyn Error>> {
@@ -250,6 +275,7 @@ fn options() -> Result<Options, Box<dyn Error>> {
         project_path: None,
         model_path: None,
         prop_path: None,
+        terrain_culling: true,
     };
     let mut args = std::env::args().skip(1);
     while let Some(argument) = args.next() {
@@ -262,9 +288,11 @@ fn options() -> Result<Options, Box<dyn Error>> {
             ("--project", Some(path)) => options.project_path = Some(PathBuf::from(path)),
             ("--model", Some(path)) => options.model_path = Some(PathBuf::from(path)),
             ("--prop", Some(path)) => options.prop_path = Some(PathBuf::from(path)),
+            ("--terrain-culling", Some("on")) => options.terrain_culling = true,
+            ("--terrain-culling", Some("off")) => options.terrain_culling = false,
             _ => {
                 return Err(
-                    "usage: sandbox [--project <directory>] [--backend dx12|vulkan] [--seed <u32>] [--model <glb>] [--prop <glb>]".into(),
+                    "usage: sandbox [--project <directory>] [--backend dx12|vulkan] [--seed <u32>] [--model <glb>] [--prop <glb>] [--terrain-culling on|off]".into(),
                 );
             }
         }

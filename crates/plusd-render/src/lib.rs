@@ -20,6 +20,14 @@ mod reticle;
 pub use material::{Filter, TextureData, Wrap};
 pub use reticle::Reticle;
 
+/// Focal scale, near and far planes shared by culling and the raster shader.
+pub const RASTER_PROJECTION: [f32; 3] = [1.73, 0.10, 750.0];
+
+pub enum TerrainDraw<'a> {
+    All,
+    Ranges(&'a [core::ops::Range<u32>]),
+}
+
 #[derive(Clone, Copy)]
 pub enum Backend {
     Dx12,
@@ -213,6 +221,17 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
         markers: &[Marker],
         before_present: impl FnOnce(),
     ) -> Result<Option<impl fmt::Debug>, Box<dyn Error>> {
+        self.draw_terrain(size, camera, markers, TerrainDraw::All, before_present)
+    }
+
+    pub fn draw_terrain(
+        &mut self,
+        size: [u32; 2],
+        camera: [[f32; 3]; 4],
+        markers: &[Marker],
+        terrain: TerrainDraw<'_>,
+        before_present: impl FnOnce(),
+    ) -> Result<Option<impl fmt::Debug>, Box<dyn Error>> {
         if self.device_lost.load(Ordering::Acquire) {
             return Err("wgpu device was lost".into());
         }
@@ -269,8 +288,8 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
                 &mut encoder,
                 &frame.texture,
                 camera,
-                markers,
-            );
+                (markers, terrain),
+            )?;
         } else {
             let view = frame.texture.create_view(&Default::default());
             let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

@@ -519,6 +519,7 @@ dependencies = [
  "plusd-render",
  "plusd-scene",
  "plusd-terrain",
+ "plusd-visibility",
  "plusd-window",
  "pollster",
  "serde",
@@ -1423,6 +1424,10 @@ version = "0.1.0"
 dependencies = [
  "libm",
 ]
+
+[[package]]
+name = "plusd-visibility"
+version = "0.1.0"
 
 [[package]]
 name = "plusd-window"

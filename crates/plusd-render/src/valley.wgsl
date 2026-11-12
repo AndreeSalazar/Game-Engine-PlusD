@@ -4,6 +4,7 @@ struct Camera {
     up: vec4<f32>,
     forward: vec4<f32>,
     sky_and_brightness: vec4<f32>,
+    projection: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -32,9 +33,9 @@ fn project(input: VertexInput) -> SurfacePoint {
     let world = basis * input.position + input.translation.xyz;
     let offset = world - camera.eye_and_aspect.xyz;
     let depth = dot(offset, camera.forward.xyz);
-    let focal = 1.73;
-    let near = 0.10;
-    let far = 750.0;
+    let focal = camera.projection.x;
+    let near = camera.projection.y;
+    let far = camera.projection.z;
     let clip = vec4(
         dot(offset, camera.right.xyz) * focal / camera.eye_and_aspect.w,
         dot(offset, camera.up.xyz) * focal,

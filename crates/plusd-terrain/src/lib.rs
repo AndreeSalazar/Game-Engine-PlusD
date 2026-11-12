@@ -4,6 +4,7 @@
 extern crate alloc;
 
 use alloc::vec::Vec;
+use core::ops::Range;
 
 pub const WORLD_SIZE: u32 = 512;
 pub const CHUNK_SIZE: u32 = 32;
@@ -14,6 +15,13 @@ const VERTICES_PER_CHUNK: u32 = SAMPLES_PER_SIDE * SAMPLES_PER_SIDE;
 pub struct TerrainMesh {
     pub vertices: Vec<[f32; 6]>,
     pub indices: Vec<u32>,
+    pub chunks: Vec<Chunk>,
+}
+
+pub struct Chunk {
+    pub indices: Range<u32>,
+    pub min: [f32; 3],
+    pub max: [f32; 3],
 }
 
 /// Samples the same triangles as the mesh at a world-space X/Z coordinate.
@@ -45,17 +53,26 @@ pub fn generate(seed: u32) -> TerrainMesh {
     let mut mesh = TerrainMesh {
         vertices: Vec::with_capacity(chunks * VERTICES_PER_CHUNK as usize),
         indices: Vec::with_capacity(chunks * (CHUNK_SIZE * CHUNK_SIZE * 6) as usize),
+        chunks: Vec::with_capacity(chunks),
     };
     for chunk_z in 0..CHUNKS_PER_SIDE {
         for chunk_x in 0..CHUNKS_PER_SIDE {
             let base = (chunk_z * CHUNKS_PER_SIDE + chunk_x) * VERTICES_PER_CHUNK;
+            let mut min = [f32::INFINITY; 3];
+            let mut max = [f32::NEG_INFINITY; 3];
             for z in 0..SAMPLES_PER_SIDE {
                 for x in 0..SAMPLES_PER_SIDE {
                     let world_x = (chunk_x * CHUNK_SIZE + x) as f32 - WORLD_SIZE as f32 / 2.0;
                     let world_z = (chunk_z * CHUNK_SIZE + z) as f32 - WORLD_SIZE as f32 / 2.0;
-                    mesh.vertices.push(vertex(seed, world_x, world_z));
+                    let sample = vertex(seed, world_x, world_z);
+                    for (axis, &value) in sample[..3].iter().enumerate() {
+                        min[axis] = min[axis].min(value);
+                        max[axis] = max[axis].max(value);
+                    }
+                    mesh.vertices.push(sample);
                 }
             }
+            let start = mesh.indices.len() as u32;
             for z in 0..CHUNK_SIZE {
                 for x in 0..CHUNK_SIZE {
                     let a = base + z * SAMPLES_PER_SIDE + x;
@@ -64,6 +81,11 @@ pub fn generate(seed: u32) -> TerrainMesh {
                         .extend_from_slice(&[a, c, a + 1, a + 1, c, c + 1]);
                 }
             }
+            mesh.chunks.push(Chunk {
+                indices: start..mesh.indices.len() as u32,
+                min,
+                max,
+            });
         }
     }
     mesh
@@ -165,6 +187,20 @@ mod tests {
         let stride = SAMPLES_PER_SIDE as usize;
         let chunk = VERTICES_PER_CHUNK as usize;
         let per_side = CHUNKS_PER_SIDE as usize;
+        assert_eq!(mesh.chunks.len(), per_side * per_side);
+        let indices_per_chunk = CHUNK_SIZE * CHUNK_SIZE * 6;
+        for (number, bounds) in mesh.chunks.iter().enumerate() {
+            let start = number as u32 * indices_per_chunk;
+            assert_eq!(bounds.indices, start..start + indices_per_chunk);
+            for &index in &mesh.indices[bounds.indices.start as usize..bounds.indices.end as usize]
+            {
+                let vertex = mesh.vertices[index as usize];
+                assert!(
+                    (0..3)
+                        .all(|axis| (bounds.min[axis]..=bounds.max[axis]).contains(&vertex[axis]))
+                );
+            }
+        }
         for z in 0..per_side {
             for x in 0..per_side {
                 let base = (z * per_side + x) * chunk;

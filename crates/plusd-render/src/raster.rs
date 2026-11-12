@@ -2,7 +2,7 @@ use alloc::{borrow::Cow, vec::Vec};
 use wgpu::util::DeviceExt;
 
 use crate::model::{IDENTITY, Instance, Mesh, Model, instance};
-use crate::{Lighting, Marker, material};
+use crate::{Lighting, Marker, RASTER_PROJECTION, TerrainDraw, material};
 
 pub(crate) const MAX_MARKERS: usize = 16;
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -41,7 +41,7 @@ impl Raster {
         let terrain = Mesh::new(device, vertices, indices, false)?;
         let camera = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Camera and lighting"),
-            size: core::mem::size_of::<[[f32; 4]; 5]>() as u64,
+            size: core::mem::size_of::<[[f32; 4]; 6]>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -118,18 +118,34 @@ impl Raster {
         encoder: &mut wgpu::CommandEncoder,
         frame: &wgpu::Texture,
         camera: [[f32; 3]; 4],
-        markers: &[Marker],
-    ) {
+        (markers, terrain): (&[Marker], TerrainDraw<'_>),
+    ) -> Result<(), &'static str> {
+        if let TerrainDraw::Ranges(ranges) = &terrain {
+            let mut previous_end = 0;
+            for range in *ranges {
+                if range.is_empty()
+                    || range.start < previous_end
+                    || range.end > self.terrain.count
+                    || !range.start.is_multiple_of(3)
+                    || !range.end.is_multiple_of(3)
+                {
+                    return Err("invalid terrain draw ranges");
+                }
+                previous_end = range.end;
+            }
+        }
         let size = [frame.width(), frame.height()];
         let aspect = size[0] as f32 / size[1] as f32;
         let [eye, right, up, forward] = camera;
         let [r, g, b] = self.lighting.sky;
+        let [focal, near, far] = RASTER_PROJECTION;
         let uniform = [
             [eye[0], eye[1], eye[2], aspect],
             [right[0], right[1], right[2], 0.0],
             [up[0], up[1], up[2], 0.0],
             [forward[0], forward[1], forward[2], 0.0],
             [r, g, b, self.lighting.brightness],
+            [focal, near, far, 0.0],
         ];
         queue.write_buffer(&self.camera, 0, bytemuck::bytes_of(&uniform));
         if !markers.is_empty() {
@@ -210,7 +226,14 @@ impl Raster {
         pass.set_bind_group(0, &self.camera_binding, &[]);
         self.terrain.bind(&mut pass);
         pass.set_vertex_buffer(1, self.terrain_instance.slice(..));
-        pass.draw_indexed(0..self.terrain.count, 0, 0..1);
+        match terrain {
+            TerrainDraw::All => pass.draw_indexed(0..self.terrain.count, 0, 0..1),
+            TerrainDraw::Ranges(ranges) => {
+                for range in ranges {
+                    pass.draw_indexed(range.clone(), 0, 0..1);
+                }
+            }
+        }
         if !markers.is_empty() {
             pass.set_vertex_buffer(0, self.marker_vertices.slice(..));
             pass.set_vertex_buffer(1, self.marker_instances.slice(..));
@@ -222,6 +245,7 @@ impl Raster {
                 model.draw(&mut pass, &self.white);
             }
         }
+        Ok(())
     }
 }
 

@@ -6,6 +6,7 @@ Motor gráfico propio en Rust para portar *Family Time* desde Unity. Las [reglas
 - `plusd-window` gestiona la ventana nativa, el bucle de eventos y el DPI.
 - `plusd-render` gestiona wgpu y la presentación. Su código usa `no_std` con `alloc`. Los backends de escritorio de wgpu usan `std`.
 - `plusd-scene` calcula la vista de cámara y `plusd-terrain` genera mallas reproducibles por semilla. Ambos son `no_std`.
+- `plusd-visibility` prueba cajas contra el frustum en `no_std`. El ejecutable agrupa los rangos visibles de terreno para el renderer.
 - `plusd-game` es `no_std` y mantiene el movimiento en suelo y las reglas de la entrega de comida.
 - `plusd-assets` lee mallas rígidas, texturas embebidas, jerarquías y clips de GLB. `plusd-animation` evalúa la pose en `no_std` con `alloc`.
 - `plusd-audio` decodifica WAV PCM16 y mezcla voces en `no_std` con `alloc`. La característica `device` envía las muestras al dispositivo de salida con CPAL.
@@ -22,6 +23,8 @@ Con Rust para `x86_64-pc-windows-msvc`, las herramientas C++ de Visual Studio y 
 La ventana abre el valle de 512 × 512 m con la semilla 8941, un tronco texturizado y un cachorro animado. Usa **WASD** para caminar. Haz **clic izquierdo** dentro de la ventana para mirar con el ratón. **Esc** libera el cursor y las **flechas** también permiten mirar. Acércate a la comida, apunta hasta que la mira se vuelva dorada y pulsa **E** para recogerla. Apunta al cachorro desde cerca y pulsa **E** para alimentarlo. **R** reinicia la prueba.
 
 **F1** alterna entre primera persona y el visor orbital. Al entrar en el visor se libera el cursor. En el visor, las flechas orbitan, **W/S** ajustan el zoom y **R** reinicia la vista.
+
+El registro indica chunks, triángulos y llamadas de dibujo del terreno al presentar la vista inicial o cambiar de modo o resolución. Para comparar con el terreno completo, ejecutar `.\tools\plusd.ps1 -Run -TerrainCulling off`. El recorte de terreno está activo por defecto.
 
 El script comprueba el máximo de 1000 líneas por archivo de código propio y el formato antes de compilar. Después ejecuta Clippy y las pruebas del workspace. Añadir `-Offline` para trabajar con dependencias ya disponibles en la caché.
 
