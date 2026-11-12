@@ -37,6 +37,9 @@ fn run() -> Result<(), Box<dyn Error>> {
         None => Project::default(),
     };
     let seed = options.seed.unwrap_or(project.seed);
+    let terrain_lod_pixels = options
+        .terrain_lod_pixels
+        .unwrap_or(project.terrain_lod_pixels);
     let mut output = audio::SceneAudio::open(
         project.feed_sound.as_deref(),
         project.step_sounds.as_deref(),
@@ -128,7 +131,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                         "Game PlusD terrain: seed {seed}, {} m, {} vertices, {} triangles",
                         plusd_terrain::WORLD_SIZE,
                         mesh.vertices.len(),
-                        mesh.indices.len() / 3,
+                        mesh.chunks.last().map_or(0, |chunk| chunk.indices.end / 3),
                     );
                     terrain = TerrainView::new(mesh.chunks);
                     renderer = Some((gpu, pup_id));
@@ -178,7 +181,12 @@ fn run() -> Result<(), Box<dyn Error>> {
                         } = view;
                         let camera = [eye, right, up, forward];
                         let total = terrain.total();
-                        let (ranges, stats) = terrain.select(camera, size, options.terrain_culling);
+                        let (ranges, stats) = terrain.select(
+                            camera,
+                            size,
+                            options.terrain_culling,
+                            terrain_lod_pixels,
+                        );
                         if let Some(format) =
                             gpu.draw_terrain(size, camera, play.food_markers(), ranges, || {
                                 window.pre_present_notify()
@@ -188,6 +196,10 @@ fn run() -> Result<(), Box<dyn Error>> {
                                 eprintln!(
                                     "Game PlusD presented: {}x{} {format:?}",
                                     size[0], size[1]
+                                );
+                                let [fine, medium, coarse] = stats.levels;
+                                eprintln!(
+                                    "Game PlusD terrain LOD: {terrain_lod_pixels} px, L0={fine} L1={medium} L2={coarse}"
                                 );
                                 last_presented_size = Some(size);
                             }
@@ -266,6 +278,7 @@ struct Options {
     model_path: Option<PathBuf>,
     prop_path: Option<PathBuf>,
     terrain_culling: bool,
+    terrain_lod_pixels: Option<f32>,
 }
 
 fn options() -> Result<Options, Box<dyn Error>> {
@@ -276,6 +289,7 @@ fn options() -> Result<Options, Box<dyn Error>> {
         model_path: None,
         prop_path: None,
         terrain_culling: true,
+        terrain_lod_pixels: None,
     };
     let mut args = std::env::args().skip(1);
     while let Some(argument) = args.next() {
@@ -290,9 +304,18 @@ fn options() -> Result<Options, Box<dyn Error>> {
             ("--prop", Some(path)) => options.prop_path = Some(PathBuf::from(path)),
             ("--terrain-culling", Some("on")) => options.terrain_culling = true,
             ("--terrain-culling", Some("off")) => options.terrain_culling = false,
+            ("--terrain-lod-pixels", Some(value)) => {
+                options.terrain_lod_pixels = Some(
+                    value
+                        .parse()
+                        .ok()
+                        .filter(|value| project::valid_terrain_lod(*value))
+                        .ok_or("terrain LOD error must be finite and nonnegative")?,
+                );
+            }
             _ => {
                 return Err(
-                    "usage: sandbox [--project <directory>] [--backend dx12|vulkan] [--seed <u32>] [--model <glb>] [--prop <glb>] [--terrain-culling on|off]".into(),
+                    "usage: sandbox [--project <directory>] [--backend dx12|vulkan] [--seed <u32>] [--model <glb>] [--prop <glb>] [--terrain-culling on|off] [--terrain-lod-pixels <pixels>]".into(),
                 );
             }
         }

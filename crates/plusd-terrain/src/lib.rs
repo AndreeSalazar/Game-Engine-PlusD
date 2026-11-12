@@ -6,6 +6,9 @@ extern crate alloc;
 use alloc::vec::Vec;
 use core::ops::Range;
 
+mod lod;
+pub use lod::Lod;
+
 pub const WORLD_SIZE: u32 = 512;
 pub const CHUNK_SIZE: u32 = 32;
 const CHUNKS_PER_SIDE: u32 = WORLD_SIZE / CHUNK_SIZE;
@@ -22,6 +25,7 @@ pub struct Chunk {
     pub indices: Range<u32>,
     pub min: [f32; 3],
     pub max: [f32; 3],
+    pub lods: [Lod; 2],
 }
 
 /// Samples the same triangles as the mesh at a world-space X/Z coordinate.
@@ -85,9 +89,14 @@ pub fn generate(seed: u32) -> TerrainMesh {
                 indices: start..mesh.indices.len() as u32,
                 min,
                 max,
+                lods: core::array::from_fn(|_| Lod {
+                    indices: 0..0,
+                    error_meters: 0.0,
+                }),
             });
         }
     }
+    lod::append(&mut mesh);
     mesh
 }
 
@@ -178,7 +187,7 @@ mod tests {
     fn mesh_has_valid_indices_and_matching_chunk_edges() {
         let mesh = generate(8941);
         assert_eq!(mesh.vertices.len(), 278_784);
-        assert_eq!(mesh.indices.len(), 1_572_864);
+        assert_eq!(mesh.chunks.last().unwrap().indices.end, 1_572_864);
         assert!(
             mesh.indices
                 .iter()

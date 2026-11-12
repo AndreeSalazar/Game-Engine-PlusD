@@ -11,6 +11,7 @@ use serde::Deserialize;
 const MAX_JSON_BYTES: u64 = 64 * 1024;
 const DEFAULT_MOUSE_SENSITIVITY: f32 = 0.0025;
 const DEFAULT_AUDIO_GAIN: f32 = 0.65;
+const DEFAULT_TERRAIN_LOD_PIXELS: f32 = 1.5;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -21,6 +22,7 @@ struct Settings {
     window_size: [u32; 2],
     mouse_sensitivity: Option<f32>,
     audio_gain: Option<f32>,
+    terrain_lod_pixels: Option<f32>,
 }
 
 #[derive(Deserialize)]
@@ -73,6 +75,7 @@ pub struct Project {
     pub window_size: [u32; 2],
     pub mouse_sensitivity: f32,
     pub audio_gain: f32,
+    pub terrain_lod_pixels: f32,
     pub seed: u32,
     pub layout: TrialLayout,
     pub prop_position: [f32; 2],
@@ -90,6 +93,7 @@ impl Default for Project {
             window_size: [1280, 720],
             mouse_sensitivity: DEFAULT_MOUSE_SENSITIVITY,
             audio_gain: DEFAULT_AUDIO_GAIN,
+            terrain_lod_pixels: DEFAULT_TERRAIN_LOD_PIXELS,
             seed: 8941,
             layout: TrialLayout {
                 spawn: [0.0, 9.0],
@@ -116,6 +120,9 @@ impl Project {
             .mouse_sensitivity
             .unwrap_or(DEFAULT_MOUSE_SENSITIVITY);
         let audio_gain = settings.audio_gain.unwrap_or(DEFAULT_AUDIO_GAIN);
+        let terrain_lod_pixels = settings
+            .terrain_lod_pixels
+            .unwrap_or(DEFAULT_TERRAIN_LOD_PIXELS);
         if settings.format_version != 1
             || settings.name.trim().is_empty()
             || settings.window_size.contains(&0)
@@ -136,6 +143,13 @@ impl Project {
         if !(0.0..=1.0).contains(&audio_gain) {
             return Err(format!(
                 "{}: audio_gain must be between 0 and 1",
+                settings_path.display()
+            )
+            .into());
+        }
+        if !valid_terrain_lod(terrain_lod_pixels) {
+            return Err(format!(
+                "{}: terrain_lod_pixels must be finite and nonnegative",
                 settings_path.display()
             )
             .into());
@@ -178,6 +192,7 @@ impl Project {
             window_size: settings.window_size,
             mouse_sensitivity,
             audio_gain,
+            terrain_lod_pixels,
             seed: scene.seed,
             layout: TrialLayout {
                 spawn: scene.spawn,
@@ -208,6 +223,10 @@ impl Project {
             day,
         })
     }
+}
+
+pub fn valid_terrain_lod(value: f32) -> bool {
+    value.is_finite() && value >= 0.0
 }
 
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, Box<dyn Error>> {
@@ -291,7 +310,7 @@ mod tests {
             root.join("ProjectSettings/Project.json"),
             br#"{
             "format_version": 1, "name": "Test Valley", "window_size": [960, 540], "mouse_sensitivity": 0.004,
-            "audio_gain": 0.4,
+            "audio_gain": 0.4, "terrain_lod_pixels": 0.75,
             "start_scene": "Assets/Scenes/Play test.json"
         }"#,
         )
@@ -315,6 +334,7 @@ mod tests {
         assert_eq!(project.window_size, [960, 540]);
         assert_eq!(project.mouse_sensitivity, 0.004);
         assert_eq!(project.audio_gain, 0.4);
+        assert_eq!(project.terrain_lod_pixels, 0.75);
         assert_eq!(project.seed, 4321);
         assert_eq!(project.layout.spawn, [1.0, 9.0]);
         assert_eq!(project.prop_position, [-1.0, 4.0]);

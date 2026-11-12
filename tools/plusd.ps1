@@ -9,7 +9,9 @@ param(
     [string]$Model,
     [string]$Prop,
     [ValidateSet('on', 'off')]
-    [string]$TerrainCulling = 'on'
+    [string]$TerrainCulling = 'on',
+    [ValidateRange(0.0, [double]::MaxValue)]
+    [double]$TerrainLodPixels
 )
 
 $ErrorActionPreference = 'Stop'
@@ -88,6 +90,9 @@ try {
         if ($modelPath) { $game += @('--model', $modelPath) }
         if ($propPath) { $game += @('--prop', $propPath) }
         $game += @('--terrain-culling', $TerrainCulling)
+        if ($PSBoundParameters.ContainsKey('TerrainLodPixels')) {
+            $game += @('--terrain-lod-pixels', $TerrainLodPixels.ToString([Globalization.CultureInfo]::InvariantCulture))
+        }
         Invoke-Cargo (@('run', '--bin', 'sandbox') + $mode + @('--') + $game)
     }
 } finally {

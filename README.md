@@ -24,7 +24,7 @@ La ventana abre el valle de 512 × 512 m con la semilla 8941, un tronco texturiz
 
 **F1** alterna entre primera persona y el visor orbital. Al entrar en el visor se libera el cursor. En el visor, las flechas orbitan, **W/S** ajustan el zoom y **R** reinicia la vista.
 
-El registro indica chunks, triángulos y llamadas de dibujo del terreno al presentar la vista inicial o cambiar de modo o resolución. Para comparar con el terreno completo, ejecutar `.\tools\plusd.ps1 -Run -TerrainCulling off`. El recorte de terreno está activo por defecto.
+El registro indica chunks, triángulos, llamadas de dibujo y distribución por nivel de detalle al presentar la vista inicial o cambiar de modo o resolución. El terreno selecciona el LOD por error geométrico proyectado. Para comparar al mismo encuadre, ejecutar `.\tools\plusd.ps1 -Run -TerrainLodPixels 0`. Para enviar el terreno completo, añadir `-TerrainCulling off`. El descarte por cámara está activo por defecto.
 
 El script comprueba el máximo de 1000 líneas por archivo de código propio y el formato antes de compilar. Después ejecuta Clippy y las pruebas del workspace. Añadir `-Offline` para trabajar con dependencias ya disponibles en la caché.
 

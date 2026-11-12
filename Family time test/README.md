@@ -58,3 +58,7 @@ python .\tools\recover-family-time.py "C:\Users\Salazar\Downloads\Nueva carpeta 
 El script trabaja en lectura sobre `FamilyTime_Data`. Copia sus contenedores y archivos de datos asociados, exporta los medios y escribe el manifiesto al completar la recuperación. Para otra pasada, usar `--output` con una carpeta nueva. Los OBJ, PNG, WAV y datos de Unity son fuentes para preparar los recursos de PlusD. La escena usa los GLB validados de `Imported/`.
 
 Con esa recuperación disponible, ejecutar `node tools/convert-wolf-girl.mjs` para regenerar el GLB del personaje y su procedencia. La malla, el albedo, el esqueleto y los pesos vienen de la build. Los clips de espera, celebración y sueño del GLB son animaciones de prueba de PlusD. El material usa el albedo, por lo que faltan los efectos del shader de Unity.
+
+## Detalle del terreno
+
+`terrain_lod_pixels` en `ProjectSettings/Project.json` controla el umbral para la estimación de error geométrico en pantalla. El valor inicial es `1.5`. Un valor menor conserva más detalle y `0` usa la malla completa para cada bloque visible. Para probar un valor al arrancar, usar `.\tools\plusd.ps1 -Run -Project ".\Family time test" -TerrainLodPixels 0.75`. Los primeros 40 m horizontales conservan el detalle completo para mantener la correspondencia con las consultas de suelo.
