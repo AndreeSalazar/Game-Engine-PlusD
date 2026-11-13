@@ -9,6 +9,8 @@ members = [
     "crates/plusd-animation",
     "crates/plusd-audio",
     "crates/plusd-visibility",
+    "crates/plusd-vegetation",
+    "crates/plusd-ui",
 ]
 resolver = "3"
 
@@ -38,6 +40,8 @@ plusd-render = { path = "crates/plusd-render" }
 plusd-scene = { path = "crates/plusd-scene" }
 plusd-terrain = { path = "crates/plusd-terrain" }
 plusd-visibility = { path = "crates/plusd-visibility" }
+plusd-vegetation = { path = "crates/plusd-vegetation" }
+plusd-ui = { path = "crates/plusd-ui" }
 pollster = "=0.4.0"
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"

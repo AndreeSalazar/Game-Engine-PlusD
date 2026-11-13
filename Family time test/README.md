@@ -62,11 +62,17 @@ Con esa recuperación disponible, ejecutar `node tools/convert-wolf-girl.mjs` co
 
 Ejecutar `python .\tools\convert-tree.py` con Pillow instalado para generar los dos GLB del árbol y su procedencia. La variante cercana conserva el tronco y reconstruye las tarjetas de follaje con la textura y los anclajes originales. El color de la copa es aproximado. La variante lejana usa una vista del atlas original en un plano que gira hacia la cámara.
 
-En `Morning.scene.json`, `tree.position` coloca el árbol y `tree.lod_pixels` fija la altura estimada en píxeles para el cambio de variante. El valor inicial es `90`. Una banda de ±10 % alrededor del umbral evita alternar por movimientos pequeños. Usa `0` para mantener la malla cercana. **F1** alterna entre las vistas de primera persona y orbital para comparar ambas variantes desde el punto de inicio.
+En `Morning.scene.json`, `tree.position` coloca el árbol del campamento y `tree.lod_pixels` fija la altura estimada en píxeles para el cambio de variante. El valor inicial es `90`. Usa `0` para mantener la malla cercana. **F1** alterna entre las vistas de primera persona y orbital para comparar ambas variantes desde el punto de inicio.
 
 ## Detalle del terreno
 
 `terrain_lod_pixels` en `ProjectSettings/Project.json` controla el umbral para la estimación de error geométrico en pantalla. El valor inicial es `1.5`. Un valor menor conserva más detalle y `0` usa la malla completa para cada bloque visible. Para probar un valor al arrancar, usar `.\tools\plusd.ps1 -Run -Project ".\Family time test" -TerrainLodPixels 0.75`. Los primeros 40 m horizontales conservan el detalle completo para mantener la correspondencia con las consultas de suelo.
+
+## Vegetación y HUD
+
+`vegetation.trees` y `vegetation.grass` definen áreas editables. Cada una recibe límites X/Z en metros, `grid` con un candidato por celda y `scale` con el rango de tamaño. Los lotes excluyen el suelo bajo el agua. Los árboles del bosque usan los dos modelos declarados en `LocalModels.json`. El pasto usa una malla procedural. El cambio de árbol se mezcla por píxeles entre el 85 % y el 115 % del umbral `tree.lod_pixels`. El pasto pierde cobertura entre 28 y 38 m de la cámara. Omitir `vegetation` conserva la escena con un solo árbol si está configurado.
+
+El HUD de primera persona muestra la fase del día, el cachorro de prueba y el estado de la ración. **E** actualiza el estado al recoger o alimentar. **F1** libera la vista orbital del HUD. **R** vuelve a la mañana.
 
 ## Agua del valle
 

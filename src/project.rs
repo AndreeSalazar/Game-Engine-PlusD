@@ -7,6 +7,7 @@ use std::{
 
 use plusd_game::{DayConfig, TrialLayout};
 use plusd_render::WaterBody;
+use plusd_vegetation::Patch;
 use serde::Deserialize;
 
 const MAX_JSON_BYTES: u64 = 64 * 1024;
@@ -41,6 +42,46 @@ struct Scene {
     day: Option<SceneDay>,
     tree: Option<SceneTree>,
     water: Option<SceneWater>,
+    vegetation: Option<SceneVegetation>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SceneVegetation {
+    trees: Option<ScenePatch>,
+    grass: Option<ScenePatch>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScenePatch {
+    min: [f32; 2],
+    max: [f32; 2],
+    grid: [u16; 2],
+    scale: [f32; 2],
+}
+
+impl ScenePatch {
+    fn resolve(self) -> Result<Patch, &'static str> {
+        let patch = Patch {
+            min: self.min,
+            max: self.max,
+            grid: self.grid,
+            scale: self.scale,
+        };
+        let half = plusd_terrain::WORLD_SIZE as f32 * 0.5;
+        if !patch.is_valid()
+            || patch.scale[1] > 3.0
+            || !patch
+                .min
+                .into_iter()
+                .chain(patch.max)
+                .all(|v| (-half..=half).contains(&v))
+        {
+            return Err("invalid vegetation patch bounds, grid or scale");
+        }
+        Ok(patch)
+    }
 }
 
 #[derive(Deserialize)]
@@ -112,6 +153,8 @@ pub struct Project {
     pub day: Option<ProjectDay>,
     pub tree: Option<ProjectTree>,
     pub water: Option<WaterBody>,
+    pub trees: Option<Patch>,
+    pub grass: Option<Patch>,
 }
 
 impl Default for Project {
@@ -136,6 +179,8 @@ impl Default for Project {
             day: None,
             tree: None,
             water: None,
+            trees: None,
+            grass: None,
         }
     }
 }
@@ -186,6 +231,13 @@ impl Project {
         }
         let scene_path = asset_path(&root, &settings.start_scene)?;
         let scene: Scene = read_json(&scene_path)?;
+        let (trees, grass) = match scene.vegetation {
+            Some(vegetation) => (
+                vegetation.trees.map(ScenePatch::resolve).transpose()?,
+                vegetation.grass.map(ScenePatch::resolve).transpose()?,
+            ),
+            None => (None, None),
+        };
         let water = scene.water.map(|water| WaterBody {
             min: water.min,
             max: water.max,
@@ -289,6 +341,8 @@ impl Project {
             day,
             tree,
             water,
+            trees,
+            grass,
         })
     }
 }

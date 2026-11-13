@@ -33,6 +33,7 @@ pub(crate) struct Raster {
     depth: Option<DepthTarget>,
     water: Option<Water>,
     pub(crate) water_phase: f32,
+    pub(crate) wind_phase: f32,
 }
 
 struct DepthTarget {
@@ -110,6 +111,7 @@ impl Raster {
             depth: None,
             water: None,
             water_phase: 0.0,
+            wind_phase: 0.0,
         })
     }
 
@@ -170,7 +172,7 @@ impl Raster {
             [up[0], up[1], up[2], 0.0],
             [forward[0], forward[1], forward[2], 0.0],
             [r, g, b, self.lighting.brightness],
-            [focal, near, far, 0.0],
+            [focal, near, far, self.wind_phase],
         ];
         queue.write_buffer(&self.camera, 0, bytemuck::bytes_of(&uniform));
         if !markers.is_empty() {

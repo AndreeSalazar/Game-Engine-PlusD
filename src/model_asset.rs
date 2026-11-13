@@ -49,6 +49,32 @@ impl StaticProp {
             .fold(0.0, f32::max)
     }
 
+    pub fn horizontal_radius(&self) -> f32 {
+        self.upload
+            .vertices
+            .iter()
+            .map(|v| v[0].hypot(v[2]))
+            .fold(0.0, f32::max)
+    }
+
+    pub fn submit_batch(self, gpu: &mut Renderer<Window>) -> Result<ModelId, Box<dyn Error>> {
+        let identity = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ];
+        if self
+            .upload
+            .parts
+            .iter()
+            .any(|part| self.pose.get(part.node) != Some(&identity))
+        {
+            return Err("instanced vegetation needs identity rest transforms".into());
+        }
+        self.upload.submit(|data| gpu.add_model(data))
+    }
+
     pub fn submit_with_id(self, gpu: &mut Renderer<Window>) -> Result<ModelId, Box<dyn Error>> {
         let id = self.upload.submit(|data| gpu.add_model(data))?;
         gpu.set_model_pose(id, &self.pose, self.origin)?;

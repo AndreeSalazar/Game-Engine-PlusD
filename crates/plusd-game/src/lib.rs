@@ -112,6 +112,11 @@ impl Game {
         self.progress
     }
 
+    /// The current playable day contains one child.
+    pub fn child_count(&self) -> u8 {
+        1
+    }
+
     /// Applies a relative camera turn in radians, independent of the simulation step.
     pub fn look(&mut self, yaw_delta: f32, pitch_delta: f32) {
         if !yaw_delta.is_finite() || !pitch_delta.is_finite() {

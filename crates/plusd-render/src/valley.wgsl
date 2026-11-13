@@ -36,12 +36,19 @@ struct ModelPoint {
     @location(2) tint: vec4<f32>,
     @location(3) uv: vec2<f32>,
     @location(4) @interpolate(flat) cutoff: f32,
+    @location(5) @interpolate(flat) fade: f32,
 }
 
 @vertex
 fn model_vertex(input: VertexInput, @location(7) uv: vec2<f32>) -> ModelPoint {
-    let point = project(input);
-    return ModelPoint(point.clip, point.world, point.normal, point.tint, uv, input.model_x.w);
+    var point = project(input);
+    if input.model_z.w > 0.0 && input.model_x.w >= 0.0 {
+        let phase = camera.projection.w * 6.2831853;
+        let breeze = sin(phase * 3.0 + dot(input.translation.xz, vec2(0.41, 0.28)));
+        point.world += vec3(0.21, 0.0, 0.12) * breeze * input.model_z.w * input.position.y;
+        point.clip = world_to_clip(point.world);
+    }
+    return ModelPoint(point.clip, point.world, point.normal, point.tint, uv, input.model_x.w, input.model_y.w);
 }
 
 fn field_sample(cell: vec2<i32>) -> f32 {
@@ -86,7 +93,10 @@ fn fragment(point: SurfacePoint) -> @location(0) vec4<f32> {
 @fragment
 fn model_fragment(point: ModelPoint, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let texel = textureSample(base_color, base_sampler, point.uv);
-    if texel.a * point.tint.a < point.cutoff {
+    let pattern = field_sample(vec2<i32>(point.clip.xy));
+    if texel.a * point.tint.a < point.cutoff
+        || (point.fade > 0.0 && pattern < point.fade)
+        || (point.fade < 0.0 && point.fade > -1.0 && pattern >= -point.fade) {
         discard;
     }
     let band = lighting(normalize(select(-point.normal, point.normal, front)));

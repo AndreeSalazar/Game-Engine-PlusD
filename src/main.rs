@@ -1,12 +1,15 @@
 use std::{error::Error, path::PathBuf, process::ExitCode, time::Instant};
 
 use plusd_game::InteractionTarget;
+use plusd_render::RASTER_PROJECTION;
 use plusd_render::{Backend, Renderer, Reticle};
 use plusd_scene::View;
+use plusd_visibility::Frustum;
 use plusd_window::{Event, Key, Window, WindowConfig};
 
 mod animated_prop;
 mod audio;
+mod grass;
 mod model_asset;
 mod play;
 mod project;
@@ -88,12 +91,36 @@ fn run() -> Result<(), Box<dyn Error>> {
         (None, None)
     };
     let mut props = [Some(log), bed];
+    let surface = |x: f32, z: f32| {
+        let y = plusd_terrain::ground_at(seed, x, z)?;
+        (!project.water.is_some_and(|body| {
+            (body.min[0]..=body.max[0]).contains(&x)
+                && (body.min[1]..=body.max[1]).contains(&z)
+                && y < body.level + 0.06
+        }))
+        .then_some(y)
+    };
     let mut tree_asset = project
         .tree
         .as_ref()
-        .map(|tree| tree::TreeAsset::load(tree, seed))
+        .map(|tree| -> Result<_, Box<dyn Error>> {
+            let plants = project
+                .trees
+                .map(|patch| {
+                    patch.place(seed, |x, z| {
+                        ((x - tree.position[0]).hypot(z - tree.position[1]) >= 7.0
+                            && (x - layout.pup[0]).hypot(z - layout.pup[1]) >= 10.0)
+                            .then(|| surface(x, z))
+                            .flatten()
+                    })
+                })
+                .transpose()?
+                .unwrap_or_default();
+            tree::TreeAsset::load(tree, plants, seed)
+        })
         .transpose()?;
     let mut tree = None;
+    let mut grass = None;
     let [x, z] = layout.pup;
     let pup_origin = [
         x,
@@ -114,8 +141,13 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut terrain = TerrainView::default();
     let mut last_presented_size = None;
     let mut last_reported_view = None;
-    let mut water_time = 0.0;
-    let mut water_tick: Option<Instant> = None;
+    let mut effects_phase = 0.0;
+    let mut effects_tick: Option<Instant> = None;
+    let mut last_vegetation_view = None;
+    let mut vegetation_counts = ([0; 2], 0);
+    let mut last_hud = None;
+    let mut hud_layout = Vec::new();
+    let mut hud_rects = Vec::new();
     plusd_window::run(
         WindowConfig {
             title: &title,
@@ -147,6 +179,12 @@ fn run() -> Result<(), Box<dyn Error>> {
                         .take()
                         .map(|asset| asset.submit(&mut gpu))
                         .transpose()?;
+                    if let Some(patch) = project.grass {
+                        grass = Some(grass::Grass::new(
+                            &mut gpu,
+                            patch.place(seed ^ 0x97a3_864b, surface)?,
+                        )?);
+                    }
                     eprintln!(
                         "Game PlusD terrain: seed {seed}, {} m, {} vertices, {} triangles",
                         plusd_terrain::WORLD_SIZE,
@@ -161,7 +199,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                     if size.contains(&0) {
                         play.clear_input();
                         pup.pause();
-                        water_tick = None;
+                        effects_tick = None;
                         return Ok(());
                     }
                     let tick = play.tick();
@@ -175,13 +213,15 @@ fn run() -> Result<(), Box<dyn Error>> {
                     }
                     let view = play.view();
                     if let Some((gpu, pup_id)) = renderer.as_mut() {
-                        if project.water.is_some() {
+                        if project.water.is_some() || tree.is_some() || grass.is_some() {
                             let now = Instant::now();
-                            if let Some(last) = water_tick.replace(now) {
-                                water_time =
-                                    (water_time + (now - last).as_secs_f32().min(0.1) / 20.0) % 1.0;
+                            if let Some(last) = effects_tick.replace(now) {
+                                effects_phase = (effects_phase
+                                    + (now - last).as_secs_f32().min(0.1) / 20.0)
+                                    % 1.0;
                             }
-                            gpu.set_water_phase(water_time);
+                            gpu.set_water_phase(effects_phase);
+                            gpu.set_wind_phase(effects_phase);
                         }
                         let sleeping = play.sleeping();
                         let origin = if sleeping {
@@ -195,6 +235,23 @@ fn run() -> Result<(), Box<dyn Error>> {
                         }
                         gpu.set_model_pose(*pup_id, pose.nodes, origin)?;
                         gpu.set_lighting(play.lighting())?;
+                        let dpi = window.scale_factor() as f32;
+                        let hud = play.hud().map(|status| (status, size, dpi));
+                        if last_hud != hud {
+                            hud_rects.clear();
+                            if let Some((status, size, dpi)) = hud {
+                                plusd_ui::layout(&mut hud_layout, status, size, dpi);
+                                hud_rects.extend(
+                                    hud_layout.iter().map(|rect| [rect.bounds, rect.color]),
+                                );
+                                eprintln!(
+                                    "Game PlusD HUD: {:?}, {:?}, children={}",
+                                    status.phase, status.ration, status.children
+                                );
+                            }
+                            gpu.set_hud_rects(&hud_rects)?;
+                            last_hud = hud;
+                        }
                         gpu.set_reticle((!play.is_orbital()).then(|| {
                             if play.target(&view).is_some() {
                                 Reticle::Ready
@@ -209,8 +266,18 @@ fn run() -> Result<(), Box<dyn Error>> {
                             forward,
                         } = view;
                         let camera = [eye, right, up, forward];
-                        if let Some(tree) = &mut tree {
-                            tree.update(gpu, eye, size[1])?;
+                        if (tree.is_some() || grass.is_some())
+                            && last_vegetation_view != Some((camera, size))
+                        {
+                            let aspect = size[0] as f32 / size[1] as f32;
+                            let frustum = Frustum::perspective(camera, aspect, RASTER_PROJECTION);
+                            if let Some(tree) = &mut tree {
+                                vegetation_counts.0 = tree.update(gpu, &frustum, eye, size[1])?;
+                            }
+                            if let Some(grass) = &mut grass {
+                                vegetation_counts.1 = grass.update(gpu, &frustum, eye)?;
+                            }
+                            last_vegetation_view = Some((camera, size));
                         }
                         let total = terrain.total();
                         let (ranges, stats) = terrain.select(
@@ -245,6 +312,12 @@ fn run() -> Result<(), Box<dyn Error>> {
                                     total.triangles,
                                     stats.draws
                                 );
+                                if last_vegetation_view.is_some() {
+                                    let ([near, far], grass) = vegetation_counts;
+                                    eprintln!(
+                                        "Game PlusD vegetation: {near} tree meshes, {far} impostors, {grass} grass instances"
+                                    );
+                                }
                                 last_reported_view = Some(view_mode);
                             }
                         }
@@ -256,7 +329,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                     if window.drawable_size().contains(&0) {
                         play.clear_input();
                         pup.pause();
-                        water_tick = None;
+                        effects_tick = None;
                     }
                     update_title(window, &play);
                 }

@@ -1,0 +1,111 @@
+use alloc::borrow::Cow;
+
+#[derive(Default)]
+pub(crate) struct Hud {
+    vertices: Option<wgpu::Buffer>,
+    count: u32,
+    pipeline: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+}
+
+impl Hud {
+    pub(crate) fn set_rects(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        rects: &[[[f32; 4]; 2]],
+    ) -> Result<(), &'static str> {
+        const LIMIT: usize = 2048;
+        if rects.len() > LIMIT || rects.iter().flatten().flatten().any(|v| !v.is_finite()) {
+            return Err("invalid HUD rectangles");
+        }
+        self.count = rects.len() as u32;
+        if rects.is_empty() {
+            return Ok(());
+        }
+        let buffer = self.vertices.get_or_insert_with(|| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("HUD rectangles"),
+                size: core::mem::size_of::<[[[f32; 4]; 2]; LIMIT]>() as u64,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        });
+        queue.write_buffer(buffer, 0, bytemuck::cast_slice(rects));
+        Ok(())
+    }
+
+    pub(crate) fn draw(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &wgpu::Texture,
+    ) {
+        let Some(buffer) = self.vertices.as_ref().filter(|_| self.count != 0) else {
+            return;
+        };
+        let format = frame.format();
+        if self
+            .pipeline
+            .as_ref()
+            .is_none_or(|(cached, _)| *cached != format)
+        {
+            self.pipeline = Some((format, pipeline(device, format)));
+        }
+        let Some((_, pipeline)) = &self.pipeline else {
+            return;
+        };
+        let view = frame.create_view(&Default::default());
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("Game HUD"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_vertex_buffer(0, buffer.slice(..));
+        pass.draw(0..6, 0..self.count);
+    }
+}
+
+fn pipeline(device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("HUD shader"),
+        source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(include_str!("hud.wgsl"))),
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("HUD pipeline"),
+        layout: None,
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vertex"),
+            compilation_options: Default::default(),
+            buffers: &[Some(wgpu::VertexBufferLayout {
+                array_stride: 32,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4],
+            })],
+        },
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fragment"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}

@@ -12,6 +12,7 @@ use core::{
 
 use wgpu::CurrentSurfaceTexture;
 
+mod hud;
 mod material;
 mod model;
 mod raster;
@@ -79,6 +80,15 @@ pub struct ModelData<'a> {
 #[derive(Clone, Copy)]
 pub struct ModelId(usize);
 
+/// One rigid placement. Positive fade removes mesh pixels and negative fade
+/// keeps impostor pixels from the same screen-space pattern.
+#[derive(Clone, Copy)]
+pub struct ModelInstance {
+    pub transform: [[f32; 4]; 4],
+    pub fade: f32,
+    pub wind: f32,
+}
+
 pub struct Renderer<T> {
     surface: wgpu::Surface<'static>,
     target: T,
@@ -90,6 +100,7 @@ pub struct Renderer<T> {
     device_lost: Arc<AtomicBool>,
     raster: Option<raster::Raster>,
     reticle: reticle::Overlay,
+    hud: hud::Hud,
 }
 
 impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
@@ -130,6 +141,7 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
             device_lost,
             raster: None,
             reticle: reticle::Overlay::default(),
+            hud: hud::Hud::default(),
         })
     }
 
@@ -195,6 +207,27 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
         Ok(())
     }
 
+    /// Replaces visible placements of a single-node rigid model.
+    pub fn set_model_instances(
+        &mut self,
+        model: ModelId,
+        placements: &[ModelInstance],
+    ) -> Result<(), &'static str> {
+        self.raster
+            .as_mut()
+            .and_then(|raster| raster.models.get_mut(model.0))
+            .ok_or("model ID is out of range")?
+            .batch(&self.device, &self.queue, placements)
+    }
+
+    pub fn set_wind_phase(&mut self, phase: f32) {
+        if let Some(raster) = &mut self.raster
+            && (0.0..=1.0).contains(&phase)
+        {
+            raster.wind_phase = phase;
+        }
+    }
+
     pub fn set_model_vertices(
         &mut self,
         model: ModelId,
@@ -225,6 +258,11 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
 
     pub fn set_reticle(&mut self, reticle: Option<Reticle>) {
         self.reticle.style = reticle;
+    }
+
+    /// Rectangles use a clip-space top-left corner, positive size and linear color.
+    pub fn set_hud_rects(&mut self, rects: &[[[f32; 4]; 2]]) -> Result<(), &'static str> {
+        self.hud.set_rects(&self.device, &self.queue, rects)
     }
 
     pub fn set_water(&mut self, body: Option<WaterBody>) -> Result<(), &'static str> {
@@ -342,6 +380,7 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
         }
         self.reticle
             .draw(&self.device, &mut encoder, &frame.texture);
+        self.hud.draw(&self.device, &mut encoder, &frame.texture);
         self.queue.submit([encoder.finish()]);
         before_present();
         self.queue.present(frame);

@@ -1,7 +1,7 @@
 use alloc::vec::Vec;
 use wgpu::util::DeviceExt;
 
-use crate::{ModelData, ModelPart, material};
+use crate::{ModelData, ModelInstance, ModelPart, material};
 
 pub(crate) type Instance = [[f32; 4]; 5];
 pub(crate) const IDENTITY: [[f32; 4]; 4] = [
@@ -81,6 +81,9 @@ pub(crate) struct Model {
     parts: Vec<ModelPart>,
     instances: Vec<Instance>,
     instance_buffer: wgpu::Buffer,
+    instance_capacity: usize,
+    placements: u32,
+    batched: bool,
     uvs: wgpu::Buffer,
     textures: Vec<wgpu::BindGroup>,
 }
@@ -138,12 +141,16 @@ impl Model {
             contents: bytemuck::cast_slice(&instances),
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         });
+        let instance_capacity = instances.len();
         Ok(Self {
             visible: true,
             mesh,
             parts,
             instances,
             instance_buffer,
+            instance_capacity,
+            placements: 1,
+            batched: false,
             uvs,
             textures,
         })
@@ -155,6 +162,9 @@ impl Model {
         matrices: &[[[f32; 4]; 4]],
         origin: [f32; 3],
     ) -> Result<(), &'static str> {
+        if self.batched {
+            return Err("a model batch cannot accept an animated pose");
+        }
         for (part, instance_data) in self.parts.iter().zip(&mut self.instances) {
             let mut matrix = *matrices
                 .get(part.node)
@@ -172,6 +182,64 @@ impl Model {
             0,
             bytemuck::cast_slice(&self.instances),
         );
+        Ok(())
+    }
+
+    pub(crate) fn batch(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        placements: &[ModelInstance],
+    ) -> Result<(), &'static str> {
+        let count = u32::try_from(placements.len()).map_err(|_| "too many model placements")?;
+        let size = self
+            .parts
+            .len()
+            .checked_mul(placements.len())
+            .ok_or("too many instances")?;
+        let max_size = device.limits().max_buffer_size / core::mem::size_of::<Instance>() as u64;
+        if size as u64 > max_size
+            || u32::try_from(size).is_err()
+            || self
+                .parts
+                .iter()
+                .any(|part| part.node != self.parts[0].node)
+            || placements.iter().any(|p| {
+                !(-1.0..=1.0).contains(&p.fade)
+                    || !(0.0..=1.0).contains(&p.wind)
+                    || p.transform.iter().flatten().any(|v| !v.is_finite())
+            })
+        {
+            return Err("invalid rigid model batch");
+        }
+        if size > self.instance_capacity {
+            let capacity = size.next_power_of_two().min(max_size as usize);
+            self.instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Rigid model instances"),
+                size: (capacity * core::mem::size_of::<Instance>()) as u64,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.instance_capacity = capacity;
+        }
+        self.instances.clear();
+        for part in &self.parts {
+            self.instances.extend(placements.iter().map(|p| {
+                let mut data = material_instance(p.transform, part);
+                data[1][3] = p.fade;
+                data[2][3] = p.wind;
+                data
+            }));
+        }
+        self.placements = count;
+        self.batched = true;
+        if size > 0 {
+            queue.write_buffer(
+                &self.instance_buffer,
+                0,
+                bytemuck::cast_slice(&self.instances),
+            );
+        }
         Ok(())
     }
 
@@ -195,6 +263,9 @@ impl Model {
         fallback: &wgpu::BindGroup,
         pipelines: [&wgpu::RenderPipeline; 2],
     ) {
+        if self.placements == 0 {
+            return;
+        }
         self.mesh.bind(pass);
         pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
         pass.set_vertex_buffer(2, self.uvs.slice(..));
@@ -204,8 +275,8 @@ impl Model {
                 .texture
                 .map_or(fallback, |texture| &self.textures[texture]);
             pass.set_bind_group(1, material, &[]);
-            let index = index as u32;
-            pass.draw_indexed(part.indices.clone(), 0, index..index + 1);
+            let start = index as u32 * self.placements;
+            pass.draw_indexed(part.indices.clone(), 0, start..start + self.placements);
         }
     }
 }

@@ -299,6 +299,29 @@ impl Play {
         self.game.progress() == Progress::Fed
     }
 
+    pub fn hud(&self) -> Option<plusd_ui::Status> {
+        use plusd_ui::{Phase, Ration, Status};
+        if self.orbital {
+            return None;
+        }
+        let phase = match self.game.day_status()? {
+            DayStatus::Morning => Phase::Morning,
+            DayStatus::Afternoon => Phase::Afternoon,
+            DayStatus::Night(_) => Phase::Night,
+        };
+        let ration = match (self.game.progress(), phase) {
+            (Progress::Fed, _) => Ration::Fed,
+            (_, Phase::Night) => Ration::Missed,
+            (Progress::Carrying, _) => Ration::Carrying,
+            (Progress::FindFood, _) => Ration::Available,
+        };
+        Some(Status {
+            phase,
+            children: self.game.child_count(),
+            ration,
+        })
+    }
+
     pub fn sleeping(&self) -> bool {
         matches!(self.game.day_status(), Some(DayStatus::Night(report)) if report.rested)
     }
