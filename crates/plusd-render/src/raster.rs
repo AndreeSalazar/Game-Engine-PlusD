@@ -2,15 +2,24 @@ use alloc::{borrow::Cow, vec::Vec};
 use wgpu::util::DeviceExt;
 
 use crate::model::{IDENTITY, Instance, Mesh, Model, instance};
+use crate::shadow::Shadows;
 use crate::water::Water;
 use crate::{Lighting, Marker, RASTER_PROJECTION, TerrainDraw, WaterBody, material};
 
 pub(crate) const MAX_MARKERS: usize = 16;
 pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
-const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 2] =
+pub(crate) const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 2] =
     wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3];
-const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4];
-const UV_ATTRIBUTES: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![7 => Float32x2];
+pub(crate) const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4];
+pub(crate) const UV_ATTRIBUTES: [wgpu::VertexAttribute; 1] =
+    wgpu::vertex_attr_array![7 => Float32x2];
+
+#[derive(Clone, Copy)]
+enum PipelineKind {
+    Sky,
+    Terrain,
+    Model { double_sided: bool },
+}
 
 pub(crate) struct Raster {
     terrain: Mesh,
@@ -33,6 +42,8 @@ pub(crate) struct Raster {
     )>,
     depth: Option<DepthTarget>,
     water: Option<Water>,
+    shadows: Shadows,
+    pub(crate) shadow_projection: Option<[[f32; 4]; 4]>,
     pub(crate) water_phase: f32,
     pub(crate) wind_phase: f32,
 }
@@ -80,6 +91,7 @@ impl Raster {
         });
         let material_layout = material::layout(device);
         let white = material::upload(device, queue, &material_layout, &material::WHITE)?;
+        let shadows = Shadows::new(device, &material_layout, 1);
         let terrain_instance = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Landscape transform"),
             contents: bytemuck::bytes_of(&instance(IDENTITY, [0.0; 4])),
@@ -111,9 +123,27 @@ impl Raster {
             pipelines: None,
             depth: None,
             water: None,
+            shadows,
+            shadow_projection: None,
             water_phase: 0.0,
             wind_phase: 0.0,
         })
+    }
+
+    pub(crate) fn set_shadow_resolution(
+        &mut self,
+        device: &wgpu::Device,
+        resolution: u32,
+    ) -> Result<(), &'static str> {
+        if resolution < 2
+            || !resolution.is_power_of_two()
+            || resolution > device.limits().max_texture_dimension_2d
+        {
+            return Err("invalid shadow map resolution");
+        }
+        self.shadows = Shadows::new(device, &self.material_layout, resolution);
+        self.pipelines = None;
+        Ok(())
     }
 
     pub(crate) fn set_water(
@@ -200,6 +230,8 @@ impl Raster {
                 label: Some("Valley shading"),
                 source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(concat!(
                     include_str!("valley_view.wgsl"),
+                    include_str!("wind.wgsl"),
+                    include_str!("shadow_receive.wgsl"),
                     include_str!("valley.wgsl")
                 ))),
             });
@@ -211,35 +243,33 @@ impl Raster {
                     &self.camera_layout,
                     None,
                     frame.format(),
-                    false,
-                    true,
+                    PipelineKind::Sky,
                 ),
                 make_pipeline(
                     device,
                     &shader,
                     &self.camera_layout,
-                    None,
+                    Some((&self.material_layout, &self.shadows.receive_layout)),
                     frame.format(),
-                    false,
-                    false,
+                    PipelineKind::Terrain,
                 ),
                 make_pipeline(
                     device,
                     &shader,
                     &self.camera_layout,
-                    Some(&self.material_layout),
+                    Some((&self.material_layout, &self.shadows.receive_layout)),
                     frame.format(),
-                    false,
-                    false,
+                    PipelineKind::Model {
+                        double_sided: false,
+                    },
                 ),
                 make_pipeline(
                     device,
                     &shader,
                     &self.camera_layout,
-                    Some(&self.material_layout),
+                    Some((&self.material_layout, &self.shadows.receive_layout)),
                     frame.format(),
-                    true,
-                    false,
+                    PipelineKind::Model { double_sided: true },
                 ),
             )
         };
@@ -266,6 +296,14 @@ impl Raster {
             .filter(|water| water.visible_from(eye[1]));
 
         let color = frame.create_view(&Default::default());
+        self.shadows.draw(
+            queue,
+            encoder,
+            self.shadow_projection,
+            self.wind_phase,
+            &self.models,
+            &self.white,
+        );
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Opaque landscape"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -298,6 +336,8 @@ impl Raster {
         });
         pass.set_pipeline(plain);
         pass.set_bind_group(0, &self.camera_binding, &[]);
+        pass.set_bind_group(1, &self.white, &[]);
+        pass.set_bind_group(2, &self.shadows.receive, &[]);
         self.terrain.bind(&mut pass);
         pass.set_vertex_buffer(1, self.terrain_instance.slice(..));
         match terrain {
@@ -390,15 +430,18 @@ fn make_pipeline(
     device: &wgpu::Device,
     shader: &wgpu::ShaderModule,
     camera: &wgpu::BindGroupLayout,
-    material: Option<&wgpu::BindGroupLayout>,
+    shading: Option<(&wgpu::BindGroupLayout, &wgpu::BindGroupLayout)>,
     format: wgpu::TextureFormat,
-    double_sided: bool,
-    sky: bool,
+    kind: PipelineKind,
 ) -> wgpu::RenderPipeline {
-    let layouts = [Some(camera), material];
+    let layouts = [
+        Some(camera),
+        shading.map(|(material, _)| material),
+        shading.map(|(_, shadow)| shadow),
+    ];
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("Valley layout"),
-        bind_group_layouts: &layouts[..if material.is_some() { 2 } else { 1 }],
+        bind_group_layouts: &layouts[..if shading.is_some() { 3 } else { 1 }],
         immediate_size: 0,
     });
     let buffers = [
@@ -418,13 +461,17 @@ fn make_pipeline(
             attributes: &UV_ATTRIBUTES,
         }),
     ];
-    let (vertex, fragment, count) = if sky {
-        ("sky_vertex", "sky_fragment", 0)
-    } else if material.is_some() {
-        ("model_vertex", "model_fragment", 3)
-    } else {
-        ("vertex", "fragment", 2)
+    let (vertex, fragment, count, cull) = match kind {
+        PipelineKind::Sky => ("sky_vertex", "sky_fragment", 0, None),
+        PipelineKind::Terrain => ("vertex", "fragment", 2, Some(wgpu::Face::Back)),
+        PipelineKind::Model { double_sided } => (
+            "model_vertex",
+            "model_fragment",
+            3,
+            (!double_sided).then_some(wgpu::Face::Back),
+        ),
     };
+    let sky = matches!(kind, PipelineKind::Sky);
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("Valley raster pipeline"),
         layout: Some(&layout),
@@ -435,7 +482,7 @@ fn make_pipeline(
             buffers: &buffers[..count],
         },
         primitive: wgpu::PrimitiveState {
-            cull_mode: (!double_sided && !sky).then_some(wgpu::Face::Back),
+            cull_mode: cull,
             ..Default::default()
         },
         depth_stencil: Some(wgpu::DepthStencilState {

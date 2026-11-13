@@ -153,6 +153,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut last_vegetation_view = None;
     let mut vegetation_counts = ([0; 2], 0);
     let mut last_hud = None;
+    let mut last_shadow_projection = None;
     let mut hud_layout = Vec::new();
     let mut hud_rects = Vec::new();
     let mut hud_atlas = project
@@ -190,6 +191,10 @@ fn run() -> Result<(), Box<dyn Error>> {
                     }
                     let mesh = plusd_terrain::generate(seed);
                     gpu.set_mesh(&mesh.vertices, &mesh.indices)?;
+                    if let Some(resolution) = project.shadow_resolution {
+                        gpu.set_shadow_resolution(resolution)?;
+                        eprintln!("Game PlusD shadow map: {resolution}x{resolution}");
+                    }
                     if let Some(water) = project.water {
                         gpu.set_water(Some(water))?;
                         eprintln!(
@@ -312,6 +317,30 @@ fn run() -> Result<(), Box<dyn Error>> {
                             forward,
                         } = view;
                         let camera = [eye, right, up, forward];
+                        let shadow_projection = project
+                            .shadow_resolution
+                            .filter(|_| !play.is_orbital() && !play.is_night())
+                            .and_then(|resolution| {
+                                let [x, _, z] = eye;
+                                let center_x = x + forward[0] * 12.0;
+                                let center_z = z + forward[2] * 12.0;
+                                let center_y = plusd_terrain::ground_at(seed, center_x, center_z)
+                                    .unwrap_or(eye[1]);
+                                plusd_shadow::directional(
+                                    [center_x, center_y, center_z],
+                                    [-0.70, 0.55, -0.40],
+                                    32.0,
+                                    60.0,
+                                    resolution,
+                                )
+                            });
+                        if shadow_projection != last_shadow_projection {
+                            gpu.set_shadow_projection(shadow_projection)?;
+                            if let (Some(tree), Some(projection)) = (&mut tree, shadow_projection) {
+                                tree.update_shadow(gpu, projection)?;
+                            }
+                            last_shadow_projection = shadow_projection;
+                        }
                         if (tree.is_some() || grass.is_some())
                             && last_vegetation_view != Some((camera, size))
                         {

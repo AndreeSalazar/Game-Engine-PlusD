@@ -82,6 +82,10 @@ En `Morning.scene.json`, `tree.position` coloca el árbol del campamento y `tree
 
 El HUD de primera persona muestra la fase del día, el cachorro de prueba y el estado de la ración. **E** actualiza el estado al recoger o alimentar. **F1** libera la vista orbital del HUD. **R** vuelve a la mañana.
 
+## Sombras
+
+Las sombras direccionales se ajustan con `shadow_resolution` en `ProjectSettings/Project.json`. Usa `512`, `1024`, `2048` o `4096` para el tamaño del mapa, y `0` para desactivar. El pase cubre la zona cercana en primera persona durante el día. Los árboles conservan el recorte de la copa al proyectar sombra.
+
 ## Agua del valle
 
 `water` en `Morning.scene.json` define una superficie horizontal. `min` y `max` acotan sus coordenadas X/Z en metros y `level` indica la cota Y en metros. La escena incluye una depresión a la izquierda del campamento con cota de 8,45 m para la semilla 8941. **F1** permite verla completa. Cambiar la semilla puede dejar esa ubicación seca o alterar la orilla.

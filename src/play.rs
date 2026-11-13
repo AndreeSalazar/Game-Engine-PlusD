@@ -333,6 +333,10 @@ impl Play {
         matches!(self.game.day_status(), Some(DayStatus::Night(report)) if report.rested)
     }
 
+    pub fn is_night(&self) -> bool {
+        matches!(self.game.day_status(), Some(DayStatus::Night(_)))
+    }
+
     pub fn lighting(&self) -> Lighting {
         match self.game.day_status() {
             Some(DayStatus::Afternoon) => Lighting {

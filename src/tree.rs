@@ -22,6 +22,7 @@ pub struct Trees {
     radius: f32,
     lod_pixels: f32,
     batches: [Vec<ModelInstance>; 2],
+    shadow_batch: Vec<[[f32; 4]; 4]>,
 }
 
 impl TreeAsset {
@@ -54,19 +55,45 @@ impl TreeAsset {
             .near
             .horizontal_radius()
             .max(self.far.horizontal_radius());
+        let near = self.near.submit_batch(gpu)?;
+        let far = self.far.submit_batch(gpu)?;
+        gpu.set_model_casts_shadow(far, false)?;
         Ok(Trees {
-            near: self.near.submit_batch(gpu)?,
-            far: self.far.submit_batch(gpu)?,
+            near,
+            far,
             plants: self.plants,
             height,
             radius,
             lod_pixels: self.lod_pixels,
             batches: [Vec::new(), Vec::new()],
+            shadow_batch: Vec::new(),
         })
     }
 }
 
 impl Trees {
+    pub fn update_shadow(
+        &mut self,
+        gpu: &mut Renderer<Window>,
+        projection: [[f32; 4]; 4],
+    ) -> Result<(), &'static str> {
+        self.shadow_batch.clear();
+        for &plant in &self.plants {
+            let [x, y, z] = plant.origin;
+            let height = self.height * plant.scale * 0.5;
+            let radius = self.radius * plant.scale + 0.4;
+            if plusd_shadow::intersects(
+                projection,
+                [x, y + height, z],
+                [radius, height + 0.5, radius],
+            ) {
+                self.shadow_batch
+                    .push(placement(plant, plant.yaw, 0.0, 0.13).transform);
+            }
+        }
+        gpu.set_shadow_instances(self.near, &self.shadow_batch, 0.13)
+    }
+
     pub fn update(
         &mut self,
         gpu: &mut Renderer<Window>,

@@ -17,6 +17,7 @@ mod material;
 mod model;
 mod raster;
 mod reticle;
+mod shadow;
 mod water;
 
 pub use material::{Filter, TextureData, Wrap};
@@ -218,6 +219,56 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
             .and_then(|raster| raster.models.get_mut(model.0))
             .ok_or("model ID is out of range")?
             .batch(&self.device, &self.queue, placements)
+    }
+
+    pub fn set_model_casts_shadow(
+        &mut self,
+        model: ModelId,
+        enabled: bool,
+    ) -> Result<(), &'static str> {
+        self.raster
+            .as_mut()
+            .and_then(|raster| raster.models.get_mut(model.0))
+            .ok_or("model ID is out of range")?
+            .casts_shadow = enabled;
+        Ok(())
+    }
+
+    pub fn set_shadow_instances(
+        &mut self,
+        model: ModelId,
+        placements: &[[[f32; 4]; 4]],
+        wind: f32,
+    ) -> Result<(), &'static str> {
+        self.raster
+            .as_mut()
+            .and_then(|raster| raster.models.get_mut(model.0))
+            .ok_or("model ID is out of range")?
+            .set_shadow_batch(&self.device, &self.queue, placements, wind)
+    }
+
+    pub fn set_shadow_resolution(&mut self, resolution: u32) -> Result<(), &'static str> {
+        self.raster
+            .as_mut()
+            .ok_or("set the landscape before shadows")?
+            .set_shadow_resolution(&self.device, resolution)
+    }
+
+    pub fn set_shadow_projection(
+        &mut self,
+        projection: Option<[[f32; 4]; 4]>,
+    ) -> Result<(), &'static str> {
+        if projection
+            .as_ref()
+            .is_some_and(|matrix| matrix.iter().flatten().any(|value| !value.is_finite()))
+        {
+            return Err("invalid light projection");
+        }
+        self.raster
+            .as_mut()
+            .ok_or("set the landscape before shadows")?
+            .shadow_projection = projection;
+        Ok(())
     }
 
     pub fn set_wind_phase(&mut self, phase: f32) {

@@ -1,0 +1,12 @@
+[package]
+name = "plusd-shadow"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+glam = { version = "=0.29.3", default-features = false, features = ["libm"] }
+libm = "=0.2.16"

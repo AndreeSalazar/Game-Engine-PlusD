@@ -53,6 +53,7 @@ impl Grass {
             }],
             textures: &[],
         })?;
+        gpu.set_model_casts_shadow(model, false)?;
         Ok(Self {
             plants,
             visible: Vec::new(),

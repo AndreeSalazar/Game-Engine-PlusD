@@ -77,6 +77,7 @@ impl Mesh {
 
 pub(crate) struct Model {
     pub(crate) visible: bool,
+    pub(crate) casts_shadow: bool,
     mesh: Mesh,
     parts: Vec<ModelPart>,
     instances: Vec<Instance>,
@@ -86,6 +87,8 @@ pub(crate) struct Model {
     batched: bool,
     uvs: wgpu::Buffer,
     textures: Vec<wgpu::BindGroup>,
+    shadow_batch: Option<(wgpu::Buffer, u32)>,
+    shadow_instances: Vec<Instance>,
 }
 
 impl Model {
@@ -144,6 +147,7 @@ impl Model {
         let instance_capacity = instances.len();
         Ok(Self {
             visible: true,
+            casts_shadow: true,
             mesh,
             parts,
             instances,
@@ -153,6 +157,8 @@ impl Model {
             batched: false,
             uvs,
             textures,
+            shadow_batch: None,
+            shadow_instances: Vec::new(),
         })
     }
 
@@ -257,17 +263,108 @@ impl Model {
         Ok(())
     }
 
+    pub(crate) fn set_shadow_batch(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        placements: &[[[f32; 4]; 4]],
+        wind: f32,
+    ) -> Result<(), &'static str> {
+        let count = u32::try_from(placements.len()).map_err(|_| "too many shadow placements")?;
+        let size = count
+            .checked_mul(self.parts.len() as u32)
+            .ok_or("too many shadow instances")?;
+        let stride = core::mem::size_of::<Instance>() as u64;
+        if u64::from(size) * stride > device.limits().max_buffer_size
+            || !(0.0..=1.0).contains(&wind)
+            || self
+                .parts
+                .iter()
+                .any(|part| part.node != self.parts[0].node)
+            || placements
+                .iter()
+                .flatten()
+                .flatten()
+                .any(|value| !value.is_finite())
+        {
+            return Err("invalid shadow instances");
+        }
+        if self
+            .shadow_batch
+            .as_ref()
+            .is_none_or(|(buffer, _)| buffer.size() < u64::from(size) * stride)
+        {
+            let capacity = u64::from(size.max(1)).next_power_of_two() * stride;
+            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Shadow caster instances"),
+                size: capacity.min(device.limits().max_buffer_size),
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.shadow_batch = Some((buffer, count));
+        }
+        if let Some((buffer, active)) = &mut self.shadow_batch {
+            *active = count;
+            if count > 0 {
+                self.shadow_instances.clear();
+                for part in &self.parts {
+                    self.shadow_instances
+                        .extend(placements.iter().map(|&matrix| {
+                            let mut instance = material_instance(matrix, part);
+                            instance[2][3] = wind;
+                            instance
+                        }));
+                }
+                queue.write_buffer(buffer, 0, bytemuck::cast_slice(&self.shadow_instances));
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn draw(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         fallback: &wgpu::BindGroup,
         pipelines: [&wgpu::RenderPipeline; 2],
     ) {
-        if self.placements == 0 {
+        self.draw_instances(
+            pass,
+            fallback,
+            pipelines,
+            &self.instance_buffer,
+            self.placements,
+        );
+    }
+
+    pub(crate) fn draw_shadow(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        fallback: &wgpu::BindGroup,
+        pipelines: [&wgpu::RenderPipeline; 2],
+    ) {
+        if !self.visible || !self.casts_shadow {
+            return;
+        }
+        let (buffer, count) = self.shadow_batch.as_ref().map_or(
+            (&self.instance_buffer, self.placements),
+            |(buffer, count)| (buffer, *count),
+        );
+        self.draw_instances(pass, fallback, pipelines, buffer, count);
+    }
+
+    fn draw_instances(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        fallback: &wgpu::BindGroup,
+        pipelines: [&wgpu::RenderPipeline; 2],
+        buffer: &wgpu::Buffer,
+        count: u32,
+    ) {
+        if count == 0 {
             return;
         }
         self.mesh.bind(pass);
-        pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
+        pass.set_vertex_buffer(1, buffer.slice(..));
         pass.set_vertex_buffer(2, self.uvs.slice(..));
         for (index, part) in self.parts.iter().enumerate() {
             pass.set_pipeline(pipelines[usize::from(part.double_sided)]);
@@ -275,8 +372,8 @@ impl Model {
                 .texture
                 .map_or(fallback, |texture| &self.textures[texture]);
             pass.set_bind_group(1, material, &[]);
-            let start = index as u32 * self.placements;
-            pass.draw_indexed(part.indices.clone(), 0, start..start + self.placements);
+            let start = index as u32 * count;
+            pass.draw_indexed(part.indices.clone(), 0, start..start + count);
         }
     }
 }

@@ -61,12 +61,8 @@ struct ModelPoint {
 @vertex
 fn model_vertex(input: VertexInput, @location(7) uv: vec2<f32>) -> ModelPoint {
     var point = project(input);
-    if input.model_z.w > 0.0 && input.model_x.w >= 0.0 {
-        let phase = camera.projection.w * 6.2831853;
-        let breeze = sin(phase * 3.0 + dot(input.translation.xz, vec2(0.41, 0.28)));
-        point.world += vec3(0.21, 0.0, 0.12) * breeze * input.model_z.w * input.position.y;
-        point.clip = world_to_clip(point.world);
-    }
+    point.world += wind_offset(input.position.y, input.translation.xz, input.model_x.w, input.model_z.w, camera.projection.w);
+    point.clip = world_to_clip(point.world);
     return ModelPoint(point.clip, point.world, point.normal, point.tint, uv, input.model_x.w, input.model_y.w);
 }
 
@@ -106,7 +102,7 @@ fn fragment(point: SurfacePoint) -> @location(0) vec4<f32> {
     let lit = mix(green, dry, earth) * band + vec3(0.012, 0.021, 0.027);
     let color = mix(lit, point.tint.rgb * (0.64 + 0.36 * band), point.tint.a);
 
-    return with_fog(color, point.world);
+    return with_fog(color * sunlight_visibility(point.world, normal), point.world);
 }
 
 @fragment
@@ -118,6 +114,8 @@ fn model_fragment(point: ModelPoint, @builtin(front_facing) front: bool) -> @loc
         || (point.fade < 0.0 && point.fade > -1.0 && pattern >= -point.fade) {
         discard;
     }
-    let band = lighting(normalize(select(-point.normal, point.normal, front)));
-    return with_fog(texel.rgb * point.tint.rgb * (0.64 + 0.36 * band), point.world);
+    let normal = normalize(select(-point.normal, point.normal, front));
+    let band = lighting(normal);
+    return with_fog(texel.rgb * point.tint.rgb * (0.64 + 0.36 * band)
+        * sunlight_visibility(point.world, normal), point.world);
 }

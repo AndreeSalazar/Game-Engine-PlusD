@@ -518,6 +518,7 @@ dependencies = [
  "plusd-game",
  "plusd-render",
  "plusd-scene",
+ "plusd-shadow",
  "plusd-terrain",
  "plusd-ui",
  "plusd-vegetation",
@@ -1417,6 +1418,14 @@ dependencies = [
 name = "plusd-scene"
 version = "0.1.0"
 dependencies = [
+ "libm",
+]
+
+[[package]]
+name = "plusd-shadow"
+version = "0.1.0"
+dependencies = [
+ "glam",
  "libm",
 ]
 

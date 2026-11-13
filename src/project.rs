@@ -25,6 +25,7 @@ struct Settings {
     mouse_sensitivity: Option<f32>,
     audio_gain: Option<f32>,
     terrain_lod_pixels: Option<f32>,
+    shadow_resolution: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -146,6 +147,7 @@ pub struct Project {
     pub mouse_sensitivity: f32,
     pub audio_gain: f32,
     pub terrain_lod_pixels: f32,
+    pub shadow_resolution: Option<u32>,
     pub seed: u32,
     pub layout: TrialLayout,
     pub prop_position: [f32; 2],
@@ -170,6 +172,7 @@ impl Default for Project {
             mouse_sensitivity: DEFAULT_MOUSE_SENSITIVITY,
             audio_gain: DEFAULT_AUDIO_GAIN,
             terrain_lod_pixels: DEFAULT_TERRAIN_LOD_PIXELS,
+            shadow_resolution: None,
             seed: 8941,
             layout: TrialLayout {
                 spawn: [0.0, 9.0],
@@ -205,6 +208,14 @@ impl Project {
         let terrain_lod_pixels = settings
             .terrain_lod_pixels
             .unwrap_or(DEFAULT_TERRAIN_LOD_PIXELS);
+        let shadow_resolution = settings
+            .shadow_resolution
+            .filter(|&resolution| resolution > 0);
+        if shadow_resolution
+            .is_some_and(|resolution| !matches!(resolution, 512 | 1024 | 2048 | 4096))
+        {
+            return Err(format!("{}: invalid shadow_resolution", settings_path.display()).into());
+        }
         if settings.format_version != 1
             || settings.name.trim().is_empty()
             || settings.window_size.contains(&0)
@@ -318,6 +329,7 @@ impl Project {
             mouse_sensitivity,
             audio_gain,
             terrain_lod_pixels,
+            shadow_resolution,
             seed: scene.seed,
             layout: TrialLayout {
                 spawn: scene.spawn,

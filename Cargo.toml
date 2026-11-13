@@ -11,6 +11,7 @@ members = [
     "crates/plusd-visibility",
     "crates/plusd-vegetation",
     "crates/plusd-ui",
+    "crates/plusd-shadow",
 ]
 resolver = "3"
 
@@ -42,6 +43,7 @@ plusd-terrain = { path = "crates/plusd-terrain" }
 plusd-visibility = { path = "crates/plusd-visibility" }
 plusd-vegetation = { path = "crates/plusd-vegetation" }
 plusd-ui = { path = "crates/plusd-ui" }
+plusd-shadow = { path = "crates/plusd-shadow" }
 pollster = "=0.4.0"
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
