@@ -267,6 +267,13 @@ fn run() -> Result<(), Box<dyn Error>> {
                     {
                         output.feed();
                     }
+                    if pressed && !repeat {
+                        match key {
+                            Key::H if play.can_headpat() => pup.headpats()?,
+                            Key::R if !play.is_orbital() => pup.reset()?,
+                            _ => {}
+                        }
+                    }
                     if play.is_orbital() || (matches!(key, Key::Escape) && pressed) {
                         window.release_cursor();
                     }

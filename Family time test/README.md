@@ -58,7 +58,7 @@ python .\tools\recover-family-time.py "C:\Users\Salazar\Downloads\Nueva carpeta 
 
 El script trabaja en lectura sobre `FamilyTime_Data`. Copia sus contenedores y archivos de datos asociados, exporta los medios y escribe el manifiesto al completar la recuperación. Para otra pasada, usar `--output` con una carpeta nueva. Los OBJ, PNG, WAV y datos de Unity son fuentes para preparar los recursos de PlusD. La escena usa los GLB validados de `Imported/`.
 
-Con esa recuperación disponible, ejecutar `node tools/convert-wolf-girl.mjs` para regenerar el GLB del personaje y su procedencia. La malla, el albedo, el esqueleto y los pesos vienen de la build. Los clips de espera, celebración y sueño del GLB son animaciones de prueba de PlusD. El material usa el albedo, por lo que faltan los efectos del shader de Unity.
+Con esa recuperación disponible, ejecutar `node tools/convert-wolf-girl.mjs` con Node.js 22.2 o posterior para regenerar el GLB del personaje y su procedencia. La malla, el albedo, el esqueleto, los pesos y las pistas esqueléticas de `wolf_girl_headpats_idle` vienen de la build. Cerca de Wolf Girl, apunta al personaje y pulsa **H** durante el día para reproducir el clip de cinco segundos. Al terminar vuelve a la espera. Los clips de espera, celebración y sueño son animaciones de prueba de PlusD. Los canales faciales y los efectos del shader de Unity quedan pendientes.
 
 Ejecutar `python .\tools\convert-tree.py` con Pillow instalado para generar los dos GLB del árbol y su procedencia. La variante cercana conserva el tronco y reconstruye las tarjetas de follaje con la textura y los anclajes originales. El color de la copa es aproximado. La variante lejana usa una vista del atlas original en un plano que gira hacia la cámara.
 

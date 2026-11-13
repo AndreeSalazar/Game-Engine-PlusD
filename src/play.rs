@@ -187,7 +187,7 @@ impl Play {
                 }
                 return None;
             }
-            Key::F1 | Key::Escape => return None,
+            Key::F1 | Key::Escape | Key::H => return None,
         };
         self.keys[index] = pressed;
         None
@@ -272,6 +272,17 @@ impl Play {
             })
             .min_by(|left, right| left.0.total_cmp(&right.0))
             .map(|(_, kind)| kind)
+    }
+
+    pub fn can_headpat(&self) -> bool {
+        !self.orbital
+            && self.game.can_headpat()
+            && self
+                .targets
+                .iter()
+                .flatten()
+                .find(|target| target.kind == InteractionTarget::Pup)
+                .is_some_and(|pup| self.view().sphere_hit(pup.center, pup.radius).is_some())
     }
 
     pub fn food_markers(&self) -> &[Marker] {
@@ -367,15 +378,18 @@ mod tests {
             let [x, y, z]: [f32; 3] = core::array::from_fn(|axis| center[axis] - eye[axis]);
             play.game
                 .look((-x).atan2(-z) - yaw, (-y).atan2(x.hypot(z)) - pitch);
+            assert_eq!(play.can_headpat(), kind == InteractionTarget::Pup);
             assert_eq!(play.target(&play.view()), Some(kind));
             assert_eq!(play.key(Key::E, true, false), Some(kind));
             assert_eq!(play.target(&play.view()), None);
+            assert_eq!(play.can_headpat(), kind == InteractionTarget::Pup);
         }
         assert!(play.fed());
         assert!(play.game.bed_assigned());
         play.key(Key::F1, true, false);
         assert!(play.is_orbital());
         assert_eq!(play.target(&play.view()), None);
+        assert!(!play.can_headpat());
     }
 
     #[test]

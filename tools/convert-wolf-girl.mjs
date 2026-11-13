@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { writeGlb } from "./write-glb.mjs";
+import { skeletalClip } from "./unity-clip.mjs";
 
 const project = new URL("../Family time test/", import.meta.url);
 const source = new URL("Assets/Source/UnityRecovered/", project);
@@ -39,6 +40,7 @@ const meshTransform = Object.values(transforms).find(value => localId(value.m_Ga
 const meshParent = localId(meshTransform.m_Father);
 const boneIds = renderer.m_Bones.map(localId);
 const boneNodes = new Map();
+const boneParents = new Map();
 const nodes = [{ name: "Placement", children: [] }];
 
 function bone(id) {
@@ -61,6 +63,7 @@ function bone(id) {
         children: [],
     }) - 1;
     nodes[parentNode].children.push(index);
+    boneParents.set(index, parentNode);
     boneNodes.set(id, index);
     return index;
 }
@@ -161,10 +164,17 @@ function multiply([a, b, c, d], [x, y, z, w]) {
     ];
 }
 function motion(name, times, tracks) {
-    const input = accessor(times, "SCALAR", { min: [times[0]], max: [times.at(-1)] });
-    const samplers = tracks.map(({ path, values }) => ({
-        input, output: accessor(values, path === "rotation" ? "VEC4" : "VEC3"), interpolation: "LINEAR",
-    }));
+    const inputs = new Map();
+    const samplers = tracks.map(({ path, values, times: keys = times }) => {
+        if (!inputs.has(keys)) {
+            inputs.set(keys, accessor(keys, "SCALAR", { min: [keys[0]], max: [keys.at(-1)] }));
+        }
+        return {
+            input: inputs.get(keys),
+            output: accessor(values, path === "rotation" ? "VEC4" : "VEC3"),
+            interpolation: "LINEAR",
+        };
+    });
     const channels = tracks.map(({ node, path }, sampler) => ({ sampler, target: { node, path } }));
     return { name, samplers, channels };
 }
@@ -175,6 +185,10 @@ function turn(id, axis, angles) {
 }
 
 const headId = 1118;
+const clipId = 289;
+const originalClip = structure("AnimationClip")[clipId];
+if (originalClip?.m_Name !== "wolf_girl_headpats_idle") throw Error("Expected Wolf Girl's headpat clip");
+const headpats = skeletalClip(originalClip, nodes, boneParents);
 const animations = [
     motion("Idle", [0, 0.85, 1.7], [
         turn(headId, [0, 0, 1], [-0.09, 0.09, -0.09]),
@@ -188,6 +202,7 @@ const animations = [
         { node: 0, path: "translation", values: [0.17, 0.182, 0.17].map(y => [0, y, 0.38]) },
         { node: 0, path: "rotation", values: [0, 1, 2].map(() => axisRotation([1, 0, 0], -Math.PI / 2)) },
     ]),
+    motion("Headpats", null, headpats.tracks),
 ];
 
 const glb = new URL("wolf_girl.glb", destination);
@@ -211,7 +226,7 @@ const metadata = {
     container, meshId, rendererId, materialId, albedoId,
     vertices: positions.length, triangles: indices.length / 3, joints: jointNodes.length,
     bounds: { min, max },
-    animation: "Idle, Celebrate and Sleep authored for PlusD; Unity clips are in the recovered source data.",
+    animation: { authoredForPlusD: ["Idle", "Celebrate", "Sleep"], Headpats: { clipId, ...headpats.report } },
     sha256: createHash("sha256").update(readFileSync(glb)).digest("hex"),
 };
 writeFileSync(new URL("procedencia-wolf_girl.json", destination), JSON.stringify(metadata, null, 2) + "\n");

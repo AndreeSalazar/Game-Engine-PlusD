@@ -182,6 +182,10 @@ impl Game {
         }
     }
 
+    pub fn can_headpat(&self) -> bool {
+        self.day.as_ref().is_none_or(|day| !day.ended()) && in_reach(self.feet, self.layout.pup)
+    }
+
     pub fn interact_with(&mut self, target: InteractionTarget) -> bool {
         if !self.can_interact(target) {
             return false;

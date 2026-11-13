@@ -10,6 +10,7 @@ pub struct AnimatedProp {
     idle: usize,
     celebrate: usize,
     sleep: Option<usize>,
+    headpats: Option<usize>,
     fed: bool,
     sleeping: bool,
     last_tick: Option<Instant>,
@@ -54,6 +55,7 @@ impl AnimatedProp {
         let idle = find("Idle")?;
         let celebrate = find("Celebrate")?;
         let sleep = clips.iter().position(|clip| clip.name == "Sleep");
+        let headpats = clips.iter().position(|clip| clip.name == "Headpats");
         let tracks = clips
             .into_iter()
             .map(|clip| {
@@ -84,12 +86,29 @@ impl AnimatedProp {
                 idle,
                 celebrate,
                 sleep,
+                headpats,
                 fed: false,
                 sleeping: false,
                 last_tick: None,
             },
             upload,
         ))
+    }
+
+    pub fn headpats(&mut self) -> Result<(), &'static str> {
+        if let Some(clip) = self.headpats {
+            self.animator.play(clip, Playback::Once)?;
+            self.pause();
+            eprintln!("Game PlusD animation: Headpats");
+        }
+        Ok(())
+    }
+
+    pub fn reset(&mut self) -> Result<(), &'static str> {
+        self.fed = false;
+        self.sleeping = false;
+        self.pause();
+        self.animator.play(self.idle, Playback::Loop)
     }
 
     pub fn advance(&mut self, fed: bool, sleeping: bool) -> Result<Pose<'_>, &'static str> {
