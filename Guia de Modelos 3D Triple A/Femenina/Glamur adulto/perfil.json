@@ -1,0 +1,8 @@
+{
+  "source": "GEO-body_female_realistic",
+  "height_m": 1.75,
+  "subdivision": 1,
+  "clay": [0.47, 0.41, 0.52],
+  "waist_width": 0.94,
+  "hip_width": 1.045
+}

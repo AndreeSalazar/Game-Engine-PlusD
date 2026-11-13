@@ -1,3 +1,8 @@
 /target/
 /No incluye/
 /tools/__pycache__/
+/Guia de Modelos 3D Triple A/Referencias/*.zip
+/Guia de Modelos 3D Triple A/Referencias/Gray*.png
+/Guia de Modelos 3D Triple A/Referencias/human-base-meshes-bundle-*/
+/Guia de Modelos 3D Triple A/Salidas/
+/Guia de Modelos 3D Triple A/Python/**/__pycache__/
