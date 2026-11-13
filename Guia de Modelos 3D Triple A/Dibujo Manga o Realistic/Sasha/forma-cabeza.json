@@ -15,5 +15,33 @@
     [1.590, 1.583, 0.95, 0.96, 1.14],
     [1.630, 1.617, 0.99, 0.98, 1.13],
     [1.670, 1.655, 1.00, 1.00, 1.10]
-  ]
+  ],
+  "detalle": {
+    "base_nasal": {
+      "altura_m": 1.479,
+      "radio_z_m": 0.0046,
+      "radio_x_m": 0.020,
+      "subir_m": 0.0055
+    },
+    "labios": {
+      "altura_m": 1.4695,
+      "radio_z_m": 0.013,
+      "radio_x_m": 0.032,
+      "bajar_m": 0.009,
+      "retraer_m": 0.002
+    },
+    "mandibula": {
+      "altura_m": 1.451,
+      "centro_x_m": 0.047,
+      "radio_z_m": 0.017,
+      "radio_x_m": 0.020,
+      "reduccion": 0.09
+    }
+  },
+  "sonda_labios": {
+    "inicio_m": 1.455,
+    "paso_m": 0.0001,
+    "muestras": 81,
+    "profundidad_limite_m": -0.070
+  }
 }

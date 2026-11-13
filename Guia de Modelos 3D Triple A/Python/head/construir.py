@@ -68,7 +68,7 @@ def section_shape(rows, z):
     return out
 
 
-def reshape_head(head, rows):
+def reshape_head(head, rows, details):
     if any(a[0] >= b[0] or a[1] >= b[1] for a, b in zip(rows, rows[1:])):
         raise ValueError("Las alturas de las secciones deben crecer")
     head.shape_key_add(name="Base CC0 recortada", from_mix=False)
@@ -86,6 +86,27 @@ def reshape_head(head, rows):
             height + (1.503 - height) * .17 * ear + anterior * (lips + nose_base),
         )
     fitted.value = 1
+    # Keep this correction additive and editable on top of the volume study.
+    detail = head.shape_key_add(name="Nariz, labios y transición de mandíbula", from_mix=False)
+    nose = details["base_nasal"]
+    lips = details["labios"]
+    jaw = details["mandibula"]
+    for vertex, fitted_vertex in zip(detail.data, fitted.data, strict=True):
+        x, y, z = fitted_vertex.co
+        front = max(0, min(1, (-y - .037) / .038))
+        lift = nose["subir_m"] * exp(-((z - nose["altura_m"]) / nose["radio_z_m"])**2
+                                     - (x / nose["radio_x_m"])**4)
+        mouth = exp(-((z - lips["altura_m"]) / lips["radio_z_m"])**2
+                    - (x / lips["radio_x_m"])**4)
+        side = exp(-((abs(x) - jaw["centro_x_m"]) / jaw["radio_x_m"])**2)
+        narrow = jaw["reduccion"] * side * exp(-((z - jaw["altura_m"]) / jaw["radio_z_m"])**2)
+        vertex.co = (
+            x * (1 - narrow * front),
+            y + lips["retraer_m"] * mouth * front,
+            z + (lift - lips["bajar_m"] * mouth) * front,
+        )
+    detail.relative_key = fitted
+    detail.value = 1
 
 
 def prepare_eyes(eyes, target, rows, material):
@@ -178,19 +199,19 @@ def front_surface(tree, x, z):
     return cast(tree, (x, -.4, z), (0, 1, 0))
 
 
-def lip_contact(tree):
-    # Sample just off the sagittal opening to stay on the front of the lips.
-    candidates = []
-    for x in (-.005, .005):
-        points = [front_surface(tree, x, 1.466 + i*.00025) for i in range(19)]
-        visible = [p for p in points if p.y < -.070]
-        if not visible:
-            raise ValueError("La sonda de labios no encontró la superficie anterior")
-        candidates.append(max(visible, key=lambda p: p.y))
-    return (candidates[0] + candidates[1]) / 2
+def lip_contact(tree, probe):
+    # The first hits jump into the mouth at the opening. Measure the two
+    # adjacent skin edges, avoiding the groove above the upper lip.
+    samples = [front_surface(tree, 0, probe["inicio_m"] + i * probe["paso_m"])
+               for i in range(probe["muestras"])]
+    interior = [i for i, point in enumerate(samples) if point.y > probe["profundidad_limite_m"]]
+    if (not interior or interior[0] == 0 or interior[-1] == len(samples) - 1
+            or len(interior) != interior[-1] - interior[0] + 1):
+        raise ValueError("No se pudo delimitar un único cierre entre los labios")
+    return (samples[interior[0] - 1] + samples[interior[-1] + 1]) / 2
 
 
-def marks(head, eyes, target):
+def marks(head, eyes, target, probe):
     """Sample real mesh surfaces in windows that enclose the donor features."""
     tree = evaluated_tree(head)
     gaze = []
@@ -202,9 +223,9 @@ def marks(head, eyes, target):
         gaze.append(front_surface(evaluated_tree(eye), x, z))
     nose = min((front_surface(tree, 0, 1.474 + i*.0005) for i in range(39)), key=lambda p: p.y)
     # Scan beneath the tip for the curvature change at the base of the nose.
-    samples = [front_surface(tree, 0, 1.468 + i*.0005) for i in range(21)]
+    samples = [front_surface(tree, 0, 1.474 + i*.00025) for i in range(48)]
     base = max(samples[1:-1], key=lambda p: p.y)
-    mouth = lip_contact(tree)
+    mouth = lip_contact(tree, probe)
     # Scan upward in front of the neck. Report the lowest jaw point in this strip.
     chin = min((cast(tree, (0, -.055 - i*.0005, 1.350), (0, 0, 1))
                 for i in range(13)), key=lambda p: p.z)
@@ -351,7 +372,7 @@ def validate(head, stage):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--salida", type=Path, default=OUTPUT / "Revision 03")
+    parser.add_argument("--salida", type=Path, default=OUTPUT / "Revision 04")
     parser.add_argument("--resolucion", type=int, choices=(512, 800), default=800)
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
     out = args.salida.resolve()
@@ -376,12 +397,12 @@ def main():
     probes = layer("04 · Puntos medidos")
     stage = layer("05 · Cámaras y luces")
     isolate_neck(head, shape["corte_cuello_m"])
-    reshape_head(head, shape["secciones"])
+    reshape_head(head, shape["secciones"], shape["detalle"])
     eyes = prepare_eyes(eyes, eye_layer, shape["secciones"],
                         color_material("Globos · arcilla clara", (.59, .57, .54), .58))
     bpy.context.view_layer.update()
     guide_curves(evaluated_tree(head), guides)
-    points = marks(head, eyes, probes)
+    points = marks(head, eyes, probes, shape["sonda_labios"])
     pixels = write_measurements(points, frames, height, out)
     result = compare(sheet, source, scales, pixels)
     views = studio(stage, frames, sheet, height, args.resolucion)

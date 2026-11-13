@@ -8,7 +8,7 @@ Desde la raíz, con Python 3 (puedes usar el intérprete incluido con Blender):
 
 ```powershell
 $python = 'C:\Program Files (x86)\Steam\steamapps\common\Blender\5.3\python\bin\python.exe'
-$guia = 'Guia de Modelos 3D Triple A/Python/cabeza/guia.py'
+$guia = 'Guia de Modelos 3D Triple A/Python/head/guia.py'
 & $python $guia generar
 & $python $guia comparar '<archivo-de-mediciones.json>'
 ```
@@ -21,7 +21,7 @@ Para el próximo constructor, la posición en la lámina es `x = eje_x + u / esc
 
 ```powershell
 $blender = 'C:\Program Files (x86)\Steam\steamapps\common\Blender\blender.exe'
-& $blender --background --factory-startup --python-exit-code 1 --threads 8 --python 'Guia de Modelos 3D Triple A/Python/cabeza/construir.py'
+& $blender --background --factory-startup --python-exit-code 1 --threads 8 --python 'Guia de Modelos 3D Triple A/Python/head/construir.py'
 ```
 
 El constructor reutiliza la topología estilizada CC0 y entrega una malla continua de cabeza y cuello, dos globos oculares y ocho curvas Bézier de revisión. El grupo `Unión al cuello` identifica el borde abierto a 1,348 m en el sistema de coordenadas del personaje. Activa la visibilidad de las curvas desde el Outliner. Para verlas en un render usa también el icono de cámara o abre `Curvas.png`.
@@ -29,6 +29,8 @@ El constructor reutiliza la topología estilizada CC0 y entrega una malla contin
 [forma-cabeza.json](forma-cabeza.json) guarda por sección la altura de origen, la altura resultante y los factores de ancho, profundidad anterior y posterior. Ajusta la bóveda y el occipucio por separado de la cara. Las curvas muestran secciones de la superficie resultante. Los cambios a la malla pasan por la clave de forma o por las secciones del constructor.
 
 El comando guarda el .blend, las vistas en arcilla, `Comparacion.svg` y `Mediciones.json`. Usa `-- --salida <carpeta nueva>` para otra revisión. `Mediciones.json` guarda aproximaciones obtenidas de la malla evaluada y del punto frontal de los globos neutros. Comprueba las sondas de nariz y labios en la superposición cuando cambie la forma. El comparador mide el encuadre, y la revisión de anatomía y parecido se hace con el perfil y los tres cuartos.
+
+Consulta [las reglas de anatomía y tamaño](../../Python/head/README.md) antes de ajustar una región.
 
 ## Referencias que definen el estudio
 
