@@ -34,4 +34,25 @@ $blender = 'C:\Program Files (x86)\Steam\steamapps\common\Blender\blender.exe'
 & $blender --background --factory-startup --python-exit-code 1 --python 'Guia de Modelos 3D Triple A/Python/model_sheet.py'
 ```
 
-El script escribe `Model sheet - Sasha.svg` y `Sasha - Planos de referencia.blend` en `Salidas/Sasha/`. Abre el SVG en un navegador o editor vectorial. En Blender usa las vistas ortográficas frontal, izquierda y posterior. Las imágenes están empaquetadas en el .blend y los hitos quedan en una colección visible independiente. La escultura del rostro y el vestuario quedan para el siguiente corte.
+El script escribe `Model sheet - Sasha.svg` y `Sasha - Planos de referencia.blend` en `Salidas/Sasha/`. Abre el SVG en un navegador o editor vectorial. En Blender usa las vistas ortográficas frontal, izquierda y posterior. Las imágenes están empaquetadas en el .blend y los hitos quedan en una colección visible independiente.
+
+## Retrato por capas
+
+El [generador del retrato](../../Python/retrato.py) abre la base estilizada CC0, conserva sus UV y recorta el soporte en los hombros. La [ficha del retrato](retrato.json) guarda las dimensiones del pelo, altura de iris y corte del busto. El model sheet guía la revisión visual.
+
+| Colección de Blender | Qué permite revisar |
+| --- | --- |
+| Rostro y soporte | La clave de forma ajusta mandíbula y orejas de forma reversible. |
+| Ojos e iris | Color, tamaño del iris y lectura de la mirada. |
+| Marcas y maquillaje | Curvas proyectadas sobre la superficie del rostro. |
+| Pelo | Masa principal, perfil del flequillo y mechones por objeto. |
+| Cuello y gargantilla | Geometría y espesor de la prenda, con gargantilla adaptada al cuello. |
+| Cámaras e iluminación | Cuatro ángulos ortográficos y una comparación con luz neutra. |
+
+Blender conserva mallas, modificadores, curvas, materiales y luces editables en el mismo archivo. Es la herramienta de autoría del retrato.
+
+```powershell
+& $blender --background --factory-startup --python-exit-code 1 --threads 8 --python 'Guia de Modelos 3D Triple A/Python/retrato.py'
+```
+
+La salida está en `Salidas/Sasha/Retrato/`. Usa `-- --salida <ruta>` para una revisión nueva si has editado el .blend a mano. La máscara de colores bajo el cuello es una aproximación de vestuario sobre el soporte. El retrato permite evaluar silueta y parecido, con el cuerpo completo, pelo fino, prendas completas y exportación a PlusD aún por hacer.

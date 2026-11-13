@@ -1,0 +1,13 @@
+{
+  "escala_m": 1.67,
+  "corte_z": 1.18,
+  "altura_ojos": 1.522,
+  "radio_iris": 0.021,
+  "pelo": {
+    "centro": [0.0, 0.025, 1.567],
+    "radios": [0.155, 0.157, 0.151],
+    "fin_flequillo": 1.552,
+    "fin_laterales": 1.445,
+    "fin_nuca": 1.433
+  }
+}
