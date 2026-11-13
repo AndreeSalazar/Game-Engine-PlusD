@@ -42,7 +42,11 @@ Las rutas de escena y modelos son relativas a la raíz de este proyecto. Las pos
 
 Camina con **WASD**. Haz **clic izquierdo** en la ventana para mirar con el ratón y pulsa **Esc** para liberarlo. También puedes mirar con las **flechas**. En `ProjectSettings/Project.json`, `mouse_sensitivity` se expresa en radianes por unidad de movimiento relativo. Un valor mayor aumenta el giro.
 
-Acércate y apunta con la mira. Cuando se vuelva dorada, pulsa **E** para recoger comida, alimentar al cachorro o asignarle la cama. La cama está a la derecha del cachorro al acercarte desde el inicio. La jornada dura 90 segundos. Al anochecer, el cachorro con cama asignada se acuesta y el título indica qué necesidades quedaron cubiertas. **R** reinicia la jornada. El reloj se pausa mientras usas la vista orbital o la ventana está minimizada.
+Acércate y apunta con la mira. Cuando se vuelva dorada, pulsa **E** para recoger la comida o alimentar al cachorro. La jornada dura 90 segundos. Al anochecer, el cachorro con cama asignada se acuesta y el título indica qué necesidades quedaron cubiertas. **R** reinicia la jornada y la obra. El reloj se pausa mientras usas la vista orbital o la ventana está minimizada.
+
+Para construir la cama, pulsa **B** y busca el sitio azul a la derecha del cachorro. Pulsa **E** al apuntarle desde cerca para colocar el plano. Recoge madera del tronco con **E** y apórtala al plano con la misma tecla. Cuando cambie a verde, apunta al plano y pulsa **M** tres veces. La cama terminada aparece en el sitio y se asigna con **E**. Puedes recoger la madera al pasar por el tronco antes de colocar el plano. El título de la ventana indica el estado de la obra.
+
+`day.bed_wood_required` activa la construcción y define el costo entre 1 y 16 unidades. El tronco situado en `prop` aporta las unidades. Las escenas que omiten ese ajuste empiezan con la cama colocada.
 
 `food_model` selecciona la ración 3D. Puedes declararla en la escena o en `LocalModels.json`. Si omites ambas rutas, aparece el marcador de prueba. El GLB se centra en el punto de recogida y se oculta al recoger la ración o al llegar la noche.
 

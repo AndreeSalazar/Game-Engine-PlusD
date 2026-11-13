@@ -23,6 +23,7 @@
     "duration_seconds": 90,
     "bed": [1.55, -5.6],
     "bed_surface_height": 0.24,
+    "bed_wood_required": 1,
     "bed_model": null
   }
 }

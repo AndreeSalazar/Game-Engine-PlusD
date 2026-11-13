@@ -108,6 +108,7 @@ struct SceneDay {
     duration_seconds: f32,
     bed_surface_height: f32,
     bed_model: Option<PathBuf>,
+    bed_wood_required: Option<u8>,
 }
 
 #[derive(Default, Deserialize)]
@@ -132,6 +133,7 @@ pub struct ProjectDay {
     pub config: DayConfig,
     pub bed_surface_height: f32,
     pub bed_model: Option<PathBuf>,
+    pub bed_wood_required: Option<u8>,
 }
 
 pub struct ProjectTree {
@@ -289,12 +291,23 @@ impl Project {
                     )
                     .into());
                 }
+                if day
+                    .bed_wood_required
+                    .is_some_and(|wood| !(1..=16).contains(&wood))
+                {
+                    return Err(format!(
+                        "{}: bed_wood_required must be between 1 and 16",
+                        scene_path.display()
+                    )
+                    .into());
+                }
                 Ok(ProjectDay {
                     config: DayConfig {
                         bed: day.bed,
                         duration_seconds: day.duration_seconds,
                     },
                     bed_surface_height: day.bed_surface_height,
+                    bed_wood_required: day.bed_wood_required,
                     bed_model: day
                         .bed_model
                         .or(local.bed_model)

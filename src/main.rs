@@ -1,6 +1,6 @@
 use std::{error::Error, path::PathBuf, process::ExitCode, time::Instant};
 
-use plusd_game::InteractionTarget;
+use plusd_game::{ConstructionConfig, InteractionTarget};
 use plusd_render::RASTER_PROJECTION;
 use plusd_render::{Backend, Renderer, Reticle};
 use plusd_scene::View;
@@ -52,8 +52,21 @@ fn run() -> Result<(), Box<dyn Error>> {
     let layout = project.layout;
     let model_path = options.model_path.or(project.pup_model);
     let prop_path = options.prop_path.or(project.prop_model);
-    let mut play = play::Play::new(seed, layout, project.day.as_ref().map(|day| day.config))
-        .ok_or("playtest layout or bed is outside the valley")?;
+    let construction = project
+        .day
+        .as_ref()
+        .and_then(|day| day.bed_wood_required)
+        .map(|wood_required| ConstructionConfig {
+            wood: project.prop_position,
+            wood_required,
+        });
+    let mut play = play::Play::new(
+        seed,
+        layout,
+        project.day.as_ref().map(|day| day.config),
+        construction,
+    )
+    .ok_or("invalid playtest layout, bed or wood source")?;
     let mut food_asset = project
         .food_model
         .as_deref()
@@ -80,12 +93,12 @@ fn run() -> Result<(), Box<dyn Error>> {
         plusd_terrain::ground_at(seed, log_x, log_z).ok_or("prop is outside the valley")?,
         log_z,
     ];
-    let log = StaticProp::load(
+    let mut log = Some(StaticProp::load(
         prop_path.as_deref(),
         include_bytes!("../assets/demo/log.glb"),
         log_origin,
-    )?;
-    let (bed, sleep_origin) = if let Some(day) = &project.day {
+    )?);
+    let (mut bed, sleep_origin) = if let Some(day) = &project.day {
         let [x, z] = day.config.bed;
         let y = plusd_terrain::ground_at(seed, x, z).ok_or("bed is outside the valley")?;
         let bed = StaticProp::load(
@@ -97,7 +110,9 @@ fn run() -> Result<(), Box<dyn Error>> {
     } else {
         (None, None)
     };
-    let mut props = [Some(log), bed];
+    let mut bed_model = None;
+    let mut bed_visible = play.bed_visible();
+    let mut markers = Vec::with_capacity(2);
     let surface = |x: f32, z: f32| {
         let y = plusd_terrain::ground_at(seed, x, z)?;
         (!project.water.is_some_and(|body| {
@@ -206,8 +221,15 @@ fn run() -> Result<(), Box<dyn Error>> {
                         .take()
                         .ok_or("model was already uploaded")?
                         .submit(|data| gpu.add_model(data))?;
-                    for prop in props.iter_mut().filter_map(Option::take) {
-                        prop.submit(&mut gpu)?;
+                    if let Some(log) = log.take() {
+                        log.submit(&mut gpu)?;
+                    }
+                    bed_model = bed
+                        .take()
+                        .map(|prop| prop.submit_with_id(&mut gpu))
+                        .transpose()?;
+                    if let Some(id) = bed_model {
+                        gpu.set_model_visible(id, bed_visible)?;
                     }
                     food_model = food_asset
                         .take()
@@ -251,6 +273,13 @@ fn run() -> Result<(), Box<dyn Error>> {
                     }
                     let view = play.view();
                     if let Some((gpu, pup_id)) = renderer.as_mut() {
+                        if let Some(id) = bed_model {
+                            let visible = play.bed_visible();
+                            if bed_visible != visible {
+                                gpu.set_model_visible(id, visible)?;
+                                bed_visible = visible;
+                            }
+                        }
                         if let Some(id) = food_model {
                             let visible = play.food_available();
                             if food_visible != visible {
@@ -304,7 +333,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                             last_hud = hud;
                         }
                         gpu.set_reticle((!play.is_orbital()).then(|| {
-                            if play.target(&view).is_some() {
+                            if play.target(&view).is_some() || play.hammer_aimed(&view) {
                                 Reticle::Ready
                             } else {
                                 Reticle::Idle
@@ -361,13 +390,13 @@ fn run() -> Result<(), Box<dyn Error>> {
                             options.terrain_culling,
                             terrain_lod_pixels,
                         );
-                        let markers = if food_model.is_some() {
-                            &[]
-                        } else {
-                            play.food_markers()
-                        };
+                        markers.clear();
+                        if food_model.is_none() {
+                            markers.extend(play.food_marker());
+                        }
+                        markers.extend(play.blueprint_marker());
                         if let Some(format) =
-                            gpu.draw_terrain(size, camera, markers, ranges, || {
+                            gpu.draw_terrain(size, camera, &markers, ranges, || {
                                 window.pre_present_notify()
                             })?
                         {

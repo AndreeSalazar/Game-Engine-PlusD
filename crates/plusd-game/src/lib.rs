@@ -1,8 +1,11 @@
 //! Rules for the first playable day. Coordinates and distances use meters.
 #![no_std]
 
+mod construction;
 mod day;
 
+use construction::Construction;
+pub use construction::{BedWork, ConstructionConfig};
 use day::Day;
 pub use day::{DayConfig, DayStatus, NightReport};
 
@@ -29,6 +32,7 @@ pub enum InteractionTarget {
     Food,
     Pup,
     Bed,
+    Wood,
 }
 
 #[derive(Clone, Copy)]
@@ -46,6 +50,7 @@ pub struct Game {
     pitch: f32,
     progress: Progress,
     day: Option<Day>,
+    construction: Option<Construction>,
 }
 
 impl Game {
@@ -61,6 +66,7 @@ impl Game {
             pitch: 0.11,
             progress: Progress::FindFood,
             day: None,
+            construction: None,
         })
     }
 
@@ -81,6 +87,61 @@ impl Game {
         }
     }
 
+    pub fn with_construction(
+        mut self,
+        config: ConstructionConfig,
+        ground: impl Fn(f32, f32) -> Option<f32>,
+    ) -> Option<Self> {
+        self.day.as_ref()?;
+        let [x, z] = config.wood;
+        ground_height(x, z, &ground)?;
+        self.construction = Some(Construction::new(config)?);
+        Some(self)
+    }
+
+    pub fn bed_work(&self) -> Option<BedWork> {
+        self.construction.as_ref().map(|site| site.work)
+    }
+
+    pub fn wood_carried(&self) -> u8 {
+        self.construction
+            .as_ref()
+            .map_or(0, |site| site.wood_carried)
+    }
+
+    pub fn blueprint_selected(&self) -> bool {
+        self.construction
+            .as_ref()
+            .is_some_and(|site| site.blueprint_selected)
+    }
+
+    pub fn toggle_blueprint(&mut self) {
+        if !self.day.as_ref().is_some_and(Day::ended)
+            && let Some(site) = &mut self.construction
+            && site.work == BedWork::Unplaced
+        {
+            site.blueprint_selected = !site.blueprint_selected;
+        }
+    }
+
+    pub fn can_hammer(&self) -> bool {
+        matches!(self.bed_work(), Some(BedWork::NeedsHammer { .. }))
+            && self
+                .day
+                .as_ref()
+                .is_some_and(|day| !day.ended() && in_reach(self.feet, day.config.bed))
+    }
+
+    pub fn hammer(&mut self) -> bool {
+        if self.can_hammer()
+            && let Some(site) = &mut self.construction
+        {
+            site.strike();
+            return true;
+        }
+        false
+    }
+
     pub fn day_status(&self) -> Option<DayStatus> {
         self.day
             .as_ref()
@@ -92,7 +153,8 @@ impl Game {
     }
 
     pub fn assign_bed(&mut self) -> bool {
-        self.interact_with(InteractionTarget::Bed)
+        matches!(self.bed_work(), None | Some(BedWork::Built))
+            && self.interact_with(InteractionTarget::Bed)
     }
 
     pub fn layout(&self) -> TrialLayout {
@@ -180,10 +242,20 @@ impl Game {
             InteractionTarget::Pup => {
                 self.progress == Progress::Carrying && in_reach(self.feet, self.layout.pup)
             }
-            InteractionTarget::Bed => self
-                .day
+            InteractionTarget::Bed => self.day.as_ref().is_some_and(|day| {
+                !day.assigned
+                    && in_reach(self.feet, day.config.bed)
+                    && match self.bed_work() {
+                        Some(BedWork::Unplaced) => self.blueprint_selected(),
+                        Some(BedWork::NeedsWood { .. }) => self.wood_carried() > 0,
+                        Some(BedWork::NeedsHammer { .. }) => false,
+                        Some(BedWork::Built) | None => true,
+                    }
+            }),
+            InteractionTarget::Wood => self
+                .construction
                 .as_ref()
-                .is_some_and(|day| !day.assigned && in_reach(self.feet, day.config.bed)),
+                .is_some_and(|site| site.wood_available() && in_reach(self.feet, site.config.wood)),
         }
     }
 
@@ -199,8 +271,17 @@ impl Game {
             InteractionTarget::Food => self.progress = Progress::Carrying,
             InteractionTarget::Pup => self.progress = Progress::Fed,
             InteractionTarget::Bed => {
-                if let Some(day) = &mut self.day {
+                if let Some(site) = &mut self.construction
+                    && site.work != BedWork::Built
+                {
+                    site.use_site();
+                } else if let Some(day) = &mut self.day {
                     day.assigned = true;
+                }
+            }
+            InteractionTarget::Wood => {
+                if let Some(site) = &mut self.construction {
+                    site.wood_carried += 1;
                 }
             }
         }
@@ -237,6 +318,71 @@ mod tests {
         turn_left: 0.0,
         look_down: 0.0,
     };
+
+    #[test]
+    fn bed_requires_materials_and_three_strikes_before_assignment() {
+        let ground = |_, _| Some(0.0);
+        let day = DayConfig {
+            bed: LAYOUT.spawn,
+            duration_seconds: 60.0,
+        };
+        let mut game = Game::new(LAYOUT, ground)
+            .unwrap()
+            .with_day(day, ground)
+            .unwrap()
+            .with_construction(
+                ConstructionConfig {
+                    wood: [0.0, 8.0],
+                    wood_required: 2,
+                },
+                ground,
+            )
+            .unwrap();
+        assert!(!game.interact_with(InteractionTarget::Bed));
+        game.toggle_blueprint();
+        assert!(!game.assign_bed());
+        assert!(game.interact_with(InteractionTarget::Bed));
+        assert!(!game.interact_with(InteractionTarget::Bed));
+        assert!(!game.hammer());
+        assert!(game.interact_with(InteractionTarget::Wood));
+        assert!(game.interact_with(InteractionTarget::Bed));
+        assert_eq!(game.bed_work(), Some(BedWork::NeedsWood { remaining: 1 }));
+        assert!(game.interact_with(InteractionTarget::Wood));
+        assert!(!game.interact_with(InteractionTarget::Wood));
+        assert!(game.interact_with(InteractionTarget::Bed));
+        assert_eq!(game.wood_carried(), 0);
+        for _ in 0..18 {
+            game.step(0.05, FORWARD, ground);
+        }
+        assert!(!game.hammer());
+        for _ in 0..18 {
+            game.step(
+                0.05,
+                Motion {
+                    forward: -1.0,
+                    ..FORWARD
+                },
+                ground,
+            );
+        }
+        for _ in 0..2 {
+            assert!(game.hammer());
+            assert!(!game.assign_bed());
+        }
+        assert!(game.hammer());
+        assert!(!game.hammer());
+        assert_eq!(game.bed_work(), Some(BedWork::Built));
+        assert!(game.assign_bed());
+        assert!(!game.assign_bed());
+        game.advance_day(60.0);
+        assert_eq!(
+            game.day_status(),
+            Some(DayStatus::Night(NightReport {
+                fed: false,
+                rested: true
+            }))
+        );
+    }
 
     #[test]
     fn food_is_collected_and_delivered_once_within_reach() {

@@ -1,6 +1,9 @@
 use std::time::Instant;
 
-use plusd_game::{DayConfig, DayStatus, Game, InteractionTarget, Motion, Progress, TrialLayout};
+use plusd_game::{
+    BedWork, ConstructionConfig, DayConfig, DayStatus, Game, InteractionTarget, Motion, Progress,
+    TrialLayout,
+};
 use plusd_render::{Lighting, Marker};
 use plusd_scene::{Camera, View};
 use plusd_window::Key;
@@ -11,8 +14,9 @@ pub struct Play {
     seed: u32,
     game: Game,
     day: Option<DayConfig>,
+    construction: Option<ConstructionConfig>,
     food: Marker,
-    targets: [Option<Target>; 3],
+    targets: [Option<Target>; 4],
     orbital: bool,
     overview: Camera,
     keys: [bool; 8],
@@ -33,7 +37,12 @@ struct Target {
 }
 
 impl Play {
-    pub fn new(seed: u32, layout: TrialLayout, day: Option<DayConfig>) -> Option<Self> {
+    pub fn new(
+        seed: u32,
+        layout: TrialLayout,
+        day: Option<DayConfig>,
+        construction: Option<ConstructionConfig>,
+    ) -> Option<Self> {
         let ground = |x, z| plusd_terrain::ground_at(seed, x, z);
         let target = |kind, [x, z]: [f32; 2], height, radius| -> Option<Target> {
             Some(Target {
@@ -47,6 +56,13 @@ impl Play {
             Some(config) => game.with_day(config, ground)?,
             None => game,
         };
+        let (game, wood) = match construction {
+            Some(config) => (
+                game.with_construction(config, ground)?,
+                Some(target(InteractionTarget::Wood, config.wood, 0.24, 0.6)?),
+            ),
+            None => (game, None),
+        };
         let food = target(InteractionTarget::Food, layout.food, 0.40, 0.40)?;
         let pup = target(InteractionTarget::Pup, layout.pup, 0.49, 0.50)?;
         let bed = match day {
@@ -57,12 +73,13 @@ impl Play {
             seed,
             game,
             day,
+            construction,
             food: Marker {
                 center: food.center,
                 radius: food.radius,
                 color: [1.0, 0.36, 0.04],
             },
-            targets: [Some(food), Some(pup), bed],
+            targets: [Some(food), Some(pup), bed, wood],
             orbital: false,
             overview: Camera::default(),
             keys: [false; 8],
@@ -94,11 +111,7 @@ impl Play {
                 Progress::Fed => "Cachorro alimentado | R: reiniciar",
             };
             if status.is_some() {
-                let bed = if self.game.bed_assigned() {
-                    "Cama asignada"
-                } else {
-                    "Apunta a la cama y pulsa E"
-                };
+                let bed = self.bed_hint();
                 format!("{food} | {bed}")
             } else {
                 food.into()
@@ -121,6 +134,27 @@ impl Play {
             "{project_name} | Valle {}{phase} | {hint}{mouse}",
             self.seed
         )
+    }
+
+    fn bed_hint(&self) -> String {
+        let wood = self.game.wood_carried();
+        match self.game.bed_work() {
+            Some(BedWork::Unplaced) if self.game.blueprint_selected() => {
+                "Apunta al sitio azul y pulsa E para colocar".into()
+            }
+            Some(BedWork::Unplaced) => "B: seleccionar plano de cama".into(),
+            Some(BedWork::NeedsWood { remaining }) if wood > 0 => {
+                format!("Madera {wood}/{remaining} | E: aportar en el plano")
+            }
+            Some(BedWork::NeedsWood { remaining }) => {
+                format!("Falta madera: {remaining} | E: recoger del tronco")
+            }
+            Some(BedWork::NeedsHammer { strikes }) => {
+                format!("Apunta al plano | M: golpear ({strikes})")
+            }
+            _ if self.game.bed_assigned() => "Cama asignada".into(),
+            _ => "Apunta a la cama y pulsa E".into(),
+        }
     }
 
     pub fn is_orbital(&self) -> bool {
@@ -164,6 +198,18 @@ impl Play {
             Key::Right => 5,
             Key::Up => 6,
             Key::Down => 7,
+            Key::B => {
+                if pressed && !repeat {
+                    self.game.toggle_blueprint();
+                }
+                return None;
+            }
+            Key::M => {
+                if pressed && !repeat && self.hammer_aimed(&self.view()) && self.game.hammer() {
+                    eprintln!("Game PlusD construction: {:?}", self.game.bed_work());
+                }
+                return None;
+            }
             Key::E => {
                 if pressed
                     && !repeat
@@ -171,7 +217,15 @@ impl Play {
                     && self.game.interact_with(target)
                 {
                     match target {
-                        InteractionTarget::Bed => eprintln!("Game PlusD bed: Assigned"),
+                        InteractionTarget::Bed if self.game.bed_assigned() => {
+                            eprintln!("Game PlusD bed: Assigned");
+                        }
+                        InteractionTarget::Bed => {
+                            eprintln!("Game PlusD construction: {:?}", self.game.bed_work());
+                        }
+                        InteractionTarget::Wood => {
+                            eprintln!("Game PlusD wood carried: {}", self.game.wood_carried());
+                        }
                         _ => eprintln!("Game PlusD trial: {:?}", self.game.progress()),
                     }
                     return Some(target);
@@ -181,7 +235,8 @@ impl Play {
             Key::R => {
                 if pressed
                     && !repeat
-                    && let Some(reset) = Self::new(self.seed, self.game.layout(), self.day)
+                    && let Some(reset) =
+                        Self::new(self.seed, self.game.layout(), self.day, self.construction)
                 {
                     *self = reset;
                 }
@@ -285,6 +340,36 @@ impl Play {
                 .is_some_and(|pup| self.view().sphere_hit(pup.center, pup.radius).is_some())
     }
 
+    pub fn hammer_aimed(&self, view: &View) -> bool {
+        !self.orbital
+            && self.game.can_hammer()
+            && self.targets[2]
+                .as_ref()
+                .is_some_and(|bed| view.sphere_hit(bed.center, bed.radius).is_some())
+    }
+
+    pub fn bed_visible(&self) -> bool {
+        matches!(self.game.bed_work(), None | Some(BedWork::Built))
+    }
+
+    pub fn blueprint_marker(&self) -> Option<Marker> {
+        if self.orbital || self.is_night() {
+            return None;
+        }
+        let color = match self.game.bed_work()? {
+            BedWork::Unplaced if self.game.blueprint_selected() => [0.06, 0.55, 1.0],
+            BedWork::NeedsWood { .. } => [0.06, 0.31, 0.82],
+            BedWork::NeedsHammer { .. } => [0.12, 0.85, 0.50],
+            _ => return None,
+        };
+        let bed = self.targets[2].as_ref()?;
+        Some(Marker {
+            center: bed.center,
+            radius: 0.36,
+            color,
+        })
+    }
+
     pub fn food_origin(&self) -> [f32; 3] {
         self.food.center
     }
@@ -294,12 +379,8 @@ impl Play {
             && !matches!(self.game.day_status(), Some(DayStatus::Night(_)))
     }
 
-    pub fn food_markers(&self) -> &[Marker] {
-        if self.food_available() {
-            std::slice::from_ref(&self.food)
-        } else {
-            &[]
-        }
+    pub fn food_marker(&self) -> Option<Marker> {
+        self.food_available().then_some(self.food)
     }
 
     pub fn fed(&self) -> bool {
@@ -363,7 +444,7 @@ mod tests {
             food: [0.0, -1.6],
             pup: [0.0, 1.6],
         };
-        let mut play = Play::new(8941, layout, None).unwrap();
+        let mut play = Play::new(8941, layout, None, None).unwrap();
         play.key(Key::W, true, false);
         let steps = (0..21).filter(|_| play.advance(0.05).footstep).count();
         assert_eq!(steps, 3);
@@ -379,7 +460,7 @@ mod tests {
             spawn: [0.0, -256.0],
             ..layout
         };
-        let mut play = Play::new(8941, edge, None).unwrap();
+        let mut play = Play::new(8941, edge, None, None).unwrap();
         play.key(Key::W, true, false);
         assert!((0..20).all(|_| !play.advance(0.05).footstep));
     }
@@ -395,7 +476,7 @@ mod tests {
             bed: [1.6, 0.0],
             duration_seconds: 60.0,
         };
-        let mut play = Play::new(8941, layout, Some(day)).unwrap();
+        let mut play = Play::new(8941, layout, Some(day), None).unwrap();
         play.key(Key::E, true, false);
         assert_eq!(play.game.progress(), Progress::FindFood);
 
@@ -433,7 +514,7 @@ mod tests {
             food: [0.0, -1.6],
             pup: [0.0, 1.6],
         };
-        let mut play = Play::new(8941, layout, None).unwrap();
+        let mut play = Play::new(8941, layout, None, None).unwrap();
         let (eye, yaw, pitch) = play.game.camera();
         play.mouse_look([120.0, 80.0], 0.0025);
         let (after, right, down) = play.game.camera();
