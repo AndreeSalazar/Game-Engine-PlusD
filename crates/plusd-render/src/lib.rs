@@ -16,9 +16,11 @@ mod material;
 mod model;
 mod raster;
 mod reticle;
+mod water;
 
 pub use material::{Filter, TextureData, Wrap};
 pub use reticle::Reticle;
+pub use water::WaterBody;
 
 /// Focal scale, near and far planes shared by culling and the raster shader.
 pub const RASTER_PROJECTION: [f32; 3] = [1.73, 0.10, 750.0];
@@ -223,6 +225,22 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
 
     pub fn set_reticle(&mut self, reticle: Option<Reticle>) {
         self.reticle.style = reticle;
+    }
+
+    pub fn set_water(&mut self, body: Option<WaterBody>) -> Result<(), &'static str> {
+        self.raster
+            .as_mut()
+            .ok_or("set the landscape before water")?
+            .set_water(&self.device, body)
+    }
+
+    /// Phase in turns. The shader uses whole multiples so the waves wrap seamlessly.
+    pub fn set_water_phase(&mut self, phase: f32) {
+        if let Some(raster) = &mut self.raster
+            && (0.0..=1.0).contains(&phase)
+        {
+            raster.water_phase = phase;
+        }
     }
 
     pub fn draw(

@@ -10,6 +10,11 @@
     "position": [-6.1, -15],
     "lod_pixels": 90
   },
+  "water": {
+    "min": [-43, -72],
+    "max": [13, -9],
+    "level": 8.45
+  },
   "day": {
     "duration_seconds": 90,
     "bed": [1.55, -5.6],

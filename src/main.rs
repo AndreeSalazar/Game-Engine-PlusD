@@ -1,4 +1,4 @@
-use std::{error::Error, path::PathBuf, process::ExitCode};
+use std::{error::Error, path::PathBuf, process::ExitCode, time::Instant};
 
 use plusd_game::InteractionTarget;
 use plusd_render::{Backend, Renderer, Reticle};
@@ -114,6 +114,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut terrain = TerrainView::default();
     let mut last_presented_size = None;
     let mut last_reported_view = None;
+    let mut water_time = 0.0;
+    let mut water_tick: Option<Instant> = None;
     plusd_window::run(
         WindowConfig {
             title: &title,
@@ -127,6 +129,13 @@ fn run() -> Result<(), Box<dyn Error>> {
                     eprintln!("Game PlusD GPU: {}", gpu.adapter_summary());
                     let mesh = plusd_terrain::generate(seed);
                     gpu.set_mesh(&mesh.vertices, &mesh.indices)?;
+                    if let Some(water) = project.water {
+                        gpu.set_water(Some(water))?;
+                        eprintln!(
+                            "Game PlusD water: {:?} to {:?}, level {:.2} m",
+                            water.min, water.max, water.level
+                        );
+                    }
                     let pup_id = upload
                         .take()
                         .ok_or("model was already uploaded")?
@@ -152,6 +161,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                     if size.contains(&0) {
                         play.clear_input();
                         pup.pause();
+                        water_tick = None;
                         return Ok(());
                     }
                     let tick = play.tick();
@@ -165,6 +175,14 @@ fn run() -> Result<(), Box<dyn Error>> {
                     }
                     let view = play.view();
                     if let Some((gpu, pup_id)) = renderer.as_mut() {
+                        if project.water.is_some() {
+                            let now = Instant::now();
+                            if let Some(last) = water_tick.replace(now) {
+                                water_time =
+                                    (water_time + (now - last).as_secs_f32().min(0.1) / 20.0) % 1.0;
+                            }
+                            gpu.set_water_phase(water_time);
+                        }
                         let sleeping = play.sleeping();
                         let origin = if sleeping {
                             sleep_origin.unwrap_or(pup_origin)
@@ -238,6 +256,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                     if window.drawable_size().contains(&0) {
                         play.clear_input();
                         pup.pause();
+                        water_tick = None;
                     }
                     update_title(window, &play);
                 }

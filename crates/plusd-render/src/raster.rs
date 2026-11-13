@@ -2,10 +2,11 @@ use alloc::{borrow::Cow, vec::Vec};
 use wgpu::util::DeviceExt;
 
 use crate::model::{IDENTITY, Instance, Mesh, Model, instance};
-use crate::{Lighting, Marker, RASTER_PROJECTION, TerrainDraw, material};
+use crate::water::Water;
+use crate::{Lighting, Marker, RASTER_PROJECTION, TerrainDraw, WaterBody, material};
 
 pub(crate) const MAX_MARKERS: usize = 16;
-const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 2] =
     wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3];
 const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4];
@@ -29,7 +30,15 @@ pub(crate) struct Raster {
         wgpu::RenderPipeline,
         wgpu::RenderPipeline,
     )>,
-    depth: Option<([u32; 2], wgpu::TextureView)>,
+    depth: Option<DepthTarget>,
+    water: Option<Water>,
+    pub(crate) water_phase: f32,
+}
+
+struct DepthTarget {
+    size: [u32; 2],
+    view: wgpu::TextureView,
+    water_binding: Option<wgpu::BindGroup>,
 }
 
 impl Raster {
@@ -99,7 +108,22 @@ impl Raster {
             marker_instances,
             pipelines: None,
             depth: None,
+            water: None,
+            water_phase: 0.0,
         })
+    }
+
+    pub(crate) fn set_water(
+        &mut self,
+        device: &wgpu::Device,
+        body: Option<WaterBody>,
+    ) -> Result<(), &'static str> {
+        if body.is_some_and(|body| !body.is_valid()) {
+            return Err("invalid water bounds or level");
+        }
+        self.water = body.map(|body| Water::new(device, body));
+        self.depth = None;
+        Ok(())
     }
 
     pub(crate) fn replace_terrain(
@@ -171,7 +195,10 @@ impl Raster {
         let create = || {
             let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("Valley shading"),
-                source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(include_str!("valley.wgsl"))),
+                source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(concat!(
+                    include_str!("valley_view.wgsl"),
+                    include_str!("valley.wgsl")
+                ))),
             });
             (
                 frame.format(),
@@ -205,12 +232,23 @@ impl Raster {
         if *format != frame.format() {
             (*format, *plain, *textured, *two_sided) = create();
         }
-        let (depth_size, depth) = self
-            .depth
-            .get_or_insert_with(|| (size, make_depth(device, size)));
-        if *depth_size != size {
-            (*depth_size, *depth) = (size, make_depth(device, size));
+        if self.depth.as_ref().is_none_or(|target| target.size != size) {
+            let view = make_depth(device, size, self.water.is_some());
+            let water_binding = self
+                .water
+                .as_ref()
+                .map(|water| water.bind_depth(device, &view));
+            self.depth = Some(DepthTarget {
+                size,
+                view,
+                water_binding,
+            });
         }
+        let depth = self.depth.as_ref().ok_or("viewport depth is missing")?;
+        let water = self
+            .water
+            .as_mut()
+            .filter(|water| water.visible_from(eye[1]));
 
         let color = frame.create_view(&Default::default());
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -230,10 +268,14 @@ impl Raster {
                 },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: depth,
+                view: &depth.view,
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(1.0),
-                    store: wgpu::StoreOp::Discard,
+                    store: if water.is_some() {
+                        wgpu::StoreOp::Store
+                    } else {
+                        wgpu::StoreOp::Discard
+                    },
                 }),
                 stencil_ops: None,
             }),
@@ -258,6 +300,17 @@ impl Raster {
         }
         for model in self.models.iter().filter(|model| model.visible) {
             model.draw(&mut pass, &self.white, [textured, two_sided]);
+        }
+        drop(pass);
+        if let (Some(water), Some(binding)) = (water, depth.water_binding.as_ref()) {
+            water.draw(
+                (device, queue),
+                encoder,
+                (&color, frame.format()),
+                (&depth.view, binding),
+                (&self.camera_layout, &self.camera_binding),
+                self.water_phase,
+            );
         }
         Ok(())
     }
@@ -289,7 +342,15 @@ fn marker_mesh() -> [[f32; 6]; 24] {
     mesh
 }
 
-fn make_depth(device: &wgpu::Device, [width, height]: [u32; 2]) -> wgpu::TextureView {
+fn make_depth(
+    device: &wgpu::Device,
+    [width, height]: [u32; 2],
+    sampled: bool,
+) -> wgpu::TextureView {
+    let mut usage = wgpu::TextureUsages::RENDER_ATTACHMENT;
+    if sampled {
+        usage |= wgpu::TextureUsages::TEXTURE_BINDING;
+    }
     device
         .create_texture(&wgpu::TextureDescriptor {
             label: Some("Viewport depth"),
@@ -302,7 +363,7 @@ fn make_depth(device: &wgpu::Device, [width, height]: [u32; 2]) -> wgpu::Texture
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage,
             view_formats: &[],
         })
         .create_view(&Default::default())

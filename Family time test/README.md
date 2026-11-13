@@ -67,3 +67,9 @@ En `Morning.scene.json`, `tree.position` coloca el árbol y `tree.lod_pixels` fi
 ## Detalle del terreno
 
 `terrain_lod_pixels` en `ProjectSettings/Project.json` controla el umbral para la estimación de error geométrico en pantalla. El valor inicial es `1.5`. Un valor menor conserva más detalle y `0` usa la malla completa para cada bloque visible. Para probar un valor al arrancar, usar `.\tools\plusd.ps1 -Run -Project ".\Family time test" -TerrainLodPixels 0.75`. Los primeros 40 m horizontales conservan el detalle completo para mantener la correspondencia con las consultas de suelo.
+
+## Agua del valle
+
+`water` en `Morning.scene.json` define una superficie horizontal. `min` y `max` acotan sus coordenadas X/Z en metros y `level` indica la cota Y en metros. La escena incluye una depresión a la izquierda del campamento con cota de 8,45 m para la semilla 8941. **F1** permite verla completa. Cambiar la semilla puede dejar esa ubicación seca o alterar la orilla.
+
+El agua usa la profundidad del cuadro opaco para el borde, la transparencia y el color. Las ondas son de sombreado y el reflejo toma el color del cielo. La superficie es visual y se muestra desde arriba. Quitar `water` u optar por `"water": null` desactiva el pase.

@@ -6,6 +6,7 @@ use std::{
 };
 
 use plusd_game::{DayConfig, TrialLayout};
+use plusd_render::WaterBody;
 use serde::Deserialize;
 
 const MAX_JSON_BYTES: u64 = 64 * 1024;
@@ -39,6 +40,15 @@ struct Scene {
     step_sounds: Option<Vec<PathBuf>>,
     day: Option<SceneDay>,
     tree: Option<SceneTree>,
+    water: Option<SceneWater>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SceneWater {
+    min: [f32; 2],
+    max: [f32; 2],
+    level: f32,
 }
 
 #[derive(Deserialize)]
@@ -101,6 +111,7 @@ pub struct Project {
     pub step_sounds: Option<Vec<PathBuf>>,
     pub day: Option<ProjectDay>,
     pub tree: Option<ProjectTree>,
+    pub water: Option<WaterBody>,
 }
 
 impl Default for Project {
@@ -124,6 +135,7 @@ impl Default for Project {
             step_sounds: None,
             day: None,
             tree: None,
+            water: None,
         }
     }
 }
@@ -174,6 +186,22 @@ impl Project {
         }
         let scene_path = asset_path(&root, &settings.start_scene)?;
         let scene: Scene = read_json(&scene_path)?;
+        let water = scene.water.map(|water| WaterBody {
+            min: water.min,
+            max: water.max,
+            level: water.level,
+        });
+        let half = plusd_terrain::WORLD_SIZE as f32 / 2.0;
+        if water.is_some_and(|body| {
+            !body.is_valid()
+                || !body
+                    .min
+                    .into_iter()
+                    .chain(body.max)
+                    .all(|v| (-half..=half).contains(&v))
+        }) {
+            return Err(format!("{}: invalid water bounds or level", scene_path.display()).into());
+        }
         let local: LocalModels =
             read_optional_json(&root.join("ProjectSettings/LocalModels.json"))?;
         let audio: LocalAudio = read_optional_json(&root.join("ProjectSettings/LocalAudio.json"))?;
@@ -260,6 +288,7 @@ impl Project {
                 .transpose()?,
             day,
             tree,
+            water,
         })
     }
 }
@@ -360,6 +389,7 @@ mod tests {
             "seed": 4321, "spawn": [1, 9], "food": [1, 3], "pup": [1, -5],
             "prop": [-1, 4], "prop_model": "Assets/Test log.glb",
             "tree": { "position": [-2, -7], "lod_pixels": 90 },
+            "water": { "min": [-40, -60], "max": [12, -10], "level": 8.45 },
             "day": { "bed": [1, -6], "duration_seconds": 25, "bed_surface_height": 0.24 }
         }"#,
         )
@@ -380,6 +410,10 @@ mod tests {
         assert_eq!(project.prop_position, [-1.0, 4.0]);
         assert_eq!(project.prop_model, Some(model.clone()));
         assert!(project.tree.is_none());
+        let water = project.water.unwrap();
+        assert_eq!(water.min, [-40.0, -60.0]);
+        assert_eq!(water.max, [12.0, -10.0]);
+        assert_eq!(water.level, 8.45);
         let day = project.day.unwrap();
         assert_eq!(day.config.bed, [1.0, -6.0]);
         assert_eq!(day.config.duration_seconds, 25.0);
