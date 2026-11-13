@@ -261,8 +261,12 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
     }
 
     /// Rectangles use a clip-space top-left corner, positive size and linear color.
-    pub fn set_hud_rects(&mut self, rects: &[[[f32; 4]; 2]]) -> Result<(), &'static str> {
+    pub fn set_hud_rects(&mut self, rects: &[[[f32; 4]; 3]]) -> Result<(), &'static str> {
         self.hud.set_rects(&self.device, &self.queue, rects)
+    }
+
+    pub fn set_hud_atlas(&mut self, atlas: &TextureData<'_>) -> Result<(), &'static str> {
+        self.hud.set_atlas(&self.device, &self.queue, atlas)
     }
 
     pub fn set_water(&mut self, body: Option<WaterBody>) -> Result<(), &'static str> {
@@ -380,7 +384,8 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
         }
         self.reticle
             .draw(&self.device, &mut encoder, &frame.texture);
-        self.hud.draw(&self.device, &mut encoder, &frame.texture);
+        self.hud
+            .draw(&self.device, &self.queue, &mut encoder, &frame.texture);
         self.queue.submit([encoder.finish()]);
         before_present();
         self.queue.present(frame);

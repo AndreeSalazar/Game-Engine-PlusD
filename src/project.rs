@@ -115,6 +115,7 @@ struct LocalModels {
     pup_model: Option<PathBuf>,
     prop_model: Option<PathBuf>,
     food_model: Option<PathBuf>,
+    hud_atlas: Option<PathBuf>,
     bed_model: Option<PathBuf>,
     tree_models: Option<[PathBuf; 2]>,
 }
@@ -151,6 +152,7 @@ pub struct Project {
     pub pup_model: Option<PathBuf>,
     pub prop_model: Option<PathBuf>,
     pub food_model: Option<PathBuf>,
+    pub hud_atlas: Option<PathBuf>,
     pub feed_sound: Option<PathBuf>,
     pub step_sounds: Option<Vec<PathBuf>>,
     pub day: Option<ProjectDay>,
@@ -178,6 +180,7 @@ impl Default for Project {
             pup_model: None,
             prop_model: None,
             food_model: None,
+            hud_atlas: None,
             feed_sound: None,
             step_sounds: None,
             day: None,
@@ -335,6 +338,10 @@ impl Project {
             food_model: scene
                 .food_model
                 .or(local.food_model)
+                .map(|path| asset_path(&root, &path))
+                .transpose()?,
+            hud_atlas: local
+                .hud_atlas
                 .map(|path| asset_path(&root, &path))
                 .transpose()?,
             feed_sound: scene

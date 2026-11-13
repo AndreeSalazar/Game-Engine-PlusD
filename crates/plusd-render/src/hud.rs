@@ -1,3 +1,4 @@
+use crate::material::{self, TextureData};
 use alloc::borrow::Cow;
 
 #[derive(Default)]
@@ -5,14 +6,28 @@ pub(crate) struct Hud {
     vertices: Option<wgpu::Buffer>,
     count: u32,
     pipeline: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    atlas: Option<(wgpu::BindGroupLayout, wgpu::BindGroup)>,
 }
 
 impl Hud {
+    pub(crate) fn set_atlas(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        data: &TextureData<'_>,
+    ) -> Result<(), &'static str> {
+        let layout = material::layout(device);
+        let binding = material::upload(device, queue, &layout, data)?;
+        self.atlas = Some((layout, binding));
+        self.pipeline = None;
+        Ok(())
+    }
+
     pub(crate) fn set_rects(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        rects: &[[[f32; 4]; 2]],
+        rects: &[[[f32; 4]; 3]],
     ) -> Result<(), &'static str> {
         const LIMIT: usize = 2048;
         if rects.len() > LIMIT || rects.iter().flatten().flatten().any(|v| !v.is_finite()) {
@@ -25,7 +40,7 @@ impl Hud {
         let buffer = self.vertices.get_or_insert_with(|| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("HUD rectangles"),
-                size: core::mem::size_of::<[[[f32; 4]; 2]; LIMIT]>() as u64,
+                size: core::mem::size_of::<[[[f32; 4]; 3]; LIMIT]>() as u64,
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             })
@@ -37,6 +52,7 @@ impl Hud {
     pub(crate) fn draw(
         &mut self,
         device: &wgpu::Device,
+        queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         frame: &wgpu::Texture,
     ) {
@@ -44,12 +60,18 @@ impl Hud {
             return;
         };
         let format = frame.format();
+        let (layout, binding) = self.atlas.get_or_insert_with(|| {
+            let layout = material::layout(device);
+            let binding = material::upload(device, queue, &layout, &material::WHITE)
+                .expect("the white HUD pixel fits every device");
+            (layout, binding)
+        });
         if self
             .pipeline
             .as_ref()
             .is_none_or(|(cached, _)| *cached != format)
         {
-            self.pipeline = Some((format, pipeline(device, format)));
+            self.pipeline = Some((format, pipeline(device, format, layout)));
         }
         let Some((_, pipeline)) = &self.pipeline else {
             return;
@@ -69,27 +91,37 @@ impl Hud {
             ..Default::default()
         });
         pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &*binding, &[]);
         pass.set_vertex_buffer(0, buffer.slice(..));
         pass.draw(0..6, 0..self.count);
     }
 }
 
-fn pipeline(device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+fn pipeline(
+    device: &wgpu::Device,
+    format: wgpu::TextureFormat,
+    atlas: &wgpu::BindGroupLayout,
+) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("HUD shader"),
         source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(include_str!("hud.wgsl"))),
     });
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("HUD layout"),
+        bind_group_layouts: &[Some(atlas)],
+        immediate_size: 0,
+    });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("HUD pipeline"),
-        layout: None,
+        layout: Some(&layout),
         vertex: wgpu::VertexState {
             module: &shader,
             entry_point: Some("vertex"),
             compilation_options: Default::default(),
             buffers: &[Some(wgpu::VertexBufferLayout {
-                array_stride: 32,
+                array_stride: 48,
                 step_mode: wgpu::VertexStepMode::Instance,
-                attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4],
+                attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4],
             })],
         },
         primitive: Default::default(),

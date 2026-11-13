@@ -15,7 +15,7 @@ const TEXTURE_BUDGET: u64 = 64 * 1024 * 1024;
 mod skin;
 mod texture;
 pub use skin::Skin;
-pub use texture::{Filter, Texture, Wrap};
+pub use texture::{Filter, Texture, Wrap, load_png};
 
 pub struct Model {
     pub nodes: Vec<Node>,

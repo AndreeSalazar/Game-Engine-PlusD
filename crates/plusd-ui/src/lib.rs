@@ -30,6 +30,85 @@ pub struct Status {
 pub struct Rect {
     pub bounds: [f32; 4],
     pub color: [f32; 4],
+    pub uv: [f32; 4],
+}
+
+pub const ATLAS_SIZE: [u32; 2] = [1024, 480];
+
+/// Phase, food and population art baked by the local HUD converter.
+pub fn original_layout(out: &mut Vec<Rect>, status: Status, [width, height]: [u32; 2], dpi: f32) {
+    out.clear();
+    if width < 116 || height < 68 || !dpi.is_finite() || dpi <= 0.0 {
+        return;
+    }
+    let [w, h] = [width as f32, height as f32];
+    let scale = dpi.min(w / 320.0).min(h / 260.0);
+    let mut add = |x: f32, y: f32, width: f32, height: f32, tile: u32| {
+        let left = (tile % 4) as f32 * 256.0;
+        let top = (tile / 4) as f32 * 96.0;
+        out.push(Rect {
+            bounds: [
+                x / w * 2.0 - 1.0,
+                1.0 - y / h * 2.0,
+                width / w * 2.0,
+                height / h * 2.0,
+            ],
+            color: [1.0; 4],
+            uv: [
+                (left + 0.5) / 1024.0,
+                (top + 0.5) / 480.0,
+                (left + 255.5) / 1024.0,
+                (top + 95.5) / 480.0,
+            ],
+        });
+    };
+    let phase = match status.phase {
+        Phase::Morning => 0,
+        Phase::Afternoon => 1,
+        Phase::Night => 2,
+    };
+    let ration = match status.ration {
+        Ration::Available => 3,
+        Ration::Carrying => 4,
+        Ration::Fed => 5,
+        Ration::Missed => 6,
+    };
+    let children = u32::from(status.children);
+    add(
+        (w - 184.0 * scale) * 0.5,
+        10.0 * scale,
+        184.0 * scale,
+        62.0 * scale,
+        phase,
+    );
+    let x = 13.0 * scale;
+    let y = h * 0.46;
+    add(
+        x,
+        y,
+        148.0 * scale,
+        62.0 * scale,
+        if children == 1 { 7 } else { 8 },
+    );
+    add(x, y + 62.0 * scale, 142.0 * scale, 66.0 * scale, ration);
+    let divisors: &[u32] = if children >= 100 {
+        &[100, 10, 1]
+    } else if children >= 10 {
+        &[10, 1]
+    } else {
+        &[1]
+    };
+    for (index, &divisor) in divisors.iter().enumerate() {
+        let digit_x =
+            x + (46.0 + 10.0 * (index as f32 - (divisors.len() - 1) as f32 * 0.5)) * scale;
+        add(
+            digit_x - 46.0 * scale,
+            y + 2.0 * scale,
+            92.0 * scale,
+            58.0 * scale,
+            9 + children / divisor % 10,
+        );
+    }
 }
 
 pub fn layout(out: &mut Vec<Rect>, status: Status, [width, height]: [u32; 2], dpi: f32) {
@@ -57,6 +136,7 @@ pub fn layout(out: &mut Vec<Rect>, status: Status, [width, height]: [u32; 2], dp
                 height / h * 2.0,
             ],
             color,
+            uv: [0.0, 0.0, 1.0, 1.0],
         });
     };
     let ivory = [0.92, 0.86, 0.68, 1.0];
@@ -146,6 +226,23 @@ fn glyph(letter: u8) -> [u8; 7] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn atlas_layout_selects_phase_and_ration_and_keeps_all_digits() {
+        let mut rects = Vec::new();
+        let status = Status {
+            phase: Phase::Night,
+            children: 255,
+            ration: Ration::Missed,
+        };
+        original_layout(&mut rects, status, [320, 180], 2.0);
+        let tile = |rect: &Rect| (rect.uv[0] * 4.0) as u32 + 4 * (rect.uv[1] * 5.0) as u32;
+        assert!(rects.iter().map(tile).eq([2, 8, 6, 11, 14, 14]));
+        for rect in &rects {
+            let [x, y, w, h] = rect.bounds;
+            assert!(x >= -1.0 && x + w <= 1.0 && y <= 1.0 && y - h >= -1.0);
+        }
+    }
 
     #[test]
     fn layout_fits_and_updates_when_status_changes() {

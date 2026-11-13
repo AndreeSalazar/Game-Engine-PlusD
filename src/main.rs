@@ -155,6 +155,18 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut last_hud = None;
     let mut hud_layout = Vec::new();
     let mut hud_rects = Vec::new();
+    let mut hud_atlas = project
+        .hud_atlas
+        .as_deref()
+        .map(plusd_assets::load_png)
+        .transpose()?;
+    let original_hud = hud_atlas.is_some();
+    if hud_atlas
+        .as_ref()
+        .is_some_and(|atlas| atlas.size != plusd_ui::ATLAS_SIZE)
+    {
+        return Err("invalid Family Time HUD atlas dimensions".into());
+    }
     plusd_window::run(
         WindowConfig {
             title: &title,
@@ -166,6 +178,16 @@ fn run() -> Result<(), Box<dyn Error>> {
                     let mut gpu =
                         pollster::block_on(Renderer::new(window.clone(), options.backend))?;
                     eprintln!("Game PlusD GPU: {}", gpu.adapter_summary());
+                    if let Some(atlas) = hud_atlas.take() {
+                        gpu.set_hud_atlas(&plusd_render::TextureData {
+                            size: atlas.size,
+                            rgba8: &atlas.rgba8,
+                            wrap: [plusd_render::Wrap::Clamp; 2],
+                            min: plusd_render::Filter::Linear,
+                            mag: plusd_render::Filter::Linear,
+                        })?;
+                        eprintln!("Game PlusD HUD atlas: {}x{}", atlas.size[0], atlas.size[1]);
+                    }
                     let mesh = plusd_terrain::generate(seed);
                     gpu.set_mesh(&mesh.vertices, &mesh.indices)?;
                     if let Some(water) = project.water {
@@ -258,9 +280,15 @@ fn run() -> Result<(), Box<dyn Error>> {
                         if last_hud != hud {
                             hud_rects.clear();
                             if let Some((status, size, dpi)) = hud {
-                                plusd_ui::layout(&mut hud_layout, status, size, dpi);
+                                if original_hud {
+                                    plusd_ui::original_layout(&mut hud_layout, status, size, dpi);
+                                } else {
+                                    plusd_ui::layout(&mut hud_layout, status, size, dpi);
+                                }
                                 hud_rects.extend(
-                                    hud_layout.iter().map(|rect| [rect.bounds, rect.color]),
+                                    hud_layout
+                                        .iter()
+                                        .map(|rect| [rect.bounds, rect.color, rect.uv]),
                                 );
                                 eprintln!(
                                     "Game PlusD HUD: {:?}, {:?}, children={}",

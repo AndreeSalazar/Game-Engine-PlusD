@@ -29,6 +29,7 @@ Para seleccionar el personaje, el tronco, la cama, la ración y el árbol origin
   "prop_model": "Assets/Imported/Props/log1.glb",
   "bed_model": "Assets/Imported/Props/bed_small.glb",
   "food_model": "Assets/Imported/Props/chicken_drumstick.glb",
+  "hud_atlas": "Assets/Imported/UI/family-time-hud.png",
   "tree_models": ["Assets/Imported/Vegetation/tree01-near.glb", "Assets/Imported/Vegetation/tree01-far.glb"]
 }
 ```
@@ -62,6 +63,8 @@ python .\tools\recover-family-time.py "C:\Users\Salazar\Downloads\Nueva carpeta 
 El script trabaja en lectura sobre `FamilyTime_Data`. Copia sus contenedores y archivos de datos asociados, exporta los medios y escribe el manifiesto al completar la recuperación. Para otra pasada, usar `--output` con una carpeta nueva. Los OBJ, PNG, WAV y datos de Unity son fuentes para preparar los recursos de PlusD. La escena usa los GLB validados de `Imported/`.
 
 Ejecutar `python .\tools\convert-ration.py` para generar la malla texturizada de la ración y su procedencia en `Assets/Imported/Props/`.
+
+Ejecutar `python .\tools\convert-hud.py` con Pillow para generar el atlas de la interfaz en `Assets/Imported/UI/`. `hud_atlas` en `LocalModels.json` activa los marcos, la tipografía Neuton Cursive y el icono de comida recuperados. Los proyectos sin ese ajuste usan el HUD de prueba.
 
 Con esa recuperación disponible, ejecutar `node tools/convert-wolf-girl.mjs` con Node.js 22.2 o posterior para regenerar el GLB del personaje y su procedencia. La malla, el albedo, el esqueleto, los pesos y las pistas esqueléticas de `wolf_girl_headpats_idle` vienen de la build. Cerca de Wolf Girl, apunta al personaje y pulsa **H** durante el día para reproducir el clip de cinco segundos. Al terminar vuelve a la espera. Los clips de espera, celebración y sueño son animaciones de prueba de PlusD. Los canales faciales y los efectos del shader de Unity quedan pendientes.
 
