@@ -9,6 +9,7 @@ Herramientas de Python para crear, revisar y documentar personajes en Blender an
 | [Femenina/Glamur adulto](Femenina/Glamur%20adulto/perfil.json) | Base realista con ajuste reversible de cintura y cadera, para una dirección de moda adulta. |
 | [Python](Python/preparar.py) | Importación de cuerpo y ojos, normalización, variantes editables, iluminación y cámaras. El generador anterior se conserva en `Python/Historico/`. |
 | [Referencias](Referencias/FUENTES.md) | Descargas, licencias, sumas SHA-256 y láminas anatómicas. |
+| [Dibujo Manga o Realistic](Dibujo%20Manga%20o%20Realistic/README.md) | Model sheets, fuentes visuales y datos para trasladar un personaje de 2D a Blender. |
 | `Salidas/` | Un .blend por variante y renders de frente, perfil, espalda y rostro. |
 
 ## Preparar los estudios

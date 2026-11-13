@@ -1,0 +1,59 @@
+{
+  "personaje": "Sasha Yakovleva",
+  "revision": 1,
+  "altura_trabajo_m": 1.67,
+  "altura_es_canonica": false,
+  "origen_dibujo": "https://www.ilyakuvshinov.com/animation/2022",
+  "cuerpo": {
+    "archivo": "cuerpo-oficial.webp",
+    "ancho": 1500,
+    "alto": 1509,
+    "sha256": "d2a7bad9161b2ec9104d6036a7e0baf35ece2db93262e93ac61c2cd334d3c33b"
+  },
+  "rostro": {
+    "archivo": "rostro-oficial.webp",
+    "ancho": 1500,
+    "alto": 1060,
+    "sha256": "7ab49108fd2d1f3c9b9578e7ec6ebc12b73bac19eaf03ab77c501139c82f66f8"
+  },
+  "vistas": [
+    {
+      "nombre": "Frente",
+      "recorte": [50, 20, 485, 1480],
+      "eje_x": 294,
+      "coronilla_y": 30,
+      "suelo_y": 1468
+    },
+    {
+      "nombre": "Perfil",
+      "recorte": [530, 20, 868, 1460],
+      "eje_x": 737,
+      "coronilla_y": 32,
+      "suelo_y": 1449
+    },
+    {
+      "nombre": "Espalda",
+      "recorte": [980, 20, 1450, 1465],
+      "eje_x": 1187,
+      "coronilla_y": 35,
+      "suelo_y": 1454
+    }
+  ],
+  "hitos_frente_px": {
+    "Ojos": 157,
+    "Mentón": 237,
+    "Hombros": 287,
+    "Codos": 514,
+    "Cintura": 542,
+    "Rodillas": 1016,
+    "Tobillos": 1310
+  },
+  "paleta_estimada": {
+    "Pelo": "#16131D",
+    "Chaqueta": "#F5A8E1",
+    "Panel claro": "#F1E8F8",
+    "Traje": "#130A21",
+    "Acento rosa": "#F51D99",
+    "Borde cian": "#58D1FA"
+  }
+}
