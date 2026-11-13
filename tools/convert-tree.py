@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1] / "Family time test"
 SOURCE = ROOT / "Assets/Source/UnityRecovered"
 DEST = ROOT / "Assets/Imported/Vegetation"
 CONTAINER = "sharedassets0.assets"
+LEAF_COLOR = (0.14, 0.29, 0.065)
 
 
 def obj_data(path):
@@ -78,6 +79,26 @@ def png(image):
     data = io.BytesIO()
     image.save(data, format="PNG")
     return data.getvalue()
+
+
+def match_impostor_palette(tile):
+    # The baked leaf RGB is very dark compared to the white near leaf mask.
+    # Keep the original coverage, bark and tonal variation in the leaf pixels.
+    def srgb(value):
+        return round(255 * (12.92 * value if value <= 0.0031308
+                            else 1.055 * value ** (1 / 2.4) - 0.055))
+
+    colors = []
+    rgba = tile.tobytes()
+    for r, g, b, alpha in zip(rgba[0::4], rgba[1::4], rgba[2::4], rgba[3::4]):
+        if g >= r and g > b + 2:
+            light = 0.67 + 0.42 * min(g / 40, 1.0)
+            colors.append((*[srgb(channel * light) for channel in LEAF_COLOR], alpha))
+        else:
+            colors.append((r, g, b, alpha))
+    result = Image.new("RGBA", tile.size)
+    result.putdata(colors)
+    return result
 
 
 def write_model(path, mesh, image, materials):
@@ -160,7 +181,7 @@ def main():
     DEST.mkdir(parents=True, exist_ok=True)
     near_meta = write_model(
         DEST / "tree01-near.glb", near, (textures / "130-tree01.png").read_bytes(),
-        [material("Bark"), material("Leaves", (0.17, 0.34, 0.075), floats["_AlphaClip"])],
+        [material("Bark"), material("Leaves", LEAF_COLOR, floats["_AlphaClip"])],
     )
 
     atlas = Image.open(textures / "68-tree01_Albedo.png").convert("RGBA")
@@ -178,10 +199,14 @@ def main():
     half = tall * tile.width / tile.height * 0.5
     far = ([(-half, 0, 0), (half, 0, 0), (half, tall, 0), (-half, tall, 0)],
            [(0, 0, 1)] * 4, [(0, 1), (1, 1), (1, 0), (0, 0)], [[0, 1, 2, 0, 2, 3]])
-    far_meta = write_model(DEST / "tree01-far.glb", far, png(tile), [material("Impostor", cutoff=far_cutoff)])
+    far_meta = write_model(
+        DEST / "tree01-far.glb", far, png(match_impostor_palette(tile)),
+        [material("Impostor", cutoff=far_cutoff)],
+    )
     report = {
         "container": CONTAINER, "mesh": 198, "near_material": 16, "near_texture": 130,
-        "far_material": 2, "atlas": 68, "atlas_tile": [col, row], "near": near_meta, "far": far_meta,
+        "far_material": 2, "atlas": 68, "atlas_tile": [col, row],
+        "leaf_color_linear": LEAF_COLOR, "near": near_meta, "far": far_meta,
     }
     (DEST / "procedencia-tree01.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2))

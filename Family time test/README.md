@@ -62,7 +62,7 @@ Con esa recuperación disponible, ejecutar `node tools/convert-wolf-girl.mjs` co
 
 Ejecutar `python .\tools\convert-tree.py` con Pillow instalado para generar los dos GLB del árbol y su procedencia. La variante cercana conserva el tronco y reconstruye las tarjetas de follaje con la textura y los anclajes originales. El color de la copa es aproximado. La variante lejana usa una vista del atlas original en un plano que gira hacia la cámara.
 
-En `Morning.scene.json`, `tree.position` coloca el árbol del campamento y `tree.lod_pixels` fija la altura estimada en píxeles para el cambio de variante. El valor inicial es `90`. Usa `0` para mantener la malla cercana. **F1** alterna entre las vistas de primera persona y orbital para comparar ambas variantes desde el punto de inicio.
+En `Morning.scene.json`, `tree.position` coloca el árbol del campamento y `tree.lod_pixels` fija la altura estimada en píxeles para el cambio de variante. El valor inicial es `90`. Usa `0` para mantener la malla cercana. **F1** alterna entre las vistas de primera persona y orbital para comparar ambas variantes desde el punto de inicio. Si ya habías convertido los árboles, vuelve a ejecutar `python .\tools\convert-tree.py` para aplicar el ajuste de color a los dos GLB locales.
 
 ## Detalle del terreno
 

@@ -1,6 +1,25 @@
 @group(1) @binding(0) var base_color: texture_2d<f32>;
 @group(1) @binding(1) var base_sampler: sampler;
 
+struct SkyPoint {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) ray: vec3<f32>,
+}
+
+@vertex
+fn sky_vertex(@builtin(vertex_index) index: u32) -> SkyPoint {
+    let corners = array(vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+    let xy = corners[index];
+    let ray = camera.forward.xyz
+        + (camera.right.xyz * xy.x * camera.eye_and_aspect.w + camera.up.xyz * xy.y) / camera.projection.x;
+    return SkyPoint(vec4(xy, 1.0, 1.0), ray);
+}
+
+@fragment
+fn sky_fragment(point: SkyPoint) -> @location(0) vec4<f32> {
+    return vec4(sky_color(normalize(point.ray).y), 1.0);
+}
+
 struct SurfacePoint {
     @builtin(position) clip: vec4<f32>,
     @location(0) world: vec3<f32>,

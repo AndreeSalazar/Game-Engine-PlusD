@@ -23,9 +23,18 @@ fn world_to_clip(world: vec3<f32>) -> vec4<f32> {
     );
 }
 
+fn sky_color(elevation: f32) -> vec3<f32> {
+    let base = camera.sky_and_brightness.xyz;
+    let daylight = smoothstep(0.28, 1.0, camera.sky_and_brightness.w);
+    let horizon = base * vec3(1.0, 0.99, 0.91) + daylight * vec3(0.08, 0.057, 0.020);
+    let zenith = base * vec3(0.45, 0.70, 0.96);
+    return mix(horizon, zenith, smoothstep(0.0, 0.62, elevation));
+}
+
 fn with_fog(color: vec3<f32>, world: vec3<f32>) -> vec4<f32> {
-    let distance = length(world - camera.eye_and_aspect.xyz);
+    let ray = world - camera.eye_and_aspect.xyz;
+    let distance = length(ray);
     let outer = max(abs(world.x), abs(world.z));
-    let fog = max(0.86 * smoothstep(115.0, 435.0, distance), smoothstep(216.0, 256.0, outer));
-    return vec4(mix(color * camera.sky_and_brightness.w, camera.sky_and_brightness.xyz, fog), 1.0);
+    let fog = max(0.86 * smoothstep(55.0, 345.0, distance), smoothstep(216.0, 256.0, outer));
+    return vec4(mix(color * camera.sky_and_brightness.w, sky_color(ray.y / max(distance, 0.1)), fog), 1.0);
 }

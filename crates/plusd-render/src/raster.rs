@@ -29,6 +29,7 @@ pub(crate) struct Raster {
         wgpu::RenderPipeline,
         wgpu::RenderPipeline,
         wgpu::RenderPipeline,
+        wgpu::RenderPipeline,
     )>,
     depth: Option<DepthTarget>,
     water: Option<Water>,
@@ -211,6 +212,16 @@ impl Raster {
                     None,
                     frame.format(),
                     false,
+                    true,
+                ),
+                make_pipeline(
+                    device,
+                    &shader,
+                    &self.camera_layout,
+                    None,
+                    frame.format(),
+                    false,
+                    false,
                 ),
                 make_pipeline(
                     device,
@@ -218,6 +229,7 @@ impl Raster {
                     &self.camera_layout,
                     Some(&self.material_layout),
                     frame.format(),
+                    false,
                     false,
                 ),
                 make_pipeline(
@@ -227,12 +239,13 @@ impl Raster {
                     Some(&self.material_layout),
                     frame.format(),
                     true,
+                    false,
                 ),
             )
         };
-        let (format, plain, textured, two_sided) = self.pipelines.get_or_insert_with(create);
+        let (format, sky, plain, textured, two_sided) = self.pipelines.get_or_insert_with(create);
         if *format != frame.format() {
-            (*format, *plain, *textured, *two_sided) = create();
+            (*format, *sky, *plain, *textured, *two_sided) = create();
         }
         if self.depth.as_ref().is_none_or(|target| target.size != size) {
             let view = make_depth(device, size, self.water.is_some());
@@ -303,6 +316,8 @@ impl Raster {
         for model in self.models.iter().filter(|model| model.visible) {
             model.draw(&mut pass, &self.white, [textured, two_sided]);
         }
+        pass.set_pipeline(sky);
+        pass.draw(0..3, 0..1);
         drop(pass);
         if let (Some(water), Some(binding)) = (water, depth.water_binding.as_ref()) {
             water.draw(
@@ -378,6 +393,7 @@ fn make_pipeline(
     material: Option<&wgpu::BindGroupLayout>,
     format: wgpu::TextureFormat,
     double_sided: bool,
+    sky: bool,
 ) -> wgpu::RenderPipeline {
     let layouts = [Some(camera), material];
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -402,7 +418,9 @@ fn make_pipeline(
             attributes: &UV_ATTRIBUTES,
         }),
     ];
-    let (vertex, fragment, count) = if material.is_some() {
+    let (vertex, fragment, count) = if sky {
+        ("sky_vertex", "sky_fragment", 0)
+    } else if material.is_some() {
         ("model_vertex", "model_fragment", 3)
     } else {
         ("vertex", "fragment", 2)
@@ -417,13 +435,17 @@ fn make_pipeline(
             buffers: &buffers[..count],
         },
         primitive: wgpu::PrimitiveState {
-            cull_mode: (!double_sided).then_some(wgpu::Face::Back),
+            cull_mode: (!double_sided && !sky).then_some(wgpu::Face::Back),
             ..Default::default()
         },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
-            depth_write_enabled: Some(true),
-            depth_compare: Some(wgpu::CompareFunction::Less),
+            depth_write_enabled: Some(!sky),
+            depth_compare: Some(if sky {
+                wgpu::CompareFunction::Equal
+            } else {
+                wgpu::CompareFunction::Less
+            }),
             stencil: Default::default(),
             bias: Default::default(),
         }),
