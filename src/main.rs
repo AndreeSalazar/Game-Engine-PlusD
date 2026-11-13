@@ -54,6 +54,13 @@ fn run() -> Result<(), Box<dyn Error>> {
     let prop_path = options.prop_path.or(project.prop_model);
     let mut play = play::Play::new(seed, layout, project.day.as_ref().map(|day| day.config))
         .ok_or("playtest layout or bed is outside the valley")?;
+    let mut food_asset = project
+        .food_model
+        .as_deref()
+        .map(|path| StaticProp::load(Some(path), &[], play.food_origin()))
+        .transpose()?;
+    let mut food_model = None;
+    let mut food_visible = true;
     let asset = match &model_path {
         Some(path) => plusd_assets::load_glb(path)?,
         None => plusd_assets::decode_glb(include_bytes!("../assets/demo/pup.glb"))?,
@@ -175,6 +182,10 @@ fn run() -> Result<(), Box<dyn Error>> {
                     for prop in props.iter_mut().filter_map(Option::take) {
                         prop.submit(&mut gpu)?;
                     }
+                    food_model = food_asset
+                        .take()
+                        .map(|prop| prop.submit_with_id(&mut gpu))
+                        .transpose()?;
                     tree = tree_asset
                         .take()
                         .map(|asset| asset.submit(&mut gpu))
@@ -213,6 +224,13 @@ fn run() -> Result<(), Box<dyn Error>> {
                     }
                     let view = play.view();
                     if let Some((gpu, pup_id)) = renderer.as_mut() {
+                        if let Some(id) = food_model {
+                            let visible = play.food_available();
+                            if food_visible != visible {
+                                gpu.set_model_visible(id, visible)?;
+                                food_visible = visible;
+                            }
+                        }
                         if project.water.is_some() || tree.is_some() || grass.is_some() {
                             let now = Instant::now();
                             if let Some(last) = effects_tick.replace(now) {
@@ -286,8 +304,13 @@ fn run() -> Result<(), Box<dyn Error>> {
                             options.terrain_culling,
                             terrain_lod_pixels,
                         );
+                        let markers = if food_model.is_some() {
+                            &[]
+                        } else {
+                            play.food_markers()
+                        };
                         if let Some(format) =
-                            gpu.draw_terrain(size, camera, play.food_markers(), ranges, || {
+                            gpu.draw_terrain(size, camera, markers, ranges, || {
                                 window.pre_present_notify()
                             })?
                         {

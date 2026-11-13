@@ -285,10 +285,17 @@ impl Play {
                 .is_some_and(|pup| self.view().sphere_hit(pup.center, pup.radius).is_some())
     }
 
-    pub fn food_markers(&self) -> &[Marker] {
-        if self.game.progress() == Progress::FindFood
+    pub fn food_origin(&self) -> [f32; 3] {
+        self.food.center
+    }
+
+    pub fn food_available(&self) -> bool {
+        self.game.progress() == Progress::FindFood
             && !matches!(self.game.day_status(), Some(DayStatus::Night(_)))
-        {
+    }
+
+    pub fn food_markers(&self) -> &[Marker] {
+        if self.food_available() {
             std::slice::from_ref(&self.food)
         } else {
             &[]

@@ -37,6 +37,7 @@ struct Scene {
     prop: [f32; 2],
     pup_model: Option<PathBuf>,
     prop_model: Option<PathBuf>,
+    food_model: Option<PathBuf>,
     feed_sound: Option<PathBuf>,
     step_sounds: Option<Vec<PathBuf>>,
     day: Option<SceneDay>,
@@ -113,6 +114,7 @@ struct SceneDay {
 struct LocalModels {
     pup_model: Option<PathBuf>,
     prop_model: Option<PathBuf>,
+    food_model: Option<PathBuf>,
     bed_model: Option<PathBuf>,
     tree_models: Option<[PathBuf; 2]>,
 }
@@ -148,6 +150,7 @@ pub struct Project {
     pub prop_position: [f32; 2],
     pub pup_model: Option<PathBuf>,
     pub prop_model: Option<PathBuf>,
+    pub food_model: Option<PathBuf>,
     pub feed_sound: Option<PathBuf>,
     pub step_sounds: Option<Vec<PathBuf>>,
     pub day: Option<ProjectDay>,
@@ -174,6 +177,7 @@ impl Default for Project {
             prop_position: [-1.05, 4.9],
             pup_model: None,
             prop_model: None,
+            food_model: None,
             feed_sound: None,
             step_sounds: None,
             day: None,
@@ -328,6 +332,11 @@ impl Project {
                 .or(local.prop_model)
                 .map(|path| asset_path(&root, &path))
                 .transpose()?,
+            food_model: scene
+                .food_model
+                .or(local.food_model)
+                .map(|path| asset_path(&root, &path))
+                .transpose()?,
             feed_sound: scene
                 .feed_sound
                 .or(audio.feed_sound)
@@ -479,6 +488,7 @@ mod tests {
             root.join("ProjectSettings/LocalModels.json"),
             br#"{
                 "bed_model": "Assets/Test bed.glb", "prop_model": "Assets/Test bed.glb",
+                "food_model": "Assets/Test log.glb",
                 "tree_models": ["Assets/Test log.glb", "Assets/Test bed.glb"]
             }"#,
         )
@@ -486,6 +496,7 @@ mod tests {
         let with_local_models = Project::load(&test.0).unwrap();
         assert_eq!(with_local_models.day.unwrap().bed_model, Some(bed.clone()));
         assert_eq!(with_local_models.prop_model, Some(model.clone()));
+        assert_eq!(with_local_models.food_model, Some(model.clone()));
         let tree = with_local_models.tree.unwrap();
         assert_eq!(tree.position, [-2.0, -7.0]);
         assert_eq!(tree.lod_pixels, 90.0);

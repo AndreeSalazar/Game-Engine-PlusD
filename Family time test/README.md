@@ -21,13 +21,14 @@ Desde la raíz de Game PlusD, ejecutar:
 .\tools\plusd.ps1 -Run -Project ".\Family time test"
 ```
 
-Para seleccionar el personaje, el tronco, la cama y el árbol originales localmente, guardar los campos correspondientes en `ProjectSettings/LocalModels.json` con los GLB en las rutas indicadas.
+Para seleccionar el personaje, el tronco, la cama, la ración y el árbol originales localmente, guardar los campos correspondientes en `ProjectSettings/LocalModels.json` con los GLB en las rutas indicadas.
 
 ```json
 {
   "pup_model": "Assets/Imported/Characters/wolf_girl.glb",
   "prop_model": "Assets/Imported/Props/log1.glb",
   "bed_model": "Assets/Imported/Props/bed_small.glb",
+  "food_model": "Assets/Imported/Props/chicken_drumstick.glb",
   "tree_models": ["Assets/Imported/Vegetation/tree01-near.glb", "Assets/Imported/Vegetation/tree01-far.glb"]
 }
 ```
@@ -41,6 +42,8 @@ Las rutas de escena y modelos son relativas a la raíz de este proyecto. Las pos
 Camina con **WASD**. Haz **clic izquierdo** en la ventana para mirar con el ratón y pulsa **Esc** para liberarlo. También puedes mirar con las **flechas**. En `ProjectSettings/Project.json`, `mouse_sensitivity` se expresa en radianes por unidad de movimiento relativo. Un valor mayor aumenta el giro.
 
 Acércate y apunta con la mira. Cuando se vuelva dorada, pulsa **E** para recoger comida, alimentar al cachorro o asignarle la cama. La cama está a la derecha del cachorro al acercarte desde el inicio. La jornada dura 90 segundos. Al anochecer, el cachorro con cama asignada se acuesta y el título indica qué necesidades quedaron cubiertas. **R** reinicia la jornada. El reloj se pausa mientras usas la vista orbital o la ventana está minimizada.
+
+`food_model` selecciona la ración 3D. Puedes declararla en la escena o en `LocalModels.json`. Si omites ambas rutas, aparece el marcador de prueba. El GLB se centra en el punto de recogida y se oculta al recoger la ración o al llegar la noche.
 
 En `Morning.scene.json`, `day.duration_seconds` ajusta la duración para probar el ciclo. Si tienes la exportación local, pon `"Assets/Imported/Props/bed_small.glb"` en `day.bed_model` para usar la cama original. `day.bed_surface_height` indica la altura del colchón sobre el suelo en metros. El cachorro integrado incluye `Sleep`. Los modelos externos con solo `Idle` y `Celebrate` usan `Idle` al colocarse sobre la cama.
 
@@ -57,6 +60,8 @@ python .\tools\recover-family-time.py "C:\Users\Salazar\Downloads\Nueva carpeta 
 ```
 
 El script trabaja en lectura sobre `FamilyTime_Data`. Copia sus contenedores y archivos de datos asociados, exporta los medios y escribe el manifiesto al completar la recuperación. Para otra pasada, usar `--output` con una carpeta nueva. Los OBJ, PNG, WAV y datos de Unity son fuentes para preparar los recursos de PlusD. La escena usa los GLB validados de `Imported/`.
+
+Ejecutar `python .\tools\convert-ration.py` para generar la malla texturizada de la ración y su procedencia en `Assets/Imported/Props/`.
 
 Con esa recuperación disponible, ejecutar `node tools/convert-wolf-girl.mjs` con Node.js 22.2 o posterior para regenerar el GLB del personaje y su procedencia. La malla, el albedo, el esqueleto, los pesos y las pistas esqueléticas de `wolf_girl_headpats_idle` vienen de la build. Cerca de Wolf Girl, apunta al personaje y pulsa **H** durante el día para reproducir el clip de cinco segundos. Al terminar vuelve a la espera. Los clips de espera, celebración y sueño son animaciones de prueba de PlusD. Los canales faciales y los efectos del shader de Unity quedan pendientes.
 
