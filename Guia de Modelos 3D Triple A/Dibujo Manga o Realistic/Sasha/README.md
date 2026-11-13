@@ -1,5 +1,22 @@
 # Sasha Yakovleva
 
+## Próximo corte · Cabeza en arcilla
+
+La [ficha de cabeza](cabeza.json) registra los hitos de frente y perfil. Son observaciones del dibujo con tolerancia por eje. El retrato previo sirve como estudio de capas. La aprobación anatómica empieza con el cráneo, la mandíbula y el cuello, seguida de ojos y párpados, nariz y boca. Se revisa en arcilla con las cámaras bloqueadas antes de añadir pelo y materiales.
+
+Desde la raíz, con Python 3 (puedes usar el intérprete incluido con Blender):
+
+```powershell
+$python = 'C:\Program Files (x86)\Steam\steamapps\common\Blender\5.3\python\bin\python.exe'
+$guia = 'Guia de Modelos 3D Triple A/Python/cabeza/guia.py'
+& $python $guia generar
+& $python $guia comparar '<archivo-de-mediciones.json>'
+```
+
+La hoja SVG se guarda en `Salidas/Sasha/Cabeza/`. El comparador espera un objeto por vista con los mismos identificadores de `hitos` y valores `[x, y]` en píxeles de la lámina completa. Los números salen de proyectar o marcar la malla en una vista alineada. El programa devuelve 0 si todos quedan dentro de la banda y 1 si alguno queda fuera. El parecido se revisa también en tres cuartos. La lámina cubre parte del cráneo con el pelo, por lo que el volumen oculto se valida como decisión de modelado.
+
+Para el próximo constructor, la posición en la lámina es `x = eje_x + u / escala` y `y = suelo_y - z / escala`, con `escala = altura_trabajo_m / (suelo_y - coronilla_y)`. En frente, `u` es el eje X de Blender. En el perfil izquierdo, `u` es −Y. Conserva el encuadre al comparar revisiones y documenta diferencias de pose y perspectiva. Estos hitos registran medidas observables de dos dibujos. La superposición de contornos y la revisión de la malla en arcilla siguen siendo necesarias.
+
 ## Referencias que definen el estudio
 
 | Fuente | Qué resuelve | Copia local |

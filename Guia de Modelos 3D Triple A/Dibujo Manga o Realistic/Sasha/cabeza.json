@@ -1,0 +1,25 @@
+{
+  "revision": 1,
+  "lamina": "cuerpo",
+  "vistas": {
+    "Frente": {
+      "recorte": [170, 24, 398, 253],
+      "hitos": {
+        "iris_izq_imagen": { "nombre": "Iris izquierdo en imagen", "px": [257, 157], "banda_px": 4 },
+        "iris_der_imagen": { "nombre": "Iris derecho en imagen", "px": [327, 155], "banda_px": 4 },
+        "base_nariz": { "nombre": "Base de la nariz", "px": [294, 191], "banda_px": 4 },
+        "centro_boca": { "nombre": "Centro de la boca", "px": [294, 211], "banda_px": 4 },
+        "menton": { "nombre": "Borde inferior del mentón", "px": [294, 237], "banda_px": 5 }
+      }
+    },
+    "Perfil": {
+      "recorte": [606, 24, 830, 250],
+      "hitos": {
+        "iris_visible": { "nombre": "Iris visible", "px": [788, 157], "banda_px": 4 },
+        "punta_nariz": { "nombre": "Punta de la nariz", "px": [812, 191], "banda_px": 3 },
+        "cierre_labios": { "nombre": "Cierre de labios", "px": [806, 210], "banda_px": 4 },
+        "menton": { "nombre": "Borde inferior del mentón", "px": [785, 242], "banda_px": 5 }
+      }
+    }
+  }
+}
