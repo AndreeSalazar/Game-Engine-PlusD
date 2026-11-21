@@ -3,7 +3,7 @@
 
 extern crate alloc;
 
-use alloc::vec::Vec;
+use alloc::{vec, vec::Vec};
 use core::ops::Range;
 
 mod lod;
@@ -14,6 +14,19 @@ pub const CHUNK_SIZE: u32 = 32;
 const CHUNKS_PER_SIDE: u32 = WORLD_SIZE / CHUNK_SIZE;
 const SAMPLES_PER_SIDE: u32 = CHUNK_SIZE + 1;
 const VERTICES_PER_CHUNK: u32 = SAMPLES_PER_SIDE * SAMPLES_PER_SIDE;
+
+/// Signed terrain-page address. It remains stable when pages load in a different order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PageCoord {
+    pub x: i64,
+    pub z: i64,
+}
+
+impl PageCoord {
+    pub const fn new(x: i64, z: i64) -> Self {
+        Self { x, z }
+    }
+}
 
 pub struct TerrainMesh {
     pub vertices: Vec<[f32; 6]>,
@@ -26,6 +39,82 @@ pub struct Chunk {
     pub min: [f32; 3],
     pub max: [f32; 3],
     pub lods: [Lod; 2],
+}
+
+/// One on-demand terrain page. Vertex X/Z coordinates and bounds are page-local meters.
+/// Apply the page origin relative to the current render origin before sending it to the GPU.
+pub struct TerrainPage {
+    pub coord: PageCoord,
+    pub vertices: Vec<[f32; 6]>,
+    pub indices: Vec<u32>,
+    pub bounds: Chunk,
+}
+
+/// Builds one deterministic 32 m page without allocating the surrounding world.
+/// The i64 address lets the caller stream far from the initial valley while mesh positions stay local.
+pub fn generate_page(seed: u32, coord: PageCoord) -> Result<TerrainPage, &'static str> {
+    let origin_x = coord
+        .x
+        .checked_mul(i64::from(CHUNK_SIZE))
+        .ok_or("terrain page X coordinate overflow")?;
+    let origin_z = coord
+        .z
+        .checked_mul(i64::from(CHUNK_SIZE))
+        .ok_or("terrain page Z coordinate overflow")?;
+    origin_x
+        .checked_sub(1)
+        .and_then(|_| origin_x.checked_add(i64::from(CHUNK_SIZE) + 1))
+        .ok_or("terrain page X sample overflow")?;
+    origin_z
+        .checked_sub(1)
+        .and_then(|_| origin_z.checked_add(i64::from(CHUNK_SIZE) + 1))
+        .ok_or("terrain page Z sample overflow")?;
+
+    let mut mesh = TerrainMesh {
+        vertices: Vec::with_capacity(VERTICES_PER_CHUNK as usize),
+        indices: Vec::with_capacity((CHUNK_SIZE * CHUNK_SIZE * 6) as usize),
+        chunks: vec![Chunk {
+            indices: 0..0,
+            min: [f32::INFINITY; 3],
+            max: [f32::NEG_INFINITY; 3],
+            lods: core::array::from_fn(|_| Lod {
+                indices: 0..0,
+                error_meters: 0.0,
+            }),
+        }],
+    };
+
+    for z in 0..SAMPLES_PER_SIDE {
+        for x in 0..SAMPLES_PER_SIDE {
+            let world_x = origin_x + i64::from(x);
+            let world_z = origin_z + i64::from(z);
+            let sample = infinite_vertex(seed, world_x, world_z, x as f32, z as f32);
+            for (axis, &value) in sample[..3].iter().enumerate() {
+                mesh.chunks[0].min[axis] = mesh.chunks[0].min[axis].min(value);
+                mesh.chunks[0].max[axis] = mesh.chunks[0].max[axis].max(value);
+            }
+            mesh.vertices.push(sample);
+        }
+    }
+
+    for z in 0..CHUNK_SIZE {
+        for x in 0..CHUNK_SIZE {
+            let a = z * SAMPLES_PER_SIDE + x;
+            let c = a + SAMPLES_PER_SIDE;
+            mesh.indices
+                .extend_from_slice(&[a, c, a + 1, a + 1, c, c + 1]);
+        }
+    }
+    mesh.chunks[0].indices = 0..mesh.indices.len() as u32;
+    lod::append(&mut mesh);
+
+    let bounds = mesh.chunks.pop().ok_or("terrain page bounds are missing")?;
+    Ok(TerrainPage {
+        coord,
+        vertices: mesh.vertices,
+        indices: mesh.indices,
+        bounds,
+    })
 }
 
 /// Samples the same triangles as the mesh at a world-space X/Z coordinate.
@@ -130,6 +219,58 @@ fn height(seed: u32, x: f32, z: f32) -> f32 {
         + 1.5 * fine
 }
 
+fn infinite_vertex(seed: u32, x: i64, z: i64, local_x: f32, local_z: f32) -> [f32; 6] {
+    let dx = infinite_height(seed, x - 1, z) - infinite_height(seed, x + 1, z);
+    let dz = infinite_height(seed, x, z - 1) - infinite_height(seed, x, z + 1);
+    let length = libm::sqrtf(dx * dx + 4.0 + dz * dz);
+    [
+        local_x,
+        infinite_height(seed, x, z),
+        local_z,
+        dx / length,
+        2.0 / length,
+        dz / length,
+    ]
+}
+
+fn infinite_height(seed: u32, x: i64, z: i64) -> f32 {
+    -18.0
+        + 115.0 * wide_noise(seed, x, z, 4096)
+        + 34.0 * wide_noise(seed ^ 0x9712_864b, x, z, 512)
+        + 8.0 * wide_noise(seed ^ 0x26d4_8879, x, z, 64)
+        + 1.5 * wide_noise(seed ^ 0xda01_96c5, x, z, 8)
+}
+
+fn wide_noise(seed: u32, x: i64, z: i64, scale: i64) -> f32 {
+    let cell_x = x.div_euclid(scale);
+    let cell_z = z.div_euclid(scale);
+    let smooth = |value: f32| value * value * (3.0 - 2.0 * value);
+    let tx = smooth(x.rem_euclid(scale) as f32 / scale as f32);
+    let tz = smooth(z.rem_euclid(scale) as f32 / scale as f32);
+    let lerp = |a, b, t| a + (b - a) * t;
+    let top = lerp(
+        wide_hash(seed, cell_x, cell_z),
+        wide_hash(seed, cell_x + 1, cell_z),
+        tx,
+    );
+    let bottom = lerp(
+        wide_hash(seed, cell_x, cell_z + 1),
+        wide_hash(seed, cell_x + 1, cell_z + 1),
+        tx,
+    );
+    lerp(top, bottom, tz)
+}
+
+fn wide_hash(seed: u32, x: i64, z: i64) -> f32 {
+    let mut value = u64::from(seed)
+        ^ (x as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+        ^ (z as u64).wrapping_mul(0x85eb_ca77_c2b2_ae63);
+    value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    let unit = (value ^ (value >> 31)) >> 40;
+    unit as f32 * (2.0 / 16_777_215.0) - 1.0
+}
+
 fn noise(seed: u32, x: f32, z: f32) -> f32 {
     let ix = libm::floorf(x) as i32;
     let iz = libm::floorf(z) as i32;
@@ -153,6 +294,69 @@ fn hash(seed: u32, x: i32, z: i32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generated_pages_are_deterministic_and_have_valid_lods() {
+        let coord = PageCoord::new(-17, 29);
+        let page = generate_page(8941, coord).unwrap();
+        let repeated = generate_page(8941, coord).unwrap();
+        let other_seed = generate_page(8942, coord).unwrap();
+        assert_eq!(page.vertices, repeated.vertices);
+        assert_eq!(page.indices, repeated.indices);
+        assert_ne!(page.vertices, other_seed.vertices);
+        assert_eq!(page.vertices.len(), VERTICES_PER_CHUNK as usize);
+        assert_eq!(page.bounds.indices, 0..(CHUNK_SIZE * CHUNK_SIZE * 6));
+        assert!(
+            page.vertices
+                .iter()
+                .all(|vertex| vertex.iter().all(|value| value.is_finite()))
+        );
+        assert!(page.vertices.iter().all(|vertex| {
+            (0.0..=CHUNK_SIZE as f32).contains(&vertex[0])
+                && (0.0..=CHUNK_SIZE as f32).contains(&vertex[2])
+        }));
+        assert!(
+            page.indices
+                .iter()
+                .all(|&index| index < page.vertices.len() as u32)
+        );
+        for lod in page.bounds.lods {
+            assert!(lod.indices.end <= page.indices.len() as u32);
+            assert!(lod.indices.start < lod.indices.end);
+            assert!(lod.error_meters.is_finite());
+        }
+    }
+
+    #[test]
+    fn neighboring_pages_match_height_and_normals_across_negative_coordinates() {
+        let left = generate_page(8941, PageCoord::new(-1, -1)).unwrap();
+        let right = generate_page(8941, PageCoord::new(0, -1)).unwrap();
+        for row in 0..=CHUNK_SIZE as usize {
+            let a = left.vertices[row * SAMPLES_PER_SIDE as usize + CHUNK_SIZE as usize];
+            let b = right.vertices[row * SAMPLES_PER_SIDE as usize];
+            assert_eq!([a[1], a[3], a[4], a[5]], [b[1], b[3], b[4], b[5]]);
+        }
+    }
+
+    #[test]
+    fn page_generation_keeps_local_precision_at_very_large_signed_addresses() {
+        let page = generate_page(8941, PageCoord::new(1_i64 << 54, -(1_i64 << 54))).unwrap();
+        assert_eq!(page.vertices[0][0], 0.0);
+        assert_eq!(page.vertices[0][2], 0.0);
+        assert_eq!(page.vertices.last().unwrap()[0], CHUNK_SIZE as f32);
+        assert_eq!(page.vertices.last().unwrap()[2], CHUNK_SIZE as f32);
+        assert!(
+            page.vertices
+                .iter()
+                .all(|vertex| { vertex.iter().all(|value| value.is_finite()) })
+        );
+    }
+
+    #[test]
+    fn page_generation_rejects_coordinates_that_overflow_sample_positions() {
+        assert!(generate_page(8941, PageCoord::new(i64::MAX, 0)).is_err());
+        assert!(generate_page(8941, PageCoord::new(0, i64::MIN)).is_err());
+    }
 
     #[test]
     fn ground_queries_match_both_triangles_and_reject_outside_coordinates() {
