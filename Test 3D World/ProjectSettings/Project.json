@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "name": "Test 3D World",
-  "start_scene": "Assets/Scenes/District.scene.json",
+  "start_scene": "Assets/Scenes/Terreno calido.scene.json",
   "window_size": [1280, 720],
   "terrain_lod_pixels": 1.5,
   "shadow_resolution": 2048

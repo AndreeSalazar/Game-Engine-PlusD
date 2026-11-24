@@ -83,10 +83,15 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
             TreeAsset::load(tree, plants, seed)
         })
         .transpose()?;
+    let label = project.level_name.as_ref().map_or_else(
+        || project.name.clone(),
+        |name| format!("{} | {name}", project.name),
+    );
     let title = format!(
         "{} | Escena libre | WASD · ↑/↓ altura · Clic: mirar · Esc: soltar ratón",
-        project.name
+        label
     );
+    eprintln!("PlusD explore level: {label}");
     plusd_window::run(
         WindowConfig {
             title: &title,

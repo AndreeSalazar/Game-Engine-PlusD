@@ -31,6 +31,7 @@ struct Settings {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Scene {
+    level_name: Option<String>,
     seed: u32,
     spawn: [f32; 2],
     #[serde(default)]
@@ -195,6 +196,7 @@ pub struct ProjectTree {
 
 pub struct Project {
     pub name: String,
+    pub level_name: Option<String>,
     pub window_size: [u32; 2],
     pub mouse_sensitivity: f32,
     pub audio_gain: f32,
@@ -223,6 +225,7 @@ impl Default for Project {
     fn default() -> Self {
         Self {
             name: "Game PlusD".into(),
+            level_name: None,
             window_size: [1280, 720],
             mouse_sensitivity: DEFAULT_MOUSE_SENSITIVITY,
             audio_gain: DEFAULT_AUDIO_GAIN,
@@ -310,6 +313,11 @@ impl Project {
         }
         let scene_path = asset_path(&root, &settings.start_scene)?;
         let scene: Scene = read_json(&scene_path)?;
+        if scene.level_name.as_ref().is_some_and(|name| {
+            name.trim().is_empty() || name.len() > 96 || name.chars().any(char::is_control)
+        }) {
+            return Err("level name must contain 1 to 96 bytes of text".into());
+        }
         let (trees, grass) = match scene.vegetation {
             Some(vegetation) => (
                 vegetation.trees.map(ScenePatch::resolve).transpose()?,
@@ -471,6 +479,7 @@ impl Project {
             .flatten();
         Ok(Self {
             name: settings.name,
+            level_name: scene.level_name,
             window_size: settings.window_size,
             mouse_sensitivity,
             audio_gain,

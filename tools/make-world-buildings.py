@@ -2,6 +2,7 @@
 
 import math
 import random
+import sys
 from pathlib import Path
 
 import bpy
@@ -66,6 +67,42 @@ def box(name, location, size, mat, pitch=0):
     obj.data.materials.append(mat)
 
 
+def cottage_front(width, front, height, facade, stone, trim, glass, door):
+    # The three openings share a deeper backing wall. The casing stays proud.
+    windows = (-width * .29, width * .29)
+    openings = [(windows[0], .66, 1.02, 2.22), (0, .63, .17, 2.25),
+                (windows[1], .66, 1.02, 2.22)]
+
+    def panel(x0, x1, z0, z1):
+        box("Facade panel", ((x0 + x1) / 2, front + .14, (z0 + z1) / 2),
+            (x1 - x0, .28, z1 - z0), facade)
+
+    cursor = -width / 2
+    for x, radius, z0, z1 in openings:
+        panel(cursor, x - radius, 0, height)
+        panel(x - radius, x + radius, 0, z0)
+        panel(x - radius, x + radius, z1, height)
+        cursor = x + radius
+    panel(cursor, width / 2, 0, height)
+
+    for x in windows:
+        box("Recessed glazing", (x, front + .17, 1.62), (1.22, .045, 1.08), glass)
+        box("Window sill", (x, front - .08, 1.025), (1.52, .4, .12), stone)
+        box("Window lintel", (x, front - .025, 2.235), (1.48, .19, .13), trim)
+        for offset in (-.655, .655):
+            box("Window jamb", (x + offset, front + .025, 1.62), (.11, .23, 1.19), trim)
+        box("Window mullion", (x, front + .13, 1.62), (.065, .06, 1.08), trim)
+        box("Window crossbar", (x, front + .13, 1.62), (1.2, .06, .065), trim)
+
+    box("Door slab", (0, front + .155, 1.21), (1.08, .08, 2.08), door)
+    for x in (-.615, .615):
+        box("Door jamb", (x, front + .015, 1.21), (.12, .23, 2.08), trim)
+    box("Door lintel", (0, front - .015, 2.27), (1.43, .28, .14), trim)
+    box("Door handle", (.41, front + .085, 1.05), (.11, .08, .045), stone)
+    box("Landing", (0, front - .29, .103), (1.57, .65, .206), stone)
+    box("Bottom step", (0, front - .72, .055), (1.65, .29, .11), stone)
+
+
 def build(name, width, depth, floors, wall_color, pitched):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     facade = material("Facade", wall_color, "wood" if pitched else "brick")
@@ -76,10 +113,14 @@ def build(name, width, depth, floors, wall_color, pitched):
     height = 2.7 * floors
     front = -depth / 2
     box("Foundation", (0, 0, -0.65), (width + .12, depth + .12, 1.6), stone)
-    box("Building", (0, 0, height / 2), (width, depth, height), facade)
-    box("Door frame", (0, front - .05, 1.12), (1.25, .16, 2.22), trim)
-    box("Door", (0, front - .14, 1.04), (.96, .08, 2), roof)
-    for floor in range(floors):
+    if name == "Cottage":
+        box("Building", (0, .14, height / 2), (width, depth - .28, height), facade)
+        cottage_front(width, front, height, facade, stone, trim, glass, roof)
+    else:
+        box("Building", (0, 0, height / 2), (width, depth, height), facade)
+        box("Door frame", (0, front - .05, 1.12), (1.25, .16, 2.22), trim)
+        box("Door", (0, front - .14, 1.04), (.96, .08, 2), roof)
+    for floor in range(0 if name == "Cottage" else floors):
         z = 1.62 + floor * 2.7
         box("Facade band", (0, front - .03, (floor + 1) * 2.7 - .13),
             (width + .12, .18, .16), stone)
@@ -124,7 +165,12 @@ def build(name, width, depth, floors, wall_color, pitched):
 
 
 if __name__ == "__main__":
-    build("Cottage", 6, 5, 1, (.54, .38, .24), True)
-    build("Workshop", 8, 6, 1, (.37, .27, .19), True)
-    build("CornerBlock", 9, 7, 3, (.47, .32, .25), False)
-    build("Depot", 11, 8, 2, (.45, .43, .37), False)
+    kits = {
+        "Cottage": (6, 5, 1, (.54, .38, .24), True),
+        "Workshop": (8, 6, 1, (.37, .27, .19), True),
+        "CornerBlock": (9, 7, 3, (.47, .32, .25), False),
+        "Depot": (11, 8, 2, (.45, .43, .37), False),
+    }
+    selected = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else list(kits)
+    for name in selected:
+        build(name, *kits[name])

@@ -1,11 +1,12 @@
 {
+  "level_name": "Terreno calido",
   "seed": 8941,
   "mode": "explore",
   "terrain": true,
   "spawn": [0, 30],
   "grading": {
-    "min": [-32, -45],
-    "max": [32, 37],
+    "min": [-34, -45],
+    "max": [34, 39],
     "feather": 24,
     "paths": [
       { "min": [-3, -38], "max": [3, 33] },
