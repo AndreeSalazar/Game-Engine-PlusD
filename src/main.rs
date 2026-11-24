@@ -11,6 +11,7 @@ mod animated_prop;
 mod audio;
 mod explore;
 mod grass;
+mod ground_layout;
 mod model_asset;
 mod play;
 mod project;

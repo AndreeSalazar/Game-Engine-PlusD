@@ -1,12 +1,14 @@
 # Test 3D World
 
-Distrito de prueba de PlusD con 13 edificios sobre terreno de 512 × 512 m. Las casas, talleres, bloques de tres pisos y almacenes usan GLB originales con UV por escala y texturas incrustadas de madera, ladrillo y cubierta. Usa WASD para desplazarte, ↑/↓ para cambiar altura, clic para mirar y Esc para soltar el ratón. Los edificios son decorativos y todavía carecen de colisión e interiores.
+Distrito de prueba de PlusD con 13 edificios sobre terreno de 512 × 512 m. Las casas, talleres, bloques de tres pisos y almacenes se apoyan en una terraza común. Una calle central y los cruces de grava enlazan las entradas. Los edificios usan GLB originales con UV por escala, texturas incrustadas y mipmaps. Usa WASD para desplazarte, ↑/↓ para cambiar altura, clic para mirar y Esc para soltar el ratón. Los edificios son decorativos y todavía carecen de colisión e interiores.
 
 ```powershell
 .\tools\plusd.ps1 -Offline -Run -Backend dx12 -Project 'Test 3D World'
 ```
 
 Los modelos de arquitectura se regeneran con Blender en modo consola y `tools/make-world-buildings.py`. La escena declara posiciones en metros y rutas relativas al proyecto.
+
+En escenas de exploración, `grading` define una terraza opcional con límites X/Z, ancho de transición y rectángulos de camino. La malla, los anclajes y las consultas de suelo comparten el mismo perfil. Los caminos se mantienen cuatro metros dentro del terreno nivelado y pueden tocarse por el borde. `clearance` indica los semianchos X/Z donde cada decoración excluye vegetación.
 
 El distrito usa el modo `explore`. Para crear otro proyecto con una vista vacía, copia la plantilla [New Scenes](../New%20Scenes/README.md).
 

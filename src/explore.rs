@@ -6,7 +6,9 @@ use plusd_scene::View;
 use plusd_visibility::Frustum;
 use plusd_window::{Event, Key, WindowConfig};
 
-use crate::{Options, Project, TerrainView, grass::Grass, model_asset, tree::TreeAsset};
+use crate::{
+    Options, Project, TerrainView, grass::Grass, ground_layout, model_asset, tree::TreeAsset,
+};
 
 pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
     if options.model_path.is_some() || options.prop_path.is_some() {
@@ -16,8 +18,30 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
     let lod = options
         .terrain_lod_pixels
         .unwrap_or(project.terrain_lod_pixels);
-    let ground = |x, z| plusd_terrain::ground_at(seed, x, z);
+    let terrace = project
+        .grading
+        .as_ref()
+        .map(|grading| ground_layout::prepare(seed, grading))
+        .transpose()?;
+    let ground = |x, z| {
+        terrace.map_or_else(
+            || plusd_terrain::ground_at(seed, x, z),
+            |site| site.ground_at(x, z),
+        )
+    };
     let surface = |x: f32, z: f32| {
+        if project
+            .grading
+            .as_ref()
+            .is_some_and(|grading| grading.paths.iter().any(|path| path.contains(x, z)))
+            || project.decorations.iter().any(|item| {
+                item.clearance.is_some_and(|[w, d]| {
+                    (item.position[0] - x).abs() <= w && (item.position[1] - z).abs() <= d
+                })
+            })
+        {
+            return None;
+        }
         let y = ground(x, z)?;
         (!project.water.is_some_and(|water| {
             (water.min[0]..=water.max[0]).contains(&x)
@@ -75,8 +99,13 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                         pollster::block_on(Renderer::new(window.clone(), options.backend))?;
                     eprintln!("PlusD explore GPU: {}", renderer.adapter_summary());
                     if project.terrain {
-                        let mesh = plusd_terrain::generate(seed);
+                        let mesh = terrace
+                            .map_or_else(|| plusd_terrain::generate(seed), |site| site.generate());
                         renderer.set_mesh(&mesh.vertices, &mesh.indices)?;
+                        if let (Some(grading), Some(site)) = (&project.grading, terrace) {
+                            ground_layout::upload_paths(&mut renderer, grading, site)?;
+                            eprintln!("PlusD explore paths: {}", grading.paths.len());
+                        }
                         terrain = TerrainView::new(mesh.chunks);
                         if let Some(resolution) = project.shadow_resolution {
                             renderer.set_shadow_resolution(resolution)?;

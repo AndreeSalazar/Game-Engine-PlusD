@@ -7,7 +7,9 @@ use alloc::{vec, vec::Vec};
 use core::ops::Range;
 
 mod lod;
+mod terrace;
 pub use lod::Lod;
+pub use terrace::Terrace;
 
 pub const WORLD_SIZE: u32 = 512;
 pub const CHUNK_SIZE: u32 = 32;
@@ -119,6 +121,10 @@ pub fn generate_page(seed: u32, coord: PageCoord) -> Result<TerrainPage, &'stati
 
 /// Samples the same triangles as the mesh at a world-space X/Z coordinate.
 pub fn ground_at(seed: u32, x: f32, z: f32) -> Option<f32> {
+    sample_ground(|x, z| height(seed, x, z), x, z)
+}
+
+fn sample_ground(height: impl Fn(f32, f32) -> f32, x: f32, z: f32) -> Option<f32> {
     let half = WORLD_SIZE as f32 * 0.5;
     let bounds = -half..=half;
     if !bounds.contains(&x) || !bounds.contains(&z) {
@@ -129,19 +135,23 @@ pub fn ground_at(seed: u32, x: f32, z: f32) -> Option<f32> {
     let cell_z = libm::floorf(z).min(half - 1.0);
     let u = x - cell_x;
     let v = z - cell_z;
-    let right = height(seed, cell_x + 1.0, cell_z);
-    let bottom = height(seed, cell_x, cell_z + 1.0);
+    let right = height(cell_x + 1.0, cell_z);
+    let bottom = height(cell_x, cell_z + 1.0);
     if u + v <= 1.0 {
-        let top = height(seed, cell_x, cell_z);
+        let top = height(cell_x, cell_z);
         Some(top * (1.0 - u - v) + right * u + bottom * v)
     } else {
-        let corner = height(seed, cell_x + 1.0, cell_z + 1.0);
+        let corner = height(cell_x + 1.0, cell_z + 1.0);
         Some(corner * (u + v - 1.0) + right * (1.0 - v) + bottom * (1.0 - u))
     }
 }
 
 /// Generates 16 × 16 chunks. Adjacent chunks sample the same world coordinates.
 pub fn generate(seed: u32) -> TerrainMesh {
+    generate_from(|x, z| height(seed, x, z))
+}
+
+fn generate_from(height: impl Fn(f32, f32) -> f32) -> TerrainMesh {
     let chunks = (CHUNKS_PER_SIDE * CHUNKS_PER_SIDE) as usize;
     let mut mesh = TerrainMesh {
         vertices: Vec::with_capacity(chunks * VERTICES_PER_CHUNK as usize),
@@ -157,7 +167,7 @@ pub fn generate(seed: u32) -> TerrainMesh {
                 for x in 0..SAMPLES_PER_SIDE {
                     let world_x = (chunk_x * CHUNK_SIZE + x) as f32 - WORLD_SIZE as f32 / 2.0;
                     let world_z = (chunk_z * CHUNK_SIZE + z) as f32 - WORLD_SIZE as f32 / 2.0;
-                    let sample = vertex(seed, world_x, world_z);
+                    let sample = vertex(&height, world_x, world_z);
                     for (axis, &value) in sample[..3].iter().enumerate() {
                         min[axis] = min[axis].min(value);
                         max[axis] = max[axis].max(value);
@@ -189,18 +199,11 @@ pub fn generate(seed: u32) -> TerrainMesh {
     mesh
 }
 
-fn vertex(seed: u32, x: f32, z: f32) -> [f32; 6] {
-    let dx = height(seed, x - 1.0, z) - height(seed, x + 1.0, z);
-    let dz = height(seed, x, z - 1.0) - height(seed, x, z + 1.0);
+fn vertex(height: &impl Fn(f32, f32) -> f32, x: f32, z: f32) -> [f32; 6] {
+    let dx = height(x - 1.0, z) - height(x + 1.0, z);
+    let dz = height(x, z - 1.0) - height(x, z + 1.0);
     let length = libm::sqrtf(dx * dx + 4.0 + dz * dz);
-    [
-        x,
-        height(seed, x, z),
-        z,
-        dx / length,
-        2.0 / length,
-        dz / length,
-    ]
+    [x, height(x, z), z, dx / length, 2.0 / length, dz / length]
 }
 
 fn height(seed: u32, x: f32, z: f32) -> f32 {

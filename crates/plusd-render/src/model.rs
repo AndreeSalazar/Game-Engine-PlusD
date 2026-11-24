@@ -138,7 +138,7 @@ impl Model {
             contents: bytemuck::cast_slice(uvs),
             usage: wgpu::BufferUsages::VERTEX,
         });
-        let white = material::upload_texture(device, queue, &material::WHITE, false)?;
+        let white = material::upload_texture(device, queue, &material::WHITE, false, false)?;
         let mut cache: Vec<[Option<material::GpuTexture>; 2]> =
             (0..textures.len()).map(|_| [None, None]).collect();
         let mut materials = Vec::with_capacity(parts.len());
@@ -155,6 +155,7 @@ impl Model {
                             queue,
                             &textures[slot],
                             srgb,
+                            true,
                         )?);
                     }
                 }

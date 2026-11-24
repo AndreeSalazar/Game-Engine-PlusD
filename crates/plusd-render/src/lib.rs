@@ -14,6 +14,7 @@ use wgpu::CurrentSurfaceTexture;
 
 mod hud;
 mod material;
+mod mipmap;
 mod model;
 mod post;
 mod raster;

@@ -36,6 +36,7 @@ struct Scene {
     #[serde(default)]
     mode: SceneMode,
     terrain: Option<bool>,
+    grading: Option<Grading>,
     food: Option<[f32; 2]>,
     pup: Option<[f32; 2]>,
     prop: Option<[f32; 2]>,
@@ -65,6 +66,33 @@ enum SceneMode {
 pub struct Decoration {
     pub model: PathBuf,
     pub position: [f32; 2],
+    pub clearance: Option<[f32; 2]>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Grading {
+    pub min: [i32; 2],
+    pub max: [i32; 2],
+    pub feather: u32,
+    #[serde(default)]
+    pub paths: Vec<PathRect>,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PathRect {
+    pub min: [i32; 2],
+    pub max: [i32; 2],
+}
+
+impl PathRect {
+    pub fn contains(self, x: f32, z: f32) -> bool {
+        [x, z]
+            .into_iter()
+            .enumerate()
+            .all(|(i, v)| (self.min[i] as f32..=self.max[i] as f32).contains(&v))
+    }
 }
 
 #[derive(Deserialize)]
@@ -175,6 +203,7 @@ pub struct Project {
     pub seed: u32,
     pub spawn: [f32; 2],
     pub terrain: bool,
+    pub grading: Option<Grading>,
     pub trial: Option<(TrialLayout, [f32; 2])>,
     pub pup_model: Option<PathBuf>,
     pub prop_model: Option<PathBuf>,
@@ -202,6 +231,7 @@ impl Default for Project {
             seed: 8941,
             spawn: [0.0, 9.0],
             terrain: true,
+            grading: None,
             trial: Some((
                 TrialLayout {
                     spawn: [0.0, 9.0],
@@ -307,6 +337,9 @@ impl Project {
             read_optional_json(&root.join("ProjectSettings/LocalModels.json"))?;
         let audio: LocalAudio = read_optional_json(&root.join("ProjectSettings/LocalAudio.json"))?;
         let terrain = scene.terrain.unwrap_or(scene.mode == SceneMode::FamilyTime);
+        if scene.grading.is_some() && (!terrain || scene.mode != SceneMode::Explore) {
+            return Err("grading requires explore with terrain enabled".into());
+        }
         let trial = match scene.mode {
             SceneMode::FamilyTime => {
                 let (Some(food), Some(pup), Some(prop)) = (scene.food, scene.pup, scene.prop)
@@ -368,6 +401,12 @@ impl Project {
         for decoration in &mut decorations {
             if !decoration.position.iter().all(|value| value.is_finite()) {
                 return Err("decoration position must be finite".into());
+            }
+            if decoration
+                .clearance
+                .is_some_and(|size| size.into_iter().any(|v| !(0.0..=64.0).contains(&v)))
+            {
+                return Err("decoration clearance must be between 0 and 64 meters".into());
             }
             decoration.model = asset_path(&root, &decoration.model)?;
         }
@@ -440,6 +479,7 @@ impl Project {
             seed: scene.seed,
             spawn: scene.spawn,
             terrain,
+            grading: scene.grading,
             trial,
             pup_model: scene
                 .pup_model

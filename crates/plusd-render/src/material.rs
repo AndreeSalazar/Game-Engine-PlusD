@@ -61,7 +61,7 @@ pub(crate) fn upload(
     layout: &wgpu::BindGroupLayout,
     data: &TextureData<'_>,
 ) -> Result<wgpu::BindGroup, &'static str> {
-    let color = upload_texture(device, queue, data, true)?;
+    let color = upload_texture(device, queue, data, true, false)?;
     Ok(bind(device, layout, [&color; 5], [[0.0; 4]; 2]))
 }
 
@@ -75,6 +75,7 @@ pub(crate) fn upload_texture(
     queue: &wgpu::Queue,
     data: &TextureData<'_>,
     srgb: bool,
+    mipmaps: bool,
 ) -> Result<GpuTexture, &'static str> {
     let [width, height] = data.size;
     let limit = device.limits().max_texture_dimension_2d;
@@ -91,10 +92,15 @@ pub(crate) fn upload_texture(
         height,
         depth_or_array_layers: 1,
     };
+    let mip_count = if mipmaps {
+        width.max(height).ilog2() + 1
+    } else {
+        1
+    };
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("Material texture"),
         size,
-        mip_level_count: 1,
+        mip_level_count: mip_count,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: if srgb {
@@ -105,21 +111,42 @@ pub(crate) fn upload_texture(
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
-    queue.write_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture: &texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        data.rgba8,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(width * 4),
-            rows_per_image: Some(height),
-        },
-        size,
-    );
+    let write_level = |level, data: &[u8], size: wgpu::Extent3d| {
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: level,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            data,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(size.width * 4),
+                rows_per_image: Some(size.height),
+            },
+            size,
+        )
+    };
+    write_level(0, data.rgba8, size);
+    if mip_count > 1 {
+        let downsample = crate::mipmap::Downsample::new(srgb);
+        let mut current = alloc::vec::Vec::new();
+        let mut dims = [width as usize, height as usize];
+        for level in 1..mip_count {
+            let pixels = if level == 1 { data.rgba8 } else { &current };
+            (current, dims) = downsample.next(pixels, dims);
+            write_level(
+                level,
+                &current,
+                wgpu::Extent3d {
+                    width: dims[0] as u32,
+                    height: dims[1] as u32,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+    }
     let address = |wrap| match wrap {
         Wrap::Clamp => wgpu::AddressMode::ClampToEdge,
         Wrap::Repeat => wgpu::AddressMode::Repeat,
@@ -136,6 +163,10 @@ pub(crate) fn upload_texture(
         address_mode_v: address(data.wrap[1]),
         min_filter: filter(data.min),
         mag_filter: filter(data.mag),
+        mipmap_filter: match data.min {
+            Filter::Nearest => wgpu::MipmapFilterMode::Nearest,
+            Filter::Linear => wgpu::MipmapFilterMode::Linear,
+        },
         ..Default::default()
     });
     Ok(GpuTexture { view, sampler })
