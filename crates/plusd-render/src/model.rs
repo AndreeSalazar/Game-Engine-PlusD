@@ -86,7 +86,7 @@ pub(crate) struct Model {
     placements: u32,
     batched: bool,
     uvs: wgpu::Buffer,
-    textures: Vec<wgpu::BindGroup>,
+    materials: Vec<wgpu::BindGroup>,
     shadow_batch: Option<(wgpu::Buffer, u32)>,
     shadow_instances: Vec<Instance>,
 }
@@ -117,7 +117,14 @@ impl Model {
                     })
                     || part
                         .texture
-                        .is_some_and(|texture| texture >= textures.len())
+                        .into_iter()
+                        .chain(part.maps.into_iter().flatten())
+                        .any(|slot| slot >= textures.len())
+                    || ![part.surface[0], part.surface[1], part.surface[3]]
+                        .into_iter()
+                        .chain(part.emissive)
+                        .all(|value| (0.0..=1.0).contains(&value))
+                    || !part.surface[2].is_finite()
             })
         {
             return Err("invalid model parts");
@@ -131,10 +138,41 @@ impl Model {
             contents: bytemuck::cast_slice(uvs),
             usage: wgpu::BufferUsages::VERTEX,
         });
-        let textures = textures
-            .iter()
-            .map(|texture| material::upload(device, queue, material_layout, texture))
-            .collect::<Result<Vec<_>, _>>()?;
+        let white = material::upload_texture(device, queue, &material::WHITE, false)?;
+        let mut cache: Vec<[Option<material::GpuTexture>; 2]> =
+            (0..textures.len()).map(|_| [None, None]).collect();
+        let mut materials = Vec::with_capacity(parts.len());
+        for part in &parts {
+            let [normal, mr, ao, emission] = part.maps;
+            let slots = [part.texture, normal, mr, ao, emission];
+            let spaces = [true, false, false, false, true];
+            for (slot, srgb) in slots.into_iter().zip(spaces) {
+                if let Some(slot) = slot {
+                    let cached = &mut cache[slot][usize::from(srgb)];
+                    if cached.is_none() {
+                        *cached = Some(material::upload_texture(
+                            device,
+                            queue,
+                            &textures[slot],
+                            srgb,
+                        )?);
+                    }
+                }
+            }
+            let maps = core::array::from_fn(|i| {
+                slots[i]
+                    .and_then(|slot| cache[slot][usize::from(spaces[i])].as_ref())
+                    .unwrap_or(&white)
+            });
+            let [r, g, b] = part.emissive;
+            let pbr = normal.is_some() || mr.is_some() || ao.is_some();
+            materials.push(material::bind(
+                device,
+                material_layout,
+                maps,
+                [part.surface, [r, g, b, if pbr { 1.0 } else { 0.0 }]],
+            ));
+        }
         let instances: Vec<_> = parts
             .iter()
             .map(|part| material_instance(IDENTITY, part))
@@ -156,7 +194,7 @@ impl Model {
             placements: 1,
             batched: false,
             uvs,
-            textures,
+            materials,
             shadow_batch: None,
             shadow_instances: Vec::new(),
         })
@@ -324,22 +362,14 @@ impl Model {
     pub(crate) fn draw(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
-        fallback: &wgpu::BindGroup,
         pipelines: [&wgpu::RenderPipeline; 2],
     ) {
-        self.draw_instances(
-            pass,
-            fallback,
-            pipelines,
-            &self.instance_buffer,
-            self.placements,
-        );
+        self.draw_instances(pass, pipelines, &self.instance_buffer, self.placements);
     }
 
     pub(crate) fn draw_shadow(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
-        fallback: &wgpu::BindGroup,
         pipelines: [&wgpu::RenderPipeline; 2],
     ) {
         if !self.visible || !self.casts_shadow {
@@ -349,13 +379,12 @@ impl Model {
             (&self.instance_buffer, self.placements),
             |(buffer, count)| (buffer, *count),
         );
-        self.draw_instances(pass, fallback, pipelines, buffer, count);
+        self.draw_instances(pass, pipelines, buffer, count);
     }
 
     fn draw_instances(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
-        fallback: &wgpu::BindGroup,
         pipelines: [&wgpu::RenderPipeline; 2],
         buffer: &wgpu::Buffer,
         count: u32,
@@ -368,10 +397,7 @@ impl Model {
         pass.set_vertex_buffer(2, self.uvs.slice(..));
         for (index, part) in self.parts.iter().enumerate() {
             pass.set_pipeline(pipelines[usize::from(part.double_sided)]);
-            let material = part
-                .texture
-                .map_or(fallback, |texture| &self.textures[texture]);
-            pass.set_bind_group(1, material, &[]);
+            pass.set_bind_group(1, &self.materials[index], &[]);
             let start = index as u32 * count;
             pass.draw_indexed(part.indices.clone(), 0, start..start + count);
         }

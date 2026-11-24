@@ -148,7 +148,6 @@ impl Shadows {
         projection: Option<[[f32; 4]; 4]>,
         wind: f32,
         models: &[Model],
-        white: &wgpu::BindGroup,
     ) {
         let mut uniform = [[0.0; 4]; 5];
         if let Some(projection) = projection {
@@ -182,7 +181,7 @@ impl Shadows {
         });
         pass.set_bind_group(0, binding, &[]);
         for model in models {
-            model.draw_shadow(&mut pass, white, [&pipelines[0], &pipelines[1]]);
+            model.draw_shadow(&mut pass, [&pipelines[0], &pipelines[1]]);
         }
     }
 }

@@ -40,6 +40,10 @@ pub struct Part {
     pub indices: core::ops::Range<u32>,
     pub color: [f32; 3],
     pub texture: Option<usize>,
+    /// Normal, metallic/roughness, occlusion and emissive texture slots.
+    pub maps: [Option<usize>; 4],
+    pub surface: [f32; 4],
+    pub emissive: [f32; 3],
     pub alpha_mask: Option<(f32, f32)>,
     pub double_sided: bool,
 }
@@ -283,18 +287,10 @@ fn append_part(
             "only opaque and alpha-masked triangles are supported",
         ));
     }
-    if base.metallic_roughness_texture().is_some()
-        || material.normal_texture().is_some()
-        || material.occlusion_texture().is_some()
-        || material.emissive_texture().is_some()
-    {
-        return Err(reject("only the base-color texture is supported"));
-    }
-    let color_texture = if let Some(info) = base.base_color_texture() {
-        if info.tex_coord() != 0 {
-            return Err(reject("base-color textures need TEXCOORD_0"));
+    let mut register = |source: gltf::Texture<'_>, uv| -> Result<usize, ImportError> {
+        if uv != 0 {
+            return Err(reject("material textures need TEXCOORD_0"));
         }
-        let source = info.texture();
         let slot = &mut texture_slots[source.index()];
         if slot.is_none() {
             let used: u64 = model
@@ -306,10 +302,46 @@ fn append_part(
             *slot = Some(model.textures.len());
             model.textures.push(decoded);
         }
-        *slot
-    } else {
-        None
+        slot.ok_or_else(|| reject("missing texture slot"))
     };
+    let color_texture = base
+        .base_color_texture()
+        .map(|info| register(info.texture(), info.tex_coord()))
+        .transpose()?;
+    let normal = material.normal_texture();
+    let occlusion = material.occlusion_texture();
+    let maps = [
+        normal
+            .as_ref()
+            .map(|info| register(info.texture(), info.tex_coord()))
+            .transpose()?,
+        base.metallic_roughness_texture()
+            .map(|info| register(info.texture(), info.tex_coord()))
+            .transpose()?,
+        occlusion
+            .as_ref()
+            .map(|info| register(info.texture(), info.tex_coord()))
+            .transpose()?,
+        material
+            .emissive_texture()
+            .map(|info| register(info.texture(), info.tex_coord()))
+            .transpose()?,
+    ];
+    let surface = [
+        base.metallic_factor(),
+        base.roughness_factor(),
+        normal.as_ref().map_or(0.0, |texture| texture.scale()),
+        occlusion.as_ref().map_or(0.0, |texture| texture.strength()),
+    ];
+    let emissive = material.emissive_factor();
+    if ![surface[0], surface[1], surface[3]]
+        .into_iter()
+        .chain(emissive)
+        .all(|value| (0.0..=1.0).contains(&value))
+        || !surface[2].is_finite()
+    {
+        return Err(reject("invalid PBR factors"));
+    }
     if [Semantic::Positions, Semantic::Normals]
         .iter()
         .any(|semantic| {
@@ -362,7 +394,7 @@ fn append_part(
             }
             model.uvs.push(coordinate);
         }
-    } else if color_texture.is_some() {
+    } else if color_texture.is_some() || maps.iter().any(Option::is_some) {
         return Err(reject("textured mesh is missing TEXCOORD_0"));
     } else {
         model
@@ -413,6 +445,9 @@ fn append_part(
         indices: begin..end,
         color: [r, g, b],
         texture: color_texture,
+        maps,
+        surface,
+        emissive,
         alpha_mask,
         double_sided: material.double_sided(),
     });

@@ -67,6 +67,10 @@ pub struct ModelPart {
     pub indices: core::ops::Range<u32>,
     pub color: [f32; 3],
     pub texture: Option<usize>,
+    /// Normal, metallic/roughness, occlusion and emissive texture slots.
+    pub maps: [Option<usize>; 4],
+    pub surface: [f32; 4],
+    pub emissive: [f32; 3],
     pub alpha_mask: Option<(f32, f32)>,
     pub double_sided: bool,
 }

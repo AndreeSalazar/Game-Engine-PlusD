@@ -10,7 +10,9 @@ Los modelos de arquitectura se regeneran con Blender en modo consola y `tools/ma
 
 El distrito usa el modo `explore`. Para crear otro proyecto con una vista vacía, copia la plantilla [New Scenes](../New%20Scenes/README.md).
 
-La instalación local añade `Historic Miscellaneous Stand Wood Old 05` de Quixel Megascans, reutilizado del archivo preparado en el Embarcadero. La configuración opcional `ProjectSettings/LocalModels.json` apunta a `Assets/Imported/Fab/WoodStand.glb`. Ambos se excluyen de Git. La escena base abre con los cuatro modelos originales.
+La instalación local añade `Historic Miscellaneous Stand Wood Old 05` de Quixel Megascans. La configuración opcional `ProjectSettings/LocalModels.json` apunta a un GLB preparado con `tools/prepare-static-glb.py --pbr`, que hornea las transformaciones y conserva color base, normales, rugosidad/metalicidad y oclusión. El archivo externo y la configuración se excluyen de Git. La escena base abre con los cuatro modelos originales.
+
+El renderer usa el sombreador PBR para superficies con mapas de normales, rugosidad/metalicidad u oclusión. Los materiales que solo traen color conservan el sombreado estilizado. El importador espera imágenes PNG o JPEG incrustadas y UV0. El modo alfa de mezcla y los materiales especiales quedan pendientes.
 
 ## Ampliación del mapa
 

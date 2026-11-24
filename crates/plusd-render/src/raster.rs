@@ -310,7 +310,6 @@ impl Raster {
             self.shadow_projection,
             self.wind_phase,
             &self.models,
-            &self.white,
         );
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Opaque landscape"),
@@ -362,7 +361,7 @@ impl Raster {
             pass.draw(0..24, 0..markers.len() as u32);
         }
         for model in self.models.iter().filter(|model| model.visible) {
-            model.draw(&mut pass, &self.white, [textured, two_sided]);
+            model.draw(&mut pass, [textured, two_sided]);
         }
         pass.set_pipeline(sky);
         pass.draw(0..3, 0..1);

@@ -1,5 +1,19 @@
 @group(1) @binding(0) var base_color: texture_2d<f32>;
 @group(1) @binding(1) var base_sampler: sampler;
+@group(1) @binding(2) var normal_map: texture_2d<f32>;
+@group(1) @binding(3) var normal_sampler: sampler;
+@group(1) @binding(4) var metallic_roughness: texture_2d<f32>;
+@group(1) @binding(5) var metallic_roughness_sampler: sampler;
+@group(1) @binding(6) var occlusion: texture_2d<f32>;
+@group(1) @binding(7) var occlusion_sampler: sampler;
+@group(1) @binding(8) var emission: texture_2d<f32>;
+@group(1) @binding(9) var emission_sampler: sampler;
+
+struct Material {
+    surface: vec4<f32>,
+    emissive_and_pbr: vec4<f32>,
+}
+@group(1) @binding(10) var<uniform> material: Material;
 
 struct SkyPoint {
     @builtin(position) clip: vec4<f32>,
@@ -108,14 +122,64 @@ fn fragment(point: SurfacePoint) -> @location(0) vec4<f32> {
 @fragment
 fn model_fragment(point: ModelPoint, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let texel = textureSample(base_color, base_sampler, point.uv);
+    var normal = normalize(select(-point.normal, point.normal, front));
+    let albedo = texel.rgb * point.tint.rgb;
+    var lit = albedo * (0.64 + 0.36 * lighting(normal))
+        * sunlight_visibility(point.world, normal);
+    if material.emissive_and_pbr.w > 0.0 {
+        let dp_x = dpdx(point.world);
+        let dp_y = dpdy(point.world);
+        let du_x = dpdx(point.uv);
+        let du_y = dpdy(point.uv);
+        let determinant = du_x.x * du_y.y - du_x.y * du_y.x;
+        let sampled = textureSample(normal_map, normal_sampler, point.uv).xyz * 2.0 - 1.0;
+        if material.surface.z != 0.0 && abs(determinant) > 1e-10 {
+            let t = (dp_x * du_y.y - dp_y * du_x.y) * sign(determinant);
+            let b = (dp_y * du_x.x - dp_x * du_y.x) * sign(determinant);
+            let orthogonal = t - normal * dot(normal, t);
+            if dot(orthogonal, orthogonal) > 1e-12 {
+                let tangent = normalize(orthogonal);
+                let bitangent = cross(normal, tangent) * select(-1.0, 1.0, dot(cross(normal, tangent), b) >= 0.0);
+                let perturbed = (tangent * sampled.x + bitangent * sampled.y) * material.surface.z + normal * sampled.z;
+                if dot(perturbed, perturbed) > 1e-8 {
+                    normal = normalize(perturbed);
+                }
+            }
+        }
+        let packed = textureSample(metallic_roughness, metallic_roughness_sampler, point.uv);
+        let roughness = clamp(material.surface.y * packed.g, 0.075, 1.0);
+        let metal = material.surface.x * packed.b;
+        let ao = mix(1.0, textureSample(occlusion, occlusion_sampler, point.uv).r, material.surface.w);
+        lit = shade_pbr(albedo, normal, point.world, roughness, metal, ao);
+    }
+    let glow = textureSample(emission, emission_sampler, point.uv).rgb * material.emissive_and_pbr.rgb;
     let pattern = field_sample(vec2<i32>(point.clip.xy));
     if texel.a * point.tint.a < point.cutoff
         || (point.fade > 0.0 && pattern < point.fade)
         || (point.fade < 0.0 && point.fade > -1.0 && pattern >= -point.fade) {
         discard;
     }
-    let normal = normalize(select(-point.normal, point.normal, front));
-    let band = lighting(normal);
-    return with_fog(texel.rgb * point.tint.rgb * (0.64 + 0.36 * band)
-        * sunlight_visibility(point.world, normal), point.world);
+    return with_fog(lit + glow, point.world);
+}
+
+fn shade_pbr(base: vec3<f32>, n: vec3<f32>, world: vec3<f32>, rough: f32, metal: f32, ao: f32) -> vec3<f32> {
+    let l = normalize(vec3(-0.70, 0.55, -0.40));
+    let eye = camera.eye_and_aspect.xyz - world;
+    let v = eye / max(length(eye), 1e-4);
+    let h = (v + l) / max(length(v + l), 1e-4);
+    let nl = max(dot(n, l), 0.0);
+    let nv = max(dot(n, v), 0.0);
+    let nh = max(dot(n, h), 0.0);
+    let vh = max(dot(v, h), 0.0);
+    let a2 = rough * rough * rough * rough;
+    let denom = nh * nh * (a2 - 1.0) + 1.0;
+    let distribution = a2 / (3.14159 * denom * denom);
+    let k = (rough + 1.0) * (rough + 1.0) * 0.125;
+    let geometry = (nl / (nl * (1.0 - k) + k)) * (nv / (nv * (1.0 - k) + k));
+    let f0 = mix(vec3(0.04), base, metal);
+    let fresnel = f0 + (vec3(1.0) - f0) * pow(1.0 - vh, 5.0);
+    let specular = distribution * geometry * fresnel / max(4.0 * nl * nv, 1e-4);
+    let diffuse = (vec3(1.0) - fresnel) * (1.0 - metal) * base / 3.14159;
+    let ambient = mix(base * 0.32, f0 * 0.18, metal) * ao;
+    return ambient + (diffuse + specular) * (2.0 * nl * sunlight_visibility(world, n));
 }

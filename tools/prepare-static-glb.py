@@ -1,4 +1,4 @@
-"""Export a static GLB for the current PlusD raster material."""
+"""Bake static mesh transforms for PlusD and optionally preserve PBR maps."""
 
 import argparse
 import sys
@@ -12,6 +12,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--pbr", action="store_true", help="preserve glTF material maps")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
     source, output = args.source.resolve(), args.output.resolve()
     if source == output or any(path.suffix.lower() != ".glb" for path in (source, output)):
@@ -45,7 +46,7 @@ def main():
         if obj.type == "EMPTY":
             bpy.data.objects.remove(obj, do_unlink=True)
 
-    for material in bpy.data.materials:
+    for material in () if args.pbr else bpy.data.materials:
         if material.node_tree is None:
             continue
         for node in tuple(material.node_tree.nodes):

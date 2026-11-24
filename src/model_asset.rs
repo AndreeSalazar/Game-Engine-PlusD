@@ -160,6 +160,9 @@ pub fn split(model: Model) -> (Vec<Node>, Vec<Clip>, Upload) {
             indices: part.indices,
             color: part.color,
             texture: part.texture,
+            maps: part.maps,
+            surface: part.surface,
+            emissive: part.emissive,
             alpha_mask: part.alpha_mask,
             double_sided: part.double_sided,
         })

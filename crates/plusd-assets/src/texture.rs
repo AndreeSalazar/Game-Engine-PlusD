@@ -59,13 +59,13 @@ pub(crate) fn decode(
 ) -> Result<Texture, ImportError> {
     let gltf::image::Source::View { view, mime_type } = texture.source().source() else {
         return Err(ImportError(
-            "base-color images must be embedded in the GLB".into(),
+            "material images must be embedded in the GLB".into(),
         ));
     };
     let format = match mime_type {
         "image/png" => image::ImageFormat::Png,
         "image/jpeg" => image::ImageFormat::Jpeg,
-        _ => return Err(ImportError("base-color image must be PNG or JPEG".into())),
+        _ => return Err(ImportError("material image must be PNG or JPEG".into())),
     };
     let bytes = &blob[view.offset()..view.offset() + view.length()];
     let (size, rgba8) = decode_pixels(bytes, format, budget)
@@ -117,7 +117,7 @@ fn decode_pixels(
         || u64::from(width) * u64::from(height) * 4 > budget
     {
         return Err(ImportError(
-            "base-color image exceeds the decoded texture budget".into(),
+            "image exceeds the decoded texture budget".into(),
         ));
     }
     let rgba8 = image::DynamicImage::from_decoder(decoder)
