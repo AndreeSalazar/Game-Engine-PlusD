@@ -13,6 +13,6 @@ Escena de referencia independiente con cuatro esferas del mismo tamaño bajo la 
 | Metal | 1 | 0,28 |
 | Vidrio opaco | 0 | 0,10 |
 
-Cada esfera usa su mapa lineal de rugosidad y metalicidad en los canales verde y azul. La muestra de vidrio solo evalúa el brillo superficial. Para comprobar el resultado, empieza desde el punto inicial, desplázate hacia un lado y compara forma, ancho y movimiento de los brillos manteniendo la iluminación igual.
+Cada esfera usa su mapa lineal de rugosidad y metalicidad en los canales verde y azul. La madera y el ladrillo añaden color y normales a partir de un relieve procedural. El material PBR refleja un cielo analítico con horizonte y relleno del suelo. Al subir la rugosidad, se difumina el horizonte. La muestra de vidrio evalúa el brillo superficial en una esfera opaca.
 
-La carta separa la prueba de material de la decoración del distrito. Después se usará para evaluar la iluminación de entorno y el contacto de las sombras con el suelo. La transmisión y refracción del vidrio quedan para su propio corte.
+Para comprobar el resultado, desplázate hacia un lado, observa el horizonte reflejado en el metal y después mira la madera y el ladrillo de cerca. La transmisión y refracción del vidrio, los reflejos de objetos de la escena y las sombras de contacto quedan para sus propios cortes.

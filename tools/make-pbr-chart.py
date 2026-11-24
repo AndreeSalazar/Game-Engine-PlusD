@@ -16,10 +16,53 @@ def material(name, color):
     return item, surface
 
 
+def image_texture(item, name, size, pixels, color_space):
+    image = bpy.data.images.new(name, size, size, alpha=False)
+    image.colorspace_settings.name = color_space
+    image.pixels.foreach_set(pixels)
+    image.pack()
+    node = item.node_tree.nodes.new("ShaderNodeTexImage")
+    node.image = image
+    return node
+
+
+def relief_maps(item, surface, name, color, pattern):
+    size = 192
+
+    def height(x, y):
+        if pattern == "brick":
+            row = y // 24
+            u = (x + 24 * (row % 2)) % 48
+            v = y % 24
+            edge = min(u, 47 - u, v, 23 - v)
+            bevel = min(1.0, max(0, edge - 1) / 3)
+            return bevel * (0.91 + 0.09 * math.sin(math.tau * (x * 7 + y * 5) / size))
+        grain = math.sin(math.tau * (y * 14 / size + .35 * math.sin(math.tau * x / size)))
+        fiber = math.sin(math.tau * (y * 37 / size + .15 * math.sin(math.tau * x * 3 / size)))
+        return 0.5 + 0.33 * grain + 0.13 * fiber
+
+    base, normals = [], []
+    for y in range(size):
+        for x in range(size):
+            h = height(x, y)
+            shade = (0.45 + 0.71 * h) if pattern == "brick" else (0.57 + 0.62 * h)
+            base.extend((*[min(1.0, component * shade) for component in color], 1.0))
+            dx = (height(x - 1, y) - height(x + 1, y)) * 0.7
+            dy = (height(x, y - 1) - height(x, y + 1)) * 0.7
+            length = math.sqrt(dx * dx + dy * dy + 1.0)
+            normals.extend((0.5 + dx / (2 * length), 0.5 + dy / (2 * length),
+                            0.5 + 1.0 / (2 * length), 1.0))
+    albedo = image_texture(item, f"{name} albedo", size, base, "Linear Rec.709")
+    packed_normal = image_texture(item, f"{name} normals", size, normals, "Non-Color")
+    normal = item.node_tree.nodes.new("ShaderNodeNormalMap")
+    links = item.node_tree.links
+    links.new(albedo.outputs["Color"], surface.inputs["Base Color"])
+    links.new(packed_normal.outputs["Color"], normal.inputs["Color"])
+    links.new(normal.outputs["Normal"], surface.inputs["Normal"])
+
+
 def mapped(name, color, metal, roughness, pattern):
     item, surface = material(name, color)
-    image = bpy.data.images.new(f"{name} roughness and metalness", 64, 64, alpha=False)
-    image.colorspace_settings.name = "Non-Color"
     pixels = []
     for y in range(64):
         for x in range(64):
@@ -29,16 +72,15 @@ def mapped(name, color, metal, roughness, pattern):
                 seam = y % 16 < 2 or (x + 16 * ((y // 16) % 2)) % 32 < 2
                 variation = 0.09 if seam else -0.04
             pixels.extend((1.0, min(1.0, roughness + variation), metal, 1.0))
-    image.pixels.foreach_set(pixels)
-    image.pack()
     nodes = item.node_tree.nodes
-    tex = nodes.new("ShaderNodeTexImage")
-    tex.image = image
+    tex = image_texture(item, f"{name} roughness and metalness", 64, pixels, "Non-Color")
     channels = nodes.new("ShaderNodeSeparateColor")
     links = item.node_tree.links
     links.new(tex.outputs["Color"], channels.inputs["Color"])
     links.new(channels.outputs["Green"], surface.inputs["Roughness"])
     links.new(channels.outputs["Blue"], surface.inputs["Metallic"])
+    if pattern is not None:
+        relief_maps(item, surface, name, color, pattern)
     return item
 
 

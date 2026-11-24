@@ -180,6 +180,30 @@ fn shade_pbr(base: vec3<f32>, n: vec3<f32>, world: vec3<f32>, rough: f32, metal:
     let fresnel = f0 + (vec3(1.0) - f0) * pow(1.0 - vh, 5.0);
     let specular = distribution * geometry * fresnel / max(4.0 * nl * nv, 1e-4);
     let diffuse = (vec3(1.0) - fresnel) * (1.0 - metal) * base / 3.14159;
-    let ambient = mix(base * 0.32, f0 * 0.18, metal) * ao;
+    let ambient = pbr_environment(base, f0, n, v, nv, rough, metal, ao);
     return ambient + (diffuse + specular) * (2.0 * nl * sunlight_visibility(world, n));
+}
+
+fn environment_radiance(elevation: f32) -> vec3<f32> {
+    let ground = camera.sky_and_brightness.rgb * vec3(0.20, 0.17, 0.13);
+    return mix(ground, sky_color(elevation), smoothstep(-0.16, 0.06, elevation));
+}
+
+// Analytic diffuse and specular sky lighting. Rough surfaces converge to an
+// average of the hemisphere instead of retaining a sharp reflected horizon.
+fn pbr_environment(
+    base: vec3<f32>, f0: vec3<f32>, n: vec3<f32>, v: vec3<f32>,
+    nv: f32, rough: f32, metal: f32, ao: f32,
+) -> vec3<f32> {
+    let ground = environment_radiance(-1.0);
+    let sky = mix(environment_radiance(0.12), environment_radiance(1.0), 0.55);
+    let average = mix(ground, sky, 0.5);
+    let irradiance = mix(ground, sky, 0.5 + 0.5 * n.y);
+    let reflection = reflect(-v, n);
+    let reflected = mix(environment_radiance(reflection.y), average, rough * rough);
+    let grazing = max(vec3(1.0 - rough), f0);
+    let fresnel = f0 + (grazing - f0) * pow(1.0 - nv, 5.0);
+    let diffuse = irradiance * base * (1.0 - metal) * (vec3(1.0) - fresnel) * 0.52;
+    let specular = reflected * fresnel * mix(0.78, 0.42, rough);
+    return (diffuse + specular) * ao;
 }
