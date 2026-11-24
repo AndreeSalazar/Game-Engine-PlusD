@@ -15,14 +15,67 @@
     "bed_wood_required": 1
   },
   "decorations": [
-    {"model": "Assets/Environment/Dock.glb", "position": [-2.5, -8]},
-    {"model": "Assets/Environment/Shore.glb", "position": [0, -10]},
-    {"model": "Assets/Environment/Shore.glb", "position": [-5, -11]},
-    {"model": "Assets/Environment/Shore.glb", "position": [-10, -13]},
-    {"model": "Assets/Environment/Shore.glb", "position": [-15, -17]},
-    {"model": "Assets/Environment/Shore.glb", "position": [-21, -21]},
-    {"model": "Assets/Environment/Shore.glb", "position": [-27, -27]},
-    {"model": "Assets/Environment/Shore.glb", "position": [-30, -32]},
-    {"model": "Assets/Environment/Shore.glb", "position": [-32, -39]}
+    {
+      "model": "Assets/Environment/Dock.glb",
+      "position": [-2.5, -8],
+      "lamps": [
+        {"offset":[-0.91,2.68,-4],"color":[1,0.52,0.23],"intensity":15,"radius":5.2},
+        {"offset":[0.91,2.68,-10.8],"color":[1,0.52,0.23],"intensity":15,"radius":5.2}
+      ],
+      "contacts": [
+        {"offset":[-1.12,0.33,-2.8],"radii":[0.28,0.37],"height_fade":0.2,"strength":0.55},
+        {"offset":[-1.12,0.33,-5.3],"radii":[0.28,0.37],"height_fade":0.2,"strength":0.55},
+        {"offset":[-1.12,0.33,-7.8],"radii":[0.28,0.37],"height_fade":0.2,"strength":0.55},
+        {"offset":[-1.12,0.33,-10.3],"radii":[0.28,0.37],"height_fade":0.2,"strength":0.55},
+        {"offset":[-1.12,0.33,-12.2],"radii":[0.28,0.37],"height_fade":0.2,"strength":0.55},
+        {"offset":[1.12,0.33,-2.8],"radii":[0.28,0.37],"height_fade":0.2,"strength":0.55},
+        {"offset":[1.12,0.33,-5.3],"radii":[0.28,0.37],"height_fade":0.2,"strength":0.55},
+        {"offset":[1.12,0.33,-7.8],"radii":[0.28,0.37],"height_fade":0.2,"strength":0.55},
+        {"offset":[1.12,0.33,-10.3],"radii":[0.28,0.37],"height_fade":0.2,"strength":0.55},
+        {"offset":[1.12,0.33,-12.2],"radii":[0.28,0.37],"height_fade":0.2,"strength":0.55},
+        {"offset":[-1.06,0.33,-4],"radii":[0.37,0.46],"height_fade":0.22,"strength":0.66},
+        {"offset":[1.06,0.33,-10.8],"radii":[0.37,0.46],"height_fade":0.22,"strength":0.66}
+      ]
+    },
+    {
+      "model": "Assets/Environment/Shore.glb",
+      "position": [0,-10],
+      "contacts": [{"offset":[0,0.03,0],"radii":[1.45,1.05],"height_fade":0.36,"strength":0.48}]
+    },
+    {
+      "model": "Assets/Environment/Shore.glb",
+      "position": [-5,-11],
+      "contacts": [{"offset":[0,0.03,0],"radii":[1.45,1.05],"height_fade":0.36,"strength":0.48}]
+    },
+    {
+      "model": "Assets/Environment/Shore.glb",
+      "position": [-10,-13],
+      "contacts": [{"offset":[0,0.03,0],"radii":[1.45,1.05],"height_fade":0.36,"strength":0.48}]
+    },
+    {
+      "model": "Assets/Environment/Shore.glb",
+      "position": [-15,-17],
+      "contacts": [{"offset":[0,0.03,0],"radii":[1.45,1.05],"height_fade":0.36,"strength":0.48}]
+    },
+    {
+      "model": "Assets/Environment/Shore.glb",
+      "position": [-21,-21],
+      "contacts": [{"offset":[0,0.03,0],"radii":[1.45,1.05],"height_fade":0.36,"strength":0.48}]
+    },
+    {
+      "model": "Assets/Environment/Shore.glb",
+      "position": [-27,-27],
+      "contacts": [{"offset":[0,0.03,0],"radii":[1.45,1.05],"height_fade":0.36,"strength":0.48}]
+    },
+    {
+      "model": "Assets/Environment/Shore.glb",
+      "position": [-30,-32],
+      "contacts": [{"offset":[0,0.03,0],"radii":[1.45,1.05],"height_fade":0.36,"strength":0.48}]
+    },
+    {
+      "model": "Assets/Environment/Shore.glb",
+      "position": [-32,-39],
+      "contacts": [{"offset":[0,0.03,0],"radii":[1.45,1.05],"height_fade":0.36,"strength":0.48}]
+    }
   ]
 }

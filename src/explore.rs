@@ -29,6 +29,8 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
             |site| site.ground_at(x, z),
         )
     };
+    let local_lighting =
+        crate::local_lighting::LocalLighting::from_decorations(&project.decorations, ground)?;
     let surface = |x: f32, z: f32| {
         if project
             .grading
@@ -107,6 +109,7 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                         let mesh = terrace
                             .map_or_else(|| plusd_terrain::generate(seed), |site| site.generate());
                         renderer.set_mesh(&mesh.vertices, &mesh.indices)?;
+                        local_lighting.upload(&mut renderer)?;
                         if let (Some(grading), Some(site)) = (&project.grading, terrace) {
                             ground_layout::upload_paths(&mut renderer, grading, site)?;
                             eprintln!("PlusD explore paths: {}", grading.paths.len());

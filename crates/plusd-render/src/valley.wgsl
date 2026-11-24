@@ -116,7 +116,11 @@ fn fragment(point: SurfacePoint) -> @location(0) vec4<f32> {
     let lit = mix(green, dry, earth) * band + vec3(0.012, 0.021, 0.027);
     let color = mix(lit, point.tint.rgb * (0.64 + 0.36 * band), point.tint.a);
 
-    return with_fog(color * sunlight_visibility(point.world, normal), point.world);
+    let contact = contact_visibility(point.world, normal);
+    let receiver_color = mix(mix(green, dry, earth), point.tint.rgb, point.tint.a);
+    let local = receiver_color * local_diffuse(point.world, normal);
+    return with_local_fog(color * sunlight_visibility(point.world, normal) * contact,
+        local * mix(1.0, contact, 0.45), point.world);
 }
 
 @fragment
@@ -126,7 +130,9 @@ fn model_fragment(point: ModelPoint, @builtin(front_facing) front: bool) -> @loc
     let albedo = texel.rgb * point.tint.rgb;
     // Evaluate receiver bias with the mesh normal, before applying material relief.
     let sun_visibility = sunlight_visibility(point.world, normal);
+    let contact = contact_visibility(point.world, normal);
     var lit = albedo * (0.64 + 0.36 * lighting(normal)) * sun_visibility;
+    var local = vec3(0.0);
     if material.emissive_and_pbr.w > 0.0 {
         let dp_x = dpdx(point.world);
         let dp_y = dpdy(point.world);
@@ -152,6 +158,16 @@ fn model_fragment(point: ModelPoint, @builtin(front_facing) front: bool) -> @loc
         let metal = material.surface.x * packed.b;
         let ao = mix(1.0, textureSample(occlusion, occlusion_sampler, point.uv).r, material.surface.w);
         lit = shade_pbr(albedo, normal, point.world, roughness, metal, ao, sun_visibility);
+        let eye = camera.eye_and_aspect.xyz - point.world;
+        let view = eye / max(length(eye), 1e-4);
+        for (var i = 0u; i < u32(local_lighting.counts.x); i++) {
+            let sample = point_light(i, point.world);
+            if any(sample.radiance > vec3(0.0)) {
+                local += pbr_direct(albedo, normal, view, sample.direction, roughness, metal) * sample.radiance;
+            }
+        }
+    } else {
+        local = albedo * local_diffuse(point.world, normal);
     }
     let glow = textureSample(emission, emission_sampler, point.uv).rgb * material.emissive_and_pbr.rgb;
     let pattern = field_sample(vec2<i32>(point.clip.xy));
@@ -160,7 +176,7 @@ fn model_fragment(point: ModelPoint, @builtin(front_facing) front: bool) -> @loc
         || (point.fade < 0.0 && point.fade > -1.0 && pattern >= -point.fade) {
         discard;
     }
-    return with_fog(lit + glow, point.world);
+    return with_local_fog(lit * contact, local * mix(1.0, contact, 0.45) + glow, point.world);
 }
 
 fn shade_pbr(base: vec3<f32>, n: vec3<f32>, world: vec3<f32>, rough: f32, metal: f32, ao: f32,
@@ -168,6 +184,12 @@ fn shade_pbr(base: vec3<f32>, n: vec3<f32>, world: vec3<f32>, rough: f32, metal:
     let l = normalize(vec3(-0.70, 0.55, -0.40));
     let eye = camera.eye_and_aspect.xyz - world;
     let v = eye / max(length(eye), 1e-4);
+    let f0 = mix(vec3(0.04), base, metal);
+    let ambient = pbr_environment(base, f0, n, v, max(dot(n, v), 0.0), rough, metal, ao);
+    return ambient + pbr_direct(base, n, v, l, rough, metal) * (2.0 * sun_visibility);
+}
+
+fn pbr_direct(base: vec3<f32>, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, rough: f32, metal: f32) -> vec3<f32> {
     let h = (v + l) / max(length(v + l), 1e-4);
     let nl = max(dot(n, l), 0.0);
     let nv = max(dot(n, v), 0.0);
@@ -182,8 +204,7 @@ fn shade_pbr(base: vec3<f32>, n: vec3<f32>, world: vec3<f32>, rough: f32, metal:
     let fresnel = f0 + (vec3(1.0) - f0) * pow(1.0 - vh, 5.0);
     let specular = distribution * geometry * fresnel / max(4.0 * nl * nv, 1e-4);
     let diffuse = (vec3(1.0) - fresnel) * (1.0 - metal) * base / 3.14159;
-    let ambient = pbr_environment(base, f0, n, v, nv, rough, metal, ao);
-    return ambient + (diffuse + specular) * (2.0 * nl * sun_visibility);
+    return (diffuse + specular) * nl;
 }
 
 fn environment_radiance(elevation: f32) -> vec3<f32> {

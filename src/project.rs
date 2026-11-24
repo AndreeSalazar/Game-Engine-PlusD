@@ -68,6 +68,10 @@ pub struct Decoration {
     pub model: PathBuf,
     pub position: [f32; 2],
     pub clearance: Option<[f32; 2]>,
+    #[serde(default)]
+    pub lamps: Vec<crate::local_lighting::Lamp>,
+    #[serde(default)]
+    pub contacts: Vec<crate::local_lighting::Footprint>,
 }
 
 #[derive(Deserialize)]

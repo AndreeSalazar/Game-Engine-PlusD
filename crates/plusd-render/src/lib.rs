@@ -13,6 +13,7 @@ use core::{
 use wgpu::CurrentSurfaceTexture;
 
 mod hud;
+mod local_light;
 mod material;
 mod mipmap;
 mod model;
@@ -22,6 +23,7 @@ mod reticle;
 mod shadow;
 mod water;
 
+pub use local_light::{ContactShadow, PointLight};
 pub use material::{Filter, TextureData, Wrap};
 pub use reticle::Reticle;
 pub use water::WaterBody;
@@ -319,6 +321,18 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
             .ok_or("set the landscape before lighting")?
             .lighting = lighting;
         Ok(())
+    }
+
+    pub fn set_local_lighting(
+        &mut self,
+        lights: &[PointLight],
+        contacts: &[ContactShadow],
+    ) -> Result<(), &'static str> {
+        self.raster
+            .as_ref()
+            .ok_or("set the landscape before local lighting")?
+            .local_lighting
+            .update(&self.queue, lights, contacts)
     }
 
     /// Sets the linear exposure multiplier before tone mapping. Values outside 1/16..16 are rejected.

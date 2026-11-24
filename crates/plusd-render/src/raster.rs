@@ -1,6 +1,7 @@
 use alloc::{borrow::Cow, vec::Vec};
 use wgpu::util::DeviceExt;
 
+use crate::local_light::LocalLightBuffer;
 use crate::model::{IDENTITY, Instance, Mesh, Model, instance};
 use crate::shadow::Shadows;
 use crate::water::Water;
@@ -26,6 +27,7 @@ pub(crate) struct Raster {
     pub(crate) models: Vec<Model>,
     pub(crate) material_layout: wgpu::BindGroupLayout,
     pub(crate) lighting: Lighting,
+    pub(crate) local_lighting: LocalLightBuffer,
     white: wgpu::BindGroup,
     camera: CameraUniform,
     camera_layout: wgpu::BindGroupLayout,
@@ -66,7 +68,11 @@ struct CameraUniform {
 }
 
 impl CameraUniform {
-    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> Self {
+    fn new(
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        local: &LocalLightBuffer,
+    ) -> Self {
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Camera and lighting"),
             size: core::mem::size_of::<[[f32; 4]; 7]>() as u64,
@@ -76,10 +82,16 @@ impl CameraUniform {
         let binding = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Valley camera"),
             layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: buffer.as_entire_binding(),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: local.0.as_entire_binding(),
+                },
+            ],
         });
         Self { buffer, binding }
     }
@@ -101,18 +113,31 @@ impl Raster {
         let terrain = Mesh::new(device, vertices, indices, false)?;
         let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Camera layout"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
         });
-        let camera = CameraUniform::new(device, &camera_layout);
+        let local_lighting = LocalLightBuffer::new(device);
+        let camera = CameraUniform::new(device, &camera_layout, &local_lighting);
         let material_layout = material::layout(device);
         let white = material::upload(device, queue, &material_layout, &material::WHITE)?;
         let shadows = Shadows::new(device, &material_layout, 1);
@@ -137,6 +162,7 @@ impl Raster {
             models: Vec::new(),
             material_layout,
             lighting: Lighting::default(),
+            local_lighting,
             white,
             camera,
             camera_layout,
@@ -253,6 +279,7 @@ impl Raster {
                 label: Some("Valley shading"),
                 source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(concat!(
                     include_str!("valley_view.wgsl"),
+                    include_str!("local_light.wgsl"),
                     include_str!("wind.wgsl"),
                     include_str!("shadow_receive.wgsl"),
                     include_str!("valley.wgsl")
@@ -335,7 +362,11 @@ impl Raster {
                     ReflectionTarget {
                         color,
                         depth: make_depth(device, [width, height], false),
-                        camera: CameraUniform::new(device, &self.camera_layout),
+                        camera: CameraUniform::new(
+                            device,
+                            &self.camera_layout,
+                            &self.local_lighting,
+                        ),
                     }
                 });
             let water_binding = self.water.as_ref().map(|water| {

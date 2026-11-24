@@ -12,6 +12,7 @@ mod audio;
 mod explore;
 mod grass;
 mod ground_layout;
+mod local_lighting;
 mod model_asset;
 mod play;
 mod project;
@@ -49,6 +50,10 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut decorations = model_asset::load_decorations(&project.decorations, |x, z| {
         plusd_terrain::ground_at(seed, x, z)
     })?;
+    let local_lighting =
+        local_lighting::LocalLighting::from_decorations(&project.decorations, |x, z| {
+            plusd_terrain::ground_at(seed, x, z)
+        })?;
     let terrain_lod_pixels = options
         .terrain_lod_pixels
         .unwrap_or(project.terrain_lod_pixels);
@@ -213,6 +218,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                     }
                     let mesh = plusd_terrain::generate(seed);
                     gpu.set_mesh(&mesh.vertices, &mesh.indices)?;
+                    local_lighting.upload(&mut gpu)?;
                     if let Some(resolution) = project.shadow_resolution {
                         gpu.set_shadow_resolution(resolution)?;
                         eprintln!("Game PlusD shadow map: {resolution}x{resolution}");
