@@ -47,6 +47,37 @@ fn reflection_color(pixel: vec2<f32>, slope: vec2<f32>, sky: vec3<f32>) -> vec3<
     return mix(sky, mix(a, b, t.y), smoothstep(0.0, 0.055, edge));
 }
 
+fn lamp_glints(world: vec3<f32>, normal: vec3<f32>, eye: vec3<f32>) -> vec3<f32> {
+    let nv = dot(normal, eye);
+    if nv <= 0.0 {
+        return vec3(0.0);
+    }
+    // A small roughness floor broadens point lights to keep the highlights legible.
+    let roughness = 0.25;
+    let a2 = roughness * roughness * roughness * roughness;
+    let k = (roughness + 1.0) * (roughness + 1.0) / 8.0;
+    var result = vec3(0.0);
+    for (var i = 0u; i < u32(local_lighting.counts.x); i++) {
+        let lamp = point_light(i, world);
+        let nl = dot(normal, lamp.direction);
+        if lamp.direction.y <= 0.0 || nl <= 0.0 {
+            continue;
+        }
+        let sum = eye + lamp.direction;
+        let half_vector = sum * inverseSqrt(max(dot(sum, sum), 1e-6));
+        let nh = clamp(dot(normal, half_vector), 0.0, 1.0);
+        let vh = clamp(dot(eye, half_vector), 0.0, 1.0);
+        let denominator = nh * nh * (a2 - 1.0) + 1.0;
+        let distribution = a2 / (3.14159 * denominator * denominator);
+        let fresnel = 0.02 + 0.98 * pow(1.0 - vh, 5.0);
+        // GGX with Smith-Schlick masking. The incident cosine cancels one
+        // term in the BRDF denominator when evaluating reflected radiance.
+        let visibility = nl / (4.0 * (nl * (1.0 - k) + k) * (nv * (1.0 - k) + k));
+        result += lamp.radiance * (distribution * visibility * fresnel);
+    }
+    return result;
+}
+
 @fragment
 fn water_fragment(point: WaterPoint) -> @location(0) vec4<f32> {
     let opaque = textureLoad(scene_depth, vec2<i32>(point.clip.xy), 0);
@@ -84,5 +115,6 @@ fn water_fragment(point: WaterPoint) -> @location(0) vec4<f32> {
     let color = mix(body, reflection, reflectance) + glint + 0.23 * foam;
     let opacity = smoothstep(0.0, 0.09, shore)
         * clamp(0.16 + 0.63 * depth_tint + 0.30 * fresnel + 0.4 * foam, 0.0, 0.98);
-    return vec4(with_fog(color, point.world).rgb, opacity);
+    let local = lamp_glints(point.world, normal, eye);
+    return vec4(with_local_fog(color, local, point.world).rgb, opacity);
 }

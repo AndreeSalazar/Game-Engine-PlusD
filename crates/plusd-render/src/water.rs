@@ -194,6 +194,7 @@ impl Water {
             label: Some("Water shading"),
             source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(concat!(
                 include_str!("valley_view.wgsl"),
+                include_str!("local_light.wgsl"),
                 include_str!("water.wgsl")
             ))),
         });
