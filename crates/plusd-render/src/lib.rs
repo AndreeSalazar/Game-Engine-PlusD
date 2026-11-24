@@ -15,6 +15,7 @@ use wgpu::CurrentSurfaceTexture;
 mod hud;
 mod material;
 mod model;
+mod post;
 mod raster;
 mod reticle;
 mod shadow;
@@ -99,6 +100,9 @@ pub struct Renderer<T> {
     queue: wgpu::Queue,
     config: Option<wgpu::SurfaceConfiguration>,
     device_lost: Arc<AtomicBool>,
+    scene_format: wgpu::TextureFormat,
+    scene_color: Option<post::SceneColorTarget>,
+    post: post::PostProcess,
     raster: Option<raster::Raster>,
     reticle: reticle::Overlay,
     hud: hud::Hud,
@@ -126,6 +130,8 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
                 ..Default::default()
             })
             .await?;
+        let scene_format = post::scene_format(&adapter)?;
+        let post = post::PostProcess::new(&device);
 
         let device_lost = Arc::new(AtomicBool::new(false));
         let callback_flag = Arc::clone(&device_lost);
@@ -140,6 +146,9 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
             queue,
             config: None,
             device_lost,
+            scene_format,
+            scene_color: None,
+            post,
             raster: None,
             reticle: reticle::Overlay::default(),
             hud: hud::Hud::default(),
@@ -307,6 +316,11 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
         Ok(())
     }
 
+    /// Sets the linear exposure multiplier before tone mapping. Values outside 1/16..16 are rejected.
+    pub fn set_exposure(&mut self, exposure: f32) -> Result<(), &'static str> {
+        self.post.set_exposure(exposure)
+    }
+
     pub fn set_reticle(&mut self, reticle: Option<Reticle>) {
         self.reticle.style = reticle;
     }
@@ -398,6 +412,20 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
             _ => return Ok(None),
         };
         let format = frame.texture.format();
+        if self
+            .scene_color
+            .as_ref()
+            .is_none_or(|target| target.size != size)
+        {
+            self.scene_color = Some(
+                self.post
+                    .create_target(&self.device, size, self.scene_format),
+            );
+        }
+        let scene_color = self
+            .scene_color
+            .as_ref()
+            .ok_or("linear scene target is missing")?;
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -408,16 +436,19 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
                 &self.device,
                 &self.queue,
                 &mut encoder,
-                &frame.texture,
+                raster::RasterTarget {
+                    view: &scene_color.view,
+                    format: scene_color.format,
+                    size,
+                },
                 camera,
                 (markers, terrain),
             )?;
         } else {
-            let view = frame.texture.create_view(&Default::default());
             let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Clear viewport"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
+                    view: &scene_color.view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -433,6 +464,13 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
                 ..Default::default()
             });
         }
+        self.post.draw(
+            &self.device,
+            &self.queue,
+            &mut encoder,
+            scene_color,
+            &frame.texture,
+        );
         self.reticle
             .draw(&self.device, &mut encoder, &frame.texture);
         self.hud

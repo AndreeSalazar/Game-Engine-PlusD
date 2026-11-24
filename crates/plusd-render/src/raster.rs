@@ -54,6 +54,12 @@ struct DepthTarget {
     water_binding: Option<wgpu::BindGroup>,
 }
 
+pub(crate) struct RasterTarget<'a> {
+    pub(crate) view: &'a wgpu::TextureView,
+    pub(crate) format: wgpu::TextureFormat,
+    pub(crate) size: [u32; 2],
+}
+
 impl Raster {
     pub(crate) fn new(
         device: &wgpu::Device,
@@ -174,7 +180,7 @@ impl Raster {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
-        frame: &wgpu::Texture,
+        target: RasterTarget<'_>,
         camera: [[f32; 3]; 4],
         (markers, terrain): (&[Marker], TerrainDraw<'_>),
     ) -> Result<(), &'static str> {
@@ -192,8 +198,7 @@ impl Raster {
                 previous_end = range.end;
             }
         }
-        let size = [frame.width(), frame.height()];
-        let aspect = size[0] as f32 / size[1] as f32;
+        let aspect = target.size[0] as f32 / target.size[1] as f32;
         let [eye, right, up, forward] = camera;
         let [r, g, b] = self.lighting.sky;
         let [focal, near, far] = RASTER_PROJECTION;
@@ -236,13 +241,13 @@ impl Raster {
                 ))),
             });
             (
-                frame.format(),
+                target.format,
                 make_pipeline(
                     device,
                     &shader,
                     &self.camera_layout,
                     None,
-                    frame.format(),
+                    target.format,
                     PipelineKind::Sky,
                 ),
                 make_pipeline(
@@ -250,7 +255,7 @@ impl Raster {
                     &shader,
                     &self.camera_layout,
                     Some((&self.material_layout, &self.shadows.receive_layout)),
-                    frame.format(),
+                    target.format,
                     PipelineKind::Terrain,
                 ),
                 make_pipeline(
@@ -258,7 +263,7 @@ impl Raster {
                     &shader,
                     &self.camera_layout,
                     Some((&self.material_layout, &self.shadows.receive_layout)),
-                    frame.format(),
+                    target.format,
                     PipelineKind::Model {
                         double_sided: false,
                     },
@@ -268,23 +273,27 @@ impl Raster {
                     &shader,
                     &self.camera_layout,
                     Some((&self.material_layout, &self.shadows.receive_layout)),
-                    frame.format(),
+                    target.format,
                     PipelineKind::Model { double_sided: true },
                 ),
             )
         };
         let (format, sky, plain, textured, two_sided) = self.pipelines.get_or_insert_with(create);
-        if *format != frame.format() {
+        if *format != target.format {
             (*format, *sky, *plain, *textured, *two_sided) = create();
         }
-        if self.depth.as_ref().is_none_or(|target| target.size != size) {
-            let view = make_depth(device, size, self.water.is_some());
+        if self
+            .depth
+            .as_ref()
+            .is_none_or(|depth| depth.size != target.size)
+        {
+            let view = make_depth(device, target.size, self.water.is_some());
             let water_binding = self
                 .water
                 .as_ref()
                 .map(|water| water.bind_depth(device, &view));
             self.depth = Some(DepthTarget {
-                size,
+                size: target.size,
                 view,
                 water_binding,
             });
@@ -295,7 +304,6 @@ impl Raster {
             .as_mut()
             .filter(|water| water.visible_from(eye[1]));
 
-        let color = frame.create_view(&Default::default());
         self.shadows.draw(
             queue,
             encoder,
@@ -307,7 +315,7 @@ impl Raster {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Opaque landscape"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &color,
+                view: target.view,
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
@@ -363,7 +371,7 @@ impl Raster {
             water.draw(
                 (device, queue),
                 encoder,
-                (&color, frame.format()),
+                (target.view, target.format),
                 (&depth.view, binding),
                 (&self.camera_layout, &self.camera_binding),
                 self.water_phase,
