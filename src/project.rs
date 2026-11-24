@@ -33,9 +33,12 @@ struct Settings {
 struct Scene {
     seed: u32,
     spawn: [f32; 2],
-    food: [f32; 2],
-    pup: [f32; 2],
-    prop: [f32; 2],
+    #[serde(default)]
+    mode: SceneMode,
+    terrain: Option<bool>,
+    food: Option<[f32; 2]>,
+    pup: Option<[f32; 2]>,
+    prop: Option<[f32; 2]>,
     pup_model: Option<PathBuf>,
     prop_model: Option<PathBuf>,
     food_model: Option<PathBuf>,
@@ -47,6 +50,14 @@ struct Scene {
     vegetation: Option<SceneVegetation>,
     #[serde(default)]
     decorations: Vec<Decoration>,
+}
+
+#[derive(Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum SceneMode {
+    #[default]
+    FamilyTime,
+    Explore,
 }
 
 #[derive(Deserialize)]
@@ -162,8 +173,9 @@ pub struct Project {
     pub terrain_lod_pixels: f32,
     pub shadow_resolution: Option<u32>,
     pub seed: u32,
-    pub layout: TrialLayout,
-    pub prop_position: [f32; 2],
+    pub spawn: [f32; 2],
+    pub terrain: bool,
+    pub trial: Option<(TrialLayout, [f32; 2])>,
     pub pup_model: Option<PathBuf>,
     pub prop_model: Option<PathBuf>,
     pub food_model: Option<PathBuf>,
@@ -188,12 +200,16 @@ impl Default for Project {
             terrain_lod_pixels: DEFAULT_TERRAIN_LOD_PIXELS,
             shadow_resolution: None,
             seed: 8941,
-            layout: TrialLayout {
-                spawn: [0.0, 9.0],
-                food: [0.0, 3.0],
-                pup: [0.0, -5.0],
-            },
-            prop_position: [-1.05, 4.9],
+            spawn: [0.0, 9.0],
+            terrain: true,
+            trial: Some((
+                TrialLayout {
+                    spawn: [0.0, 9.0],
+                    food: [0.0, 3.0],
+                    pup: [0.0, -5.0],
+                },
+                [-1.05, 4.9],
+            )),
             pup_model: None,
             prop_model: None,
             food_model: None,
@@ -290,8 +306,62 @@ impl Project {
         let local: LocalModels =
             read_optional_json(&root.join("ProjectSettings/LocalModels.json"))?;
         let audio: LocalAudio = read_optional_json(&root.join("ProjectSettings/LocalAudio.json"))?;
+        let terrain = scene.terrain.unwrap_or(scene.mode == SceneMode::FamilyTime);
+        let trial = match scene.mode {
+            SceneMode::FamilyTime => {
+                let (Some(food), Some(pup), Some(prop)) = (scene.food, scene.pup, scene.prop)
+                else {
+                    return Err("family_time requires food, pup and prop positions".into());
+                };
+                if !terrain {
+                    return Err("family_time requires terrain".into());
+                }
+                Some((
+                    TrialLayout {
+                        spawn: scene.spawn,
+                        food,
+                        pup,
+                    },
+                    prop,
+                ))
+            }
+            SceneMode::Explore => {
+                if scene.food.is_some()
+                    || scene.pup.is_some()
+                    || scene.prop.is_some()
+                    || scene.day.is_some()
+                    || scene.food_model.is_some()
+                    || local.food_model.is_some()
+                    || scene.pup_model.is_some()
+                    || local.pup_model.is_some()
+                    || scene.prop_model.is_some()
+                    || local.prop_model.is_some()
+                    || local.bed_model.is_some()
+                    || local.hud_atlas.is_some()
+                    || scene.feed_sound.is_some()
+                    || audio.feed_sound.is_some()
+                    || scene.step_sounds.is_some()
+                    || audio.step_sounds.is_some()
+                {
+                    return Err(
+                        "explore does not accept Family Time actors, HUD, audio or day rules"
+                            .into(),
+                    );
+                }
+                None
+            }
+        };
         let mut decorations = scene.decorations;
         decorations.extend(local.decorations);
+        if !terrain
+            && (water.is_some()
+                || grass.is_some()
+                || trees.is_some()
+                || scene.tree.is_some()
+                || !decorations.is_empty())
+        {
+            return Err("terrain-free scenes currently support an empty viewport only".into());
+        }
         if decorations.len() > 32 {
             return Err("a scene supports at most 32 decorations".into());
         }
@@ -368,12 +438,9 @@ impl Project {
             terrain_lod_pixels,
             shadow_resolution,
             seed: scene.seed,
-            layout: TrialLayout {
-                spawn: scene.spawn,
-                food: scene.food,
-                pup: scene.pup,
-            },
-            prop_position: scene.prop,
+            spawn: scene.spawn,
+            terrain,
+            trial,
             pup_model: scene
                 .pup_model
                 .or(local.pup_model)
@@ -526,8 +593,9 @@ mod tests {
         assert_eq!(project.audio_gain, 0.4);
         assert_eq!(project.terrain_lod_pixels, 0.75);
         assert_eq!(project.seed, 4321);
-        assert_eq!(project.layout.spawn, [1.0, 9.0]);
-        assert_eq!(project.prop_position, [-1.0, 4.0]);
+        let (layout, prop) = project.trial.unwrap();
+        assert_eq!(layout.spawn, [1.0, 9.0]);
+        assert_eq!(prop, [-1.0, 4.0]);
         assert_eq!(project.prop_model, Some(model.clone()));
         assert!(project.tree.is_none());
         let water = project.water.unwrap();

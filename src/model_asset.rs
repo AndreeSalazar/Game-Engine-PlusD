@@ -11,6 +11,20 @@ pub struct StaticProp {
     origin: [f32; 3],
 }
 
+pub fn load_decorations(
+    decorations: &[crate::project::Decoration],
+    ground: impl Fn(f32, f32) -> Option<f32>,
+) -> Result<Vec<StaticProp>, Box<dyn Error>> {
+    decorations
+        .iter()
+        .map(|decoration| {
+            let [x, z] = decoration.position;
+            let y = ground(x, z).ok_or("decoration is outside terrain")?;
+            StaticProp::load(Some(&decoration.model), &[], [x, y, z])
+        })
+        .collect()
+}
+
 impl StaticProp {
     pub fn load(
         path: Option<&Path>,

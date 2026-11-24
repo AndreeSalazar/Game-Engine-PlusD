@@ -1,6 +1,7 @@
 """Build the original Test 3D World architecture kit in Blender."""
 
 import math
+import random
 from pathlib import Path
 
 import bpy
@@ -9,9 +10,45 @@ import bpy
 OUT = Path(__file__).resolve().parent.parent / "Test 3D World/Assets/Environment"
 
 
-def material(name, rgb):
+def material(name, rgb, pattern):
     mat = bpy.data.materials.new(name)
     mat.diffuse_color = (*rgb, 1)
+    mat.use_nodes = True
+    shader = mat.node_tree.nodes.get("Principled BSDF")
+    shader.inputs["Base Color"].default_value = (*rgb, 1)
+    shader.inputs["Roughness"].default_value = 0.84
+    if pattern is None:
+        return mat
+
+    side = 128
+    rng = random.Random(name)
+    def tone(x, y):
+        course = y // 16
+        variation = 0.94 + 0.12 * rng.random()
+        if pattern == "brick":
+            brick_x = (x + 16 * (course % 2)) % 32
+            if y % 16 < 2 or brick_x < 2:
+                return 0.48
+        elif pattern == "roof" and (y % 16 < 2 or x % 32 == 0):
+            return 0.56
+        elif pattern == "wood":
+            if y % 16 < 2:
+                return 0.55
+            variation *= 0.94 + 0.10 * math.sin(math.tau * (y * 13 + x) / side)
+        return variation
+
+    pixels = []
+    for y in range(side):
+        for x in range(side):
+            shade = tone(x, y)
+            pixels.extend((*[min(1.0, value * shade) for value in rgb], 1.0))
+    tex = bpy.data.images.new(name, side, side, alpha=False)
+    tex.colorspace_settings.name = "Linear Rec.709"
+    tex.pixels.foreach_set(pixels)
+    tex.pack()
+    node = mat.node_tree.nodes.new("ShaderNodeTexImage")
+    node.image = tex
+    mat.node_tree.links.new(node.outputs["Color"], shader.inputs["Base Color"])
     return mat
 
 
@@ -31,11 +68,11 @@ def box(name, location, size, mat, pitch=0):
 
 def build(name, width, depth, floors, wall_color, pitched):
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    facade = material("Facade", wall_color)
-    stone = material("Foundation and lintels", (0.29, 0.25, 0.19))
-    trim = material("Painted frames", (0.58, 0.46, 0.29))
-    glass = material("Window backing", (0.047, 0.095, 0.125))
-    roof = material("Roof", (0.22, 0.09, 0.075) if pitched else (0.14, 0.17, 0.16))
+    facade = material("Facade", wall_color, "wood" if pitched else "brick")
+    stone = material("Foundation and lintels", (0.29, 0.25, 0.19), "brick")
+    trim = material("Painted frames", (0.58, 0.46, 0.29), "wood")
+    glass = material("Window backing", (0.047, 0.095, 0.125), None)
+    roof = material("Roof", (0.22, 0.09, 0.075) if pitched else (0.14, 0.17, 0.16), "roof")
     height = 2.7 * floors
     front = -depth / 2
     box("Foundation", (0, 0, -0.65), (width + .12, depth + .12, 1.6), stone)
@@ -73,6 +110,15 @@ def build(name, width, depth, floors, wall_color, pitched):
     bpy.ops.object.select_all(action="SELECT")
     bpy.context.view_layer.objects.active = bpy.context.selected_objects[0]
     bpy.ops.object.join()
+    obj = bpy.context.object
+    mesh = obj.data
+    uv = mesh.uv_layers.active or mesh.uv_layers.new(name="UVMap")
+    for polygon in mesh.polygons:
+        axis = max(range(3), key=lambda i: abs(polygon.normal[i]))
+        u, v = ((1, 2), (0, 2), (0, 1))[axis]
+        for loop_index in polygon.loop_indices:
+            coord = obj.matrix_world @ mesh.vertices[mesh.loops[loop_index].vertex_index].co
+            uv.data[loop_index].uv = (coord[u] * 0.5, coord[v] * 0.5)
     OUT.mkdir(parents=True, exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=str(OUT / f"{name}.glb"), export_format="GLB")
 

@@ -9,6 +9,7 @@ use plusd_window::{Event, Key, Window, WindowConfig};
 
 mod animated_prop;
 mod audio;
+mod explore;
 mod grass;
 mod model_asset;
 mod play;
@@ -41,16 +42,12 @@ fn run() -> Result<(), Box<dyn Error>> {
         None => Project::default(),
     };
     let seed = options.seed.unwrap_or(project.seed);
-    let mut decorations = project
-        .decorations
-        .iter()
-        .map(|decoration| {
-            let [x, z] = decoration.position;
-            let y =
-                plusd_terrain::ground_at(seed, x, z).ok_or("decoration is outside the valley")?;
-            StaticProp::load(Some(&decoration.model), &[], [x, y, z])
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let Some((layout, prop_position)) = project.trial else {
+        return explore::run(project, options);
+    };
+    let mut decorations = model_asset::load_decorations(&project.decorations, |x, z| {
+        plusd_terrain::ground_at(seed, x, z)
+    })?;
     let terrain_lod_pixels = options
         .terrain_lod_pixels
         .unwrap_or(project.terrain_lod_pixels);
@@ -59,7 +56,6 @@ fn run() -> Result<(), Box<dyn Error>> {
         project.step_sounds.as_deref(),
         project.audio_gain,
     )?;
-    let layout = project.layout;
     let model_path = options.model_path.or(project.pup_model);
     let prop_path = options.prop_path.or(project.prop_model);
     let construction = project
@@ -67,7 +63,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         .as_ref()
         .and_then(|day| day.bed_wood_required)
         .map(|wood_required| ConstructionConfig {
-            wood: project.prop_position,
+            wood: prop_position,
             wood_required,
         });
     let mut play = play::Play::new(
@@ -97,7 +93,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         eprintln!("Game PlusD animated model: {}", path.display());
     }
     let mut upload = Some(upload);
-    let [log_x, log_z] = project.prop_position;
+    let [log_x, log_z] = prop_position;
     let log_origin = [
         log_x,
         plusd_terrain::ground_at(seed, log_x, log_z).ok_or("prop is outside the valley")?,

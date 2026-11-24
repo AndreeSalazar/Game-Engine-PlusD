@@ -1,0 +1,222 @@
+//! Free scene viewer. Composes engine crates without instantiating a game.
+use std::{error::Error, time::Instant};
+
+use plusd_render::{RASTER_PROJECTION, Renderer};
+use plusd_scene::View;
+use plusd_visibility::Frustum;
+use plusd_window::{Event, Key, WindowConfig};
+
+use crate::{Options, Project, TerrainView, grass::Grass, model_asset, tree::TreeAsset};
+
+pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
+    if options.model_path.is_some() || options.prop_path.is_some() {
+        return Err("explore uses scene decorations instead of game model overrides".into());
+    }
+    let seed = options.seed.unwrap_or(project.seed);
+    let lod = options
+        .terrain_lod_pixels
+        .unwrap_or(project.terrain_lod_pixels);
+    let ground = |x, z| plusd_terrain::ground_at(seed, x, z);
+    let surface = |x: f32, z: f32| {
+        let y = ground(x, z)?;
+        (!project.water.is_some_and(|water| {
+            (water.min[0]..=water.max[0]).contains(&x)
+                && (water.min[1]..=water.max[1]).contains(&z)
+                && y < water.level + 0.06
+        }))
+        .then_some(y)
+    };
+    let [x, z] = project.spawn;
+    let mut eye = [
+        x,
+        if project.terrain {
+            ground(x, z).ok_or("explore spawn is outside terrain")? + 1.75
+        } else {
+            1.75
+        },
+        z,
+    ];
+    let (mut yaw, mut pitch) = (0.0_f32, 0.0_f32);
+    let mut held = [false; 6];
+    let mut tick = None;
+    let mut gpu = None;
+    let mut terrain = TerrainView::default();
+    let mut grass = None;
+    let mut tree = None;
+    let mut vegetation_view = None;
+    let mut presented = None;
+    let mut shadow = None;
+    let mut decorations = model_asset::load_decorations(&project.decorations, ground)?;
+    let mut tree_asset = project
+        .tree
+        .as_ref()
+        .map(|tree| {
+            let plants = project
+                .trees
+                .map(|patch| patch.place(seed, surface))
+                .transpose()?
+                .unwrap_or_default();
+            TreeAsset::load(tree, plants, seed)
+        })
+        .transpose()?;
+    let title = format!(
+        "{} | Escena libre | WASD · ↑/↓ altura · Clic: mirar · Esc: soltar ratón",
+        project.name
+    );
+    plusd_window::run(
+        WindowConfig {
+            title: &title,
+            logical_size: project.window_size,
+        },
+        |window, event| {
+            match event {
+                Event::Ready => {
+                    let mut renderer =
+                        pollster::block_on(Renderer::new(window.clone(), options.backend))?;
+                    eprintln!("PlusD explore GPU: {}", renderer.adapter_summary());
+                    if project.terrain {
+                        let mesh = plusd_terrain::generate(seed);
+                        renderer.set_mesh(&mesh.vertices, &mesh.indices)?;
+                        terrain = TerrainView::new(mesh.chunks);
+                        if let Some(resolution) = project.shadow_resolution {
+                            renderer.set_shadow_resolution(resolution)?;
+                        }
+                        if project.water.is_some() {
+                            renderer.set_water(project.water)?;
+                        }
+                        for decoration in decorations.drain(..) {
+                            decoration.submit(&mut renderer)?;
+                        }
+                        if let Some(asset) = tree_asset.take() {
+                            tree = Some(asset.submit(&mut renderer)?);
+                        }
+                        if let Some(patch) = project.grass {
+                            grass = Some(Grass::new(
+                                &mut renderer,
+                                patch.place(seed ^ 0x97a3_864b, surface)?,
+                            )?);
+                        }
+                    }
+                    eprintln!("PlusD explore decorations: {}", project.decorations.len());
+                    gpu = Some(renderer);
+                }
+                Event::RedrawRequested => {
+                    let size = window.drawable_size();
+                    if size.contains(&0) {
+                        held.fill(false);
+                        tick = None;
+                        return Ok(());
+                    }
+                    let now = Instant::now();
+                    let dt = tick
+                        .replace(now)
+                        .map_or(0.0, |last: Instant| (now - last).as_secs_f32().min(0.1));
+                    let axis = |positive: usize, negative: usize| {
+                        f32::from(u8::from(held[positive])) - f32::from(u8::from(held[negative]))
+                    };
+                    let motion = [axis(1, 0), axis(4, 5), axis(3, 2)];
+                    let speed = 8.0 * dt / motion[0].hypot(motion[1]).hypot(motion[2]).max(1.0);
+                    let flat = View::from_eye(eye, yaw, 0.0);
+                    for (i, coordinate) in eye.iter_mut().enumerate() {
+                        *coordinate += speed
+                            * (flat.right[i] * motion[0]
+                                + flat.up[i] * motion[1]
+                                + flat.forward[i] * motion[2]);
+                    }
+                    if let Some(height) = project.terrain.then(|| ground(eye[0], eye[2])).flatten()
+                    {
+                        eye[1] = eye[1].max(height + 1.0);
+                    }
+                    let View {
+                        eye,
+                        right,
+                        up,
+                        forward,
+                    } = View::from_eye(eye, yaw, pitch);
+                    let camera = [eye, right, up, forward];
+                    if let Some(renderer) = &mut gpu {
+                        if project.terrain && vegetation_view != Some((camera, size)) {
+                            let projection = project.shadow_resolution.and_then(|resolution| {
+                                plusd_shadow::directional(
+                                    eye,
+                                    [-0.70, 0.55, -0.40],
+                                    48.0,
+                                    100.0,
+                                    resolution,
+                                )
+                            });
+                            if shadow != projection {
+                                renderer.set_shadow_projection(projection)?;
+                                if let (Some(tree), Some(projection)) = (&mut tree, projection) {
+                                    tree.update_shadow(renderer, projection)?;
+                                }
+                                shadow = projection;
+                            }
+                            let frustum = Frustum::perspective(
+                                camera,
+                                size[0] as f32 / size[1] as f32,
+                                RASTER_PROJECTION,
+                            );
+                            if let Some(grass) = &mut grass {
+                                grass.update(renderer, &frustum, eye)?;
+                            }
+                            if let Some(tree) = &mut tree {
+                                tree.update(renderer, &frustum, eye, size[1])?;
+                            }
+                            vegetation_view = Some((camera, size));
+                        }
+                        let (ranges, _) =
+                            terrain.select(camera, size, options.terrain_culling, lod);
+                        if let Some(format) =
+                            renderer.draw_terrain(size, camera, &[], ranges, || {
+                                window.pre_present_notify()
+                            })?
+                            && presented != Some(size)
+                        {
+                            eprintln!(
+                                "PlusD explore presented: {}x{} {format:?}",
+                                size[0], size[1]
+                            );
+                            presented = Some(size);
+                        }
+                        window.request_redraw();
+                    }
+                }
+                Event::PrimaryClick => {
+                    if let Err(error) = window.capture_cursor() {
+                        eprintln!("PlusD explore cursor: {error}");
+                    }
+                }
+                Event::MouseMotion { delta } if window.cursor_captured() => {
+                    let [x, y] = delta.map(|value| value as f32 * project.mouse_sensitivity);
+                    if x.is_finite() && y.is_finite() {
+                        yaw = (yaw - x).rem_euclid(core::f32::consts::TAU);
+                        pitch = (pitch + y).clamp(-1.52, 1.52);
+                    }
+                }
+                Event::Key { key, pressed, .. } => match key {
+                    Key::A => held[0] = pressed,
+                    Key::D => held[1] = pressed,
+                    Key::S => held[2] = pressed,
+                    Key::W => held[3] = pressed,
+                    Key::Up => held[4] = pressed,
+                    Key::Down => held[5] = pressed,
+                    Key::Escape if pressed => window.release_cursor(),
+                    _ => {}
+                },
+                Event::FocusLost => {
+                    held.fill(false);
+                    tick = None;
+                }
+                Event::Resized | Event::ScaleFactorChanged => {
+                    window.request_redraw();
+                }
+                Event::CloseRequested => {
+                    drop(gpu.take());
+                }
+                _ => {}
+            }
+            Ok(())
+        },
+    )
+}
