@@ -1,0 +1,16 @@
+{
+  "level_name": "Terreno calido | Carta PBR",
+  "mode": "explore",
+  "terrain": true,
+  "seed": 8941,
+  "spawn": [0, 8],
+  "grading": {
+    "min": [-14, -15],
+    "max": [14, 17],
+    "feather": 16,
+    "paths": [{ "min": [-8, -7], "max": [8, 12] }]
+  },
+  "decorations": [
+    { "model": "Assets/Materials/Surface chart.glb", "position": [0, 0] }
+  ]
+}

@@ -2,6 +2,8 @@
 
 ## Level · Terreno calido
 
+La [carta PBR](Labs/PBR/README.md) es un proyecto de prueba independiente para comparar madera, ladrillo, metal y una superficie lisa de referencia para vidrio.
+
 Distrito de prueba de PlusD con 13 edificios sobre terreno de 512 × 512 m. Las casas, talleres, bloques de tres pisos y almacenes se apoyan en una terraza común. Una calle central y los cruces de grava enlazan las entradas. La casa de madera tiene ventanas rehundidas, alféizares y escalones de piedra. Sus edificios usan GLB originales con UV por escala, texturas incrustadas y mipmaps. Usa WASD para desplazarte, ↑/↓ para cambiar altura, clic para mirar y Esc para soltar el ratón. Los edificios son decorativos y todavía carecen de colisión e interiores.
 
 ```powershell
