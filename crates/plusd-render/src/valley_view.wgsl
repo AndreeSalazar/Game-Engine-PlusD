@@ -5,9 +5,14 @@ struct Camera {
     forward: vec4<f32>,
     sky_and_brightness: vec4<f32>,
     projection: vec4<f32>,
+    reflection_clip: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> camera: Camera;
+
+fn below_reflection_plane(world_y: f32) -> bool {
+    return camera.reflection_clip.y > 0.0 && world_y < camera.reflection_clip.x;
+}
 
 fn world_to_clip(world: vec3<f32>) -> vec4<f32> {
     let offset = world - camera.eye_and_aspect.xyz;

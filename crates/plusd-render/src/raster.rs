@@ -27,9 +27,8 @@ pub(crate) struct Raster {
     pub(crate) material_layout: wgpu::BindGroupLayout,
     pub(crate) lighting: Lighting,
     white: wgpu::BindGroup,
-    camera: wgpu::Buffer,
+    camera: CameraUniform,
     camera_layout: wgpu::BindGroupLayout,
-    camera_binding: wgpu::BindGroup,
     terrain_instance: wgpu::Buffer,
     marker_vertices: wgpu::Buffer,
     marker_instances: wgpu::Buffer,
@@ -52,6 +51,38 @@ struct DepthTarget {
     size: [u32; 2],
     view: wgpu::TextureView,
     water_binding: Option<wgpu::BindGroup>,
+    reflection: Option<ReflectionTarget>,
+}
+
+struct ReflectionTarget {
+    color: wgpu::TextureView,
+    depth: wgpu::TextureView,
+    camera: CameraUniform,
+}
+
+struct CameraUniform {
+    buffer: wgpu::Buffer,
+    binding: wgpu::BindGroup,
+}
+
+impl CameraUniform {
+    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> Self {
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Camera and lighting"),
+            size: core::mem::size_of::<[[f32; 4]; 7]>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let binding = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Valley camera"),
+            layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: buffer.as_entire_binding(),
+            }],
+        });
+        Self { buffer, binding }
+    }
 }
 
 pub(crate) struct RasterTarget<'a> {
@@ -68,12 +99,6 @@ impl Raster {
         indices: &[u32],
     ) -> Result<Self, &'static str> {
         let terrain = Mesh::new(device, vertices, indices, false)?;
-        let camera = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("Camera and lighting"),
-            size: core::mem::size_of::<[[f32; 4]; 6]>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
         let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Camera layout"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -87,14 +112,7 @@ impl Raster {
                 count: None,
             }],
         });
-        let camera_binding = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Valley camera"),
-            layout: &camera_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: camera.as_entire_binding(),
-            }],
-        });
+        let camera = CameraUniform::new(device, &camera_layout);
         let material_layout = material::layout(device);
         let white = material::upload(device, queue, &material_layout, &material::WHITE)?;
         let shadows = Shadows::new(device, &material_layout, 1);
@@ -122,7 +140,6 @@ impl Raster {
             white,
             camera,
             camera_layout,
-            camera_binding,
             terrain_instance,
             marker_vertices,
             marker_instances,
@@ -209,8 +226,9 @@ impl Raster {
             [forward[0], forward[1], forward[2], 0.0],
             [r, g, b, self.lighting.brightness],
             [focal, near, far, self.wind_phase],
+            [0.0; 4],
         ];
-        queue.write_buffer(&self.camera, 0, bytemuck::bytes_of(&uniform));
+        queue.write_buffer(&self.camera.buffer, 0, bytemuck::bytes_of(&uniform));
         if !markers.is_empty() {
             let mut instances = [[[0.0; 4]; 5]; MAX_MARKERS];
             for (data, marker) in instances.iter_mut().zip(markers) {
@@ -278,9 +296,12 @@ impl Raster {
                 ),
             )
         };
-        let (format, sky, plain, textured, two_sided) = self.pipelines.get_or_insert_with(create);
-        if *format != target.format {
-            (*format, *sky, *plain, *textured, *two_sided) = create();
+        if self
+            .pipelines
+            .as_ref()
+            .is_none_or(|(format, ..)| *format != target.format)
+        {
+            self.pipelines = Some(create());
         }
         if self
             .depth
@@ -288,20 +309,53 @@ impl Raster {
             .is_none_or(|depth| depth.size != target.size)
         {
             let view = make_depth(device, target.size, self.water.is_some());
-            let water_binding = self
+            let reflection = self
                 .water
                 .as_ref()
-                .map(|water| water.bind_depth(device, &view));
+                .and_then(Water::reflection_level)
+                .map(|_| {
+                    let [width, height] = target.size.map(|dim| dim.div_ceil(2));
+                    let color = device
+                        .create_texture(&wgpu::TextureDescriptor {
+                            label: Some("Planar reflection color"),
+                            size: wgpu::Extent3d {
+                                width,
+                                height,
+                                depth_or_array_layers: 1,
+                            },
+                            mip_level_count: 1,
+                            sample_count: 1,
+                            dimension: wgpu::TextureDimension::D2,
+                            format: target.format,
+                            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                                | wgpu::TextureUsages::TEXTURE_BINDING,
+                            view_formats: &[],
+                        })
+                        .create_view(&Default::default());
+                    ReflectionTarget {
+                        color,
+                        depth: make_depth(device, [width, height], false),
+                        camera: CameraUniform::new(device, &self.camera_layout),
+                    }
+                });
+            let water_binding = self.water.as_ref().map(|water| {
+                water.bind_depth(
+                    device,
+                    &view,
+                    reflection.as_ref().map(|target| &target.color),
+                )
+            });
             self.depth = Some(DepthTarget {
                 size: target.size,
                 view,
                 water_binding,
+                reflection,
             });
         }
         let depth = self.depth.as_ref().ok_or("viewport depth is missing")?;
-        let water = self
+        let active_water = self
             .water
-            .as_mut()
+            .as_ref()
             .filter(|water| water.visible_from(eye[1]));
 
         self.shadows.draw(
@@ -311,10 +365,69 @@ impl Raster {
             self.wind_phase,
             &self.models,
         );
+        if let (Some(level), Some(reflection)) = (
+            active_water.and_then(Water::reflection_level),
+            depth.reflection.as_ref(),
+        ) {
+            queue.write_buffer(
+                &reflection.camera.buffer,
+                0,
+                bytemuck::bytes_of(&reflected_camera(uniform, level)),
+            );
+            self.draw_opaque(
+                encoder,
+                (&reflection.color, &reflection.depth),
+                &reflection.camera.binding,
+                None,
+                false,
+            )?;
+        }
+        self.draw_opaque(
+            encoder,
+            (target.view, &depth.view),
+            &self.camera.binding,
+            Some((terrain, markers.len())),
+            active_water.is_some(),
+        )?;
+        if let (Some(water), Some(binding)) = (
+            self.water
+                .as_mut()
+                .filter(|water| water.visible_from(eye[1])),
+            depth.water_binding.as_ref(),
+        ) {
+            water.draw(
+                (device, queue),
+                encoder,
+                (target.view, target.format),
+                (&depth.view, binding),
+                (&self.camera_layout, &self.camera.binding),
+                self.water_phase,
+            );
+        }
+        Ok(())
+    }
+
+    fn draw_opaque(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        (color, depth): (&wgpu::TextureView, &wgpu::TextureView),
+        camera: &wgpu::BindGroup,
+        terrain_and_markers: Option<(TerrainDraw<'_>, usize)>,
+        keep_depth: bool,
+    ) -> Result<(), &'static str> {
+        let (_, sky, plain, textured, two_sided) = self
+            .pipelines
+            .as_ref()
+            .ok_or("opaque pipelines are missing")?;
+        let [r, g, b] = self.lighting.sky;
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("Opaque landscape"),
+            label: Some(if terrain_and_markers.is_some() {
+                "Opaque landscape"
+            } else {
+                "Planar reflection"
+            }),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target.view,
+                view: color,
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
@@ -328,10 +441,10 @@ impl Raster {
                 },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &depth.view,
+                view: depth,
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(1.0),
-                    store: if water.is_some() {
+                    store: if keep_depth {
                         wgpu::StoreOp::Store
                     } else {
                         wgpu::StoreOp::Discard
@@ -342,42 +455,43 @@ impl Raster {
             ..Default::default()
         });
         pass.set_pipeline(plain);
-        pass.set_bind_group(0, &self.camera_binding, &[]);
+        pass.set_bind_group(0, camera, &[]);
         pass.set_bind_group(1, &self.white, &[]);
         pass.set_bind_group(2, &self.shadows.receive, &[]);
-        self.terrain.bind(&mut pass);
-        pass.set_vertex_buffer(1, self.terrain_instance.slice(..));
-        match terrain {
-            TerrainDraw::All => pass.draw_indexed(0..self.terrain.count, 0, 0..1),
-            TerrainDraw::Ranges(ranges) => {
-                for range in ranges {
-                    pass.draw_indexed(range.clone(), 0, 0..1);
+        if let Some((terrain, marker_count)) = terrain_and_markers {
+            self.terrain.bind(&mut pass);
+            pass.set_vertex_buffer(1, self.terrain_instance.slice(..));
+            match terrain {
+                TerrainDraw::All => pass.draw_indexed(0..self.terrain.count, 0, 0..1),
+                TerrainDraw::Ranges(ranges) => {
+                    for range in ranges {
+                        pass.draw_indexed(range.clone(), 0, 0..1);
+                    }
                 }
             }
-        }
-        if !markers.is_empty() {
-            pass.set_vertex_buffer(0, self.marker_vertices.slice(..));
-            pass.set_vertex_buffer(1, self.marker_instances.slice(..));
-            pass.draw(0..24, 0..markers.len() as u32);
+            if marker_count != 0 {
+                pass.set_vertex_buffer(0, self.marker_vertices.slice(..));
+                pass.set_vertex_buffer(1, self.marker_instances.slice(..));
+                pass.draw(0..24, 0..marker_count as u32);
+            }
         }
         for model in self.models.iter().filter(|model| model.visible) {
             model.draw(&mut pass, [textured, two_sided]);
         }
         pass.set_pipeline(sky);
         pass.draw(0..3, 0..1);
-        drop(pass);
-        if let (Some(water), Some(binding)) = (water, depth.water_binding.as_ref()) {
-            water.draw(
-                (device, queue),
-                encoder,
-                (target.view, target.format),
-                (&depth.view, binding),
-                (&self.camera_layout, &self.camera_binding),
-                self.water_phase,
-            );
-        }
         Ok(())
     }
+}
+
+fn reflected_camera(mut camera: [[f32; 4]; 7], level: f32) -> [[f32; 4]; 7] {
+    camera[0][1] = 2.0 * level - camera[0][1];
+    camera[1][0] = -camera[1][0];
+    camera[1][2] = -camera[1][2];
+    camera[2][1] = -camera[2][1];
+    camera[3][1] = -camera[3][1];
+    camera[6] = [level, 1.0, 0.0, 0.0];
+    camera
 }
 
 fn marker_mesh() -> [[f32; 6]; 24] {
@@ -513,4 +627,28 @@ fn make_pipeline(
         multiview_mask: None,
         cache: None,
     })
+}
+
+#[cfg(test)]
+mod reflection_tests {
+    use super::reflected_camera;
+
+    #[test]
+    fn planar_camera_mirrors_height_and_keeps_a_right_handed_basis() {
+        let original = [
+            [2.0, 11.0, 4.0, 1.77],
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, -1.0, 0.0],
+            [0.0; 4],
+            [0.0; 4],
+            [0.0; 4],
+        ];
+        let reflected = reflected_camera(original, 8.0);
+        assert_eq!(reflected[0], [2.0, 5.0, 4.0, 1.77]);
+        assert_eq!(reflected[1], [-1.0, 0.0, 0.0, 0.0]);
+        assert_eq!(reflected[2], [0.0, -1.0, 0.0, 0.0]);
+        assert_eq!(reflected[3], original[3]);
+        assert_eq!(reflected[6], [8.0, 1.0, 0.0, 0.0]);
+    }
 }

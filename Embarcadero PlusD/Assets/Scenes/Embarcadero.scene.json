@@ -4,7 +4,7 @@
   "food": [0, 3],
   "pup": [0, -5],
   "prop": [-1.05, 4.9],
-  "water": {"min": [-43, -72], "max": [13, -9], "level": 8.45},
+  "water": {"min": [-43, -72], "max": [13, -9], "level": 8.45, "planar_reflections": true},
   "vegetation": {
     "grass": {"min": [-30, -45], "max": [25, 14], "grid": [85, 75], "scale": [0.62, 1.45]}
   },
@@ -14,5 +14,15 @@
     "bed_surface_height": 0.24,
     "bed_wood_required": 1
   },
-  "decorations": [{"model": "Assets/Environment/Dock.glb", "position": [-2.5, -8]}]
+  "decorations": [
+    {"model": "Assets/Environment/Dock.glb", "position": [-2.5, -8]},
+    {"model": "Assets/Environment/Shore.glb", "position": [0, -10]},
+    {"model": "Assets/Environment/Shore.glb", "position": [-5, -11]},
+    {"model": "Assets/Environment/Shore.glb", "position": [-10, -13]},
+    {"model": "Assets/Environment/Shore.glb", "position": [-15, -17]},
+    {"model": "Assets/Environment/Shore.glb", "position": [-21, -21]},
+    {"model": "Assets/Environment/Shore.glb", "position": [-27, -27]},
+    {"model": "Assets/Environment/Shore.glb", "position": [-30, -32]},
+    {"model": "Assets/Environment/Shore.glb", "position": [-32, -39]}
+  ]
 }

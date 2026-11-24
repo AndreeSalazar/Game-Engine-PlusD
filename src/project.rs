@@ -141,6 +141,8 @@ struct SceneWater {
     min: [f32; 2],
     max: [f32; 2],
     level: f32,
+    #[serde(default)]
+    planar_reflections: bool,
 }
 
 #[derive(Deserialize)]
@@ -329,6 +331,7 @@ impl Project {
             min: water.min,
             max: water.max,
             level: water.level,
+            planar_reflections: water.planar_reflections,
         });
         let half = plusd_terrain::WORLD_SIZE as f32 / 2.0;
         if water.is_some_and(|body| {

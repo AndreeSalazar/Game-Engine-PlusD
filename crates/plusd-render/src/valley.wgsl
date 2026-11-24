@@ -155,7 +155,7 @@ fn model_fragment(point: ModelPoint, @builtin(front_facing) front: bool) -> @loc
     }
     let glow = textureSample(emission, emission_sampler, point.uv).rgb * material.emissive_and_pbr.rgb;
     let pattern = field_sample(vec2<i32>(point.clip.xy));
-    if texel.a * point.tint.a < point.cutoff
+    if below_reflection_plane(point.world.y) || texel.a * point.tint.a < point.cutoff
         || (point.fade > 0.0 && pattern < point.fade)
         || (point.fade < 0.0 && point.fade > -1.0 && pattern >= -point.fade) {
         discard;

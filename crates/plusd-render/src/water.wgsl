@@ -5,6 +5,7 @@ struct WaterUniform {
 
 @group(1) @binding(0) var<uniform> water: WaterUniform;
 @group(1) @binding(1) var scene_depth: texture_depth_2d;
+@group(1) @binding(2) var reflected_scene: texture_2d<f32>;
 
 struct WaterPoint {
     @builtin(position) clip: vec4<f32>,
@@ -26,6 +27,24 @@ fn linear_depth(ndc: f32) -> f32 {
     let near = camera.projection.y;
     let far = camera.projection.z;
     return near * far / (far - ndc * (far - near));
+}
+
+fn reflection_color(pixel: vec2<f32>, slope: vec2<f32>, sky: vec3<f32>) -> vec3<f32> {
+    if water.level_and_phase.z == 0.0 {
+        return sky;
+    }
+    let screen = pixel / vec2<f32>(textureDimensions(scene_depth));
+    // The reflected camera flips its right axis to keep triangle winding.
+    let uv = vec2(1.0 - screen.x, screen.y) + slope * vec2(-0.075, 0.075);
+    let edge = min(min(uv.x, uv.y), 1.0 - max(uv.x, uv.y));
+    let dims = textureDimensions(reflected_scene);
+    let coord = clamp(uv * vec2<f32>(dims) - vec2(0.5), vec2(0.0), vec2<f32>(dims - vec2(1u)));
+    let lo = vec2<i32>(floor(coord));
+    let hi = min(lo + vec2(1), vec2<i32>(dims) - vec2(1));
+    let t = fract(coord);
+    let a = mix(textureLoad(reflected_scene, lo, 0).rgb, textureLoad(reflected_scene, vec2(hi.x, lo.y), 0).rgb, t.x);
+    let b = mix(textureLoad(reflected_scene, vec2(lo.x, hi.y), 0).rgb, textureLoad(reflected_scene, hi, 0).rgb, t.x);
+    return mix(sky, mix(a, b, t.y), smoothstep(0.0, 0.055, edge));
 }
 
 @fragment
@@ -51,13 +70,18 @@ fn water_fragment(point: WaterPoint) -> @location(0) vec4<f32> {
     let angle = 1.0 - clamp(dot(normal, eye), 0.0, 1.0);
     let fresnel = 0.02 + 0.98 * angle * angle * angle * angle * angle;
     let depth_tint = 1.0 - exp(-path * 0.72);
-    let body = mix(vec3(0.11, 0.39, 0.34), vec3(0.016, 0.12, 0.17), depth_tint);
+    let planar = water.level_and_phase.z > 0.0;
+    let shallow = select(vec3(0.11, 0.39, 0.34), vec3(0.15, 0.27, 0.18), planar);
+    let deep = select(vec3(0.016, 0.12, 0.17), vec3(0.024, 0.13, 0.105), planar);
+    let body = mix(shallow, deep, depth_tint);
     let sky = mix(camera.sky_and_brightness.xyz, vec3(0.12, 0.39, 0.59), 0.48);
     let sun = normalize(vec3(-0.70, 0.55, -0.40));
     let glint = 0.25 * pow(max(dot(normal, normalize(sun + eye)), 0.0), 64.0);
     let bank = 1.0 - smoothstep(0.06, 0.22, shore);
     let foam = bank * smoothstep(0.48, 0.90, 0.5 + 0.18 * crest + 0.20 * ripples + 0.12 * cross);
-    let color = mix(body, sky, fresnel * 0.8) + glint + 0.23 * foam;
+    let reflection = reflection_color(point.clip.xy, slope, sky);
+    let reflectance = select(fresnel * 0.8, 0.14 + fresnel * 0.76, planar);
+    let color = mix(body, reflection, reflectance) + glint + 0.23 * foam;
     let opacity = smoothstep(0.0, 0.09, shore)
         * clamp(0.16 + 0.63 * depth_tint + 0.30 * fresnel + 0.4 * foam, 0.0, 0.98);
     return vec4(with_fog(color, point.world).rgb, opacity);

@@ -8,6 +8,7 @@ pub struct WaterBody {
     pub min: [f32; 2],
     pub max: [f32; 2],
     pub level: f32,
+    pub planar_reflections: bool,
 }
 
 impl WaterBody {
@@ -25,13 +26,14 @@ pub(crate) struct Water {
     body: WaterBody,
     layout: wgpu::BindGroupLayout,
     uniform: wgpu::Buffer,
+    fallback: wgpu::TextureView,
     pipeline: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
 }
 
 impl Water {
     pub(crate) fn new(device: &wgpu::Device, body: WaterBody) -> Self {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("Water surface and opaque depth"),
+            label: Some("Water surface, opaque depth and planar reflection"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
@@ -53,6 +55,16 @@ impl Water {
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
@@ -61,10 +73,27 @@ impl Water {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let fallback = device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("Unused planar reflection"),
+                size: wgpu::Extent3d {
+                    width: 1,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&Default::default());
         Self {
             body,
             layout,
             uniform,
+            fallback,
             pipeline: None,
         }
     }
@@ -73,10 +102,15 @@ impl Water {
         eye_height > self.body.level
     }
 
+    pub(crate) fn reflection_level(&self) -> Option<f32> {
+        self.body.planar_reflections.then_some(self.body.level)
+    }
+
     pub(crate) fn bind_depth(
         &self,
         device: &wgpu::Device,
         depth: &wgpu::TextureView,
+        reflection: Option<&wgpu::TextureView>,
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Water surface and viewport depth"),
@@ -89,6 +123,12 @@ impl Water {
                 wgpu::BindGroupEntry {
                     binding: 1,
                     resource: wgpu::BindingResource::TextureView(depth),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(
+                        reflection.unwrap_or(&self.fallback),
+                    ),
                 },
             ],
         })
@@ -117,7 +157,8 @@ impl Water {
         };
         let [x, z] = self.body.min;
         let [right, far] = self.body.max;
-        let data = [[x, z, right, far], [self.body.level, phase, 0.0, 0.0]];
+        let enabled = f32::from(u8::from(self.body.planar_reflections));
+        let data = [[x, z, right, far], [self.body.level, phase, enabled, 0.0]];
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&data));
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Water over opaque scene"),
