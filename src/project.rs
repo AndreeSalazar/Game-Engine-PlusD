@@ -45,6 +45,15 @@ struct Scene {
     tree: Option<SceneTree>,
     water: Option<SceneWater>,
     vegetation: Option<SceneVegetation>,
+    #[serde(default)]
+    decorations: Vec<Decoration>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Decoration {
+    pub model: PathBuf,
+    pub position: [f32; 2],
 }
 
 #[derive(Deserialize)]
@@ -120,6 +129,8 @@ struct LocalModels {
     hud_atlas: Option<PathBuf>,
     bed_model: Option<PathBuf>,
     tree_models: Option<[PathBuf; 2]>,
+    #[serde(default)]
+    decorations: Vec<Decoration>,
 }
 
 #[derive(Default, Deserialize)]
@@ -164,6 +175,7 @@ pub struct Project {
     pub water: Option<WaterBody>,
     pub trees: Option<Patch>,
     pub grass: Option<Patch>,
+    pub decorations: Vec<Decoration>,
 }
 
 impl Default for Project {
@@ -193,6 +205,7 @@ impl Default for Project {
             water: None,
             trees: None,
             grass: None,
+            decorations: Vec::new(),
         }
     }
 }
@@ -277,6 +290,17 @@ impl Project {
         let local: LocalModels =
             read_optional_json(&root.join("ProjectSettings/LocalModels.json"))?;
         let audio: LocalAudio = read_optional_json(&root.join("ProjectSettings/LocalAudio.json"))?;
+        let mut decorations = scene.decorations;
+        decorations.extend(local.decorations);
+        if decorations.len() > 32 {
+            return Err("a scene supports at most 32 decorations".into());
+        }
+        for decoration in &mut decorations {
+            if !decoration.position.iter().all(|value| value.is_finite()) {
+                return Err("decoration position must be finite".into());
+            }
+            decoration.model = asset_path(&root, &decoration.model)?;
+        }
         let day = scene
             .day
             .map(|day| -> Result<_, Box<dyn Error>> {
@@ -384,6 +408,7 @@ impl Project {
             water,
             trees,
             grass,
+            decorations,
         })
     }
 }

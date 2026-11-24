@@ -41,6 +41,16 @@ fn run() -> Result<(), Box<dyn Error>> {
         None => Project::default(),
     };
     let seed = options.seed.unwrap_or(project.seed);
+    let mut decorations = project
+        .decorations
+        .iter()
+        .map(|decoration| {
+            let [x, z] = decoration.position;
+            let y =
+                plusd_terrain::ground_at(seed, x, z).ok_or("decoration is outside the valley")?;
+            StaticProp::load(Some(&decoration.model), &[], [x, y, z])
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     let terrain_lod_pixels = options
         .terrain_lod_pixels
         .unwrap_or(project.terrain_lod_pixels);
@@ -223,6 +233,9 @@ fn run() -> Result<(), Box<dyn Error>> {
                         .submit(|data| gpu.add_model(data))?;
                     if let Some(log) = log.take() {
                         log.submit(&mut gpu)?;
+                    }
+                    for decoration in decorations.drain(..) {
+                        decoration.submit(&mut gpu)?;
                     }
                     bed_model = bed
                         .take()
