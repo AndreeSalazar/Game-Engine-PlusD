@@ -23,7 +23,7 @@ mod reticle;
 mod shadow;
 mod water;
 
-pub use local_light::{ContactShadow, PointLight};
+pub use local_light::{ContactShadow, LightBlocker, PointLight};
 pub use material::{Filter, TextureData, Wrap};
 pub use reticle::Reticle;
 pub use water::WaterBody;
@@ -327,12 +327,13 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
         &mut self,
         lights: &[PointLight],
         contacts: &[ContactShadow],
+        blockers: &[LightBlocker],
     ) -> Result<(), &'static str> {
         self.raster
             .as_ref()
             .ok_or("set the landscape before local lighting")?
             .local_lighting
-            .update(&self.queue, lights, contacts)
+            .update(&self.queue, lights, contacts, blockers)
     }
 
     /// Sets the linear exposure multiplier before tone mapping. Values outside 1/16..16 are rejected.

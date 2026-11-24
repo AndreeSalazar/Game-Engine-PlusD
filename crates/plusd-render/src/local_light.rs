@@ -2,7 +2,9 @@ use wgpu::util::DeviceExt;
 
 const MAX_LIGHTS: usize = 8;
 const MAX_CONTACTS: usize = 32;
-type Packed = [[f32; 4]; 1 + 2 * MAX_LIGHTS + 2 * MAX_CONTACTS];
+const MAX_BLOCKERS: usize = 24;
+const BLOCKER_START: usize = 1 + 2 * MAX_LIGHTS + 2 * MAX_CONTACTS;
+type Packed = [[f32; 4]; BLOCKER_START + 2 * MAX_BLOCKERS];
 
 /// Bounded warm or cool light in world coordinates. Color is linear RGB.
 #[derive(Clone, Copy)]
@@ -23,16 +25,21 @@ pub struct ContactShadow {
     pub strength: f32,
 }
 
+/// Static box that blocks local lights, in world coordinates and meters.
+#[derive(Clone, Copy)]
+pub struct LightBlocker {
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+}
+
 pub(crate) struct LocalLightBuffer(pub(crate) wgpu::Buffer);
 
 impl LocalLightBuffer {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
         Self(
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("Local lights and contact footprints"),
-                contents: bytemuck::cast_slice(
-                    &[[0.0_f32; 4]; 1 + 2 * MAX_LIGHTS + 2 * MAX_CONTACTS],
-                ),
+                label: Some("Local lights, footprints and blockers"),
+                contents: bytemuck::cast_slice(&[[0.0_f32; 4]; BLOCKER_START + 2 * MAX_BLOCKERS]),
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             }),
         )
@@ -43,19 +50,29 @@ impl LocalLightBuffer {
         queue: &wgpu::Queue,
         lights: &[PointLight],
         contacts: &[ContactShadow],
+        blockers: &[LightBlocker],
     ) -> Result<(), &'static str> {
-        let packed = pack(lights, contacts)?;
+        let packed = pack(lights, contacts, blockers)?;
         queue.write_buffer(&self.0, 0, bytemuck::cast_slice(&packed));
         Ok(())
     }
 }
 
-fn pack(lights: &[PointLight], contacts: &[ContactShadow]) -> Result<Packed, &'static str> {
-    if lights.len() > MAX_LIGHTS || contacts.len() > MAX_CONTACTS {
-        return Err("scene exceeds local light or contact footprint budget");
+fn pack(
+    lights: &[PointLight],
+    contacts: &[ContactShadow],
+    blockers: &[LightBlocker],
+) -> Result<Packed, &'static str> {
+    if lights.len() > MAX_LIGHTS || contacts.len() > MAX_CONTACTS || blockers.len() > MAX_BLOCKERS {
+        return Err("scene exceeds the local lighting budget");
     }
-    let mut packed = [[0.0; 4]; 1 + 2 * MAX_LIGHTS + 2 * MAX_CONTACTS];
-    packed[0] = [lights.len() as f32, contacts.len() as f32, 0.0, 0.0];
+    let mut packed = [[0.0; 4]; BLOCKER_START + 2 * MAX_BLOCKERS];
+    packed[0] = [
+        lights.len() as f32,
+        contacts.len() as f32,
+        blockers.len() as f32,
+        0.0,
+    ];
     for (i, light) in lights.iter().enumerate() {
         if !light.position.into_iter().all(valid_position)
             || !light
@@ -88,6 +105,17 @@ fn pack(lights: &[PointLight], contacts: &[ContactShadow]) -> Result<Packed, &'s
         packed[1 + 2 * MAX_LIGHTS + i * 2] = [x, y, z, shadow.height_fade];
         packed[2 + 2 * MAX_LIGHTS + i * 2] = [rx, rz, shadow.strength, 0.0];
     }
+    for (i, blocker) in blockers.iter().enumerate() {
+        if !blocker.min.into_iter().zip(blocker.max).all(|(min, max)| {
+            valid_position(min) && valid_position(max) && (0.01..=64.0).contains(&(max - min))
+        }) {
+            return Err("invalid local light blocker bounds");
+        }
+        let [x, y, z] = blocker.min;
+        let [a, b, c] = blocker.max;
+        packed[BLOCKER_START + i * 2] = [x, y, z, 0.0];
+        packed[BLOCKER_START + i * 2 + 1] = [a, b, c, 0.0];
+    }
     Ok(packed)
 }
 
@@ -113,18 +141,37 @@ mod tests {
             height_fade: 0.2,
             strength: 0.7,
         };
-        let packed = pack(&[light], &[contact]).unwrap();
-        assert_eq!(packed[0], [1.0, 1.0, 0.0, 0.0]);
+        let blocker = LightBlocker {
+            min: [-1.0, 0.0, -1.0],
+            max: [1.0, 0.1, 1.0],
+        };
+        let packed = pack(&[light], &[contact], &[blocker]).unwrap();
+        assert_eq!(packed[0], [1.0, 1.0, 1.0, 0.0]);
         assert_eq!(packed[2], [1.0, 0.5, 0.25, 12.0]);
         assert_eq!(packed[1 + 2 * MAX_LIGHTS], [1.0, 2.0, 3.0, 0.2]);
-        assert!(pack(&[light; MAX_LIGHTS + 1], &[]).is_err());
+        assert_eq!(packed[BLOCKER_START], [-1.0, 0.0, -1.0, 0.0]);
+        assert_eq!(packed[BLOCKER_START + 1], [1.0, 0.1, 1.0, 0.0]);
+        assert!(
+            pack(
+                &[],
+                &[],
+                &[LightBlocker {
+                    max: blocker.min,
+                    ..blocker
+                }]
+            )
+            .is_err()
+        );
+        assert!(pack(&[], &[], &[blocker; MAX_BLOCKERS + 1]).is_err());
+        assert!(pack(&[light; MAX_LIGHTS + 1], &[], &[]).is_err());
         assert!(
             pack(
                 &[],
                 &[ContactShadow {
                     radii: [0.0, 0.6],
                     ..contact
-                }]
+                }],
+                &[],
             )
             .is_err()
         );

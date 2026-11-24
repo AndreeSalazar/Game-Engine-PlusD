@@ -72,6 +72,8 @@ pub struct Decoration {
     pub lamps: Vec<crate::local_lighting::Lamp>,
     #[serde(default)]
     pub contacts: Vec<crate::local_lighting::Footprint>,
+    #[serde(default)]
+    pub light_blockers: Vec<crate::local_lighting::Blocker>,
 }
 
 #[derive(Deserialize)]

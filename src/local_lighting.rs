@@ -1,4 +1,4 @@
-use plusd_render::{ContactShadow, PointLight, Renderer};
+use plusd_render::{ContactShadow, LightBlocker, PointLight, Renderer};
 use plusd_window::Window;
 use serde::Deserialize;
 
@@ -22,9 +22,17 @@ pub struct Footprint {
     strength: f32,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Blocker {
+    min: [f32; 3],
+    max: [f32; 3],
+}
+
 pub struct LocalLighting {
     lights: Vec<PointLight>,
     shadows: Vec<ContactShadow>,
+    blockers: Vec<LightBlocker>,
 }
 
 impl LocalLighting {
@@ -34,8 +42,9 @@ impl LocalLighting {
     ) -> Result<Self, &'static str> {
         let mut lights = Vec::new();
         let mut shadows = Vec::new();
+        let mut blockers = Vec::new();
         for item in items {
-            if item.lamps.is_empty() && item.contacts.is_empty() {
+            if item.lamps.is_empty() && item.contacts.is_empty() && item.light_blockers.is_empty() {
                 continue;
             }
             let [x, z] = item.position;
@@ -53,17 +62,26 @@ impl LocalLighting {
                 height_fade: footprint.height_fade,
                 strength: footprint.strength,
             }));
+            blockers.extend(item.light_blockers.iter().map(|blocker| LightBlocker {
+                min: position(blocker.min),
+                max: position(blocker.max),
+            }));
         }
-        Ok(Self { lights, shadows })
+        Ok(Self {
+            lights,
+            shadows,
+            blockers,
+        })
     }
 
     pub fn upload(&self, gpu: &mut Renderer<Window>) -> Result<(), &'static str> {
-        if !self.lights.is_empty() || !self.shadows.is_empty() {
-            gpu.set_local_lighting(&self.lights, &self.shadows)?;
+        if !self.lights.is_empty() || !self.shadows.is_empty() || !self.blockers.is_empty() {
+            gpu.set_local_lighting(&self.lights, &self.shadows, &self.blockers)?;
             eprintln!(
-                "PlusD local lighting: {} point lights, {} contact footprints",
+                "PlusD local lighting: {} point lights, {} contact footprints, {} blockers",
                 self.lights.len(),
                 self.shadows.len(),
+                self.blockers.len(),
             );
         }
         Ok(())
