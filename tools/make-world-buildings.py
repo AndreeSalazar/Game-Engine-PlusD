@@ -1,0 +1,84 @@
+"""Build the original Test 3D World architecture kit in Blender."""
+
+import math
+from pathlib import Path
+
+import bpy
+
+
+OUT = Path(__file__).resolve().parent.parent / "Test 3D World/Assets/Environment"
+
+
+def material(name, rgb):
+    mat = bpy.data.materials.new(name)
+    mat.diffuse_color = (*rgb, 1)
+    return mat
+
+
+def box(name, location, size, mat, pitch=0):
+    bpy.ops.mesh.primitive_cube_add(size=1, location=location, rotation=(0, pitch, 0))
+    obj = bpy.context.object
+    obj.name = name
+    obj.dimensions = size
+    # Set local dimensions before pitching the two roof panels.
+    if pitch:
+        obj.rotation_euler.y = 0
+        obj.dimensions = size
+        obj.rotation_euler.y = pitch
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    obj.data.materials.append(mat)
+
+
+def build(name, width, depth, floors, wall_color, pitched):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    facade = material("Facade", wall_color)
+    stone = material("Foundation and lintels", (0.29, 0.25, 0.19))
+    trim = material("Painted frames", (0.58, 0.46, 0.29))
+    glass = material("Window backing", (0.047, 0.095, 0.125))
+    roof = material("Roof", (0.22, 0.09, 0.075) if pitched else (0.14, 0.17, 0.16))
+    height = 2.7 * floors
+    front = -depth / 2
+    box("Foundation", (0, 0, -0.65), (width + .12, depth + .12, 1.6), stone)
+    box("Building", (0, 0, height / 2), (width, depth, height), facade)
+    box("Door frame", (0, front - .05, 1.12), (1.25, .16, 2.22), trim)
+    box("Door", (0, front - .14, 1.04), (.96, .08, 2), roof)
+    for floor in range(floors):
+        z = 1.62 + floor * 2.7
+        box("Facade band", (0, front - .03, (floor + 1) * 2.7 - .13),
+            (width + .12, .18, .16), stone)
+        for x in (-width * .29, width * .29):
+            box("Window surround", (x, front - .05, z), (1.29, .14, 1.25), trim)
+            box("Window", (x, front - .14, z), (1.06, .06, 1.02), glass)
+            box("Window mullion", (x, front - .18, z), (.06, .035, 1.02), trim)
+    if pitched:
+        pitch = math.radians(25)
+        run = width / 2 + .28
+        for sign in (-1, 1):
+            box("Roof panel", (sign * run / 2, 0, height + run * math.tan(pitch) / 2),
+                (run / math.cos(pitch), depth + .6, .16), roof, sign * pitch)
+        # Close the triangular ends under the two roof panels.
+        mesh = bpy.data.meshes.new("Gables")
+        ridge = height + run * math.tan(pitch)
+        mesh.from_pydata(
+            [(-width / 2, y, height - .02) for y in (front, -front)]
+            + [(width / 2, y, height - .02) for y in (front, -front)]
+            + [(0, y, ridge) for y in (front, -front)],
+            [], [(0, 2, 4), (1, 5, 3)],
+        )
+        gables = bpy.data.objects.new("Gables", mesh)
+        bpy.context.collection.objects.link(gables)
+        gables.data.materials.append(facade)
+    else:
+        box("Cornice", (0, 0, height + .12), (width + .46, depth + .46, .28), roof)
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.context.view_layer.objects.active = bpy.context.selected_objects[0]
+    bpy.ops.object.join()
+    OUT.mkdir(parents=True, exist_ok=True)
+    bpy.ops.export_scene.gltf(filepath=str(OUT / f"{name}.glb"), export_format="GLB")
+
+
+if __name__ == "__main__":
+    build("Cottage", 6, 5, 1, (.54, .38, .24), True)
+    build("Workshop", 8, 6, 1, (.37, .27, .19), True)
+    build("CornerBlock", 9, 7, 3, (.47, .32, .25), False)
+    build("Depot", 11, 8, 2, (.45, .43, .37), False)

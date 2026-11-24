@@ -1,0 +1,32 @@
+{
+  "seed": 8941,
+  "spawn": [0, 24],
+  "food": [0, 6],
+  "pup": [0, -6],
+  "prop": [-2, 13],
+  "water": { "min": [-43, -72], "max": [13, -40], "level": 8.45 },
+  "vegetation": {
+    "grass": { "min": [-70, -37], "max": [65, 50], "grid": [76, 59], "scale": [0.55, 1.1] }
+  },
+  "day": {
+    "duration_seconds": 120,
+    "bed": [2, -6],
+    "bed_surface_height": 0.24,
+    "bed_wood_required": 1
+  },
+  "decorations": [
+    { "model": "Assets/Environment/Cottage.glb", "position": [-8, 12] },
+    { "model": "Assets/Environment/Cottage.glb", "position": [10, 4] },
+    { "model": "Assets/Environment/Cottage.glb", "position": [-17, -12] },
+    { "model": "Assets/Environment/Cottage.glb", "position": [23, -9] },
+    { "model": "Assets/Environment/Workshop.glb", "position": [-10, -17] },
+    { "model": "Assets/Environment/Workshop.glb", "position": [-32, -11] },
+    { "model": "Assets/Environment/Workshop.glb", "position": [21, -30] },
+    { "model": "Assets/Environment/CornerBlock.glb", "position": [10, -21] },
+    { "model": "Assets/Environment/CornerBlock.glb", "position": [37, -24] },
+    { "model": "Assets/Environment/CornerBlock.glb", "position": [39, -53] },
+    { "model": "Assets/Environment/Depot.glb", "position": [-37, -30] },
+    { "model": "Assets/Environment/Depot.glb", "position": [47, -78] },
+    { "model": "Assets/Environment/Depot.glb", "position": [-60, -55] }
+  ]
+}
