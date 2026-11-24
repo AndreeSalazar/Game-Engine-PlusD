@@ -76,8 +76,8 @@ impl Shadows {
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("Shadow comparison"),
             compare: Some(wgpu::CompareFunction::LessEqual),
-            min_filter: wgpu::FilterMode::Linear,
-            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Nearest,
+            mag_filter: wgpu::FilterMode::Nearest,
             ..Default::default()
         });
         let receive = device.create_bind_group(&wgpu::BindGroupDescriptor {

@@ -7,6 +7,21 @@ struct ShadowMap {
 @group(2) @binding(1) var shadow_depth: texture_depth_2d;
 @group(2) @binding(2) var shadow_sampler: sampler_comparison;
 
+// Recover the receiver plane in shadow clip coordinates. The rows of the
+// orthographic projection are orthogonal, so each inverse axis is row / |row|².
+fn receiver_depth_slope(normal: vec3<f32>) -> vec2<f32> {
+    let basis = transpose(shadow.projection);
+    let x = basis[0].xyz;
+    let y = basis[1].xyz;
+    let z = basis[2].xyz;
+    let nz = dot(normal, z) / max(dot(z, z), 1e-12);
+    // Avoid unstable plane extrapolation when the light grazes the receiver.
+    let safe_nz = select(-1.0, 1.0, nz >= 0.0) * max(abs(nz), 0.10 * inverseSqrt(max(dot(z, z), 1e-12)));
+    let nx = dot(normal, x) / max(dot(x, x), 1e-12);
+    let ny = dot(normal, y) / max(dot(y, y), 1e-12);
+    return vec2(-2.0 * nx, 2.0 * ny) / safe_nz;
+}
+
 fn sunlight_visibility(world: vec3<f32>, normal: vec3<f32>) -> f32 {
     if shadow.params.z == 0.0 {
         return 1.0;
@@ -18,16 +33,25 @@ fn sunlight_visibility(world: vec3<f32>, normal: vec3<f32>) -> f32 {
     }
     let uv = clip.xy * vec2(0.5, -0.5) + vec2(0.5);
     let sun = normalize(vec3(-0.70, 0.55, -0.40));
-    let bias = mix(0.00070, 0.00025, clamp(dot(sun, normal), 0.0, 1.0));
+    let bias = mix(0.00014, 0.000045, clamp(dot(sun, normal), 0.0, 1.0));
     let texel = shadow.params.y;
+    let center = (floor(uv / texel) + vec2(0.5)) * texel;
+    let depth_slope = receiver_depth_slope(normal);
     var lit = 0.0;
+    var total_weight = 0.0;
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
-            lit += textureSampleCompareLevel(
-                shadow_depth, shadow_sampler, uv + vec2(f32(x), f32(y)) * texel, clip.z - bias
+            let tap = center + vec2(f32(x), f32(y)) * texel;
+            let distance = abs(tap - uv) / texel;
+            let weight = max(1.5 - distance.x, 0.0) * max(1.5 - distance.y, 0.0);
+            let sample_uv = clamp(tap, vec2(texel * 0.5), vec2(1.0 - texel * 0.5));
+            let receiver_depth = clip.z + dot(sample_uv - uv, depth_slope) - bias;
+            lit += weight * textureSampleCompareLevel(
+                shadow_depth, shadow_sampler, sample_uv, receiver_depth
             );
+            total_weight += weight;
         }
     }
     let influence = (1.0 - smoothstep(0.78, 1.0, edge)) * shadow.params.z;
-    return 1.0 - 0.56 * influence * (1.0 - lit / 9.0);
+    return 1.0 - 0.56 * influence * (1.0 - lit / max(total_weight, 0.001));
 }

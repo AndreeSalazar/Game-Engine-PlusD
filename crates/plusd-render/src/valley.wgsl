@@ -124,8 +124,9 @@ fn model_fragment(point: ModelPoint, @builtin(front_facing) front: bool) -> @loc
     let texel = textureSample(base_color, base_sampler, point.uv);
     var normal = normalize(select(-point.normal, point.normal, front));
     let albedo = texel.rgb * point.tint.rgb;
-    var lit = albedo * (0.64 + 0.36 * lighting(normal))
-        * sunlight_visibility(point.world, normal);
+    // Evaluate receiver bias with the mesh normal, before applying material relief.
+    let sun_visibility = sunlight_visibility(point.world, normal);
+    var lit = albedo * (0.64 + 0.36 * lighting(normal)) * sun_visibility;
     if material.emissive_and_pbr.w > 0.0 {
         let dp_x = dpdx(point.world);
         let dp_y = dpdy(point.world);
@@ -150,7 +151,7 @@ fn model_fragment(point: ModelPoint, @builtin(front_facing) front: bool) -> @loc
         let roughness = clamp(material.surface.y * packed.g, 0.075, 1.0);
         let metal = material.surface.x * packed.b;
         let ao = mix(1.0, textureSample(occlusion, occlusion_sampler, point.uv).r, material.surface.w);
-        lit = shade_pbr(albedo, normal, point.world, roughness, metal, ao);
+        lit = shade_pbr(albedo, normal, point.world, roughness, metal, ao, sun_visibility);
     }
     let glow = textureSample(emission, emission_sampler, point.uv).rgb * material.emissive_and_pbr.rgb;
     let pattern = field_sample(vec2<i32>(point.clip.xy));
@@ -162,7 +163,8 @@ fn model_fragment(point: ModelPoint, @builtin(front_facing) front: bool) -> @loc
     return with_fog(lit + glow, point.world);
 }
 
-fn shade_pbr(base: vec3<f32>, n: vec3<f32>, world: vec3<f32>, rough: f32, metal: f32, ao: f32) -> vec3<f32> {
+fn shade_pbr(base: vec3<f32>, n: vec3<f32>, world: vec3<f32>, rough: f32, metal: f32, ao: f32,
+    sun_visibility: f32) -> vec3<f32> {
     let l = normalize(vec3(-0.70, 0.55, -0.40));
     let eye = camera.eye_and_aspect.xyz - world;
     let v = eye / max(length(eye), 1e-4);
@@ -181,7 +183,7 @@ fn shade_pbr(base: vec3<f32>, n: vec3<f32>, world: vec3<f32>, rough: f32, metal:
     let specular = distribution * geometry * fresnel / max(4.0 * nl * nv, 1e-4);
     let diffuse = (vec3(1.0) - fresnel) * (1.0 - metal) * base / 3.14159;
     let ambient = pbr_environment(base, f0, n, v, nv, rough, metal, ao);
-    return ambient + (diffuse + specular) * (2.0 * nl * sunlight_visibility(world, n));
+    return ambient + (diffuse + specular) * (2.0 * nl * sun_visibility);
 }
 
 fn environment_radiance(elevation: f32) -> vec3<f32> {
