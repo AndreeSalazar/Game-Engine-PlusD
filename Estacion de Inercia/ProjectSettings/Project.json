@@ -1,0 +1,7 @@
+{
+  "format_version": 1,
+  "name": "Estación de Inercia",
+  "start_scene": "Assets/Scenes/Patio de calibracion.scene.json",
+  "window_size": [1280, 720],
+  "shadow_resolution": 2048
+}

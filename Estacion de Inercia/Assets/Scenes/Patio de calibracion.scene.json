@@ -1,0 +1,22 @@
+{
+  "level_name": "Patio de calibración",
+  "mode": "explore",
+  "seed": 8941,
+  "spawn": [0, 18],
+  "terrain": true,
+  "grading": {
+    "min": [-24, -29],
+    "max": [24, 26],
+    "feather": 10
+  },
+  "decorations": [
+    {
+      "model": "Assets/Environment/Station.glb",
+      "position": [0, 0],
+      "lamps": [
+        { "offset": [0, 2.9, 15.5], "color": [0.75, 0.88, 1], "intensity": 8, "radius": 5 },
+        { "offset": [-16.5, 2.7, -5], "color": [1, 0.65, 0.38], "intensity": 10, "radius": 5 }
+      ]
+    }
+  ]
+}
