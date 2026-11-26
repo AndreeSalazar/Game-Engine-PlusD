@@ -38,6 +38,10 @@ Cada crate puede construirse por separado. La verificación previa comprueba que
 
 El [proyecto de contenido](Family%20time%20test/README.md) reúne la escena editable, sus ajustes y los recursos locales. `sandbox` carga el proyecto y compone los crates. La mira también selecciona la cama. Al anochecer, el título de la ventana muestra si el cachorro recibió comida y cama. **R** vuelve a la mañana.
 
+## Primer Juegos de Prueba Shooter
+
+[Estación de Inercia y la base del motor](Primer%20Juegos%20de%20Prueba%20Shooter/README.md) reúne los crates, contratos, hitos y pruebas para un mundo de varios kilómetros con portales y una herramienta gravitatoria.
+
 ## Probar otro GLB
 
 ```powershell

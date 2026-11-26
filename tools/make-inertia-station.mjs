@@ -126,7 +126,11 @@ const primitives = batches.map(({ positions, normals, indices }, material) => {
         material,
     };
 });
-writeGlb(new URL("../Estacion de Inercia/Assets/Environment/Station.glb", import.meta.url), {
+const destination = new URL(
+    "../Primer Juegos de Prueba Shooter/Estacion de Inercia/Assets/Environment/Station.glb",
+    import.meta.url,
+);
+writeGlb(destination, {
     asset: { version: "2.0", generator: "Game PlusD" },
     scene: 0,
     scenes: [{ nodes: [0] }],
