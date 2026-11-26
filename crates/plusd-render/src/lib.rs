@@ -12,6 +12,7 @@ use core::{
 
 use wgpu::CurrentSurfaceTexture;
 
+mod atmosphere;
 mod hud;
 mod local_light;
 mod material;
@@ -23,6 +24,7 @@ mod reticle;
 mod shadow;
 mod water;
 
+pub use atmosphere::Atmosphere;
 pub use local_light::{ContactShadow, LightBlocker, PointLight};
 pub use material::{Filter, TextureData, Wrap};
 pub use reticle::Reticle;
@@ -320,6 +322,15 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
             .as_mut()
             .ok_or("set the landscape before lighting")?
             .lighting = lighting;
+        Ok(())
+    }
+
+    /// Selects a fog profile for raster views. `None` uses the original valley profile.
+    pub fn set_atmosphere(&mut self, atmosphere: Option<Atmosphere>) -> Result<(), &'static str> {
+        self.raster
+            .as_mut()
+            .ok_or("set the landscape before atmosphere")?
+            .atmosphere = atmosphere;
         Ok(())
     }
 

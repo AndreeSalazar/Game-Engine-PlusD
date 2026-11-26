@@ -218,6 +218,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                     }
                     let mesh = plusd_terrain::generate(seed);
                     gpu.set_mesh(&mesh.vertices, &mesh.indices)?;
+                    gpu.set_atmosphere(project.atmosphere)?;
                     local_lighting.upload(&mut gpu)?;
                     if let Some(resolution) = project.shadow_resolution {
                         gpu.set_shadow_resolution(resolution)?;

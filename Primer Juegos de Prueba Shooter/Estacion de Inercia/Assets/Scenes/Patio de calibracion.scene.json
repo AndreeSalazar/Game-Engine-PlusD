@@ -4,6 +4,13 @@
   "seed": 8941,
   "spawn": [0, 18],
   "terrain": true,
+  "atmosphere": {
+    "color": [0.36, 0.48, 0.62],
+    "distance": [30, 230],
+    "opacity": 0.86,
+    "base_height": 26,
+    "height_falloff": 0.012
+  },
   "grading": {
     "min": [-24, -29],
     "max": [24, 26],

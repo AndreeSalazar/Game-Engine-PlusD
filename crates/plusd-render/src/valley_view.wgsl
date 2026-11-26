@@ -6,6 +6,8 @@ struct Camera {
     sky_and_brightness: vec4<f32>,
     projection: vec4<f32>,
     reflection_clip: vec4<f32>,
+    fog_color_and_falloff: vec4<f32>,
+    fog_range_opacity_height: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -44,6 +46,18 @@ fn with_local_fog(color: vec3<f32>, local: vec3<f32>, world: vec3<f32>) -> vec4<
     let ray = world - camera.eye_and_aspect.xyz;
     let distance = length(ray);
     let outer = max(abs(world.x), abs(world.z));
-    let fog = max(0.86 * smoothstep(55.0, 345.0, distance), smoothstep(216.0, 256.0, outer));
-    return vec4(mix(color * camera.sky_and_brightness.w + local, sky_color(ray.y / max(distance, 0.1)), fog), 1.0);
+    let edge = smoothstep(216.0, 256.0, outer);
+    let sky = sky_color(ray.y / max(distance, 0.1));
+    let lit = color * camera.sky_and_brightness.w + local;
+    let profile = camera.fog_range_opacity_height;
+    // A zero end distance identifies scenes that use the legacy valley profile.
+    if profile.y == 0.0 {
+        let fog = max(0.86 * smoothstep(55.0, 345.0, distance), edge);
+        return vec4(mix(lit, sky, fog), 1.0);
+    }
+    let height_weight = exp(-max(0.0, world.y - profile.w) * camera.fog_color_and_falloff.w);
+    let fog = profile.z * smoothstep(profile.x, profile.y, distance) * height_weight;
+    let tint = camera.fog_color_and_falloff.rgb * camera.sky_and_brightness.w;
+    // The finite valley edge still converges to the actual background.
+    return vec4(mix(mix(lit, tint, fog), sky, edge), 1.0);
 }

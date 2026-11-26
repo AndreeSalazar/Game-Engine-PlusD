@@ -109,6 +109,10 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                         let mesh = terrace
                             .map_or_else(|| plusd_terrain::generate(seed), |site| site.generate());
                         renderer.set_mesh(&mesh.vertices, &mesh.indices)?;
+                        renderer.set_atmosphere(project.atmosphere)?;
+                        if project.atmosphere.is_some() {
+                            eprintln!("PlusD explore atmosphere: scene profile");
+                        }
                         local_lighting.upload(&mut renderer)?;
                         if let (Some(grading), Some(site)) = (&project.grading, terrace) {
                             ground_layout::upload_paths(&mut renderer, grading, site)?;

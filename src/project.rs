@@ -6,7 +6,7 @@ use std::{
 };
 
 use plusd_game::{DayConfig, TrialLayout};
-use plusd_render::WaterBody;
+use plusd_render::{Atmosphere, WaterBody};
 use plusd_vegetation::Patch;
 use serde::Deserialize;
 
@@ -38,6 +38,7 @@ struct Scene {
     mode: SceneMode,
     terrain: Option<bool>,
     grading: Option<Grading>,
+    atmosphere: Option<SceneAtmosphere>,
     food: Option<[f32; 2]>,
     pup: Option<[f32; 2]>,
     prop: Option<[f32; 2]>,
@@ -52,6 +53,16 @@ struct Scene {
     vegetation: Option<SceneVegetation>,
     #[serde(default)]
     decorations: Vec<Decoration>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SceneAtmosphere {
+    color: [f32; 3],
+    distance: [f32; 2],
+    opacity: f32,
+    base_height: f32,
+    height_falloff: f32,
 }
 
 #[derive(Default, Deserialize, PartialEq, Eq)]
@@ -214,6 +225,7 @@ pub struct Project {
     pub spawn: [f32; 2],
     pub terrain: bool,
     pub grading: Option<Grading>,
+    pub atmosphere: Option<Atmosphere>,
     pub trial: Option<(TrialLayout, [f32; 2])>,
     pub pup_model: Option<PathBuf>,
     pub prop_model: Option<PathBuf>,
@@ -243,6 +255,7 @@ impl Default for Project {
             spawn: [0.0, 9.0],
             terrain: true,
             grading: None,
+            atmosphere: None,
             trial: Some((
                 TrialLayout {
                     spawn: [0.0, 9.0],
@@ -354,6 +367,22 @@ impl Project {
             read_optional_json(&root.join("ProjectSettings/LocalModels.json"))?;
         let audio: LocalAudio = read_optional_json(&root.join("ProjectSettings/LocalAudio.json"))?;
         let terrain = scene.terrain.unwrap_or(scene.mode == SceneMode::FamilyTime);
+        let atmosphere = scene
+            .atmosphere
+            .map(|profile| {
+                if !terrain {
+                    return Err("atmosphere requires a landscape");
+                }
+                Atmosphere::new(
+                    profile.color,
+                    profile.distance,
+                    profile.opacity,
+                    profile.base_height,
+                    profile.height_falloff,
+                )
+            })
+            .transpose()
+            .map_err(|error| format!("{}: {error}", scene_path.display()))?;
         if scene.grading.is_some() && (!terrain || scene.mode != SceneMode::Explore) {
             return Err("grading requires explore with terrain enabled".into());
         }
@@ -498,6 +527,7 @@ impl Project {
             spawn: scene.spawn,
             terrain,
             grading: scene.grading,
+            atmosphere,
             trial,
             pup_model: scene
                 .pup_model

@@ -5,7 +5,9 @@ use crate::local_light::LocalLightBuffer;
 use crate::model::{IDENTITY, Instance, Mesh, Model, instance};
 use crate::shadow::Shadows;
 use crate::water::Water;
-use crate::{Lighting, Marker, RASTER_PROJECTION, TerrainDraw, WaterBody, material};
+use crate::{Atmosphere, Lighting, Marker, RASTER_PROJECTION, TerrainDraw, WaterBody, material};
+
+type CameraData = [[f32; 4]; 9];
 
 pub(crate) const MAX_MARKERS: usize = 16;
 pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -27,6 +29,7 @@ pub(crate) struct Raster {
     pub(crate) models: Vec<Model>,
     pub(crate) material_layout: wgpu::BindGroupLayout,
     pub(crate) lighting: Lighting,
+    pub(crate) atmosphere: Option<Atmosphere>,
     pub(crate) local_lighting: LocalLightBuffer,
     white: wgpu::BindGroup,
     camera: CameraUniform,
@@ -75,7 +78,7 @@ impl CameraUniform {
     ) -> Self {
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Camera and lighting"),
-            size: core::mem::size_of::<[[f32; 4]; 7]>() as u64,
+            size: core::mem::size_of::<CameraData>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -162,6 +165,7 @@ impl Raster {
             models: Vec::new(),
             material_layout,
             lighting: Lighting::default(),
+            atmosphere: None,
             local_lighting,
             white,
             camera,
@@ -245,7 +249,8 @@ impl Raster {
         let [eye, right, up, forward] = camera;
         let [r, g, b] = self.lighting.sky;
         let [focal, near, far] = RASTER_PROJECTION;
-        let uniform = [
+        let [fog_color, fog_range] = self.atmosphere.map_or([[0.0; 4]; 2], Atmosphere::uniforms);
+        let uniform: CameraData = [
             [eye[0], eye[1], eye[2], aspect],
             [right[0], right[1], right[2], 0.0],
             [up[0], up[1], up[2], 0.0],
@@ -253,6 +258,8 @@ impl Raster {
             [r, g, b, self.lighting.brightness],
             [focal, near, far, self.wind_phase],
             [0.0; 4],
+            fog_color,
+            fog_range,
         ];
         queue.write_buffer(&self.camera.buffer, 0, bytemuck::bytes_of(&uniform));
         if !markers.is_empty() {
@@ -515,7 +522,7 @@ impl Raster {
     }
 }
 
-fn reflected_camera(mut camera: [[f32; 4]; 7], level: f32) -> [[f32; 4]; 7] {
+fn reflected_camera(mut camera: CameraData, level: f32) -> CameraData {
     camera[0][1] = 2.0 * level - camera[0][1];
     camera[1][0] = -camera[1][0];
     camera[1][2] = -camera[1][2];
@@ -674,6 +681,8 @@ mod reflection_tests {
             [0.0; 4],
             [0.0; 4],
             [0.0; 4],
+            [0.20, 0.30, 0.40, 0.05],
+            [20.0, 200.0, 0.90, 15.0],
         ];
         let reflected = reflected_camera(original, 8.0);
         assert_eq!(reflected[0], [2.0, 5.0, 4.0, 1.77]);
@@ -681,5 +690,6 @@ mod reflection_tests {
         assert_eq!(reflected[2], [0.0, -1.0, 0.0, 0.0]);
         assert_eq!(reflected[3], original[3]);
         assert_eq!(reflected[6], [8.0, 1.0, 0.0, 0.0]);
+        assert_eq!(reflected[7..], original[7..]);
     }
 }
