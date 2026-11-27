@@ -110,6 +110,10 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                             .map_or_else(|| plusd_terrain::generate(seed), |site| site.generate());
                         renderer.set_mesh(&mesh.vertices, &mesh.indices)?;
                         renderer.set_atmosphere(project.atmosphere)?;
+                        renderer.set_terrain_surface(project.terrain_surface)?;
+                        if matches!(project.terrain_surface, plusd_render::TerrainSurface::Snow) {
+                            eprintln!("PlusD explore terrain surface: snow");
+                        }
                         if project.atmosphere.is_some() {
                             eprintln!("PlusD explore atmosphere: scene profile");
                         }

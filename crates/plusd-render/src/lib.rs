@@ -38,6 +38,13 @@ pub enum TerrainDraw<'a> {
     Ranges(&'a [core::ops::Range<u32>]),
 }
 
+#[derive(Clone, Copy, Default)]
+pub enum TerrainSurface {
+    #[default]
+    Temperate,
+    Snow,
+}
+
 #[derive(Clone, Copy)]
 pub enum Backend {
     Dx12,
@@ -331,6 +338,14 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
             .as_mut()
             .ok_or("set the landscape before atmosphere")?
             .atmosphere = atmosphere;
+        Ok(())
+    }
+
+    pub fn set_terrain_surface(&mut self, surface: TerrainSurface) -> Result<(), &'static str> {
+        self.raster
+            .as_mut()
+            .ok_or("set the landscape before selecting its surface")?
+            .terrain_surface = surface;
         Ok(())
     }
 

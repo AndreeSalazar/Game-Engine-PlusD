@@ -103,6 +103,14 @@ fn lighting(normal: vec3<f32>) -> f32 {
         + 0.22 * smoothstep(0.49, 0.55, light);
 }
 
+fn snow_albedo(world: vec3<f32>, normal: vec3<f32>, field: f32) -> vec3<f32> {
+    let crust = field_noise(world.xz * 0.48);
+    let accumulation = smoothstep(0.69, 0.94, normal.y + 0.14 * (field - 0.5));
+    let rock = mix(vec3(0.095, 0.13, 0.17), vec3(0.28, 0.31, 0.34), field);
+    let snow = mix(vec3(0.52, 0.63, 0.77), vec3(0.87, 0.90, 0.95), 0.7 * field + 0.3 * crust);
+    return mix(rock, snow, accumulation);
+}
+
 @fragment
 fn fragment(point: SurfacePoint) -> @location(0) vec4<f32> {
     let normal = normalize(point.normal);
@@ -113,11 +121,18 @@ fn fragment(point: SurfacePoint) -> @location(0) vec4<f32> {
     let dry = vec3(0.55, 0.34, 0.11);
     let earth = smoothstep(0.08, 0.29, 1.0 - normal.y) * 0.76
         + smoothstep(64.0, 105.0, point.world.y) * 0.23;
-    let lit = mix(green, dry, earth) * band + vec3(0.012, 0.021, 0.027);
+    var ground_color = mix(green, dry, earth);
+    var ground_light = band;
+    if camera.terrain_options.x > 0.5 {
+        ground_color = snow_albedo(point.world, normal, field);
+        let sun = normalize(vec3(-0.70, 0.55, -0.40));
+        ground_light = 0.53 + 0.47 * max(0.0, dot(normal, sun));
+    }
+    let lit = ground_color * ground_light + vec3(0.012, 0.021, 0.027);
     let color = mix(lit, point.tint.rgb * (0.64 + 0.36 * band), point.tint.a);
 
     let contact = contact_visibility(point.world, normal);
-    let receiver_color = mix(mix(green, dry, earth), point.tint.rgb, point.tint.a);
+    let receiver_color = mix(ground_color, point.tint.rgb, point.tint.a);
     let local = receiver_color * local_diffuse(point.world, normal);
     return with_local_fog(color * sunlight_visibility(point.world, normal) * contact,
         local * mix(1.0, contact, 0.45), point.world);

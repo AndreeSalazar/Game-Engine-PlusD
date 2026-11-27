@@ -5,9 +5,12 @@ use crate::local_light::LocalLightBuffer;
 use crate::model::{IDENTITY, Instance, Mesh, Model, instance};
 use crate::shadow::Shadows;
 use crate::water::Water;
-use crate::{Atmosphere, Lighting, Marker, RASTER_PROJECTION, TerrainDraw, WaterBody, material};
+use crate::{
+    Atmosphere, Lighting, Marker, RASTER_PROJECTION, TerrainDraw, TerrainSurface, WaterBody,
+    material,
+};
 
-type CameraData = [[f32; 4]; 9];
+type CameraData = [[f32; 4]; 10];
 
 pub(crate) const MAX_MARKERS: usize = 16;
 pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -30,6 +33,7 @@ pub(crate) struct Raster {
     pub(crate) material_layout: wgpu::BindGroupLayout,
     pub(crate) lighting: Lighting,
     pub(crate) atmosphere: Option<Atmosphere>,
+    pub(crate) terrain_surface: TerrainSurface,
     pub(crate) local_lighting: LocalLightBuffer,
     white: wgpu::BindGroup,
     camera: CameraUniform,
@@ -166,6 +170,7 @@ impl Raster {
             material_layout,
             lighting: Lighting::default(),
             atmosphere: None,
+            terrain_surface: TerrainSurface::default(),
             local_lighting,
             white,
             camera,
@@ -250,6 +255,7 @@ impl Raster {
         let [r, g, b] = self.lighting.sky;
         let [focal, near, far] = RASTER_PROJECTION;
         let [fog_color, fog_range] = self.atmosphere.map_or([[0.0; 4]; 2], Atmosphere::uniforms);
+        let snow = matches!(self.terrain_surface, TerrainSurface::Snow);
         let uniform: CameraData = [
             [eye[0], eye[1], eye[2], aspect],
             [right[0], right[1], right[2], 0.0],
@@ -260,6 +266,7 @@ impl Raster {
             [0.0; 4],
             fog_color,
             fog_range,
+            [f32::from(u8::from(snow)), 0.0, 0.0, 0.0],
         ];
         queue.write_buffer(&self.camera.buffer, 0, bytemuck::bytes_of(&uniform));
         if !markers.is_empty() {
@@ -683,6 +690,7 @@ mod reflection_tests {
             [0.0; 4],
             [0.20, 0.30, 0.40, 0.05],
             [20.0, 200.0, 0.90, 15.0],
+            [1.0, 0.0, 0.0, 0.0],
         ];
         let reflected = reflected_camera(original, 8.0);
         assert_eq!(reflected[0], [2.0, 5.0, 4.0, 1.77]);

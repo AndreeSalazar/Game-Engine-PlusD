@@ -20,6 +20,10 @@ La instalación local añade `Historic Miscellaneous Stand Wood Old 05` de Quixe
 
 El renderer usa el sombreador PBR para superficies con mapas de normales, rugosidad/metalicidad u oclusión. Los materiales que solo traen color conservan el sombreado estilizado. El importador espera imágenes PNG o JPEG incrustadas y UV0. El modo alfa de mezcla y los materiales especiales quedan pendientes.
 
+## Level · Nieves
+
+[Nieves](Labs/Nieves/README.md) es un proyecto independiente con un perfil invernal de terreno, atmósfera y rocas Megascans opcionales.
+
 ## Ampliación del mapa
 
 El siguiente corte conecta las páginas de terreno de 32 m de `plusd-terrain` al plan de residencia M03b. Primero se debe cruzar un límite con el suelo siempre disponible y medir residentes, memoria y tiempo de cuadro p95. Después, los distritos pueden compartir el catálogo GLB y cargar posiciones sector por sector con un origen local. Un corredor de varios kilómetros sirve para probar cargas, cancelaciones y regresos una vez que la residencia esté conectada.

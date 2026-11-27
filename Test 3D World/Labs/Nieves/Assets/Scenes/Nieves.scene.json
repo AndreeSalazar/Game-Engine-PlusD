@@ -1,0 +1,20 @@
+{
+  "level_name": "Nieves",
+  "mode": "explore",
+  "seed": 8941,
+  "spawn": [0, 24],
+  "terrain": true,
+  "terrain_surface": "snow",
+  "grading": {
+    "min": [-14, -11],
+    "max": [14, 26],
+    "feather": 12
+  },
+  "atmosphere": {
+    "color": [0.55, 0.68, 0.83],
+    "distance": [29, 230],
+    "opacity": 0.92,
+    "base_height": 34,
+    "height_falloff": 0.009
+  }
+}

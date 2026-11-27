@@ -6,7 +6,7 @@ use std::{
 };
 
 use plusd_game::{DayConfig, TrialLayout};
-use plusd_render::{Atmosphere, WaterBody};
+use plusd_render::{Atmosphere, TerrainSurface, WaterBody};
 use plusd_vegetation::Patch;
 use serde::Deserialize;
 
@@ -39,6 +39,7 @@ struct Scene {
     terrain: Option<bool>,
     grading: Option<Grading>,
     atmosphere: Option<SceneAtmosphere>,
+    terrain_surface: Option<SceneTerrainSurface>,
     food: Option<[f32; 2]>,
     pup: Option<[f32; 2]>,
     prop: Option<[f32; 2]>,
@@ -63,6 +64,13 @@ struct SceneAtmosphere {
     opacity: f32,
     base_height: f32,
     height_falloff: f32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum SceneTerrainSurface {
+    Temperate,
+    Snow,
 }
 
 #[derive(Default, Deserialize, PartialEq, Eq)]
@@ -226,6 +234,7 @@ pub struct Project {
     pub terrain: bool,
     pub grading: Option<Grading>,
     pub atmosphere: Option<Atmosphere>,
+    pub terrain_surface: TerrainSurface,
     pub trial: Option<(TrialLayout, [f32; 2])>,
     pub pup_model: Option<PathBuf>,
     pub prop_model: Option<PathBuf>,
@@ -256,6 +265,7 @@ impl Default for Project {
             terrain: true,
             grading: None,
             atmosphere: None,
+            terrain_surface: TerrainSurface::default(),
             trial: Some((
                 TrialLayout {
                     spawn: [0.0, 9.0],
@@ -367,6 +377,11 @@ impl Project {
             read_optional_json(&root.join("ProjectSettings/LocalModels.json"))?;
         let audio: LocalAudio = read_optional_json(&root.join("ProjectSettings/LocalAudio.json"))?;
         let terrain = scene.terrain.unwrap_or(scene.mode == SceneMode::FamilyTime);
+        let terrain_surface = match scene.terrain_surface {
+            Some(_) if !terrain => return Err("terrain_surface requires a landscape".into()),
+            Some(SceneTerrainSurface::Snow) => TerrainSurface::Snow,
+            Some(SceneTerrainSurface::Temperate) | None => TerrainSurface::Temperate,
+        };
         let atmosphere = scene
             .atmosphere
             .map(|profile| {
@@ -528,6 +543,7 @@ impl Project {
             terrain,
             grading: scene.grading,
             atmosphere,
+            terrain_surface,
             trial,
             pup_model: scene
                 .pup_model
