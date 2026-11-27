@@ -2,7 +2,7 @@
   "format_version": 1,
   "name": "Test 3D World",
   "start_scene": "Assets/Scenes/Nieves.scene.json",
-  "window_size": [1280, 720],
-  "shadow_resolution": 2048,
+  "window_size": [1600, 900],
+  "shadow_resolution": 4096,
   "terrain_lod_pixels": 1.5
 }

@@ -1,13 +1,55 @@
-# Nieves
+# Nieves · Paso del Viento
 
-Primer sector frío de Test 3D World. El valle de **512 × 512 m** usa el renderer compartido de PlusD. El perfil `terrain_surface: "snow"` mezcla nieve y roca según la pendiente y el relieve, y aplica luz directa continua para conservar volumen en las superficies claras. El perfil de atmósfera reduce contraste en el horizonte, y la terraza inicial apoya los escaneos locales sobre suelo nivelado.
+Primer sector frío de Test 3D World. El valle de **512 × 512 m** contiene un camino de servicio de 59 m, un refugio de ladera, una torre de comunicaciones, balizas y abetos nevados. El perfil `terrain_surface: "snow"` mezcla nieve y roca según pendiente y relieve. El perfil de atmósfera reduce contraste en el horizonte. Las dos decoraciones Megascans de la instalación local añaden escala visible junto a la entrada.
 
 ```powershell
 $project = '.\Test 3D World\Labs\Nieves'
 & .\tools\plusd.ps1 -Offline -Run -Backend dx12 -Project $project
+# Para comparar, cerrar la ventana y repetir con Vulkan.
+# & .\tools\plusd.ps1 -Offline -Run -Backend vulkan -Project $project
 ```
 
 WASD desplaza la cámara, ↑/↓ cambia la altura, clic captura el ratón y Esc lo libera. Para inspeccionar normales y rugosidad, mira el talud de lado y observa el montón desde arriba. Para revisar profundidad atmosférica, compara esos dos planos con las laderas lejanas.
+
+## Lista de calidad del mapa
+
+| Elemento | Qué aplica este corte | Qué mirar al abrirlo |
+| --- | --- | --- |
+| Sendero | Grava fría, borde irregular y dos ramales sobre terraza. | Acceso al refugio a la izquierda y desvío a la torre a la derecha. |
+| Refugio | Zócalo de concreto, fachada de madera, cubierta inclinada, nieve de tejado, marcos, escalón, chimenea y luminaria. | Luz cálida junto a la entrada y sombra anclada alrededor del zócalo. |
+| Torre | Pórtico de acero, arriostramiento pintado, caseta técnica, plataformas y baliza superior. | Viga, cielo y roca conservan formas distintas en la silueta. |
+| Paisaje | Abetos en grupos, nieve en superficies suaves, roca en pendientes y niebla fría. | El camino, árboles cercanos y cordillera se leen a distintas profundidades. |
+| Nieve | Color sRGB, normal lineal y AO/Rugosidad en R/G con repetición cada 3 m. | La luz rasante revela relieve. El brillo permanece ancho y la textura pierde detalle con distancia. |
+| Roca | Color sRGB y normal lineal con repetición cada 4 m. Rugosidad de roca fija. | Cambian el color y el relieve en los bordes donde disminuye la cobertura. |
+| Variación macro | Campo procedural de dos escalas que modula color y cobertura. | Moverse a lo largo del sendero y buscar juntas repetidas y parpadeo. |
+| Sombras | Mapa direccional de 4096² y contactos locales del refugio, la torre y los dos Megascans opcionales. | Bajo luz rasante revisar escaleras, postes y apoyo sobre la nieve. |
+| Iluminación | PBR del terreno, aporte de cielo analítico y luminaria cálida con bloqueador. | Ver el suelo cerca de la puerta y comparar con el lado opuesto del refugio. |
+| Portabilidad | Texturas y props originales versionados. GLB de Fab y sus anclajes se instalan localmente. | La escena carga con o sin el manifiesto local. |
+
+### Composición y diagnóstico
+
+1. Desde el inicio, seguir las balizas hacia el refugio y volver al cruce. Revisar que el acceso coincida con el escalón y que el sendero conecte al zócalo de la torre.
+2. Acercarse a un borde nieve/roca y bajar la cámara. Una muesca muy pequeña debe aparecer con luz rasante y desvanecerse por mip. La pendiente del terreno sigue siendo la que da forma a la silueta.
+3. Subir sobre el sendero y observar el contraste del refugio con la cordillera. Comparar relevos y sombras en DX12 y Vulkan, con el mismo tamaño de ventana.
+4. Para un A/B, copiar el manifiesto de escena local, retirar solo `snow_textures` y volver a abrirlo con la misma cámara. Ese caso conserva el color procedural.
+5. Para medir, separar bytes lógicos de mapas, memoria de proceso y memoria total del adaptador. Registrar resolución y recorrido. Un fotograma fijo sirve para una primera muestra de residencia. El recorrido exige p95/p99 y tiempos por pase.
+
+Los cinco mapas de 512² tienen su cadena de mips completa y suman **6,67 MiB** de texels RGBA8. La profundidad de sombra de 4096² equivale a **64 MiB** lógicos en Depth32Float. Son cifras de recursos concretos. La memoria total incluye GLB, buffers, targets, alineación y recursos de otros procesos. La escena pide 1600 × 900 en el arranque.
+
+Las texturas originales se regeneran con `node tools/make-winter-textures.mjs` en Node 24. Los props originales se regeneran con Blender y `tools/make-winter-station.py`. Los mapas generados son procedurales. Los dos objetos de Fab aportan el detalle fotográfico escaneado.
+
+### Evidencia del arranque
+
+| Prueba | Resultado |
+| --- | --- |
+| Formato, Clippy y pruebas del workspace | Pasaron con `tools/plusd.ps1 -Offline`. |
+| Nieves con Megascans · DX12 y Vulkan | Presentación a 1600 × 900 en RTX 3060, 16 decoraciones y cuatro huellas de oclusión de contacto. |
+| Copia con archivos versionables · DX12 | Presentación a 1600 × 900 en la misma GPU, con 14 decoraciones. |
+| Terreno calido · DX12 | Presentación a 1280 × 720 con el perfil anterior. |
+| GPU total · DX12 al inicio | `nvidia-smi` informó 2817–2822 MiB de 12288 MiB durante tres muestras con escena abierta. |
+| GPU total · Vulkan al inicio | `nvidia-smi` informó 2937–2942 MiB de 12288 MiB durante tres muestras con escena abierta. |
+
+La lectura de `nvidia-smi` incluye el escritorio y demás aplicaciones. Las muestras corresponden a la cámara inicial. El recorrido manual y sus tiempos p95/p99 quedan pendientes.
 
 ## Contenido Fab y Unreal Engine
 
@@ -33,3 +75,14 @@ La carpeta `No incluye/Documentos de Graficos` conserva la procedencia local y l
 ## Siguiente prueba a escala
 
 Extender el valle conectando páginas deterministas de 32 m al streamer. El primer recorrido de **1 km** debe mantener el suelo disponible, conservar la nieve alineada en bordes y acotar memoria, tiempos de subida y p95. En el renderer, los futuros sectores deben suministrar un origen estable para la variación de superficie al cambiar de origen de cámara. Sombras de contacto, partículas de ventisca, huellas y acumulación dinámica requieren pruebas visuales y presupuestos propios. Una vez medido ese primer corredor, el [plan regional](../../../Primer%20Juegos%20de%20Prueba%20Shooter/README.md#escala-y-recorrido) define los saltos a distrito y región.
+
+| Pendiente | Criterio de salida |
+| --- | --- |
+| Fotometría y referencias | Elegir tomas cerca, media distancia y gran plano. Mejorar color y relieve comparando con nieve y roca escaneadas, luz frontal y rasante. |
+| Sondas locales | Una muestra de roca húmeda y metal bajo la misma luz. Comparar el reflejo desenfocado con la rugosidad y su orientación. |
+| Clima coordinado | Dos estados, despejado y cubierto, controlan exposición, ambiente y niebla. Medir estabilidad y tiempos antes de simular volumen. |
+| Ventisca y marcas | Nieve en movimiento con límite de densidad. Decals de huellas bajo presupuesto y con persistencia de sector. |
+| Movimiento y colisión | Controlador de suelo, colisionadores de edificios y prueba de acceso. El recorrido actual usa cámara libre. |
+| Streaming y formatos | Medir reutilización de mallas y texturas, aplicar mips residentes según distancia y evaluar formatos de GPU, incluido KTX2 como contenedor. |
+| Calidad temporal | Probar aliasing, sombras y silueta al girar y atravesar sectores. Preparar profundidad y movimiento antes de añadir reconstrucción temporal. |
+| Mapa regional | Abrir el corredor de 1 km en frío y caliente. Repetir ruta con memoria acotada antes de ampliar a distritos. |

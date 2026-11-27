@@ -31,6 +31,16 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
     };
     let local_lighting =
         crate::local_lighting::LocalLighting::from_decorations(&project.decorations, ground)?;
+    let mut snow_maps = project
+        .snow_textures
+        .as_ref()
+        .map(|paths| {
+            paths
+                .iter()
+                .map(|path| plusd_assets::load_png(path))
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .transpose()?;
     let surface = |x: f32, z: f32| {
         if project
             .grading
@@ -111,6 +121,19 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                         renderer.set_mesh(&mesh.vertices, &mesh.indices)?;
                         renderer.set_atmosphere(project.atmosphere)?;
                         renderer.set_terrain_surface(project.terrain_surface)?;
+                        if let Some(maps) = snow_maps.take() {
+                            let maps: [plusd_assets::Texture; 5] =
+                                maps.try_into().map_err(|_| "expected five snow maps")?;
+                            let textures = maps.each_ref().map(|map| plusd_render::TextureData {
+                                size: map.size,
+                                rgba8: &map.rgba8,
+                                wrap: [plusd_render::Wrap::Repeat; 2],
+                                min: plusd_render::Filter::Linear,
+                                mag: plusd_render::Filter::Linear,
+                            });
+                            let bytes = renderer.set_snow_textures(textures.each_ref())?;
+                            eprintln!("PlusD snow material: {bytes} bytes of RGBA8 mips");
+                        }
                         if matches!(project.terrain_surface, plusd_render::TerrainSurface::Snow) {
                             eprintln!("PlusD explore terrain surface: snow");
                         }
@@ -119,7 +142,15 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                         }
                         local_lighting.upload(&mut renderer)?;
                         if let (Some(grading), Some(site)) = (&project.grading, terrace) {
-                            ground_layout::upload_paths(&mut renderer, grading, site)?;
+                            ground_layout::upload_paths(
+                                &mut renderer,
+                                grading,
+                                site,
+                                matches!(
+                                    project.terrain_surface,
+                                    plusd_render::TerrainSurface::Snow
+                                ),
+                            )?;
                             eprintln!("PlusD explore paths: {}", grading.paths.len());
                         }
                         terrain = TerrainView::new(mesh.chunks);

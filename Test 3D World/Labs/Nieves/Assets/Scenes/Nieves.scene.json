@@ -1,14 +1,26 @@
 {
-  "level_name": "Nieves",
+  "level_name": "Nieves · Paso del Viento",
   "mode": "explore",
   "seed": 8941,
-  "spawn": [0, 24],
+  "spawn": [0, 25],
   "terrain": true,
   "terrain_surface": "snow",
+  "snow_textures": [
+    "Assets/Materials/SnowColor.png",
+    "Assets/Materials/SnowNormal.png",
+    "Assets/Materials/SnowSurface.png",
+    "Assets/Materials/RockColor.png",
+    "Assets/Materials/RockNormal.png"
+  ],
   "grading": {
-    "min": [-14, -11],
-    "max": [14, 26],
-    "feather": 12
+    "min": [-27, -39],
+    "max": [27, 33],
+    "feather": 18,
+    "paths": [
+      { "min": [-2, -32], "max": [2, 27] },
+      { "min": [-11, 5], "max": [-2, 8] },
+      { "min": [2, -21], "max": [9, -18] }
+    ]
   },
   "atmosphere": {
     "color": [0.55, 0.68, 0.83],
@@ -16,5 +28,31 @@
     "opacity": 0.92,
     "base_height": 34,
     "height_falloff": 0.009
-  }
+  },
+  "decorations": [
+    {
+      "model": "Assets/Environment/Refugio.glb",
+      "position": [-10.2, 2.6],
+      "lamps": [{ "offset": [0.96, 2.86, 3.02], "color": [1, 0.56, 0.26], "intensity": 14, "radius": 7 }],
+      "contacts": [{ "offset": [0, 0.025, 0], "radii": [4.65, 3.15], "height_fade": 0.20, "strength": 0.48 }],
+      "light_blockers": [{ "min": [-3.98, 0.23, -2.51], "max": [3.98, 3.25, 2.51] }]
+    },
+    {
+      "model": "Assets/Environment/Rele.glb",
+      "position": [9, -23],
+      "contacts": [{ "offset": [0, 0.025, 0], "radii": [2.65, 2.65], "height_fade": 0.20, "strength": 0.43 }]
+    },
+    { "model": "Assets/Environment/Baliza.glb", "position": [-2.4, 18] },
+    { "model": "Assets/Environment/Baliza.glb", "position": [2.4, 13] },
+    { "model": "Assets/Environment/Baliza.glb", "position": [-2.4, 0] },
+    { "model": "Assets/Environment/Baliza.glb", "position": [2.4, -8] },
+    { "model": "Assets/Environment/Baliza.glb", "position": [2.4, -26] },
+    { "model": "Assets/Environment/Abeto.glb", "position": [-17, 7] },
+    { "model": "Assets/Environment/Abeto.glb", "position": [-19, -2] },
+    { "model": "Assets/Environment/Abeto.glb", "position": [-14, -9] },
+    { "model": "Assets/Environment/Abeto.glb", "position": [15, -5] },
+    { "model": "Assets/Environment/Abeto.glb", "position": [19, -11] },
+    { "model": "Assets/Environment/Abeto.glb", "position": [20, -35] },
+    { "model": "Assets/Environment/Abeto.glb", "position": [-8, -28] }
+  ]
 }

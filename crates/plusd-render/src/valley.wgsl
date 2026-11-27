@@ -103,12 +103,40 @@ fn lighting(normal: vec3<f32>) -> f32 {
         + 0.22 * smoothstep(0.49, 0.55, light);
 }
 
+fn snow_cover(normal: vec3<f32>, field: f32) -> f32 {
+    return smoothstep(0.69, 0.94, normal.y + 0.14 * (field - 0.5));
+}
+
 fn snow_albedo(world: vec3<f32>, normal: vec3<f32>, field: f32) -> vec3<f32> {
     let crust = field_noise(world.xz * 0.48);
-    let accumulation = smoothstep(0.69, 0.94, normal.y + 0.14 * (field - 0.5));
     let rock = mix(vec3(0.095, 0.13, 0.17), vec3(0.28, 0.31, 0.34), field);
     let snow = mix(vec3(0.52, 0.63, 0.77), vec3(0.87, 0.90, 0.95), 0.7 * field + 0.3 * crust);
-    return mix(rock, snow, accumulation);
+    return mix(rock, snow, snow_cover(normal, field));
+}
+
+fn textured_snow(point: SurfacePoint, geometric: vec3<f32>, field: f32) -> vec4<f32> {
+    let snow_uv = point.world.xz / 3.0;
+    let rock_uv = point.world.xz / 4.0;
+    let snow = textureSample(base_color, base_sampler, snow_uv).rgb;
+    let rock = textureSample(occlusion, occlusion_sampler, rock_uv).rgb;
+    let snow_normal = textureSample(normal_map, normal_sampler, snow_uv).xyz * 2.0 - 1.0;
+    let rock_normal = textureSample(emission, emission_sampler, rock_uv).xyz * 2.0 - 1.0;
+    let surface = textureSample(metallic_roughness, metallic_roughness_sampler, snow_uv).rg;
+    let cover = snow_cover(geometric, field);
+    let detail = mix(rock_normal, snow_normal, cover);
+    let tangent_axis = select(vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0), abs(geometric.x) > 0.98);
+    let tangent = normalize(tangent_axis - geometric * dot(geometric, tangent_axis));
+    let normal = normalize(geometric * max(detail.z, 0.3)
+        + (tangent * detail.x + cross(tangent, geometric) * detail.y) * 0.76);
+    let macro_tint = mix(vec3(0.79, 0.84, 0.90), vec3(1.06), field);
+    let albedo = mix(rock, snow, cover) * macro_tint;
+    let roughness = clamp(mix(0.88, surface.g, cover), 0.12, 1.0);
+    let ao = mix(0.9, surface.r, cover);
+    let sun = sunlight_visibility(point.world, geometric);
+    let contact = contact_visibility(point.world, geometric);
+    let lit = shade_pbr(albedo, normal, point.world, roughness, 0.0, ao, sun);
+    let local = albedo * local_diffuse(point.world, normal);
+    return with_local_fog(lit * contact, local * mix(1.0, contact, 0.45), point.world);
 }
 
 @fragment
@@ -117,6 +145,12 @@ fn fragment(point: SurfacePoint) -> @location(0) vec4<f32> {
     let band = lighting(normal);
     let field = 0.75 * field_noise(point.world.xz * 0.052)
         + 0.25 * field_noise(point.world.xz * 0.18);
+    if camera.terrain_options.y > 0.5 {
+        let winter = textured_snow(point, normal, field);
+        if point.tint.a == 0.0 {
+            return winter;
+        }
+    }
     let green = mix(vec3(0.08, 0.23, 0.056), vec3(0.37, 0.54, 0.12), field);
     let dry = vec3(0.55, 0.34, 0.11);
     let earth = smoothstep(0.08, 0.29, 1.0 - normal.y) * 0.76

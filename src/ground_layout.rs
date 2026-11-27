@@ -37,6 +37,7 @@ pub fn upload_paths(
     gpu: &mut Renderer<Window>,
     grading: &Grading,
     terrace: Terrace,
+    snow: bool,
 ) -> Result<(), Box<dyn Error>> {
     if grading.paths.is_empty() {
         return Ok(());
@@ -85,12 +86,9 @@ pub fn upload_paths(
                 }
             };
             let verge = if distance > 0.0 { 13 } else { 0 };
-            pixels.extend([
-                113 + shade - verge,
-                94 + shade - verge,
-                75 + shade - verge,
-                alpha,
-            ]);
+            let base = if snow { [71, 77, 81] } else { [113, 94, 75] };
+            pixels.extend(base.map(|value| value + shade - verge));
+            pixels.push(alpha);
         }
     }
     let indices = [0, 2, 1, 1, 2, 3];

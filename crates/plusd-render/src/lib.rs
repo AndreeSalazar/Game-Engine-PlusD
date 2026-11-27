@@ -349,6 +349,42 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
         Ok(())
     }
 
+    /// Uploads tiled snow color, normal, packed AO/roughness, rock color and rock normal.
+    /// Returns the logical RGBA8 mip bytes, excluding driver padding and staging.
+    pub fn set_snow_textures(&mut self, maps: [&TextureData<'_>; 5]) -> Result<u64, &'static str> {
+        let raster = self
+            .raster
+            .as_mut()
+            .ok_or("set the landscape before uploading snow textures")?;
+        let mut bytes = 0;
+        let mut textures = alloc::vec::Vec::with_capacity(maps.len());
+        for (slot, map) in maps.into_iter().enumerate() {
+            textures.push(material::upload_texture(
+                &self.device,
+                &self.queue,
+                map,
+                matches!(slot, 0 | 3),
+                true,
+            )?);
+            let [mut width, mut height] = map.size;
+            for _ in 0..=width.max(height).ilog2() {
+                bytes += u64::from(width) * u64::from(height) * 4;
+                width = (width / 2).max(1);
+                height = (height / 2).max(1);
+            }
+        }
+        let textures: [material::GpuTexture; 5] = textures
+            .try_into()
+            .map_err(|_| "expected five snow textures")?;
+        raster.snow_material = Some(material::bind(
+            &self.device,
+            &raster.material_layout,
+            textures.each_ref(),
+            [[0.0; 4]; 2],
+        ));
+        Ok(bytes)
+    }
+
     pub fn set_local_lighting(
         &mut self,
         lights: &[PointLight],

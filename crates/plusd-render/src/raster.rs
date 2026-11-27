@@ -36,6 +36,7 @@ pub(crate) struct Raster {
     pub(crate) terrain_surface: TerrainSurface,
     pub(crate) local_lighting: LocalLightBuffer,
     white: wgpu::BindGroup,
+    pub(crate) snow_material: Option<wgpu::BindGroup>,
     camera: CameraUniform,
     camera_layout: wgpu::BindGroupLayout,
     terrain_instance: wgpu::Buffer,
@@ -173,6 +174,7 @@ impl Raster {
             terrain_surface: TerrainSurface::default(),
             local_lighting,
             white,
+            snow_material: None,
             camera,
             camera_layout,
             terrain_instance,
@@ -266,7 +268,12 @@ impl Raster {
             [0.0; 4],
             fog_color,
             fog_range,
-            [f32::from(u8::from(snow)), 0.0, 0.0, 0.0],
+            [
+                f32::from(u8::from(snow)),
+                f32::from(u8::from(self.snow_material.is_some())),
+                0.0,
+                0.0,
+            ],
         ];
         queue.write_buffer(&self.camera.buffer, 0, bytemuck::bytes_of(&uniform));
         if !markers.is_empty() {
@@ -504,6 +511,9 @@ impl Raster {
         pass.set_bind_group(1, &self.white, &[]);
         pass.set_bind_group(2, &self.shadows.receive, &[]);
         if let Some((terrain, marker_count)) = terrain_and_markers {
+            if let Some(snow) = &self.snow_material {
+                pass.set_bind_group(1, snow, &[]);
+            }
             self.terrain.bind(&mut pass);
             pass.set_vertex_buffer(1, self.terrain_instance.slice(..));
             match terrain {
@@ -515,6 +525,7 @@ impl Raster {
                 }
             }
             if marker_count != 0 {
+                pass.set_bind_group(1, &self.white, &[]);
                 pass.set_vertex_buffer(0, self.marker_vertices.slice(..));
                 pass.set_vertex_buffer(1, self.marker_instances.slice(..));
                 pass.draw(0..24, 0..marker_count as u32);

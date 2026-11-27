@@ -40,6 +40,7 @@ struct Scene {
     grading: Option<Grading>,
     atmosphere: Option<SceneAtmosphere>,
     terrain_surface: Option<SceneTerrainSurface>,
+    snow_textures: Option<[PathBuf; 5]>,
     food: Option<[f32; 2]>,
     pup: Option<[f32; 2]>,
     prop: Option<[f32; 2]>,
@@ -235,6 +236,7 @@ pub struct Project {
     pub grading: Option<Grading>,
     pub atmosphere: Option<Atmosphere>,
     pub terrain_surface: TerrainSurface,
+    pub snow_textures: Option<[PathBuf; 5]>,
     pub trial: Option<(TrialLayout, [f32; 2])>,
     pub pup_model: Option<PathBuf>,
     pub prop_model: Option<PathBuf>,
@@ -266,6 +268,7 @@ impl Default for Project {
             grading: None,
             atmosphere: None,
             terrain_surface: TerrainSurface::default(),
+            snow_textures: None,
             trial: Some((
                 TrialLayout {
                     spawn: [0.0, 9.0],
@@ -381,6 +384,23 @@ impl Project {
             Some(_) if !terrain => return Err("terrain_surface requires a landscape".into()),
             Some(SceneTerrainSurface::Snow) => TerrainSurface::Snow,
             Some(SceneTerrainSurface::Temperate) | None => TerrainSurface::Temperate,
+        };
+        let snow_textures = if let Some([snow, normal, surface, rock, rock_normal]) =
+            scene.snow_textures
+        {
+            if !matches!(terrain_surface, TerrainSurface::Snow) || scene.mode != SceneMode::Explore
+            {
+                return Err("snow_textures requires snow terrain in explore mode".into());
+            }
+            Some([
+                asset_path(&root, &snow)?,
+                asset_path(&root, &normal)?,
+                asset_path(&root, &surface)?,
+                asset_path(&root, &rock)?,
+                asset_path(&root, &rock_normal)?,
+            ])
+        } else {
+            None
         };
         let atmosphere = scene
             .atmosphere
@@ -544,6 +564,7 @@ impl Project {
             grading: scene.grading,
             atmosphere,
             terrain_surface,
+            snow_textures,
             trial,
             pup_model: scene
                 .pup_model
