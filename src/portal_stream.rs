@@ -2,19 +2,12 @@ use std::{
     io,
     sync::mpsc::{self, Receiver, TryRecvError},
     thread,
-    time::Instant,
 };
 
-use plusd_render::{PreparedTerrain, TerrainUploader};
-use plusd_terrain::{Chunk, Terrace};
+use plusd_render::TerrainUploader;
+use plusd_terrain::Terrace;
 
-use crate::paged_terrain::PageWindow;
-
-pub(crate) struct PreparedSector {
-    pub(crate) pages: PageWindow,
-    pub(crate) terrain: PreparedTerrain,
-    pub(crate) chunks: Vec<Chunk>,
-}
+use crate::{paged_terrain::PageWindow, world_stream::PreparedSector};
 
 type ResultMessage = (usize, Result<PreparedSector, &'static str>);
 
@@ -88,24 +81,15 @@ fn prepare(
     seed: u32,
     terrace: Option<Terrace>,
 ) -> Result<PreparedSector, &'static str> {
-    let mut pages = PageWindow::default();
-    let start = Instant::now();
-    let (mesh, generated) = pages
-        .update(seed, world, terrace)?
-        .ok_or("portal sector has no terrain")?;
-    let build_ms = start.elapsed().as_millis();
-    let start = Instant::now();
-    let terrain = uploader.prepare(&mesh.vertices, &mesh.indices)?;
-    let bytes = std::mem::size_of_val(mesh.vertices.as_slice())
-        + std::mem::size_of_val(mesh.indices.as_slice());
+    let sector =
+        PreparedSector::prepare(uploader, PageWindow::default(), None, world, seed, terrace)?;
     eprintln!(
-        "PlusD portal standby {}: {generated} pages, {bytes} geometry bytes, {build_ms} ms build, {} ms buffer preparation",
+        "PlusD portal standby {}: {} pages, {} geometry bytes, {} ms build, {} ms buffer preparation",
         index + 1,
-        start.elapsed().as_millis()
+        sector.generated,
+        sector.bytes,
+        sector.build_ms,
+        sector.buffer_ms,
     );
-    Ok(PreparedSector {
-        pages,
-        terrain,
-        chunks: mesh.chunks,
-    })
+    Ok(sector)
 }

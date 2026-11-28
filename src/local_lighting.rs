@@ -40,9 +40,10 @@ impl LocalLighting {
         &self,
         gpu: &mut Renderer<Window>,
         [x, z]: [f32; 2],
+        [cx, cz]: [f32; 2],
     ) -> Result<(), &'static str> {
         let offset = |[px, y, pz]: [f32; 3]| [px - x, y, pz - z];
-        if x.abs().max(z.abs()) > 300.0 {
+        if cx.abs().max(cz.abs()) > 300.0 {
             return gpu.set_local_lighting(&[], &[], &[]);
         }
         let lights: Vec<_> = self

@@ -10,9 +10,10 @@ use crate::{
     Options, Project, TerrainView,
     grass::Grass,
     ground_layout, model_asset,
-    paged_terrain::{HALF_EXTENT, PageWindow},
+    paged_terrain::PageWindow,
     portal_stream::{PortalStream, arrival},
     tree::TreeAsset,
+    world_stream::{WorldStream, advance},
 };
 
 pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
@@ -97,6 +98,8 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
     let mut terrain = TerrainView::default();
     let mut terrain_on_gpu = false;
     let mut portal_stream = None;
+    let mut world_stream = None;
+    let mut atlas_jump = None;
     let mut portal_request = None;
     let mut portal_frame: Option<Instant> = None;
     let mut grass = None;
@@ -231,12 +234,7 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                             for decoration in decorations.drain(..) {
                                 placed.push(decoration.submit_placed(&mut renderer)?);
                             }
-                            rebase_content(
-                                &mut renderer,
-                                &placed,
-                                &local_lighting,
-                                pages.origin(),
-                            )?;
+                            rebase_content(&mut renderer, &placed, &local_lighting, pages)?;
                         } else {
                             for decoration in decorations.drain(..) {
                                 decoration.submit(&mut renderer)?;
@@ -264,6 +262,13 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                             Ok(stream) => portal_stream = Some(stream),
                             Err(error) => eprintln!("PlusD portal preload: {error}"),
                         }
+                    }
+                    if atlas.is_some() {
+                        world_stream = Some(WorldStream::start(
+                            renderer.terrain_uploader(),
+                            seed,
+                            terrace,
+                        )?);
                     }
                     gpu = Some(renderer);
                 }
@@ -319,7 +324,7 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                                 }
                                 "synchronous fallback"
                             };
-                            rebase_content(renderer, &placed, &local_lighting, pages.origin())?;
+                            rebase_content(renderer, &placed, &local_lighting, pages)?;
                             *world = destination;
                             eye[1] = height + 1.75;
                             yaw = 0.0;
@@ -343,31 +348,52 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                         f32::from(u8::from(held[positive])) - f32::from(u8::from(held[negative]))
                     };
                     let motion = [axis(1, 0), axis(4, 5), axis(3, 2)];
-                    let speed = 8.0 * dt / motion[0].hypot(motion[1]).hypot(motion[2]).max(1.0);
+                    let speed = 8.0 / motion[0].hypot(motion[1]).hypot(motion[2]).max(1.0);
                     let flat = View::from_eye(eye, yaw, 0.0);
-                    let delta: [f32; 3] = std::array::from_fn(|i| {
+                    let velocity: [f32; 3] = std::array::from_fn(|i| {
                         speed
                             * (flat.right[i] * motion[0]
                                 + flat.up[i] * motion[1]
                                 + flat.forward[i] * motion[2])
                     });
+                    let delta = velocity.map(|axis| axis * dt);
                     if let Some((pages, world)) = &mut atlas {
-                        let limit = HALF_EXTENT as f64;
-                        for (axis, movement) in [delta[0], delta[2]].into_iter().enumerate() {
-                            world[axis] = (world[axis] + f64::from(movement)).clamp(-limit, limit);
-                        }
-                        if let Some(renderer) = &mut gpu
-                            && let Some(next) = update_atlas(
-                                renderer,
-                                pages,
-                                seed,
-                                *world,
-                                terrace,
-                                terrain_on_gpu,
-                            )?
+                        let horizontal = [velocity[0], velocity[2]];
+                        let target = atlas_jump.unwrap_or_else(|| advance(*world, horizontal, dt));
+                        let forecast =
+                            atlas_jump.unwrap_or_else(|| advance(*world, horizontal, 1.5));
+                        if let (Some(renderer), Some(stream)) = (&mut gpu, &mut world_stream)
+                            && let Some(next) = stream
+                                .update(pages, target, forecast, || renderer.terrain_snapshot())?
                         {
-                            terrain = next;
-                            rebase_content(renderer, &placed, &local_lighting, pages.origin())?;
+                            let start = Instant::now();
+                            renderer.activate_prepared_terrain(&next.terrain)?;
+                            terrain = bind_atlas_view(
+                                renderer,
+                                next.pages.origin(),
+                                &next.chunks,
+                                terrain_on_gpu,
+                            )?;
+                            *pages = next.pages;
+                            rebase_content(renderer, &placed, &local_lighting, pages)?;
+                            if atlas_jump.take().is_some() {
+                                eye[1] = atlas_ground(target[0], target[1])
+                                    .ok_or("invalid atlas destination")?
+                                    + 1.75;
+                            }
+                            eprintln!(
+                                "PlusD world stream: page {:?}, origin {:?}, {} generated, {} host geometry bytes, {} ms build, {} ms buffer preparation, {} us activation",
+                                pages.center(),
+                                pages.origin(),
+                                next.generated,
+                                next.bytes,
+                                next.build_ms,
+                                next.buffer_ms,
+                                start.elapsed().as_micros()
+                            );
+                        }
+                        if atlas_jump.is_none() && pages.covers_movement(target) {
+                            *world = target;
                         }
                         let [ox, oz] = pages.origin();
                         eye[0] = (world[0] - ox) as f32;
@@ -488,17 +514,16 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                         }
                     }
                     Key::F1 if pressed && !repeat && project.atlas_portal.is_none() => {
-                        if let Some((_, world)) = &mut atlas {
-                            *world = if world[0].abs() < 512.0 {
+                        if let Some((_, world)) = &atlas
+                            && atlas_jump.is_none()
+                        {
+                            atlas_jump = Some(if world[0].abs() < 512.0 {
                                 [1024.0, -16.0]
                             } else if world[0] < 1_000_000.0 {
                                 [2_060_000.0, -2_060_000.0]
                             } else {
                                 [0.0, 0.0]
-                            };
-                            eye[1] = atlas_ground(world[0], world[1])
-                                .ok_or("invalid atlas destination")?
-                                + 1.75;
+                            });
                         }
                     }
                     _ => {}
@@ -588,13 +613,14 @@ fn rebase_content(
     renderer: &mut Renderer<plusd_window::Window>,
     props: &[model_asset::PlacedProp],
     lighting: &crate::local_lighting::LocalLighting,
-    origin: [f64; 2],
+    pages: &PageWindow,
 ) -> Result<(), Box<dyn Error>> {
-    let origin = origin.map(|value| value as f32);
+    let origin = pages.origin().map(|value| value as f32);
+    let center = pages.center_meters().map(|value| value as f32);
     for prop in props {
-        prop.rebase(renderer, origin)?;
+        prop.rebase(renderer, origin, center)?;
     }
-    lighting.upload_rebased(renderer, origin)?;
+    lighting.upload_rebased(renderer, origin, center)?;
     Ok(())
 }
 

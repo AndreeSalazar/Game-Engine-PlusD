@@ -10,7 +10,7 @@ Desde la raíz de PlusD:
 
 - **WASD** mueve la cámara. **↑/↓** cambia la altura. Clic captura el ratón y **Esc** lo libera.
 - **F1** recorre tres puntos de diagnóstico: origen, posición a aproximadamente 1 km y posición remota en X/Z [2.060 km, −2.060 km].
-- La consola registra el origen, el número de páginas residentes, cuántas se generaron y el tiempo CPU de preparación y envío. El tiempo GPU requiere instrumentación por separado.
+- La consola registra la página central, el origen local, cuántas páginas se generaron y cuántos bytes de geometría subieron desde RAM. También separa los tiempos de construcción, preparación de buffers y activación. El tiempo GPU requiere instrumentación por separado.
 
 ## Qué se prueba
 
@@ -22,9 +22,12 @@ Desde la raíz de PlusD:
 | Relieve | Altura determinista y las mismas diagonales para la malla y la consulta de suelo de máxima resolución. LOD y frustum se seleccionan en coordenadas locales. |
 | Horizonte | La niebla disimula el borde de la ventana cercana. Las montañas muy lejanas necesitan una representación de resolución más baja. |
 
-La malla GPU se reconstruye y sube de forma síncrona cuando cambia la página central. Los saltos lejanos requieren generar un vecindario completo. La cola asíncrona, las subidas parciales, los presupuestos de cuadro y los sectores con contenido autoral son trabajo posterior. El [tramo de Nieves](../Nieves/README.md) sirve de referencia para refugios, materiales y vegetación de primer plano. Atlas Boreal sirve para medir la escala del terreno.
+El visor proyecta la velocidad horizontal 1,5 s y prepara como máximo una ventana en segundo plano. Conserva la actual hasta recibir el resultado. Al cruzar un borde con el mismo origen local, comparte el buffer de índices, copia en GPU los vértices que siguen vigentes y sube desde RAM solo los vértices nuevos. Cuando cambia el origen local o se salta con F1 a un sector lejano, prepara la ventana completa. La posición mundial permanece en `f64`.
+
+Atlas genera relieve a partir de su semilla. El streaming desde disco queda para sectores con contenido autoral. El [tramo de Nieves](../Nieves/README.md) sirve de referencia para refugios, materiales y vegetación de primer plano.
 
 ## Evidencia
 
 - Windows y RTX 3060. El origen presentó 1600 × 900 en DX12. La posición remota presentó a la misma resolución en Vulkan mediante una copia del manifiesto con el origen inicial cambiado.
-- La compilación de desarrollo registró aproximadamente 0,99 s y 1,01 s de CPU para preparar y enviar las páginas iniciales, respectivamente. La prueba del workspace verificó que al cruzar un borde cardinal se generan 13 páginas y que el terreno remoto coincide con la consulta en un vértice. Falta medir movimiento continuo en GPU y recorrer los destinos con F1.
+- La compilación de desarrollo registró aproximadamente 0,99 s y 1,01 s de CPU para preparar y enviar las páginas iniciales, respectivamente. La prueba del workspace verifica que al cruzar un borde cardinal se generan 13 páginas, que los 156 bloques de vértices copiados coinciden con la construcción completa y que el terreno remoto coincide con la consulta de altura.
+- En Windows con RTX 3060, 1600 × 900 y build de desarrollo, se cruzó un borde y se regresó en DX12 y Vulkan. Cada cruce subió 339.768 bytes de geometría desde RAM. Un salto frío con F1 preparó 169 páginas y 10.549.656 bytes en segundo plano. La activación en el hilo de ventana tomó 269–414 µs en los cruces cardinales. Los números excluyen el tiempo de ejecución GPU y de pantalla.

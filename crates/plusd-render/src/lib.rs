@@ -130,6 +130,7 @@ pub struct Renderer<T> {
 /// Prepares terrain buffers on the same device as the active renderer.
 pub struct TerrainUploader {
     device: wgpu::Device,
+    queue: wgpu::Queue,
     owner: Arc<AtomicBool>,
 }
 
@@ -139,6 +140,13 @@ pub struct PreparedTerrain {
     owner: Arc<AtomicBool>,
 }
 
+/// Element offsets for a span of vertices that is unchanged between two terrain meshes.
+pub struct VertexCopy {
+    pub source: usize,
+    pub destination: usize,
+    pub count: usize,
+}
+
 impl TerrainUploader {
     pub fn prepare(
         &self,
@@ -146,9 +154,33 @@ impl TerrainUploader {
         indices: &[u32],
     ) -> Result<PreparedTerrain, &'static str> {
         Ok(PreparedTerrain {
-            mesh: model::Mesh::new(&self.device, vertices, indices, false)?,
+            mesh: model::Mesh::terrain(&self.device, vertices, indices)?,
             owner: Arc::clone(&self.owner),
         })
+    }
+
+    /// Prepares a terrain window with the same vertex count and index topology.
+    /// Copies unchanged spans on the GPU and reports the bytes uploaded from the host.
+    pub fn prepare_reusing_vertices(
+        &self,
+        previous: &PreparedTerrain,
+        vertices: &[[f32; 6]],
+        copies: &[VertexCopy],
+    ) -> Result<(PreparedTerrain, usize), &'static str> {
+        if !Arc::ptr_eq(&previous.owner, &self.owner) {
+            return Err("terrain copy source belongs to another renderer");
+        }
+        let (mesh, bytes) =
+            previous
+                .mesh
+                .reuse_terrain_vertices(&self.device, &self.queue, vertices, copies)?;
+        Ok((
+            PreparedTerrain {
+                mesh,
+                owner: Arc::clone(&self.owner),
+            },
+            bytes,
+        ))
     }
 }
 
@@ -214,8 +246,16 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
     pub fn terrain_uploader(&self) -> TerrainUploader {
         TerrainUploader {
             device: self.device.clone(),
+            queue: self.queue.clone(),
             owner: Arc::clone(&self.device_lost),
         }
+    }
+
+    pub fn terrain_snapshot(&self) -> Option<PreparedTerrain> {
+        self.raster.as_ref().map(|raster| PreparedTerrain {
+            mesh: raster.terrain.clone(),
+            owner: Arc::clone(&self.device_lost),
+        })
     }
 
     pub fn activate_prepared_terrain(

@@ -20,6 +20,7 @@ mod portal_stream;
 mod project;
 mod terrain_view;
 mod tree;
+mod world_stream;
 
 use model_asset::StaticProp;
 use project::Project;

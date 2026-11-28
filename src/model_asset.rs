@@ -22,10 +22,11 @@ impl PlacedProp {
         &self,
         gpu: &mut Renderer<Window>,
         [x, z]: [f32; 2],
+        [cx, cz]: [f32; 2],
     ) -> Result<(), Box<dyn Error>> {
         let [px, y, pz] = self.origin;
         let offset = [px - x, y, pz - z];
-        let visible = offset[0].abs().max(offset[2].abs()) <= 230.0;
+        let visible = (px - cx).abs().max((pz - cz).abs()) <= 230.0;
         gpu.set_model_visible(self.id, visible)?;
         if visible {
             gpu.set_model_pose(self.id, &self.pose, offset)?;

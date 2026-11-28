@@ -29,7 +29,7 @@ enum PipelineKind {
 }
 
 pub(crate) struct Raster {
-    terrain: Mesh,
+    pub(crate) terrain: Mesh,
     terrain_kernel: Option<TerrainKernel>,
     terrain_kernel_ready: bool,
     pub(crate) models: Vec<Model>,
@@ -124,7 +124,7 @@ impl Raster {
         vertices: &[[f32; 6]],
         indices: &[u32],
     ) -> Result<Self, &'static str> {
-        let terrain = Mesh::new(device, vertices, indices, false)?;
+        let terrain = Mesh::terrain(device, vertices, indices)?;
         let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Camera layout"),
             entries: &[
@@ -236,7 +236,7 @@ impl Raster {
         vertices: &[[f32; 6]],
         indices: &[u32],
     ) -> Result<(), &'static str> {
-        self.activate_terrain(Mesh::new(device, vertices, indices, false)?);
+        self.activate_terrain(Mesh::terrain(device, vertices, indices)?);
         Ok(())
     }
 

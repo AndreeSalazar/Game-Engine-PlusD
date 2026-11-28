@@ -31,6 +31,28 @@ impl Mesh {
         indices: &[u32],
         dynamic: bool,
     ) -> Result<Self, &'static str> {
+        let extra = if dynamic {
+            wgpu::BufferUsages::COPY_DST
+        } else {
+            wgpu::BufferUsages::empty()
+        };
+        Self::with_vertex_usage(device, vertices, indices, extra)
+    }
+
+    pub(crate) fn terrain(
+        device: &wgpu::Device,
+        vertices: &[[f32; 6]],
+        indices: &[u32],
+    ) -> Result<Self, &'static str> {
+        Self::with_vertex_usage(device, vertices, indices, wgpu::BufferUsages::COPY_SRC)
+    }
+
+    fn with_vertex_usage(
+        device: &wgpu::Device,
+        vertices: &[[f32; 6]],
+        indices: &[u32],
+        extra: wgpu::BufferUsages,
+    ) -> Result<Self, &'static str> {
         let count = u32::try_from(indices.len()).map_err(|_| "too many indices")?;
         if count == 0
             || !count.is_multiple_of(3)
@@ -51,11 +73,7 @@ impl Mesh {
         let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Scene vertices"),
             contents: vertex_bytes,
-            usage: if dynamic {
-                wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST
-            } else {
-                wgpu::BufferUsages::VERTEX
-            },
+            usage: wgpu::BufferUsages::VERTEX | extra,
         });
         let indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Scene indices"),
@@ -68,6 +86,81 @@ impl Mesh {
             count,
             vertex_count,
         })
+    }
+
+    pub(crate) fn reuse_terrain_vertices(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        vertices: &[[f32; 6]],
+        copies: &[crate::VertexCopy],
+    ) -> Result<(Self, usize), &'static str> {
+        if vertices.len() != self.vertex_count
+            || !self.vertices.usage().contains(wgpu::BufferUsages::COPY_SRC)
+        {
+            return Err("incompatible reusable terrain mesh");
+        }
+        let mut previous_end = 0;
+        for copy in copies {
+            let valid = |start| {
+                (0..vertices.len()).contains(&start) && copy.count <= vertices.len() - start
+            };
+            if copy.count == 0
+                || copy.destination < previous_end
+                || !valid(copy.source)
+                || !valid(copy.destination)
+            {
+                return Err("invalid terrain vertex copy range");
+            }
+            previous_end = copy.destination + copy.count;
+        }
+        if vertices.iter().flatten().any(|value| !value.is_finite()) {
+            return Err("invalid terrain vertices");
+        }
+        let stride = core::mem::size_of::<[f32; 6]>();
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Streamed terrain vertices"),
+            size: self.vertices.size(),
+            usage: wgpu::BufferUsages::VERTEX
+                | wgpu::BufferUsages::COPY_SRC
+                | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("Copy resident terrain pages"),
+        });
+        let mut end = 0;
+        let mut uploaded = 0;
+        for copy in copies {
+            if end < copy.destination {
+                let data = bytemuck::cast_slice(&vertices[end..copy.destination]);
+                queue.write_buffer(&buffer, (end * stride) as u64, data);
+                uploaded += data.len();
+            }
+            encoder.copy_buffer_to_buffer(
+                &self.vertices,
+                (copy.source * stride) as u64,
+                &buffer,
+                (copy.destination * stride) as u64,
+                (copy.count * stride) as u64,
+            );
+            end = copy.destination + copy.count;
+        }
+        if end < vertices.len() {
+            let data = bytemuck::cast_slice(&vertices[end..]);
+            queue.write_buffer(&buffer, (end * stride) as u64, data);
+            uploaded += data.len();
+        }
+        queue.submit([encoder.finish()]);
+        Ok((
+            Self {
+                vertices: buffer,
+                indices: self.indices.clone(),
+                count: self.count,
+                vertex_count: self.vertex_count,
+            },
+            uploaded,
+        ))
     }
 
     pub(crate) fn bind(&self, pass: &mut wgpu::RenderPass<'_>) {
