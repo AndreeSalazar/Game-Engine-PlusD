@@ -1,0 +1,7 @@
+{
+  "format_version": 1,
+  "name": "Test 3D World",
+  "start_scene": "Assets/Scenes/Atlas.scene.json",
+  "window_size": [1600, 900],
+  "terrain_lod_pixels": 2.5
+}

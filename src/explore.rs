@@ -7,7 +7,11 @@ use plusd_visibility::Frustum;
 use plusd_window::{Event, Key, WindowConfig};
 
 use crate::{
-    Options, Project, TerrainView, grass::Grass, ground_layout, model_asset, tree::TreeAsset,
+    Options, Project, TerrainView,
+    grass::Grass,
+    ground_layout, model_asset,
+    paged_terrain::{HALF_EXTENT, PageWindow},
+    tree::TreeAsset,
 };
 
 pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
@@ -63,9 +67,19 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
         .then_some(y)
     };
     let [x, z] = project.spawn;
+    let mut atlas = project.atlas_origin_m.map(|origin| {
+        let world = [
+            origin[0] as f64 + f64::from(x),
+            origin[1] as f64 + f64::from(z),
+        ];
+        (PageWindow::default(), world)
+    });
     let mut eye = [
         x,
-        if project.terrain {
+        if let Some((_, world)) = &atlas {
+            plusd_terrain::page_ground_at(seed, world[0], world[1]).ok_or("invalid atlas spawn")?
+                + 1.75
+        } else if project.terrain {
             ground(x, z).ok_or("explore spawn is outside terrain")? + 1.75
         } else {
             1.75
@@ -103,6 +117,11 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
         "{} | Escena libre | WASD · ↑/↓ altura · Clic: mirar · Esc: soltar ratón",
         label
     );
+    let title = if atlas.is_some() {
+        format!("{title} · F1: siguiente sector")
+    } else {
+        title
+    };
     eprintln!("PlusD explore level: {label}");
     plusd_window::run(
         WindowConfig {
@@ -116,9 +135,17 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                         pollster::block_on(Renderer::new(window.clone(), options.backend))?;
                     eprintln!("PlusD explore GPU: {}", renderer.adapter_summary());
                     if project.terrain {
-                        let mesh = terrace
-                            .map_or_else(|| plusd_terrain::generate(seed), |site| site.generate());
-                        renderer.set_mesh(&mesh.vertices, &mesh.indices)?;
+                        if let Some((pages, world)) = &mut atlas {
+                            terrain = update_atlas(&mut renderer, pages, seed, *world)?
+                                .ok_or("atlas initial mesh is missing")?;
+                        } else {
+                            let mesh = terrace.map_or_else(
+                                || plusd_terrain::generate(seed),
+                                |site| site.generate(),
+                            );
+                            renderer.set_mesh(&mesh.vertices, &mesh.indices)?;
+                            terrain = TerrainView::new(mesh.chunks);
+                        }
                         renderer.set_atmosphere(project.atmosphere)?;
                         renderer.set_terrain_surface(project.terrain_surface)?;
                         renderer.set_snow_trail(&project.snow_trail)?;
@@ -154,7 +181,6 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                             )?;
                             eprintln!("PlusD explore paths: {}", grading.paths.len());
                         }
-                        terrain = TerrainView::new(mesh.chunks);
                         if let Some(resolution) = project.shadow_resolution {
                             renderer.set_shadow_resolution(resolution)?;
                         }
@@ -194,15 +220,37 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                     let motion = [axis(1, 0), axis(4, 5), axis(3, 2)];
                     let speed = 8.0 * dt / motion[0].hypot(motion[1]).hypot(motion[2]).max(1.0);
                     let flat = View::from_eye(eye, yaw, 0.0);
-                    for (i, coordinate) in eye.iter_mut().enumerate() {
-                        *coordinate += speed
+                    let delta: [f32; 3] = std::array::from_fn(|i| {
+                        speed
                             * (flat.right[i] * motion[0]
                                 + flat.up[i] * motion[1]
-                                + flat.forward[i] * motion[2]);
-                    }
-                    if let Some(height) = project.terrain.then(|| ground(eye[0], eye[2])).flatten()
-                    {
-                        eye[1] = eye[1].max(height + 1.0);
+                                + flat.forward[i] * motion[2])
+                    });
+                    if let Some((pages, world)) = &mut atlas {
+                        let limit = HALF_EXTENT as f64;
+                        for (axis, movement) in [delta[0], delta[2]].into_iter().enumerate() {
+                            world[axis] = (world[axis] + f64::from(movement)).clamp(-limit, limit);
+                        }
+                        if let Some(renderer) = &mut gpu
+                            && let Some(next) = update_atlas(renderer, pages, seed, *world)?
+                        {
+                            terrain = next;
+                        }
+                        let [ox, oz] = pages.origin();
+                        eye[0] = (world[0] - ox) as f32;
+                        eye[2] = (world[1] - oz) as f32;
+                        let ground = plusd_terrain::page_ground_at(seed, world[0], world[1])
+                            .ok_or("invalid atlas ground query")?;
+                        eye[1] = (eye[1] + delta[1]).max(ground + 1.0);
+                    } else {
+                        for (coordinate, movement) in eye.iter_mut().zip(delta) {
+                            *coordinate += movement;
+                        }
+                        if let Some(height) =
+                            project.terrain.then(|| ground(eye[0], eye[2])).flatten()
+                        {
+                            eye[1] = eye[1].max(height + 1.0);
+                        }
                     }
                     let View {
                         eye,
@@ -271,7 +319,11 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                         pitch = (pitch + y).clamp(-1.52, 1.52);
                     }
                 }
-                Event::Key { key, pressed, .. } => match key {
+                Event::Key {
+                    key,
+                    pressed,
+                    repeat,
+                } => match key {
                     Key::A => held[0] = pressed,
                     Key::D => held[1] = pressed,
                     Key::S => held[2] = pressed,
@@ -279,6 +331,20 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                     Key::Up => held[4] = pressed,
                     Key::Down => held[5] = pressed,
                     Key::Escape if pressed => window.release_cursor(),
+                    Key::F1 if pressed && !repeat => {
+                        if let Some((_, world)) = &mut atlas {
+                            *world = if world[0].abs() < 512.0 {
+                                [1024.0, -16.0]
+                            } else if world[0] < 1_000_000.0 {
+                                [2_060_000.0, -2_060_000.0]
+                            } else {
+                                [0.0, 0.0]
+                            };
+                            eye[1] = plusd_terrain::page_ground_at(seed, world[0], world[1])
+                                .ok_or("invalid atlas destination")?
+                                + 1.75;
+                        }
+                    }
                     _ => {}
                 },
                 Event::FocusLost => {
@@ -296,4 +362,25 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
             Ok(())
         },
     )
+}
+
+fn update_atlas(
+    renderer: &mut Renderer<plusd_window::Window>,
+    pages: &mut PageWindow,
+    seed: u32,
+    world: [f64; 2],
+) -> Result<Option<TerrainView>, Box<dyn Error>> {
+    let start = Instant::now();
+    let Some((mesh, generated)) = pages.update(seed, world)? else {
+        return Ok(None);
+    };
+    renderer.set_mesh(&mesh.vertices, &mesh.indices)?;
+    renderer.set_atlas_origin(pages.origin().map(|coordinate| coordinate as f32))?;
+    eprintln!(
+        "PlusD atlas: origin {:?}, {} pages, {generated} generated, {} ms CPU submission",
+        pages.origin(),
+        mesh.chunks.len(),
+        start.elapsed().as_millis()
+    );
+    Ok(Some(TerrainView::new(mesh.chunks)))
 }

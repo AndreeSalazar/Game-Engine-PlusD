@@ -10,7 +10,7 @@ use crate::{
     material,
 };
 
-type CameraData = [[f32; 4]; 18];
+type CameraData = [[f32; 4]; 19];
 
 pub(crate) const MAX_MARKERS: usize = 16;
 pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -39,6 +39,7 @@ pub(crate) struct Raster {
     pub(crate) snow_material: Option<wgpu::BindGroup>,
     pub(crate) snow_trail: [[f32; 4]; 8],
     pub(crate) snow_trail_count: u8,
+    pub(crate) atlas_origin: Option<[f32; 2]>,
     camera: CameraUniform,
     camera_layout: wgpu::BindGroupLayout,
     terrain_instance: wgpu::Buffer,
@@ -179,6 +180,7 @@ impl Raster {
             snow_material: None,
             snow_trail: [[0.0; 4]; 8],
             snow_trail_count: 0,
+            atlas_origin: None,
             camera,
             camera_layout,
             terrain_instance,
@@ -262,7 +264,7 @@ impl Raster {
         let [focal, near, far] = RASTER_PROJECTION;
         let [fog_color, fog_range] = self.atmosphere.map_or([[0.0; 4]; 2], Atmosphere::uniforms);
         let snow = matches!(self.terrain_surface, TerrainSurface::Snow);
-        let mut uniform = [[0.0; 4]; 18];
+        let mut uniform: CameraData = [[0.0; 4]; 19];
         uniform[..10].copy_from_slice(&[
             [eye[0], eye[1], eye[2], aspect],
             [right[0], right[1], right[2], 0.0],
@@ -280,7 +282,10 @@ impl Raster {
                 0.0,
             ],
         ]);
-        uniform[10..].copy_from_slice(&self.snow_trail);
+        uniform[10..18].copy_from_slice(&self.snow_trail);
+        if let Some([x, z]) = self.atlas_origin {
+            uniform[18] = [x, z, 1.0, 0.0];
+        }
         queue.write_buffer(&self.camera.buffer, 0, bytemuck::bytes_of(&uniform));
         if !markers.is_empty() {
             let mut instances = [[[0.0; 4]; 5]; MAX_MARKERS];
@@ -697,7 +702,7 @@ mod reflection_tests {
 
     #[test]
     fn planar_camera_mirrors_height_and_keeps_a_right_handed_basis() {
-        let mut original = [[0.0; 4]; 18];
+        let mut original = [[0.0; 4]; 19];
         original[..10].copy_from_slice(&[
             [2.0, 11.0, 4.0, 1.77],
             [1.0, 0.0, 0.0, 0.0],

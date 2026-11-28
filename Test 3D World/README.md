@@ -26,4 +26,6 @@ El renderer usa el sombreador PBR para superficies con mapas de normales, rugosi
 
 ## Ampliación del mapa
 
+El [Atlas Boreal](Labs/Atlas%20Boreal/README.md) es un visor procedural con una prueba de escala de 4.140 × 4.140 km. Conserva una ventana de páginas alrededor de la cámara.
+
 El siguiente corte conecta las páginas de terreno de 32 m de `plusd-terrain` al plan de residencia M03b. Primero se debe cruzar un límite con el suelo siempre disponible y medir residentes, memoria y tiempo de cuadro p95. Después, los distritos pueden compartir el catálogo GLB y cargar posiciones sector por sector con un origen local. Un corredor de varios kilómetros sirve para probar cargas, cancelaciones y regresos una vez que la residencia esté conectada.

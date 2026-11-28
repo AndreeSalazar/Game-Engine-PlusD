@@ -10,6 +10,7 @@ struct Camera {
     fog_range_opacity_height: vec4<f32>,
     terrain_options: vec4<f32>,
     snow_trail: array<vec4<f32>, 8>,
+    atlas_origin: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -48,7 +49,9 @@ fn with_local_fog(color: vec3<f32>, local: vec3<f32>, world: vec3<f32>) -> vec4<
     let ray = world - camera.eye_and_aspect.xyz;
     let distance = length(ray);
     let outer = max(abs(world.x), abs(world.z));
-    let edge = smoothstep(216.0, 256.0, outer);
+    let atlas_distance = max(abs(ray.x), abs(ray.z));
+    let edge = select(smoothstep(216.0, 256.0, outer),
+        smoothstep(148.0, 190.0, atlas_distance), camera.atlas_origin.z > 0.0);
     let sky = sky_color(ray.y / max(distance, 0.1));
     let lit = color * camera.sky_and_brightness.w + local;
     let profile = camera.fog_range_opacity_height;

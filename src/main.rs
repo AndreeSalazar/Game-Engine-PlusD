@@ -14,6 +14,7 @@ mod grass;
 mod ground_layout;
 mod local_lighting;
 mod model_asset;
+mod paged_terrain;
 mod play;
 mod project;
 mod terrain_view;

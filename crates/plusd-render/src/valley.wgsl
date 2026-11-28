@@ -164,8 +164,9 @@ fn textured_snow(point: SurfacePoint, geometric: vec3<f32>, field: f32) -> vec4<
 fn fragment(point: SurfacePoint) -> @location(0) vec4<f32> {
     let normal = normalize(point.normal);
     let band = lighting(normal);
-    let field = 0.75 * field_noise(point.world.xz * 0.052)
-        + 0.25 * field_noise(point.world.xz * 0.18);
+    let surface_xz = point.world.xz + camera.atlas_origin.xy;
+    let field = 0.75 * field_noise(surface_xz * 0.052)
+        + 0.25 * field_noise(surface_xz * 0.18);
     if camera.terrain_options.y > 0.5 {
         let winter = textured_snow(point, normal, field);
         if point.tint.a == 0.0 {
@@ -179,7 +180,7 @@ fn fragment(point: SurfacePoint) -> @location(0) vec4<f32> {
     var ground_color = mix(green, dry, earth);
     var ground_light = band;
     if camera.terrain_options.x > 0.5 {
-        ground_color = snow_albedo(point.world, normal, field);
+        ground_color = snow_albedo(vec3(surface_xz.x, point.world.y, surface_xz.y), normal, field);
         let sun = normalize(vec3(-0.70, 0.55, -0.40));
         ground_light = 0.53 + 0.47 * max(0.0, dot(normal, sun));
     }

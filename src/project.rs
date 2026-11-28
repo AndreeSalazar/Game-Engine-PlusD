@@ -31,6 +31,7 @@ struct Settings {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Scene {
+    atlas_origin_m: Option<[i64; 2]>,
     level_name: Option<String>,
     seed: u32,
     spawn: [f32; 2],
@@ -225,6 +226,7 @@ pub struct ProjectTree {
 }
 
 pub struct Project {
+    pub atlas_origin_m: Option<[i64; 2]>,
     pub name: String,
     pub level_name: Option<String>,
     pub window_size: [u32; 2],
@@ -258,6 +260,7 @@ pub struct Project {
 impl Default for Project {
     fn default() -> Self {
         Self {
+            atlas_origin_m: None,
             name: "Game PlusD".into(),
             level_name: None,
             window_size: [1280, 720],
@@ -384,6 +387,29 @@ impl Project {
             read_optional_json(&root.join("ProjectSettings/LocalModels.json"))?;
         let audio: LocalAudio = read_optional_json(&root.join("ProjectSettings/LocalAudio.json"))?;
         let terrain = scene.terrain.unwrap_or(scene.mode == SceneMode::FamilyTime);
+        if let Some(origin) = scene.atlas_origin_m {
+            let extent = crate::paged_terrain::HALF_EXTENT;
+            if !terrain
+                || scene.mode != SceneMode::Explore
+                || scene.grading.is_some()
+                || water.is_some()
+                || trees.is_some()
+                || grass.is_some()
+                || scene.tree.is_some()
+                || scene.snow_textures.is_some()
+                || !scene.snow_trail.is_empty()
+                || !scene.decorations.is_empty()
+                || !local.decorations.is_empty()
+                || !origin.into_iter().zip(scene.spawn).all(|(origin, spawn)| {
+                    (-extent as f64..=extent as f64).contains(&(origin as f64 + f64::from(spawn)))
+                })
+            {
+                return Err(
+                    "atlas requires explore terrain with an in-bounds spawn and procedural content"
+                        .into(),
+                );
+            }
+        }
         let terrain_surface = match scene.terrain_surface {
             Some(_) if !terrain => return Err("terrain_surface requires a landscape".into()),
             Some(SceneTerrainSurface::Snow) => TerrainSurface::Snow,
@@ -558,6 +584,7 @@ impl Project {
             .transpose()?
             .flatten();
         Ok(Self {
+            atlas_origin_m: scene.atlas_origin_m,
             name: settings.name,
             level_name: scene.level_name,
             window_size: settings.window_size,

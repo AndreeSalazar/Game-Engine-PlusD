@@ -64,6 +64,37 @@ def roof_section(name, x, y, span, mat):
         cube(name, (x, y + side * 1.34, 4.02), (span, 3.1, 0.14), mat, -side * pitch)
 
 
+def roof_powder(side, snow):
+    rng = random.Random(118 + side)
+    cols, rows = 27, 7
+    vertices = []
+    for row in range(rows):
+        for col in range(cols):
+            x = -3.94 + 7.88 * col / (cols - 1)
+            limit = 2.58 + 0.18 * math.sin(x * 2.3) + rng.uniform(-0.07, 0.07)
+            distance = 0.025 + limit * row / (rows - 1)
+            roof_z = 4.02 + (1.34 - distance) * math.tan(math.radians(27))
+            thickness = 0.095 + 0.12 * (math.cos(x * 0.8 + row * 0.44) * 0.5 + 0.5)
+            vertices.append((x, side * distance, roof_z + thickness))
+    faces = []
+    for row in range(rows - 1):
+        for col in range(cols - 1):
+            first = row * cols + col
+            face = (first, first + 1, first + cols + 1, first + cols)
+            faces.append(face if side > 0 else face[::-1])
+    mesh = bpy.data.meshes.new("Uneven snow roof")
+    mesh.from_pydata(vertices, [], faces)
+    obj = bpy.data.objects.new("Uneven snow roof", mesh)
+    bpy.context.collection.objects.link(obj)
+    mesh.materials.append(snow)
+    for polygon in mesh.polygons:
+        polygon.use_smooth = True
+    bpy.context.view_layer.objects.active = obj
+    modifier = obj.modifiers.new("Snow shelf depth", "SOLIDIFY")
+    modifier.thickness = 0.12
+    bpy.ops.object.modifier_apply(modifier=modifier.name)
+
+
 def refuge():
     p = palette()
     lamp = lamp_material()
@@ -81,21 +112,32 @@ def refuge():
         bpy.context.collection.objects.link(gable)
         mesh.materials.append(p["wood"])
     roof_section("Pitched roof", 0, 0, 8.72, p["roof"])
-    for x, y, z, span in ((-0.7, -1.37, 4.15, 6.5), (0.45, 1.24, 4.20, 7.35)):
-        cube("Snow shelf", (x, y, z), (span, 2.7, 0.18), p["snow"], -math.copysign(math.radians(27), y))
+    roof_snow = dock.textured("Soft wind-packed roof powder", (0.67, 0.77, 0.87), 0.94, False)
+    for side in (-1, 1):
+        roof_powder(side, roof_snow)
     cube("Chimney", (2.85, -0.8, 4.41), (0.55, 0.54, 1.65), p["metal"])
     cube("Chimney cap", (2.85, -0.8, 5.25), (0.78, 0.72, 0.13), p["snow"])
     cube("Steel door", (0.95, -2.59, 1.46), (1.45, 0.17, 2.13), p["roof"], bevel=0.025)
     cube("Door handle", (1.43, -2.71, 1.56), (0.16, 0.08, 0.045), p["metal"], bevel=0.01)
     cube("Entry step", (0.95, -2.91, 0.24), (1.88, 0.76, 0.29), p["concrete"], bevel=0.045)
-    for x in (-3.72, -1.67, 2.06, 3.72):
-        cube("Siding seam", (x, -2.56, 1.78), (0.025, 0.018, 2.66), p["metal"])
+    tones = [p["wood"], dock.textured("Sun-worn larch", (0.25, 0.149, 0.088), 0.84, True),
+             dock.textured("Damp larch", (0.16, 0.095, 0.062), 0.71, True)]
+    for index in range(16):
+        z = 0.54 + index * 0.167
+        cube("Siding board", (0, -2.554, z), (7.86, 0.035, 0.153), tones[(index * 7 + index // 4) % 3],
+             bevel=0.007)
     cube("Porch lamp", (0.96, -2.70, 2.86), (0.34, 0.22, 0.19), lamp)
+    glass, shader = dock.material("Deep amber glazing", (0.31, 0.22, 0.13), 0.31)
+    shader.inputs["Emission Color"].default_value = (0.48, 0.25, 0.10, 1)
+    shader.inputs["Emission Strength"].default_value = 0.38
     for x in (-2.48, 2.93):
-        cube("Window frame", (x, -2.58, 1.92), (1.66, 0.23, 1.10), p["metal"])
-        for offset in (-0.39, 0.39):
-            cube("Window light", (x + offset, -2.712, 1.94), (0.68, 0.04, 0.83), lamp)
-        cube("Window sill", (x, -2.72, 1.40), (1.81, 0.32, 0.12), p["snow"])
+        cube("Recess backing", (x, -2.57, 1.92), (1.65, 0.07, 1.10), p["metal"])
+        cube("Glazing", (x, -2.62, 1.94), (1.49, 0.04, 0.91), glass)
+        for offset in (-0.79, 0.0, 0.79):
+            cube("Window jamb", (x + offset, -2.74, 1.94), (0.095, 0.28, 1.03), p["wood"], bevel=0.012)
+        for offset in (-0.49, 0.49):
+            cube("Window rail", (x, -2.74, 1.94 + offset), (1.66, 0.28, 0.09), p["wood"], bevel=0.012)
+        cube("Window sill", (x, -2.75, 1.40), (1.81, 0.34, 0.12), roof_snow)
     cube("Refuge signal strip", (0, -2.59, 3.06), (7.7, 0.1, 0.11), p["paint"])
     export("Refugio")
 
@@ -169,7 +211,7 @@ def tuft(name, start, end, width, mat, rng):
         polygon.use_smooth = True
 
 
-def pine(name, height, lean, seed):
+def pine(name, height, lean, seed, detailed=False):
     rng = random.Random(seed)
     bark = dock.material("Spruce bark", (0.085, 0.058, 0.043), 0.92)[0]
     needles = [dock.material(f"Needles {i}", color, 0.91)[0] for i, color in enumerate(
@@ -179,10 +221,11 @@ def pine(name, height, lean, seed):
     for ring in range(11):
         t = 0.21 + ring * 0.072
         z = t * height
-        for branch in range(5):
+        branches = 7 if detailed else 5
+        for branch in range(branches):
             if rng.random() < 0.09:
                 continue
-            angle = branch * math.tau / 5 + ring * 0.78 + rng.uniform(-0.22, 0.22)
+            angle = branch * math.tau / branches + ring * 0.78 + rng.uniform(-0.22, 0.22)
             reach = height * 0.32 * (1 - t) * rng.uniform(0.64, 1.32)
             ux, uy = math.cos(angle), math.sin(angle)
             start = (lean * t * t, 0, z + rng.uniform(-0.11, 0.11))
@@ -193,6 +236,13 @@ def pine(name, height, lean, seed):
                 tip = (root[0] + reach * (ux - i * uy) * 0.53,
                        root[1] + reach * (uy + i * ux) * 0.53, end[2] + reach * 0.13)
                 tuft("Lateral needles", root, tip, reach * 0.13, rng.choice(needles), rng)
+                if detailed:
+                    for along in (0.42, 0.67, 0.83):
+                        base = tuple(a + (b - a) * along for a, b in zip(root, tip))
+                        twig = (base[0] + reach * (0.18 * ux + i * 0.13 * uy),
+                                base[1] + reach * (0.18 * uy - i * 0.13 * ux),
+                                base[2] + reach * rng.uniform(-0.07, 0.1))
+                        tuft("Needle tips", base, twig, reach * 0.045, rng.choice(needles), rng)
             if rng.random() < 0.65:
                 pad = (start[0] + reach * ux * 0.14, start[1] + reach * uy * 0.14, start[2] + reach * 0.14)
                 tip = (end[0] - reach * ux * 0.21, end[1] - reach * uy * 0.21, end[2] + reach * 0.13)
@@ -215,6 +265,25 @@ def drift():
     export("Ventisquero")
 
 
+def outcrop():
+    p = palette()
+    rng = random.Random(779)
+    rock = dock.textured("Weathered outcrop", (0.17, 0.20, 0.24), 0.93, False)
+    for x, y, h, sx, sy in ((0, 0, 3.1, 3.3, 1.6), (-3.1, 0.6, 2.3, 2.4, 1.7),
+                            (3.1, 0.9, 3.9, 3.0, 1.3), (5.1, 1.0, 2.2, 1.6, 1.5)):
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=3, radius=1, location=(x, y, h * 0.24))
+        obj = bpy.context.object
+        obj.data.materials.append(rock)
+        obj.data.materials.append(p["snow"])
+        for vertex in obj.data.vertices:
+            vx, vy, vz = vertex.co
+            jitter = rng.uniform(0.90, 1.11)
+            vertex.co = ((vx + vz * 0.19) * sx * jitter, vy * sy * jitter, vz * h * 0.69 * jitter)
+        for polygon in obj.data.polygons:
+            polygon.material_index = int(polygon.normal.z > 0.54 and rng.random() > 0.20)
+    export("Afloramiento")
+
+
 def export(name):
     bpy.ops.object.select_all(action="SELECT")
     bpy.context.view_layer.objects.active = bpy.context.selected_objects[0]
@@ -234,10 +303,10 @@ def export(name):
 
 
 if __name__ == "__main__":
-    for build in (refuge, relay, trail_post, drift):
+    for build in (refuge, relay, trail_post, drift, outcrop):
         bpy.ops.wm.read_factory_settings(use_empty=True)
         build()
     for variant in (("Abeto", 9.2, 0.36, 174), ("AbetoJoven", 5.8, -0.36, 182),
-                    ("AbetoViento", 7.9, 1.31, 215)):
+                    ("AbetoViento", 7.9, 1.31, 215), ("AbetoDetalle", 7.4, 0.30, 445, True)):
         bpy.ops.wm.read_factory_settings(use_empty=True)
         pine(*variant)

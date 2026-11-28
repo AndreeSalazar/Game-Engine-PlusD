@@ -373,6 +373,21 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
         Ok(())
     }
 
+    /// Sends a world origin for material variation while the mesh remains local.
+    pub fn set_atlas_origin(&mut self, origin: [f32; 2]) -> Result<(), &'static str> {
+        if !origin
+            .into_iter()
+            .all(|coordinate| (-1.0e7..=1.0e7).contains(&coordinate))
+        {
+            return Err("invalid atlas shading origin");
+        }
+        self.raster
+            .as_mut()
+            .ok_or("set the landscape before its origin")?
+            .atlas_origin = Some(origin);
+        Ok(())
+    }
+
     /// Uploads tiled snow color, normal, packed AO/roughness, rock color and rock normal.
     /// Returns the logical RGBA8 mip bytes, excluding driver padding and staging.
     pub fn set_snow_textures(&mut self, maps: [&TextureData<'_>; 5]) -> Result<u64, &'static str> {

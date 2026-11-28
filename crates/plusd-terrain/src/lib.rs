@@ -124,6 +124,29 @@ pub fn ground_at(seed: u32, x: f32, z: f32) -> Option<f32> {
     sample_ground(|x, z| height(seed, x, z), x, z)
 }
 
+/// Samples the full-resolution triangles used by procedural pages.
+pub fn page_ground_at(seed: u32, x: f64, z: f64) -> Option<f32> {
+    if ![x, z]
+        .into_iter()
+        .all(|value| (-1e12..=1e12).contains(&value))
+    {
+        return None;
+    }
+    let ix = libm::floor(x) as i64;
+    let iz = libm::floor(z) as i64;
+    let u = (x - ix as f64) as f32;
+    let v = (z - iz as f64) as f32;
+    let right = infinite_height(seed, ix + 1, iz);
+    let bottom = infinite_height(seed, ix, iz + 1);
+    Some(if u + v <= 1.0 {
+        infinite_height(seed, ix, iz) * (1.0 - u - v) + right * u + bottom * v
+    } else {
+        infinite_height(seed, ix + 1, iz + 1) * (u + v - 1.0)
+            + right * (1.0 - v)
+            + bottom * (1.0 - u)
+    })
+}
+
 fn sample_ground(height: impl Fn(f32, f32) -> f32, x: f32, z: f32) -> Option<f32> {
     let half = WORLD_SIZE as f32 * 0.5;
     let bounds = -half..=half;

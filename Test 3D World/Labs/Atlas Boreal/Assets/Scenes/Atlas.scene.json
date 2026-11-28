@@ -1,0 +1,16 @@
+{
+  "level_name": "Atlas Boreal",
+  "mode": "explore",
+  "terrain": true,
+  "seed": 8941,
+  "spawn": [0, 0],
+  "atlas_origin_m": [0, 0],
+  "terrain_surface": "snow",
+  "atmosphere": {
+    "color": [0.56, 0.69, 0.81],
+    "distance": [42, 174],
+    "opacity": 0.91,
+    "base_height": 60,
+    "height_falloff": 0.006
+  }
+}

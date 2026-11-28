@@ -86,6 +86,8 @@ Para reproducir la colocación local, usar estas entradas en la lista `decoratio
 
 ### Próximos recursos de primer plano
 
+La revisión del refugio incorpora tablas con tres tonos, nieve del tejado modelada con bordes y espesores variables y ventanas con carpintería saliente y una emisión más tenue. Dos afloramientos propios cubren el plano intermedio y un abeto con ramillas adicionales queda cerca de la entrada. El [Atlas Boreal](../Atlas%20Boreal/README.md) usa terreno procedural y se abre como proyecto independiente.
+
 - **Abeto principal.** Probar una conífera GLB con ramas y recortes vistos de cerca. La ficha de Snow Covered Spruce Tree declara unos 40.000 triángulos y texturas 2K. Reservarlo para el primer plano si su silueta mejora la toma. Su adquisición todavía no se ha confirmado. [Snow Covered Spruce Tree](https://www.fab.com/listings/01f75103-fefe-4592-9efb-321157f87fa8)
 - **Refugio.** Probar nieve de techo con espesor irregular y madera envejecida con orientación real de tablas. Para la cubierta y las uniones de la torre, evaluar chapa escaneada y calibrar la rugosidad bajo luz rasante. [Rusty Metal Sheet de Quixel](https://www.fab.com/listings/6e61dcd3-eccc-46f9-970c-23f69868db38)
 - **Laderas.** Introducir afloramientos verticales en el relieve intermedio. Ice Cliff es más apropiado para una pared con hielo que para la nieve del camino. [Ice Cliff de Quixel](https://www.fab.com/listings/198d6561-73ca-4d4e-adc5-efe457f5c793)
