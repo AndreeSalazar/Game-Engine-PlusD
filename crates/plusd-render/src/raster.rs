@@ -4,10 +4,11 @@ use wgpu::util::DeviceExt;
 use crate::local_light::LocalLightBuffer;
 use crate::model::{IDENTITY, Instance, Mesh, Model, instance};
 use crate::shadow::Shadows;
+use crate::terrain_kernel::TerrainKernel;
 use crate::water::Water;
 use crate::{
-    Atmosphere, Lighting, Marker, RASTER_PROJECTION, TerrainDraw, TerrainSurface, WaterBody,
-    material,
+    Atmosphere, Lighting, Marker, RASTER_PROJECTION, TerrainChunk, TerrainDraw, TerrainSurface,
+    WaterBody, material,
 };
 
 type CameraData = [[f32; 4]; 19];
@@ -29,6 +30,8 @@ enum PipelineKind {
 
 pub(crate) struct Raster {
     terrain: Mesh,
+    terrain_kernel: Option<TerrainKernel>,
+    terrain_kernel_ready: bool,
     pub(crate) models: Vec<Model>,
     pub(crate) material_layout: wgpu::BindGroupLayout,
     pub(crate) lighting: Lighting,
@@ -170,6 +173,8 @@ impl Raster {
         });
         Ok(Self {
             terrain,
+            terrain_kernel: None,
+            terrain_kernel_ready: false,
             models: Vec::new(),
             material_layout,
             lighting: Lighting::default(),
@@ -232,6 +237,21 @@ impl Raster {
         indices: &[u32],
     ) -> Result<(), &'static str> {
         self.terrain = Mesh::new(device, vertices, indices, false)?;
+        self.terrain_kernel_ready = false;
+        Ok(())
+    }
+
+    pub(crate) fn set_terrain_chunks(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        wgsl: &'static str,
+        chunks: &[TerrainChunk],
+    ) -> Result<(), &'static str> {
+        self.terrain_kernel
+            .get_or_insert_with(|| TerrainKernel::new(device, wgsl))
+            .update(device, queue, chunks, self.terrain.count)?;
+        self.terrain_kernel_ready = true;
         Ok(())
     }
 
@@ -257,6 +277,21 @@ impl Raster {
                 }
                 previous_end = range.end;
             }
+        }
+        if let TerrainDraw::Gpu {
+            culling,
+            error_pixels,
+        } = terrain
+        {
+            let kernel = self
+                .terrain_kernel
+                .as_mut()
+                .filter(|_| self.terrain_kernel_ready)
+                .ok_or("terrain kernel records are stale or missing")?;
+            if !error_pixels.is_finite() || error_pixels < 0.0 {
+                return Err("invalid terrain kernel LOD budget");
+            }
+            kernel.select(queue, encoder, camera, target.size, culling, error_pixels)?;
         }
         let aspect = target.size[0] as f32 / target.size[1] as f32;
         let [eye, right, up, forward] = camera;
@@ -533,6 +568,12 @@ impl Raster {
                     for range in ranges {
                         pass.draw_indexed(range.clone(), 0, 0..1);
                     }
+                }
+                TerrainDraw::Gpu { .. } => {
+                    self.terrain_kernel
+                        .as_ref()
+                        .ok_or("missing terrain kernel")?
+                        .draw(&mut pass)?;
                 }
             }
             if marker_count != 0 {

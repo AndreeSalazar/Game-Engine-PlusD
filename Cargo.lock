@@ -516,6 +516,7 @@ dependencies = [
  "plusd-assets",
  "plusd-audio",
  "plusd-game",
+ "plusd-kernel",
  "plusd-render",
  "plusd-scene",
  "plusd-shadow",
@@ -1405,6 +1406,10 @@ version = "0.1.0"
 dependencies = [
  "libm",
 ]
+
+[[package]]
+name = "plusd-kernel"
+version = "0.1.0"
 
 [[package]]
 name = "plusd-render"

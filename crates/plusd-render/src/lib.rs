@@ -22,12 +22,14 @@ mod post;
 mod raster;
 mod reticle;
 mod shadow;
+mod terrain_kernel;
 mod water;
 
 pub use atmosphere::Atmosphere;
 pub use local_light::{ContactShadow, LightBlocker, PointLight};
 pub use material::{Filter, TextureData, Wrap};
 pub use reticle::Reticle;
+pub use terrain_kernel::TerrainChunk;
 pub use water::WaterBody;
 
 /// Focal scale, near and far planes shared by culling and the raster shader.
@@ -36,6 +38,7 @@ pub const RASTER_PROJECTION: [f32; 3] = [1.73, 0.10, 750.0];
 pub enum TerrainDraw<'a> {
     All,
     Ranges(&'a [core::ops::Range<u32>]),
+    Gpu { culling: bool, error_pixels: f32 },
 }
 
 #[derive(Clone, Copy, Default)]
@@ -143,6 +146,7 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("PlusD device"),
+                required_features: adapter.features() & wgpu::Features::MULTI_DRAW_INDIRECT_COUNT,
                 ..Default::default()
             })
             .await?;
@@ -174,6 +178,27 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
     pub fn adapter_summary(&self) -> impl fmt::Display {
         let info = self.adapter.get_info();
         alloc::format!("{:?} / {}", info.backend, info.name)
+    }
+
+    pub fn supports_terrain_kernel(&self) -> bool {
+        self.adapter.get_downlevel_capabilities().flags.contains(
+            wgpu::DownlevelFlags::COMPUTE_SHADERS | wgpu::DownlevelFlags::INDIRECT_EXECUTION,
+        )
+    }
+
+    /// Installs the trusted terrain shader on first use and updates records for the current mesh.
+    pub fn set_terrain_chunks(
+        &mut self,
+        wgsl: &'static str,
+        chunks: &[TerrainChunk],
+    ) -> Result<(), &'static str> {
+        if !self.supports_terrain_kernel() {
+            return Err("adapter does not support indirect terrain selection");
+        }
+        self.raster
+            .as_mut()
+            .ok_or("set the landscape before its visibility records")?
+            .set_terrain_chunks(&self.device, &self.queue, wgsl, chunks)
     }
 
     /// Uploads position/normal pairs and a triangle index list.

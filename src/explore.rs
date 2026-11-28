@@ -94,6 +94,7 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
     let mut tick = None;
     let mut gpu = None;
     let mut terrain = TerrainView::default();
+    let mut terrain_on_gpu = false;
     let mut grass = None;
     let mut tree = None;
     let mut vegetation_view = None;
@@ -152,8 +153,23 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                     eprintln!("PlusD explore GPU: {}", renderer.adapter_summary());
                     if project.terrain {
                         if let Some((pages, world)) = &mut atlas {
-                            terrain = update_atlas(&mut renderer, pages, seed, *world, terrace)?
-                                .ok_or("atlas initial mesh is missing")?;
+                            terrain_on_gpu = std::env::var_os("PLUSD_ATLAS_CPU").is_none()
+                                && renderer.supports_terrain_kernel();
+                            terrain = update_atlas(
+                                &mut renderer,
+                                pages,
+                                seed,
+                                *world,
+                                terrace,
+                                terrain_on_gpu,
+                            )?
+                            .ok_or("atlas initial mesh is missing")?;
+                            let selector = if terrain_on_gpu {
+                                "GPU indirect"
+                            } else {
+                                "CPU"
+                            };
+                            eprintln!("PlusD atlas terrain selection: {selector}");
                         } else {
                             let mesh = terrace.map_or_else(
                                 || plusd_terrain::generate(seed),
@@ -264,8 +280,14 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                             world[axis] = (world[axis] + f64::from(movement)).clamp(-limit, limit);
                         }
                         if let Some(renderer) = &mut gpu
-                            && let Some(next) =
-                                update_atlas(renderer, pages, seed, *world, terrace)?
+                            && let Some(next) = update_atlas(
+                                renderer,
+                                pages,
+                                seed,
+                                *world,
+                                terrace,
+                                terrain_on_gpu,
+                            )?
                         {
                             terrain = next;
                             rebase_content(renderer, &placed, &local_lighting, pages.origin())?;
@@ -324,10 +346,16 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                             }
                             vegetation_view = Some((camera, size));
                         }
-                        let (ranges, _) =
-                            terrain.select(camera, size, options.terrain_culling, lod);
+                        let draw = if terrain_on_gpu {
+                            plusd_render::TerrainDraw::Gpu {
+                                culling: options.terrain_culling,
+                                error_pixels: lod,
+                            }
+                        } else {
+                            terrain.select(camera, size, options.terrain_culling, lod).0
+                        };
                         if let Some(format) =
-                            renderer.draw_terrain(size, camera, &[], ranges, || {
+                            renderer.draw_terrain(size, camera, &[], draw, || {
                                 window.pre_present_notify()
                             })?
                             && presented != Some(size)
@@ -420,12 +448,30 @@ fn update_atlas(
     seed: u32,
     world: [f64; 2],
     terrace: Option<plusd_terrain::Terrace>,
+    terrain_on_gpu: bool,
 ) -> Result<Option<TerrainView>, Box<dyn Error>> {
     let start = Instant::now();
     let Some((mesh, generated)) = pages.update(seed, world, terrace)? else {
         return Ok(None);
     };
     renderer.set_mesh(&mesh.vertices, &mesh.indices)?;
+    if terrain_on_gpu {
+        let chunks: Vec<_> = mesh
+            .chunks
+            .iter()
+            .map(|chunk| plusd_render::TerrainChunk {
+                min: chunk.min,
+                max: chunk.max,
+                indices: [
+                    chunk.indices.clone(),
+                    chunk.lods[0].indices.clone(),
+                    chunk.lods[1].indices.clone(),
+                ],
+                errors: chunk.lods.each_ref().map(|lod| lod.error_meters),
+            })
+            .collect();
+        renderer.set_terrain_chunks(plusd_kernel::TERRAIN_VISIBILITY, &chunks)?;
+    }
     renderer.set_atlas_origin(pages.origin().map(|coordinate| coordinate as f32))?;
     eprintln!(
         "PlusD atlas: origin {:?}, {} pages, {generated} generated, {} ms CPU submission",
@@ -433,7 +479,11 @@ fn update_atlas(
         mesh.chunks.len(),
         start.elapsed().as_millis()
     );
-    Ok(Some(TerrainView::new(mesh.chunks)))
+    Ok(Some(if terrain_on_gpu {
+        TerrainView::default()
+    } else {
+        TerrainView::new(mesh.chunks)
+    }))
 }
 
 fn portal_destination(

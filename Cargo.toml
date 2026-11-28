@@ -2,6 +2,7 @@
 members = [
     "crates/plusd-window",
     "crates/plusd-render",
+    "crates/plusd-kernel",
     "crates/plusd-scene",
     "crates/plusd-terrain",
     "crates/plusd-game",
@@ -38,6 +39,7 @@ plusd-audio = { path = "crates/plusd-audio", features = ["device"] }
 plusd-game = { path = "crates/plusd-game" }
 plusd-window = { path = "crates/plusd-window" }
 plusd-render = { path = "crates/plusd-render" }
+plusd-kernel = { path = "crates/plusd-kernel" }
 plusd-scene = { path = "crates/plusd-scene" }
 plusd-terrain = { path = "crates/plusd-terrain" }
 plusd-visibility = { path = "crates/plusd-visibility" }
