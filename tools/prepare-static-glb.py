@@ -1,6 +1,7 @@
 """Bake static mesh transforms for PlusD and optionally preserve PBR maps."""
 
 import argparse
+import math
 import sys
 from pathlib import Path
 
@@ -13,10 +14,14 @@ def main():
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--pbr", action="store_true", help="preserve glTF material maps")
+    parser.add_argument("--sink", type=float, default=0.0, metavar="METERS",
+                        help="offset the baked mesh down from ground level")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
     source, output = args.source.resolve(), args.output.resolve()
     if source == output or any(path.suffix.lower() != ".glb" for path in (source, output)):
         parser.error("provide distinct source and output GLB paths")
+    if not math.isfinite(args.sink) or args.sink < 0:
+        parser.error("sink must be a finite, nonnegative distance")
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(source))
@@ -33,7 +38,7 @@ def main():
     if not bounds:
         raise ValueError("source has no mesh")
     center = [0.5 * (min(p[i] for p in bounds) + max(p[i] for p in bounds)) for i in range(2)]
-    offset = Vector((-center[0], -center[1], -min(p.z for p in bounds)))
+    offset = Vector((-center[0], -center[1], -min(p.z for p in bounds) - args.sink))
     transforms = [(obj, obj.matrix_world.copy()) for obj in objects if obj.type == "MESH"]
     for obj, world in transforms:
         obj.data = obj.data.copy()

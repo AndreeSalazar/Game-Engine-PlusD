@@ -1,6 +1,6 @@
 # Nieves · Paso del Viento
 
-Primer sector frío de Test 3D World. El valle de **512 × 512 m** contiene un camino de servicio de unos 61 m, un refugio de ladera, una torre de comunicaciones, balizas y abetos nevados. El perfil `terrain_surface: "snow"` mezcla nieve y roca según pendiente y relieve. El perfil de atmósfera reduce contraste en el horizonte. Las dos decoraciones Megascans de la instalación local añaden escala visible junto a la entrada.
+Primer sector frío de Test 3D World. El valle de **512 × 512 m** contiene un camino de servicio de unos 61 m, un refugio de ladera, una torre de comunicaciones, balizas y abetos nevados. El perfil `terrain_surface: "snow"` mezcla nieve y roca según pendiente y relieve. El perfil de atmósfera reduce contraste en el horizonte. Tres decoraciones Megascans locales aportan detalle escaneado junto al sendero.
 
 ```powershell
 $project = '.\Test 3D World\Labs\Nieves'
@@ -76,7 +76,20 @@ Los originales se conservan en `Assets/Source/Fab/`, las copias preparadas en `A
 & $blender --background --factory-startup --python-exit-code 1 --python tools/prepare-static-glb.py -- $source $destination --pbr
 ```
 
-Para repetir las posiciones de esta prueba, guardar los GLB preparados como `SnowEmbankment.glb` y `SnowPile.glb` y usar `position: [-3.1, 10]` y `position: [4.4, 5]` en la lista `decorations` del manifest local. Cada entrada declara un `model` relativo a `Assets/Imported/Fab/` desde la raíz del proyecto. Los anclajes opcionales de contacto oscurecen el apoyo de los escaneos sobre el suelo.
+Para reproducir la colocación local, usar estas entradas en la lista `decorations`. Cada `model` incluye `Assets/Imported/Fab/` desde la raíz del proyecto. Los anclajes opcionales de contacto oscurecen el apoyo.
+
+| Copia preparada | Posición XZ | Preparación |
+| --- | --- | --- |
+| `SnowEmbankment.glb` | `[8.4, -6.8]` | `--pbr` |
+| `SnowPile.glb` | `[7.8, 2.2]` | `--pbr` |
+| `RockySnowPile.glb` | `[-8.3, 13.3]` | `--pbr --sink 0.18` para integrar el borde abierto. [Rocky Snow Pile de Quixel](https://www.fab.com/listings/59841190-6e9e-449b-bb9e-61c9bcd85269) |
+
+### Próximos recursos de primer plano
+
+- **Abeto principal.** Probar una conífera GLB con ramas y recortes vistos de cerca. La ficha de Snow Covered Spruce Tree declara unos 40.000 triángulos y texturas 2K. Reservarlo para el primer plano si su silueta mejora la toma. Su adquisición todavía no se ha confirmado. [Snow Covered Spruce Tree](https://www.fab.com/listings/01f75103-fefe-4592-9efb-321157f87fa8)
+- **Refugio.** Probar nieve de techo con espesor irregular y madera envejecida con orientación real de tablas. Para la cubierta y las uniones de la torre, evaluar chapa escaneada y calibrar la rugosidad bajo luz rasante. [Rusty Metal Sheet de Quixel](https://www.fab.com/listings/6e61dcd3-eccc-46f9-970c-23f69868db38)
+- **Laderas.** Introducir afloramientos verticales en el relieve intermedio. Ice Cliff es más apropiado para una pared con hielo que para la nieve del camino. [Ice Cliff de Quixel](https://www.fab.com/listings/198d6561-73ca-4d4e-adc5-efe457f5c793)
+- **Luz y vidrio.** Darles profundidad a las ventanas con marcos interiores, una luz visible dentro y un reflejo del cielo distinto de la emisión. Comparar exposición fija antes de añadir niebla volumétrica o reflejos más caros.
 
 La carpeta `No incluye/Documentos de Graficos` conserva la procedencia local y los candidatos de la biblioteca.
 
