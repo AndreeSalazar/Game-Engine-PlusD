@@ -11,6 +11,29 @@ pub struct StaticProp {
     origin: [f32; 3],
 }
 
+pub struct PlacedProp {
+    id: ModelId,
+    pose: Vec<Matrix>,
+    origin: [f32; 3],
+}
+
+impl PlacedProp {
+    pub fn rebase(
+        &self,
+        gpu: &mut Renderer<Window>,
+        [x, z]: [f32; 2],
+    ) -> Result<(), Box<dyn Error>> {
+        let [px, y, pz] = self.origin;
+        let offset = [px - x, y, pz - z];
+        let visible = offset[0].abs().max(offset[2].abs()) <= 230.0;
+        gpu.set_model_visible(self.id, visible)?;
+        if visible {
+            gpu.set_model_pose(self.id, &self.pose, offset)?;
+        }
+        Ok(())
+    }
+}
+
 pub fn load_decorations(
     decorations: &[crate::project::Decoration],
     ground: impl Fn(f32, f32) -> Option<f32>,
@@ -26,6 +49,14 @@ pub fn load_decorations(
 }
 
 impl StaticProp {
+    pub fn submit_placed(self, gpu: &mut Renderer<Window>) -> Result<PlacedProp, Box<dyn Error>> {
+        let id = self.upload.submit(|data| gpu.add_model(data))?;
+        Ok(PlacedProp {
+            id,
+            pose: self.pose,
+            origin: self.origin,
+        })
+    }
     pub fn load(
         path: Option<&Path>,
         built_in: &[u8],

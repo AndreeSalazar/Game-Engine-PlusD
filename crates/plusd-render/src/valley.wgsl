@@ -127,8 +127,9 @@ fn snow_trail_distance(position: vec2<f32>) -> f32 {
 }
 
 fn textured_snow(point: SurfacePoint, geometric: vec3<f32>, field: f32) -> vec4<f32> {
-    let snow_uv = point.world.xz / 3.0;
-    let rock_uv = point.world.xz / 4.0;
+    let phase = camera.atlas_origin.xy - 12.0 * floor(camera.atlas_origin.xy / 12.0);
+    let snow_uv = (point.world.xz + phase) / 3.0;
+    let rock_uv = (point.world.xz + phase) / 4.0;
     let snow = textureSample(base_color, base_sampler, snow_uv).rgb;
     let rock = textureSample(occlusion, occlusion_sampler, rock_uv).rgb;
     let snow_normal = textureSample(normal_map, normal_sampler, snow_uv).xyz * 2.0 - 1.0;
@@ -145,7 +146,7 @@ fn textured_snow(point: SurfacePoint, geometric: vec3<f32>, field: f32) -> vec4<
     let macro_tint = mix(vec3(0.83, 0.88, 0.93), vec3(1.04), field);
     let ground = mix(mix(vec3(0.19, 0.23, 0.28), rock, micro),
         mix(vec3(0.76, 0.81, 0.87), snow, micro), cover) * macro_tint;
-    let distance_to_trail = snow_trail_distance(point.world.xz);
+    let distance_to_trail = snow_trail_distance(point.world.xz + camera.atlas_origin.xy);
     let shoulder = 1.0 - smoothstep(1.2, 2.2, distance_to_trail + (field - 0.5) * 0.6);
     let rut = 1.0 - smoothstep(0.14, 0.42, abs(distance_to_trail - 0.79));
     let gravel = clamp(rock * 0.83 + vec3(0.066, 0.073, 0.08), vec3(0.0), vec3(1.0));

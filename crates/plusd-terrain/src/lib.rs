@@ -55,6 +55,13 @@ pub struct TerrainPage {
 /// Builds one deterministic 32 m page without allocating the surrounding world.
 /// The i64 address lets the caller stream far from the initial valley while mesh positions stay local.
 pub fn generate_page(seed: u32, coord: PageCoord) -> Result<TerrainPage, &'static str> {
+    generate_page_from(coord, |x, z| infinite_height(seed, x, z))
+}
+
+fn generate_page_from(
+    coord: PageCoord,
+    height: impl Fn(i64, i64) -> f32,
+) -> Result<TerrainPage, &'static str> {
     let origin_x = coord
         .x
         .checked_mul(i64::from(CHUNK_SIZE))
@@ -90,7 +97,7 @@ pub fn generate_page(seed: u32, coord: PageCoord) -> Result<TerrainPage, &'stati
         for x in 0..SAMPLES_PER_SIDE {
             let world_x = origin_x + i64::from(x);
             let world_z = origin_z + i64::from(z);
-            let sample = infinite_vertex(seed, world_x, world_z, x as f32, z as f32);
+            let sample = page_vertex(&height, world_x, world_z, x as f32, z as f32);
             for (axis, &value) in sample[..3].iter().enumerate() {
                 mesh.chunks[0].min[axis] = mesh.chunks[0].min[axis].min(value);
                 mesh.chunks[0].max[axis] = mesh.chunks[0].max[axis].max(value);
@@ -126,6 +133,10 @@ pub fn ground_at(seed: u32, x: f32, z: f32) -> Option<f32> {
 
 /// Samples the full-resolution triangles used by procedural pages.
 pub fn page_ground_at(seed: u32, x: f64, z: f64) -> Option<f32> {
+    page_ground_from(|x, z| infinite_height(seed, x, z), x, z)
+}
+
+fn page_ground_from(height: impl Fn(i64, i64) -> f32, x: f64, z: f64) -> Option<f32> {
     if ![x, z]
         .into_iter()
         .all(|value| (-1e12..=1e12).contains(&value))
@@ -136,14 +147,12 @@ pub fn page_ground_at(seed: u32, x: f64, z: f64) -> Option<f32> {
     let iz = libm::floor(z) as i64;
     let u = (x - ix as f64) as f32;
     let v = (z - iz as f64) as f32;
-    let right = infinite_height(seed, ix + 1, iz);
-    let bottom = infinite_height(seed, ix, iz + 1);
+    let right = height(ix + 1, iz);
+    let bottom = height(ix, iz + 1);
     Some(if u + v <= 1.0 {
-        infinite_height(seed, ix, iz) * (1.0 - u - v) + right * u + bottom * v
+        height(ix, iz) * (1.0 - u - v) + right * u + bottom * v
     } else {
-        infinite_height(seed, ix + 1, iz + 1) * (u + v - 1.0)
-            + right * (1.0 - v)
-            + bottom * (1.0 - u)
+        height(ix + 1, iz + 1) * (u + v - 1.0) + right * (1.0 - v) + bottom * (1.0 - u)
     })
 }
 
@@ -245,13 +254,19 @@ fn height(seed: u32, x: f32, z: f32) -> f32 {
         + 1.5 * fine
 }
 
-fn infinite_vertex(seed: u32, x: i64, z: i64, local_x: f32, local_z: f32) -> [f32; 6] {
-    let dx = infinite_height(seed, x - 1, z) - infinite_height(seed, x + 1, z);
-    let dz = infinite_height(seed, x, z - 1) - infinite_height(seed, x, z + 1);
+fn page_vertex(
+    height: impl Fn(i64, i64) -> f32,
+    x: i64,
+    z: i64,
+    local_x: f32,
+    local_z: f32,
+) -> [f32; 6] {
+    let dx = height(x - 1, z) - height(x + 1, z);
+    let dz = height(x, z - 1) - height(x, z + 1);
     let length = libm::sqrtf(dx * dx + 4.0 + dz * dz);
     [
         local_x,
-        infinite_height(seed, x, z),
+        height(x, z),
         local_z,
         dx / length,
         2.0 / length,

@@ -67,6 +67,10 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
         .then_some(y)
     };
     let [x, z] = project.spawn;
+    let atlas_ground = |x, z| match terrace {
+        Some(site) => site.atlas_ground_at(x, z),
+        None => plusd_terrain::page_ground_at(seed, x, z),
+    };
     let mut atlas = project.atlas_origin_m.map(|origin| {
         let world = [
             origin[0] as f64 + f64::from(x),
@@ -77,8 +81,7 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
     let mut eye = [
         x,
         if let Some((_, world)) = &atlas {
-            plusd_terrain::page_ground_at(seed, world[0], world[1]).ok_or("invalid atlas spawn")?
-                + 1.75
+            atlas_ground(world[0], world[1]).ok_or("invalid atlas spawn")? + 1.75
         } else if project.terrain {
             ground(x, z).ok_or("explore spawn is outside terrain")? + 1.75
         } else {
@@ -97,6 +100,17 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
     let mut presented = None;
     let mut shadow = None;
     let mut decorations = model_asset::load_decorations(&project.decorations, ground)?;
+    if let Some(portal) = &project.atlas_portal {
+        for [x, z] in portal.ends {
+            let y = atlas_ground(f64::from(x), f64::from(z)).ok_or("invalid portal ground")?;
+            decorations.push(model_asset::StaticProp::load(
+                Some(&portal.model),
+                &[],
+                [x, y, z],
+            )?);
+        }
+    }
+    let mut placed = Vec::new();
     let mut tree_asset = project
         .tree
         .as_ref()
@@ -117,7 +131,9 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
         "{} | Escena libre | WASD · ↑/↓ altura · Clic: mirar · Esc: soltar ratón",
         label
     );
-    let title = if atlas.is_some() {
+    let title = if project.atlas_portal.is_some() {
+        format!("{title} · E: cruzar el marco cercano")
+    } else if atlas.is_some() {
         format!("{title} · F1: siguiente sector")
     } else {
         title
@@ -136,7 +152,7 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                     eprintln!("PlusD explore GPU: {}", renderer.adapter_summary());
                     if project.terrain {
                         if let Some((pages, world)) = &mut atlas {
-                            terrain = update_atlas(&mut renderer, pages, seed, *world)?
+                            terrain = update_atlas(&mut renderer, pages, seed, *world, terrace)?
                                 .ok_or("atlas initial mesh is missing")?;
                         } else {
                             let mesh = terrace.map_or_else(
@@ -168,8 +184,12 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                         if project.atmosphere.is_some() {
                             eprintln!("PlusD explore atmosphere: scene profile");
                         }
-                        local_lighting.upload(&mut renderer)?;
-                        if let (Some(grading), Some(site)) = (&project.grading, terrace) {
+                        if atlas.is_none() {
+                            local_lighting.upload(&mut renderer)?;
+                        }
+                        if atlas.is_none()
+                            && let (Some(grading), Some(site)) = (&project.grading, terrace)
+                        {
                             ground_layout::upload_paths(
                                 &mut renderer,
                                 grading,
@@ -187,8 +207,20 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                         if project.water.is_some() {
                             renderer.set_water(project.water)?;
                         }
-                        for decoration in decorations.drain(..) {
-                            decoration.submit(&mut renderer)?;
+                        if let Some((pages, _)) = &atlas {
+                            for decoration in decorations.drain(..) {
+                                placed.push(decoration.submit_placed(&mut renderer)?);
+                            }
+                            rebase_content(
+                                &mut renderer,
+                                &placed,
+                                &local_lighting,
+                                pages.origin(),
+                            )?;
+                        } else {
+                            for decoration in decorations.drain(..) {
+                                decoration.submit(&mut renderer)?;
+                            }
                         }
                         if let Some(asset) = tree_asset.take() {
                             tree = Some(asset.submit(&mut renderer)?);
@@ -232,15 +264,17 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                             world[axis] = (world[axis] + f64::from(movement)).clamp(-limit, limit);
                         }
                         if let Some(renderer) = &mut gpu
-                            && let Some(next) = update_atlas(renderer, pages, seed, *world)?
+                            && let Some(next) =
+                                update_atlas(renderer, pages, seed, *world, terrace)?
                         {
                             terrain = next;
+                            rebase_content(renderer, &placed, &local_lighting, pages.origin())?;
                         }
                         let [ox, oz] = pages.origin();
                         eye[0] = (world[0] - ox) as f32;
                         eye[2] = (world[1] - oz) as f32;
-                        let ground = plusd_terrain::page_ground_at(seed, world[0], world[1])
-                            .ok_or("invalid atlas ground query")?;
+                        let ground =
+                            atlas_ground(world[0], world[1]).ok_or("invalid atlas ground query")?;
                         eye[1] = (eye[1] + delta[1]).max(ground + 1.0);
                     } else {
                         for (coordinate, movement) in eye.iter_mut().zip(delta) {
@@ -331,7 +365,23 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                     Key::Up => held[4] = pressed,
                     Key::Down => held[5] = pressed,
                     Key::Escape if pressed => window.release_cursor(),
-                    Key::F1 if pressed && !repeat => {
+                    Key::E if pressed && !repeat => {
+                        if let (Some((_, world)), Some(portal)) =
+                            (&mut atlas, &project.atlas_portal)
+                            && let Some((source, destination)) =
+                                portal_destination(portal.ends, *world, eye[1], atlas_ground)
+                        {
+                            *world = destination;
+                            eye[1] = atlas_ground(world[0], world[1])
+                                .ok_or("invalid portal arrival")?
+                                + 1.75;
+                            yaw = 0.0;
+                            pitch = 0.0;
+                            tick = None;
+                            eprintln!("PlusD portal: {} → {}", source + 1, 2 - source);
+                        }
+                    }
+                    Key::F1 if pressed && !repeat && project.atlas_portal.is_none() => {
                         if let Some((_, world)) = &mut atlas {
                             *world = if world[0].abs() < 512.0 {
                                 [1024.0, -16.0]
@@ -340,7 +390,7 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                             } else {
                                 [0.0, 0.0]
                             };
-                            eye[1] = plusd_terrain::page_ground_at(seed, world[0], world[1])
+                            eye[1] = atlas_ground(world[0], world[1])
                                 .ok_or("invalid atlas destination")?
                                 + 1.75;
                         }
@@ -369,9 +419,10 @@ fn update_atlas(
     pages: &mut PageWindow,
     seed: u32,
     world: [f64; 2],
+    terrace: Option<plusd_terrain::Terrace>,
 ) -> Result<Option<TerrainView>, Box<dyn Error>> {
     let start = Instant::now();
-    let Some((mesh, generated)) = pages.update(seed, world)? else {
+    let Some((mesh, generated)) = pages.update(seed, world, terrace)? else {
         return Ok(None);
     };
     renderer.set_mesh(&mesh.vertices, &mesh.indices)?;
@@ -383,4 +434,54 @@ fn update_atlas(
         start.elapsed().as_millis()
     );
     Ok(Some(TerrainView::new(mesh.chunks)))
+}
+
+fn portal_destination(
+    ends: [[f32; 2]; 2],
+    world: [f64; 2],
+    eye_height: f32,
+    ground_at: impl Fn(f64, f64) -> Option<f32>,
+) -> Option<(usize, [f64; 2])> {
+    let source = ends.iter().position(|&end| {
+        let [x, z] = end.map(f64::from);
+        (world[0] - x).hypot(world[1] - z) <= 3.0
+            && ground_at(x, z).is_some_and(|floor| (0.7..=3.5).contains(&(eye_height - floor)))
+    })?;
+    let [x, z] = ends[1 - source].map(f64::from);
+    Some((source, [x, z + 4.0]))
+}
+
+fn rebase_content(
+    renderer: &mut Renderer<plusd_window::Window>,
+    props: &[model_asset::PlacedProp],
+    lighting: &crate::local_lighting::LocalLighting,
+    origin: [f64; 2],
+) -> Result<(), Box<dyn Error>> {
+    let origin = origin.map(|value| value as f32);
+    for prop in props {
+        prop.rebase(renderer, origin)?;
+    }
+    lighting.upload_rebased(renderer, origin)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::portal_destination;
+
+    #[test]
+    fn portal_round_trip_spawns_outside_the_activation_radius() {
+        let ends = [[0.0, 14.0], [1024.0, -16.0]];
+        let ground = |_, _| Some(10.0);
+        assert_eq!(
+            portal_destination(ends, [0.0, 15.0], 11.75, ground),
+            Some((0, [1024.0, -12.0]))
+        );
+        assert!(portal_destination(ends, [1024.0, -12.0], 11.75, ground).is_none());
+        assert!(portal_destination(ends, [1024.0, -15.0], 14.0, ground).is_none());
+        assert_eq!(
+            portal_destination(ends, [1024.0, -15.0], 11.75, ground),
+            Some((1, [0.0, 18.0]))
+        );
+    }
 }

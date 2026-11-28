@@ -4,6 +4,11 @@
   "seed": 8941,
   "spawn": [1.2, 22],
   "terrain": true,
+  "atlas_origin_m": [0, 0],
+  "atlas_portal": {
+    "model": "Assets/Environment/MarcoBoreal.glb",
+    "ends": [[0, 14], [1024, -16]]
+  },
   "terrain_surface": "snow",
   "snow_textures": [
     "Assets/Materials/SnowColor.png",

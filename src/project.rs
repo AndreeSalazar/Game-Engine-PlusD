@@ -32,6 +32,7 @@ struct Settings {
 #[serde(deny_unknown_fields)]
 struct Scene {
     atlas_origin_m: Option<[i64; 2]>,
+    atlas_portal: Option<AtlasPortal>,
     level_name: Option<String>,
     seed: u32,
     spawn: [f32; 2],
@@ -58,6 +59,13 @@ struct Scene {
     vegetation: Option<SceneVegetation>,
     #[serde(default)]
     decorations: Vec<Decoration>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AtlasPortal {
+    pub model: PathBuf,
+    pub ends: [[f32; 2]; 2],
 }
 
 #[derive(Deserialize)]
@@ -227,6 +235,7 @@ pub struct ProjectTree {
 
 pub struct Project {
     pub atlas_origin_m: Option<[i64; 2]>,
+    pub atlas_portal: Option<AtlasPortal>,
     pub name: String,
     pub level_name: Option<String>,
     pub window_size: [u32; 2],
@@ -261,6 +270,7 @@ impl Default for Project {
     fn default() -> Self {
         Self {
             atlas_origin_m: None,
+            atlas_portal: None,
             name: "Game PlusD".into(),
             level_name: None,
             window_size: [1280, 720],
@@ -391,15 +401,17 @@ impl Project {
             let extent = crate::paged_terrain::HALF_EXTENT;
             if !terrain
                 || scene.mode != SceneMode::Explore
-                || scene.grading.is_some()
                 || water.is_some()
                 || trees.is_some()
                 || grass.is_some()
                 || scene.tree.is_some()
-                || scene.snow_textures.is_some()
-                || !scene.snow_trail.is_empty()
-                || !scene.decorations.is_empty()
-                || !local.decorations.is_empty()
+                || (scene.grading.is_some() && origin != [0, 0])
+                || scene
+                    .grading
+                    .as_ref()
+                    .is_some_and(|grading| !grading.paths.is_empty())
+                || (scene.grading.is_none()
+                    && (!scene.decorations.is_empty() || !local.decorations.is_empty()))
                 || !origin.into_iter().zip(scene.spawn).all(|(origin, spawn)| {
                     (-extent as f64..=extent as f64).contains(&(origin as f64 + f64::from(spawn)))
                 })
@@ -410,6 +422,25 @@ impl Project {
                 );
             }
         }
+        let atlas_portal = scene
+            .atlas_portal
+            .map(|mut portal| -> Result<_, Box<dyn Error>> {
+                if scene.atlas_origin_m.is_none()
+                    || !portal
+                        .ends
+                        .iter()
+                        .flatten()
+                        .all(|&v| (-100_000.0..=100_000.0).contains(&v))
+                    || (portal.ends[0][0] - portal.ends[1][0])
+                        .hypot(portal.ends[0][1] - portal.ends[1][1])
+                        < 10.0
+                {
+                    return Err("invalid atlas portal endpoints".into());
+                }
+                portal.model = asset_path(&root, &portal.model)?;
+                Ok(portal)
+            })
+            .transpose()?;
         let terrain_surface = match scene.terrain_surface {
             Some(_) if !terrain => return Err("terrain_surface requires a landscape".into()),
             Some(SceneTerrainSurface::Snow) => TerrainSurface::Snow,
@@ -585,6 +616,7 @@ impl Project {
             .flatten();
         Ok(Self {
             atlas_origin_m: scene.atlas_origin_m,
+            atlas_portal,
             name: settings.name,
             level_name: scene.level_name,
             window_size: settings.window_size,

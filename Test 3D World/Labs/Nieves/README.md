@@ -2,6 +2,8 @@
 
 Primer sector frío de Test 3D World. El valle de **512 × 512 m** contiene un camino de servicio de unos 61 m, un refugio de ladera, una torre de comunicaciones, balizas y abetos nevados. El perfil `terrain_surface: "snow"` mezcla nieve y roca según pendiente y relieve. El perfil de atmósfera reduce contraste en el horizonte. Tres decoraciones Megascans locales aportan detalle escaneado junto al sendero.
 
+El sector del refugio ahora forma parte del terreno paginado del atlas en esta misma escena. El relieve autoral se conserva en los primeros 128 m por eje desde el centro y se mezcla gradualmente con el procedural hasta 224 m. La textura del suelo conserva su fase al cambiar de origen.
+
 ```powershell
 $project = '.\Test 3D World\Labs\Nieves'
 & .\tools\plusd.ps1 -Offline -Run -Backend dx12 -Project $project
@@ -10,6 +12,14 @@ $project = '.\Test 3D World\Labs\Nieves'
 ```
 
 WASD desplaza la cámara, ↑/↓ cambia la altura, clic captura el ratón y Esc lo libera. Para inspeccionar normales y rugosidad, mira el talud de lado y observa el montón desde arriba. Para revisar profundidad atmosférica, compara esos dos planos con las laderas lejanas.
+
+### Probar el enlace boreal
+
+1. Desde el inicio, avanza hacia el marco cian. Pulsa **E** a menos de 3 m y cerca de la altura del suelo.
+2. La cámara aparece a cuatro metros del segundo marco, a aproximadamente 1 km del refugio. Acércate al marco y pulsa **E** para volver.
+3. Comprueba que la luz cálida, los edificios y los escaneos pertenecen al refugio al llegar a cada extremo. Camina fuera del sendero para comprobar que el relieve local se une al atlas sin cambiar escenas.
+
+Se trata de un enlace de cámara y los marcos dejan ver el terreno inmediato. La vista del destino a través de la abertura, el cruce continuo con cuerpos físicos y la herramienta gravitatoria requieren profundidad de portal, colisión y un contrato de pose y velocidades. El laboratorio independiente [Atlas Boreal](../Atlas%20Boreal/README.md) conserva sus saltos de diagnóstico.
 
 ## Lista de calidad del mapa
 

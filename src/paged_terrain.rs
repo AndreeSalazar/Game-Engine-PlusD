@@ -17,6 +17,7 @@ impl PageWindow {
         &mut self,
         seed: u32,
         world: [f64; 2],
+        terrace: Option<plusd_terrain::Terrace>,
     ) -> Result<Option<(TerrainMesh, usize)>, &'static str> {
         let page = world.map(|axis| (axis / PAGE_METERS).floor() as i64);
         let center = PageCoord::new(page[0], page[1]);
@@ -39,7 +40,11 @@ impl PageWindow {
                     std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
                     std::collections::hash_map::Entry::Vacant(entry) => {
                         generated += 1;
-                        entry.insert(plusd_terrain::generate_page(seed, coord)?)
+                        let page = match terrace {
+                            Some(site) => site.atlas_page(coord),
+                            None => plusd_terrain::generate_page(seed, coord),
+                        }?;
+                        entry.insert(page)
                     }
                 };
                 let [dx, dz] = [x, z].map(|value| value as f32 * CHUNK_SIZE as f32);
@@ -86,16 +91,16 @@ mod tests {
     #[test]
     fn keeps_a_bounded_window_on_crossing_and_large_jump() {
         let mut pages = PageWindow::default();
-        let (initial, generated) = pages.update(8941, [0.25, 0.25]).unwrap().unwrap();
+        let (initial, generated) = pages.update(8941, [0.25, 0.25], None).unwrap().unwrap();
         assert_eq!(initial.chunks.len(), 169);
         assert_eq!(generated, 169);
-        assert!(pages.update(8941, [0.5, 0.25]).unwrap().is_none());
-        let (_, generated) = pages.update(8941, [-0.25, 0.25]).unwrap().unwrap();
+        assert!(pages.update(8941, [0.5, 0.25], None).unwrap().is_none());
+        let (_, generated) = pages.update(8941, [-0.25, 0.25], None).unwrap().unwrap();
         assert_eq!(generated, 13);
         assert_eq!(pages.origin(), [-32.0, 0.0]);
 
         let world = [2_060_000.0, -2_060_000.0];
-        let (remote, generated) = pages.update(8941, world).unwrap().unwrap();
+        let (remote, generated) = pages.update(8941, world, None).unwrap().unwrap();
         assert_eq!(generated, 169);
         assert_eq!(pages.cache.len(), 169);
         let [ox, oz] = pages.origin();

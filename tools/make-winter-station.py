@@ -284,6 +284,20 @@ def outcrop():
     export("Afloramiento")
 
 
+def portal():
+    frame, _ = dock.material("Portal frame", (0.06, 0.10, 0.13), 0.58)
+    strip, shader = dock.material("Portal cyan indicator", (0.08, 0.56, 0.72), 0.55)
+    shader.inputs["Emission Color"].default_value = (0.06, 0.64, 0.95, 1)
+    shader.inputs["Emission Strength"].default_value = 1.5
+    for x in (-1.25, 1.25):
+        cube("Portal foot", (x, 0, 0.13), (0.46, 0.66, 0.28), frame, bevel=0.035)
+        cube("Portal upright", (x, 0, 1.47), (0.26, 0.42, 2.90), frame, bevel=0.035)
+        cube("Status strip", (x, -0.225, 1.54), (0.07, 0.04, 2.32), strip)
+    cube("Portal lintel", (0, 0, 2.93), (2.76, 0.42, 0.26), frame, bevel=0.035)
+    cube("Portal lintel indicator", (0, -0.225, 2.93), (2.22, 0.04, 0.07), strip)
+    export("MarcoBoreal")
+
+
 def export(name):
     bpy.ops.object.select_all(action="SELECT")
     bpy.context.view_layer.objects.active = bpy.context.selected_objects[0]
@@ -303,7 +317,7 @@ def export(name):
 
 
 if __name__ == "__main__":
-    for build in (refuge, relay, trail_post, drift, outcrop):
+    for build in (refuge, relay, trail_post, drift, outcrop, portal):
         bpy.ops.wm.read_factory_settings(use_empty=True)
         build()
     for variant in (("Abeto", 9.2, 0.36, 174), ("AbetoJoven", 5.8, -0.36, 182),

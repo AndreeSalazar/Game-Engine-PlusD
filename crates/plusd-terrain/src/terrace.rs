@@ -1,4 +1,7 @@
-use crate::{TerrainMesh, WORLD_SIZE, generate_from, height, sample_ground};
+use crate::{
+    PageCoord, TerrainMesh, TerrainPage, WORLD_SIZE, generate_from, generate_page_from, height,
+    infinite_height, page_ground_from, sample_ground,
+};
 
 /// A level building site with a smooth transition back to the procedural valley.
 #[derive(Clone, Copy)]
@@ -41,6 +44,27 @@ impl Terrace {
         generate_from(|x, z| self.height(x, z))
     }
 
+    pub fn atlas_page(self, coord: PageCoord) -> Result<TerrainPage, &'static str> {
+        generate_page_from(coord, |x, z| self.atlas_height(x, z))
+    }
+
+    pub fn atlas_ground_at(self, x: f64, z: f64) -> Option<f32> {
+        page_ground_from(|x, z| self.atlas_height(x, z), x, z)
+    }
+
+    fn atlas_height(self, x: i64, z: i64) -> f32 {
+        let extent = x.unsigned_abs().max(z.unsigned_abs());
+        if extent >= 224 {
+            return infinite_height(self.seed, x, z);
+        }
+        let authored = self.height(x as f32, z as f32);
+        if extent <= 128 {
+            return authored;
+        }
+        let t = (extent - 128) as f32 / 96.0;
+        authored + (infinite_height(self.seed, x, z) - authored) * t * t * (3.0 - 2.0 * t)
+    }
+
     fn height(self, x: f32, z: f32) -> f32 {
         let outside = |i: usize, coordinate: f32| {
             (self.min[i] as f32 - coordinate)
@@ -64,7 +88,31 @@ impl Terrace {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Terrace, ground_at};
+    use crate::{PageCoord, Terrace, ground_at};
+
+    #[test]
+    fn atlas_keeps_the_terrace_and_shares_normals_across_the_blend() {
+        let site = Terrace::new(8941, [-27, -39], [27, 33], 18).unwrap();
+        assert!(
+            (site.atlas_ground_at(-10.2, 2.6).unwrap() - site.ground_at(-10.2, 2.6).unwrap()).abs()
+                < 1e-5
+        );
+        let left = site.atlas_page(PageCoord::new(5, 0)).unwrap();
+        let right = site.atlas_page(PageCoord::new(6, 0)).unwrap();
+        for (a, b) in left
+            .vertices
+            .as_chunks::<33>()
+            .0
+            .iter()
+            .zip(right.vertices.as_chunks::<33>().0)
+        {
+            assert_eq!(&a[32][1..], &b[0][1..]);
+        }
+        assert_eq!(
+            site.atlas_ground_at(1024.3, -16.8),
+            crate::page_ground_at(8941, 1024.3, -16.8)
+        );
+    }
 
     #[test]
     fn terrace_matches_mesh_and_preserves_the_far_valley() {

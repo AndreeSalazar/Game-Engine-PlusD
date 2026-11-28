@@ -36,6 +36,41 @@ pub struct LocalLighting {
 }
 
 impl LocalLighting {
+    pub fn upload_rebased(
+        &self,
+        gpu: &mut Renderer<Window>,
+        [x, z]: [f32; 2],
+    ) -> Result<(), &'static str> {
+        let offset = |[px, y, pz]: [f32; 3]| [px - x, y, pz - z];
+        if x.abs().max(z.abs()) > 300.0 {
+            return gpu.set_local_lighting(&[], &[], &[]);
+        }
+        let lights: Vec<_> = self
+            .lights
+            .iter()
+            .map(|light| PointLight {
+                position: offset(light.position),
+                ..*light
+            })
+            .collect();
+        let shadows: Vec<_> = self
+            .shadows
+            .iter()
+            .map(|shadow| ContactShadow {
+                position: offset(shadow.position),
+                ..*shadow
+            })
+            .collect();
+        let blockers: Vec<_> = self
+            .blockers
+            .iter()
+            .map(|blocker| LightBlocker {
+                min: offset(blocker.min),
+                max: offset(blocker.max),
+            })
+            .collect();
+        gpu.set_local_lighting(&lights, &shadows, &blockers)
+    }
     pub fn from_decorations(
         items: &[Decoration],
         ground: impl Fn(f32, f32) -> Option<f32>,
