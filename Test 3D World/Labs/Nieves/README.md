@@ -19,7 +19,11 @@ WASD desplaza la cámara, ↑/↓ cambia la altura, clic captura el ratón y Esc
 2. La cámara aparece a cuatro metros del segundo marco, a aproximadamente 1 km del refugio. Acércate al marco y pulsa **E** para volver.
 3. Comprueba que la luz cálida, los edificios y los escaneos pertenecen al refugio al llegar a cada extremo. Camina fuera del sendero para comprobar que el relieve local se une al atlas sin cambiar escenas.
 
-El proceso prepara los dos sectores del portal en segundo plano. Cada llegada conserva una ventana de 169 páginas. Al pulsar **E** con el destino listo, el motor activa sus buffers y recalcula la visibilidad desde la nueva cámara. Si la carga inicial sigue en curso, se mantiene la escena actual hasta que el destino esté disponible. La bitácora registra la preparación, la activación y el envío del primer cuadro.
+Cada extremo tiene un volumen sensor invisible de **24 m** alrededor del marco, entre 2 m por debajo y 8 m por encima de su altura de suelo. Al entrar, el motor prepara la ventana de llegada en segundo plano y después la de retorno. El atributo `preload_radius_m` de la escena permite ajustar el radio. **E** mantiene su alcance de **3 m** y su propia comprobación de altura. Si el destino sigue en preparación cuando se pulsa, la escena actual permanece activa hasta que esté disponible.
+
+Cada llegada conserva una ventana de 169 páginas. El motor activa sus buffers y recalcula la visibilidad desde la nueva cámara. La bitácora registra el sensor, la preparación, la activación y el envío del primer cuadro.
+
+Los materiales con máscara descartan píxeles sin cobertura antes de evaluar la luz. Las luces puntuales omiten el cálculo de sombras en puntos fuera de alcance o de espaldas a la luz. Las superficies que reciben luz conservan las pruebas contra los bloqueadores locales.
 
 Los marcos dejan ver el terreno inmediato. La vista del destino a través de la abertura, el cruce continuo con cuerpos físicos y la herramienta gravitatoria requieren profundidad de portal, colisión y un contrato de pose y velocidades. El laboratorio independiente [Atlas Boreal](../Atlas%20Boreal/README.md) conserva sus saltos de diagnóstico.
 

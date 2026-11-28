@@ -7,7 +7,8 @@
   "atlas_origin_m": [0, 0],
   "atlas_portal": {
     "model": "Assets/Environment/MarcoBoreal.glb",
-    "ends": [[0, 14], [1024, -16]]
+    "ends": [[0, 14], [1024, -16]],
+    "preload_radius_m": 24.0
   },
   "terrain_surface": "snow",
   "snow_textures": [

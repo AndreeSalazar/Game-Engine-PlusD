@@ -58,9 +58,9 @@ fn lamp_glints(world: vec3<f32>, normal: vec3<f32>, eye: vec3<f32>) -> vec3<f32>
     let k = (roughness + 1.0) * (roughness + 1.0) / 8.0;
     var result = vec3(0.0);
     for (var i = 0u; i < u32(local_lighting.counts.x); i++) {
-        let lamp = point_light(i, world);
+        let lamp = point_light(i, world, normal);
         let nl = dot(normal, lamp.direction);
-        if lamp.direction.y <= 0.0 || nl <= 0.0 {
+        if lamp.direction.y <= 0.0 || nl <= 0.0 || all(lamp.radiance == vec3(0.0)) {
             continue;
         }
         let sum = eye + lamp.direction;

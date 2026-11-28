@@ -56,12 +56,13 @@ fn segment_hits_box(world: vec3<f32>, direction: vec3<f32>, distance: f32, block
     return true;
 }
 
-fn point_light(index: u32, world: vec3<f32>) -> LightSample {
+fn point_light(index: u32, world: vec3<f32>, normal: vec3<f32>) -> LightSample {
     let light = local_lighting.lights[index];
     let delta = light.position_radius.xyz - world;
     let radius = light.position_radius.w;
     let distance_squared = dot(delta, delta);
-    if distance_squared >= radius * radius {
+    // A light outside the receiver's hemisphere contributes zero direct light.
+    if distance_squared >= radius * radius || dot(delta, normal) <= 0.0 {
         return LightSample(vec3(0.0), vec3(0.0));
     }
     let distance = sqrt(distance_squared);
@@ -83,7 +84,7 @@ fn point_light(index: u32, world: vec3<f32>) -> LightSample {
 fn local_diffuse(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     var result = vec3(0.0);
     for (var i = 0u; i < u32(local_lighting.counts.x); i++) {
-        let sample = point_light(i, world);
+        let sample = point_light(i, world, n);
         result += sample.radiance * (max(dot(sample.direction, n), 0.0) / 3.14159);
     }
     return result;

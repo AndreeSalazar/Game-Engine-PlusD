@@ -66,6 +66,12 @@ struct Scene {
 pub struct AtlasPortal {
     pub model: PathBuf,
     pub ends: [[f32; 2]; 2],
+    #[serde(default = "portal_preload_radius")]
+    pub preload_radius_m: f32,
+}
+
+fn portal_preload_radius() -> f32 {
+    24.0
 }
 
 #[derive(Deserialize)]
@@ -426,6 +432,7 @@ impl Project {
             .atlas_portal
             .map(|mut portal| -> Result<_, Box<dyn Error>> {
                 if scene.atlas_origin_m.is_none()
+                    || !(6.0..=128.0).contains(&portal.preload_radius_m)
                     || !portal
                         .ends
                         .iter()

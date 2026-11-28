@@ -197,7 +197,17 @@ fn fragment(point: SurfacePoint) -> @location(0) vec4<f32> {
 
 @fragment
 fn model_fragment(point: ModelPoint, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    let texel = textureSample(base_color, base_sampler, point.uv);
+    let du_x = dpdx(point.uv);
+    let du_y = dpdy(point.uv);
+    let dp_x = dpdx(point.world);
+    let dp_y = dpdy(point.world);
+    let texel = textureSampleGrad(base_color, base_sampler, point.uv, du_x, du_y);
+    let pattern = field_sample(vec2<i32>(point.clip.xy));
+    if below_reflection_plane(point.world.y) || texel.a * point.tint.a < point.cutoff
+        || (point.fade > 0.0 && pattern < point.fade)
+        || (point.fade < 0.0 && point.fade > -1.0 && pattern >= -point.fade) {
+        discard;
+    }
     var normal = normalize(select(-point.normal, point.normal, front));
     let albedo = texel.rgb * point.tint.rgb;
     // Evaluate receiver bias with the mesh normal, before applying material relief.
@@ -206,12 +216,8 @@ fn model_fragment(point: ModelPoint, @builtin(front_facing) front: bool) -> @loc
     var lit = albedo * (0.64 + 0.36 * lighting(normal)) * sun_visibility;
     var local = vec3(0.0);
     if material.emissive_and_pbr.w > 0.0 {
-        let dp_x = dpdx(point.world);
-        let dp_y = dpdy(point.world);
-        let du_x = dpdx(point.uv);
-        let du_y = dpdy(point.uv);
         let determinant = du_x.x * du_y.y - du_x.y * du_y.x;
-        let sampled = textureSample(normal_map, normal_sampler, point.uv).xyz * 2.0 - 1.0;
+        let sampled = textureSampleGrad(normal_map, normal_sampler, point.uv, du_x, du_y).xyz * 2.0 - 1.0;
         if material.surface.z != 0.0 && abs(determinant) > 1e-10 {
             let t = (dp_x * du_y.y - dp_y * du_x.y) * sign(determinant);
             let b = (dp_y * du_x.x - dp_x * du_y.x) * sign(determinant);
@@ -225,15 +231,15 @@ fn model_fragment(point: ModelPoint, @builtin(front_facing) front: bool) -> @loc
                 }
             }
         }
-        let packed = textureSample(metallic_roughness, metallic_roughness_sampler, point.uv);
+        let packed = textureSampleGrad(metallic_roughness, metallic_roughness_sampler, point.uv, du_x, du_y);
         let roughness = clamp(material.surface.y * packed.g, 0.075, 1.0);
         let metal = material.surface.x * packed.b;
-        let ao = mix(1.0, textureSample(occlusion, occlusion_sampler, point.uv).r, material.surface.w);
+        let ao = mix(1.0, textureSampleGrad(occlusion, occlusion_sampler, point.uv, du_x, du_y).r, material.surface.w);
         lit = shade_pbr(albedo, normal, point.world, roughness, metal, ao, sun_visibility);
         let eye = camera.eye_and_aspect.xyz - point.world;
         let view = eye / max(length(eye), 1e-4);
         for (var i = 0u; i < u32(local_lighting.counts.x); i++) {
-            let sample = point_light(i, point.world);
+            let sample = point_light(i, point.world, normal);
             if any(sample.radiance > vec3(0.0)) {
                 local += pbr_direct(albedo, normal, view, sample.direction, roughness, metal) * sample.radiance;
             }
@@ -241,13 +247,7 @@ fn model_fragment(point: ModelPoint, @builtin(front_facing) front: bool) -> @loc
     } else {
         local = albedo * local_diffuse(point.world, normal);
     }
-    let glow = textureSample(emission, emission_sampler, point.uv).rgb * material.emissive_and_pbr.rgb;
-    let pattern = field_sample(vec2<i32>(point.clip.xy));
-    if below_reflection_plane(point.world.y) || texel.a * point.tint.a < point.cutoff
-        || (point.fade > 0.0 && pattern < point.fade)
-        || (point.fade < 0.0 && point.fade > -1.0 && pattern >= -point.fade) {
-        discard;
-    }
+    let glow = textureSampleGrad(emission, emission_sampler, point.uv, du_x, du_y).rgb * material.emissive_and_pbr.rgb;
     return with_local_fog(lit * contact, local * mix(1.0, contact, 0.45) + glow, point.world);
 }
 

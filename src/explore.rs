@@ -251,11 +251,11 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                         }
                     }
                     eprintln!("PlusD explore decorations: {}", project.decorations.len());
-                    if let (Some((_, world)), Some(portal)) = (&atlas, &project.atlas_portal) {
+                    if let Some(portal) = &project.atlas_portal {
                         match PortalStream::start(
                             renderer.terrain_uploader(),
                             portal.ends,
-                            *world,
+                            portal.preload_radius_m,
                             seed,
                             terrace,
                         ) {
@@ -279,8 +279,8 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                         tick = None;
                         return Ok(());
                     }
-                    if let Some(stream) = &mut portal_stream {
-                        stream.poll();
+                    if let (Some(stream), Some((_, world))) = (&mut portal_stream, &atlas) {
+                        stream.update(*world, eye[1], atlas_ground);
                     }
                     if let (
                         Some((source, requested)),
