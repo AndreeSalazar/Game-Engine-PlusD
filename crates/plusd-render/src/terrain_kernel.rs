@@ -2,8 +2,6 @@ use alloc::{borrow::Cow, vec::Vec};
 use core::ops::Range;
 use wgpu::util::DeviceExt;
 
-use crate::RASTER_PROJECTION;
-
 const MAX_PAGES: usize = 4096;
 type PageWords = [u32; 16];
 type View = [[f32; 4]; 5];
@@ -125,8 +123,8 @@ impl TerrainKernel {
         encoder: &mut wgpu::CommandEncoder,
         camera: [[f32; 3]; 4],
         size: [u32; 2],
-        culling: bool,
-        error_pixels: f32,
+        projection: [f32; 3],
+        (culling, error_pixels): (bool, f32),
     ) -> Result<(), &'static str> {
         let pages = self
             .pages
@@ -134,11 +132,7 @@ impl TerrainKernel {
             .ok_or("missing terrain kernel page data")?;
         let [width, height] = size.map(|value| value as f32);
         let view = core::array::from_fn(|index| {
-            let [x, y, z] = if index < 4 {
-                camera[index]
-            } else {
-                RASTER_PROJECTION
-            };
+            let [x, y, z] = if index < 4 { camera[index] } else { projection };
             let w = [
                 width / height,
                 u8::from(culling) as f32,

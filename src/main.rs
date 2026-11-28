@@ -408,6 +408,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                         let (ranges, stats) = terrain.select(
                             camera,
                             size,
+                            RASTER_PROJECTION,
                             options.terrain_culling,
                             terrain_lod_pixels,
                         );

@@ -135,6 +135,10 @@ pub enum Key {
     H,
     R,
     F1,
+    F6,
+    F7,
+    F8,
+    F9,
     Escape,
 }
 
@@ -237,6 +241,10 @@ impl<F: FnMut(&Window, Event) -> CallbackResult> ApplicationHandler for App<'_, 
                     KeyCode::KeyH => Key::H,
                     KeyCode::KeyR => Key::R,
                     KeyCode::F1 => Key::F1,
+                    KeyCode::F6 => Key::F6,
+                    KeyCode::F7 => Key::F7,
+                    KeyCode::F8 => Key::F8,
+                    KeyCode::F9 => Key::F9,
                     KeyCode::Escape => Key::Escape,
                     _ => return,
                 };

@@ -14,6 +14,50 @@ pub struct View {
     pub forward: [f32; 3],
 }
 
+/// Optical settings for a shot using a 24 mm sensor height.
+pub struct PhotoCamera {
+    lens: usize,
+    exposure_steps: i8,
+}
+
+impl Default for PhotoCamera {
+    fn default() -> Self {
+        Self {
+            lens: 1,
+            exposure_steps: 0,
+        }
+    }
+}
+
+impl PhotoCamera {
+    const LENSES_MM: [u32; 4] = [24, 35, 50, 85];
+
+    pub fn next_lens(&mut self) {
+        self.lens = (self.lens + 1) % Self::LENSES_MM.len();
+    }
+
+    pub fn focal_mm(&self) -> u32 {
+        Self::LENSES_MM[self.lens]
+    }
+
+    pub fn focal_scale(&self) -> f32 {
+        2.0 * self.focal_mm() as f32 / 24.0
+    }
+
+    /// Each step changes compensation by one third stop, bounded to ±2 EV.
+    pub fn adjust_exposure(&mut self, steps: i8) {
+        self.exposure_steps = self.exposure_steps.saturating_add(steps).clamp(-6, 6);
+    }
+
+    pub fn exposure_ev(&self) -> f32 {
+        f32::from(self.exposure_steps) / 3.0
+    }
+
+    pub fn exposure_multiplier(&self) -> f32 {
+        libm::exp2f(self.exposure_ev())
+    }
+}
+
 impl View {
     pub fn from_eye(eye: [f32; 3], yaw: f32, pitch: f32) -> Self {
         let (sin_yaw, cos_yaw) = libm::sincosf(yaw);
@@ -80,7 +124,22 @@ impl Camera {
 
 #[cfg(test)]
 mod tests {
-    use super::View;
+    use super::{PhotoCamera, View};
+
+    #[test]
+    fn photo_camera_cycles_optics_and_bounds_exposure() {
+        let mut camera = PhotoCamera::default();
+        assert_eq!(camera.focal_mm(), 35);
+        camera.next_lens();
+        assert!(camera.focal_scale() > 4.0);
+        camera.next_lens();
+        camera.next_lens();
+        assert_eq!(camera.focal_mm(), 24);
+        camera.adjust_exposure(3);
+        assert_eq!(camera.exposure_multiplier(), 2.0);
+        camera.adjust_exposure(-127);
+        assert_eq!(camera.exposure_multiplier(), 0.25);
+    }
 
     #[test]
     fn center_ray_hits_in_front_and_rejects_misses() {

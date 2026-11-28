@@ -553,6 +553,24 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
         self.post.set_exposure(exposure)
     }
 
+    /// Configures the vertical projection and opaque shadow filter for the next view.
+    pub fn set_view_quality(
+        &mut self,
+        focal_scale: f32,
+        fine_shadows: bool,
+    ) -> Result<(), &'static str> {
+        if !(0.5..=8.0).contains(&focal_scale) {
+            return Err("invalid camera focal scale");
+        }
+        let raster = self
+            .raster
+            .as_mut()
+            .ok_or("set the landscape before view quality")?;
+        raster.projection[0] = focal_scale;
+        raster.fine_shadows = fine_shadows;
+        Ok(())
+    }
+
     pub fn set_reticle(&mut self, reticle: Option<Reticle>) {
         self.reticle.style = reticle;
     }

@@ -242,7 +242,7 @@ impl Play {
                 }
                 return None;
             }
-            Key::F1 | Key::Escape | Key::H => return None,
+            Key::F1 | Key::F6 | Key::F7 | Key::F8 | Key::F9 | Key::Escape | Key::H => return None,
         };
         self.keys[index] = pressed;
         None

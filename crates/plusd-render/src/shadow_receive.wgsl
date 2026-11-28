@@ -36,16 +36,19 @@ fn sunlight_visibility(world: vec3<f32>, normal: vec3<f32>) -> f32 {
     let bias = mix(0.00014, 0.000045, clamp(dot(sun, normal), 0.0, 1.0));
     let texel = shadow.params.y;
     let winter = camera.terrain_options.x > 0.5;
-    let center = select((floor(uv / texel) + vec2(0.5)) * texel, uv, winter);
-    let spacing = texel * select(1.0, 2.15, winter);
+    let fine = camera.terrain_options.w > 0.5;
+    let center = select((floor(uv / texel) + vec2(0.5)) * texel, uv, winter || fine);
+    let spacing = texel * select(1.0, 2.15, winter) * select(1.0, 0.6, fine);
+    let radius = select(1, 2, fine);
+    let weight_radius = f32(radius) + 0.5;
     let depth_slope = receiver_depth_slope(normal);
     var lit = 0.0;
     var total_weight = 0.0;
-    for (var y = -1; y <= 1; y++) {
-        for (var x = -1; x <= 1; x++) {
+    for (var y = -radius; y <= radius; y++) {
+        for (var x = -radius; x <= radius; x++) {
             let tap = center + vec2(f32(x), f32(y)) * spacing;
             let distance = abs(tap - uv) / spacing;
-            let weight = max(1.5 - distance.x, 0.0) * max(1.5 - distance.y, 0.0);
+            let weight = max(weight_radius - distance.x, 0.0) * max(weight_radius - distance.y, 0.0);
             let sample_uv = clamp(tap, vec2(texel * 0.5), vec2(1.0 - texel * 0.5));
             let receiver_depth = clip.z + dot(sample_uv - uv, depth_slope) - bias;
             lit += weight * textureSampleCompareLevel(

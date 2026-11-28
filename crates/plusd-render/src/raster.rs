@@ -43,6 +43,8 @@ pub(crate) struct Raster {
     pub(crate) snow_trail: [[f32; 4]; 8],
     pub(crate) snow_trail_count: u8,
     pub(crate) atlas_origin: Option<[f32; 2]>,
+    pub(crate) projection: [f32; 3],
+    pub(crate) fine_shadows: bool,
     camera: CameraUniform,
     camera_layout: wgpu::BindGroupLayout,
     terrain_instance: wgpu::Buffer,
@@ -186,6 +188,8 @@ impl Raster {
             snow_trail: [[0.0; 4]; 8],
             snow_trail_count: 0,
             atlas_origin: None,
+            projection: RASTER_PROJECTION,
+            fine_shadows: false,
             camera,
             camera_layout,
             terrain_instance,
@@ -295,12 +299,19 @@ impl Raster {
             if !error_pixels.is_finite() || error_pixels < 0.0 {
                 return Err("invalid terrain kernel LOD budget");
             }
-            kernel.select(queue, encoder, camera, target.size, culling, error_pixels)?;
+            kernel.select(
+                queue,
+                encoder,
+                camera,
+                target.size,
+                self.projection,
+                (culling, error_pixels),
+            )?;
         }
         let aspect = target.size[0] as f32 / target.size[1] as f32;
         let [eye, right, up, forward] = camera;
         let [r, g, b] = self.lighting.sky;
-        let [focal, near, far] = RASTER_PROJECTION;
+        let [focal, near, far] = self.projection;
         let [fog_color, fog_range] = self.atmosphere.map_or([[0.0; 4]; 2], Atmosphere::uniforms);
         let snow = matches!(self.terrain_surface, TerrainSurface::Snow);
         let mut uniform: CameraData = [[0.0; 4]; 19];
@@ -318,7 +329,7 @@ impl Raster {
                 f32::from(u8::from(snow)),
                 f32::from(u8::from(self.snow_material.is_some())),
                 f32::from(self.snow_trail_count),
-                0.0,
+                f32::from(u8::from(self.fine_shadows)),
             ],
         ]);
         uniform[10..18].copy_from_slice(&self.snow_trail);

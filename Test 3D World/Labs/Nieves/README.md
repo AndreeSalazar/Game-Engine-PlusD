@@ -13,6 +13,19 @@ $project = '.\Test 3D World\Labs\Nieves'
 
 WASD desplaza la cámara, ↑/↓ cambia la altura, clic captura el ratón y Esc lo libera. Para inspeccionar normales y rugosidad, mira el talud de lado y observa el montón desde arriba. Para revisar profundidad atmosférica, compara esos dos planos con las laderas lejanas.
 
+### Cámara profesional
+
+Pulsa **F6** para cambiar entre cámara libre y profesional desde la misma
+posición. En cámara profesional, **F7** recorre las lentes de 24, 35, 50 y
+85 mm. **F8** y **F9** ajustan la exposición de −2 a +2 EV en pasos de ⅓.
+El título muestra los ajustes activos. Al regresar a cámara libre se
+restauran el campo de visión y la exposición de exploración.
+
+La proyección de la lente gobierna tanto el raster como la selección de
+geometría. El modo profesional reduce el error permitido de LOD del
+terreno y usa un filtro de sombras de 5 × 5 en el mapa existente cuando
+la escena tiene sombras. Usa el HDR y el tone mapping del renderer.
+
 ### Probar el enlace boreal
 
 1. Desde el inicio, avanza hacia el marco cian. Pulsa **E** a menos de 3 m y cerca de la altura del suelo.
