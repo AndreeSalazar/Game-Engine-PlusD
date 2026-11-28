@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use plusd_terrain::{CHUNK_SIZE, Chunk, PageCoord, TerrainMesh, TerrainPage};
 
@@ -6,10 +6,10 @@ pub const HALF_EXTENT: i64 = 2_070_000;
 const RADIUS: i64 = 6;
 const PAGE_METERS: f64 = CHUNK_SIZE as f64;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct PageWindow {
     center: Option<PageCoord>,
-    cache: HashMap<PageCoord, TerrainPage>,
+    cache: HashMap<PageCoord, Arc<TerrainPage>>,
 }
 
 impl PageWindow {
@@ -44,7 +44,7 @@ impl PageWindow {
                             Some(site) => site.atlas_page(coord),
                             None => plusd_terrain::generate_page(seed, coord),
                         }?;
-                        entry.insert(page)
+                        entry.insert(Arc::new(page))
                     }
                 };
                 let [dx, dz] = [x, z].map(|value| value as f32 * CHUNK_SIZE as f32);

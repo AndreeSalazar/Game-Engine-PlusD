@@ -3,7 +3,7 @@ use core::ops::Range;
 
 use crate::{CHUNK_SIZE, SAMPLES_PER_SIDE, TerrainMesh, VERTICES_PER_CHUNK};
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Lod {
     pub indices: Range<u32>,
     pub error_meters: f32,

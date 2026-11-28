@@ -1,7 +1,7 @@
-# plusd-kernel
+# Kernel-GPU
 
 Port del patrón de dibujo indirecto de TELAR 3D, revisión `cdc82ea`,
-`crates/telar-kernel/src/coordinador.rs`. Este crate `no_std` expone el
+`crates/telar-kernel/src/coordinador.rs`. El paquete Cargo `plusd-kernel-gpu` `no_std` expone el
 shader WGSL. `sandbox` compone la escena, el selector y el renderer.
 `plusd-render` posee el dispositivo, los buffers y los pases de wgpu.
 
@@ -28,3 +28,19 @@ la ventana de páginas. La malla aún se vuelve a subir al cambiar esa
 ventana. Los tiempos de arranque incluyen ese trabajo. Para comparar
 coste entre rutas, medir frame time y tiempo GPU por pase durante el
 mismo recorrido con el mismo backend, resolución y opciones.
+
+## Visibilidad y residencia
+
+**Kernel-GPU** vuelve a evaluar el frustum y el detalle con la cámara actual.
+Conserva el último LOD de cada página para estabilizar la transición. En el
+portal, el **streaming de sectores** prepara las dos ventanas de llegada en
+un hilo de fondo y prioriza el próximo salto. Cada ventana se ancla al punto
+de llegada exacto y conserva sus buffers de geometría. Al cruzar, el visor
+activa esos buffers, cambia el origen y entrega la nueva cámara a Kernel-GPU.
+
+La bitácora separa preparación, activación y envío del primer cuadro. El
+tiempo desde la solicitud hasta ese envío se registra como
+`PlusD portal frame submitted`. La primera solicitud puede esperar si el
+destino todavía se está preparando. El movimiento fuera del radio cancela
+esa solicitud. La predicción del siguiente sector durante exploración libre
+y la subida incremental de páginas siguen pendientes.

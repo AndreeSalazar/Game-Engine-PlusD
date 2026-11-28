@@ -11,6 +11,7 @@ use crate::{
     grass::Grass,
     ground_layout, model_asset,
     paged_terrain::{HALF_EXTENT, PageWindow},
+    portal_stream::{PortalStream, arrival},
     tree::TreeAsset,
 };
 
@@ -95,6 +96,9 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
     let mut gpu = None;
     let mut terrain = TerrainView::default();
     let mut terrain_on_gpu = false;
+    let mut portal_stream = None;
+    let mut portal_request = None;
+    let mut portal_frame: Option<Instant> = None;
     let mut grass = None;
     let mut tree = None;
     let mut vegetation_view = None;
@@ -249,6 +253,18 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                         }
                     }
                     eprintln!("PlusD explore decorations: {}", project.decorations.len());
+                    if let (Some((_, world)), Some(portal)) = (&atlas, &project.atlas_portal) {
+                        match PortalStream::start(
+                            renderer.terrain_uploader(),
+                            portal.ends,
+                            *world,
+                            seed,
+                            terrace,
+                        ) {
+                            Ok(stream) => portal_stream = Some(stream),
+                            Err(error) => eprintln!("PlusD portal preload: {error}"),
+                        }
+                    }
                     gpu = Some(renderer);
                 }
                 Event::RedrawRequested => {
@@ -257,6 +273,67 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                         held.fill(false);
                         tick = None;
                         return Ok(());
+                    }
+                    if let Some(stream) = &mut portal_stream {
+                        stream.poll();
+                    }
+                    if let (
+                        Some((source, requested)),
+                        Some((pages, world)),
+                        Some(portal),
+                        Some(renderer),
+                    ) = (portal_request, &mut atlas, &project.atlas_portal, &mut gpu)
+                    {
+                        let target = 1 - source;
+                        if portal_source(portal.ends, *world, eye[1], atlas_ground) != Some(source)
+                        {
+                            portal_request = None;
+                        } else if let Some(prepared) = portal_stream
+                            .as_ref()
+                            .map_or(Some(None), |stream| stream.target(target))
+                        {
+                            let start = Instant::now();
+                            let destination = arrival(portal.ends[target]);
+                            let height = atlas_ground(destination[0], destination[1])
+                                .ok_or("invalid portal arrival")?;
+                            let mode = if let Some(prepared) = prepared {
+                                renderer.activate_prepared_terrain(&prepared.terrain)?;
+                                terrain = bind_atlas_view(
+                                    renderer,
+                                    prepared.pages.origin(),
+                                    &prepared.chunks,
+                                    terrain_on_gpu,
+                                )?;
+                                *pages = prepared.pages.clone();
+                                "prepared"
+                            } else {
+                                if let Some(next) = update_atlas(
+                                    renderer,
+                                    pages,
+                                    seed,
+                                    destination,
+                                    terrace,
+                                    terrain_on_gpu,
+                                )? {
+                                    terrain = next;
+                                }
+                                "synchronous fallback"
+                            };
+                            rebase_content(renderer, &placed, &local_lighting, pages.origin())?;
+                            *world = destination;
+                            eye[1] = height + 1.75;
+                            yaw = 0.0;
+                            pitch = 0.0;
+                            tick = None;
+                            portal_request = None;
+                            portal_frame = Some(requested);
+                            eprintln!(
+                                "PlusD portal: {} → {} ({mode}), {} us activation",
+                                source + 1,
+                                target + 1,
+                                start.elapsed().as_micros()
+                            );
+                        }
                     }
                     let now = Instant::now();
                     let dt = tick
@@ -358,13 +435,20 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                             renderer.draw_terrain(size, camera, &[], draw, || {
                                 window.pre_present_notify()
                             })?
-                            && presented != Some(size)
                         {
-                            eprintln!(
-                                "PlusD explore presented: {}x{} {format:?}",
-                                size[0], size[1]
-                            );
-                            presented = Some(size);
+                            if presented != Some(size) {
+                                eprintln!(
+                                    "PlusD explore presented: {}x{} {format:?}",
+                                    size[0], size[1]
+                                );
+                                presented = Some(size);
+                            }
+                            if let Some(requested) = portal_frame.take() {
+                                eprintln!(
+                                    "PlusD portal frame submitted: {} ms since request",
+                                    requested.elapsed().as_millis()
+                                );
+                            }
                         }
                         window.request_redraw();
                     }
@@ -394,19 +478,13 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                     Key::Down => held[5] = pressed,
                     Key::Escape if pressed => window.release_cursor(),
                     Key::E if pressed && !repeat => {
-                        if let (Some((_, world)), Some(portal)) =
-                            (&mut atlas, &project.atlas_portal)
-                            && let Some((source, destination)) =
-                                portal_destination(portal.ends, *world, eye[1], atlas_ground)
+                        if portal_request.is_none()
+                            && let (Some((_, world)), Some(portal)) =
+                                (&atlas, &project.atlas_portal)
+                            && let Some(source) =
+                                portal_source(portal.ends, *world, eye[1], atlas_ground)
                         {
-                            *world = destination;
-                            eye[1] = atlas_ground(world[0], world[1])
-                                .ok_or("invalid portal arrival")?
-                                + 1.75;
-                            yaw = 0.0;
-                            pitch = 0.0;
-                            tick = None;
-                            eprintln!("PlusD portal: {} → {}", source + 1, 2 - source);
+                            portal_request = Some((source, Instant::now()));
                         }
                     }
                     Key::F1 if pressed && !repeat && project.atlas_portal.is_none() => {
@@ -455,9 +533,25 @@ fn update_atlas(
         return Ok(None);
     };
     renderer.set_mesh(&mesh.vertices, &mesh.indices)?;
+    let view = bind_atlas_view(renderer, pages.origin(), &mesh.chunks, terrain_on_gpu)?;
+    eprintln!(
+        "PlusD atlas: origin {:?}, {} pages, {generated} generated, {} ms CPU submission",
+        pages.origin(),
+        mesh.chunks.len(),
+        start.elapsed().as_millis()
+    );
+    Ok(Some(view))
+}
+
+fn bind_atlas_view(
+    renderer: &mut Renderer<plusd_window::Window>,
+    origin: [f64; 2],
+    bounds: &[plusd_terrain::Chunk],
+    terrain_on_gpu: bool,
+) -> Result<TerrainView, Box<dyn Error>> {
+    renderer.set_atlas_origin(origin.map(|coordinate| coordinate as f32))?;
     if terrain_on_gpu {
-        let chunks: Vec<_> = mesh
-            .chunks
+        let chunks: Vec<_> = bounds
             .iter()
             .map(|chunk| plusd_render::TerrainChunk {
                 min: chunk.min,
@@ -470,35 +564,24 @@ fn update_atlas(
                 errors: chunk.lods.each_ref().map(|lod| lod.error_meters),
             })
             .collect();
-        renderer.set_terrain_chunks(plusd_kernel::TERRAIN_VISIBILITY, &chunks)?;
-    }
-    renderer.set_atlas_origin(pages.origin().map(|coordinate| coordinate as f32))?;
-    eprintln!(
-        "PlusD atlas: origin {:?}, {} pages, {generated} generated, {} ms CPU submission",
-        pages.origin(),
-        mesh.chunks.len(),
-        start.elapsed().as_millis()
-    );
-    Ok(Some(if terrain_on_gpu {
-        TerrainView::default()
+        renderer.set_terrain_chunks(plusd_kernel_gpu::TERRAIN_VISIBILITY, &chunks)?;
+        Ok(TerrainView::default())
     } else {
-        TerrainView::new(mesh.chunks)
-    }))
+        Ok(TerrainView::new(bounds.to_vec()))
+    }
 }
 
-fn portal_destination(
+fn portal_source(
     ends: [[f32; 2]; 2],
     world: [f64; 2],
     eye_height: f32,
     ground_at: impl Fn(f64, f64) -> Option<f32>,
-) -> Option<(usize, [f64; 2])> {
-    let source = ends.iter().position(|&end| {
+) -> Option<usize> {
+    ends.iter().position(|&end| {
         let [x, z] = end.map(f64::from);
         (world[0] - x).hypot(world[1] - z) <= 3.0
             && ground_at(x, z).is_some_and(|floor| (0.7..=3.5).contains(&(eye_height - floor)))
-    })?;
-    let [x, z] = ends[1 - source].map(f64::from);
-    Some((source, [x, z + 4.0]))
+    })
 }
 
 fn rebase_content(
@@ -517,21 +600,17 @@ fn rebase_content(
 
 #[cfg(test)]
 mod tests {
-    use super::portal_destination;
+    use super::{arrival, portal_source};
 
     #[test]
     fn portal_round_trip_spawns_outside_the_activation_radius() {
         let ends = [[0.0, 14.0], [1024.0, -16.0]];
         let ground = |_, _| Some(10.0);
-        assert_eq!(
-            portal_destination(ends, [0.0, 15.0], 11.75, ground),
-            Some((0, [1024.0, -12.0]))
-        );
-        assert!(portal_destination(ends, [1024.0, -12.0], 11.75, ground).is_none());
-        assert!(portal_destination(ends, [1024.0, -15.0], 14.0, ground).is_none());
-        assert_eq!(
-            portal_destination(ends, [1024.0, -15.0], 11.75, ground),
-            Some((1, [0.0, 18.0]))
-        );
+        assert_eq!(arrival(ends[1]), [1024.0, -12.0]);
+        assert_eq!(arrival(ends[0]), [0.0, 18.0]);
+        assert_eq!(portal_source(ends, [0.0, 15.0], 11.75, ground), Some(0));
+        assert!(portal_source(ends, [1024.0, -12.0], 11.75, ground).is_none());
+        assert!(portal_source(ends, [1024.0, -15.0], 14.0, ground).is_none());
+        assert_eq!(portal_source(ends, [1024.0, -15.0], 11.75, ground), Some(1));
     }
 }

@@ -127,6 +127,31 @@ pub struct Renderer<T> {
     hud: hud::Hud,
 }
 
+/// Prepares terrain buffers on the same device as the active renderer.
+pub struct TerrainUploader {
+    device: wgpu::Device,
+    owner: Arc<AtomicBool>,
+}
+
+/// Validated terrain buffers that can be reused without uploading the geometry again.
+pub struct PreparedTerrain {
+    mesh: model::Mesh,
+    owner: Arc<AtomicBool>,
+}
+
+impl TerrainUploader {
+    pub fn prepare(
+        &self,
+        vertices: &[[f32; 6]],
+        indices: &[u32],
+    ) -> Result<PreparedTerrain, &'static str> {
+        Ok(PreparedTerrain {
+            mesh: model::Mesh::new(&self.device, vertices, indices, false)?,
+            owner: Arc::clone(&self.owner),
+        })
+    }
+}
+
 impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
     pub async fn new(target: T, backend: Backend) -> Result<Self, Box<dyn Error>> {
         let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
@@ -184,6 +209,27 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
         self.adapter.get_downlevel_capabilities().flags.contains(
             wgpu::DownlevelFlags::COMPUTE_SHADERS | wgpu::DownlevelFlags::INDIRECT_EXECUTION,
         )
+    }
+
+    pub fn terrain_uploader(&self) -> TerrainUploader {
+        TerrainUploader {
+            device: self.device.clone(),
+            owner: Arc::clone(&self.device_lost),
+        }
+    }
+
+    pub fn activate_prepared_terrain(
+        &mut self,
+        terrain: &PreparedTerrain,
+    ) -> Result<(), &'static str> {
+        if !Arc::ptr_eq(&terrain.owner, &self.device_lost) {
+            return Err("prepared terrain belongs to another renderer");
+        }
+        self.raster
+            .as_mut()
+            .ok_or("initialize the landscape before switching terrain")?
+            .activate_terrain(terrain.mesh.clone());
+        Ok(())
     }
 
     /// Installs the trusted terrain shader on first use and updates records for the current mesh.

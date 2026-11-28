@@ -36,6 +36,7 @@ pub struct TerrainMesh {
     pub chunks: Vec<Chunk>,
 }
 
+#[derive(Clone)]
 pub struct Chunk {
     pub indices: Range<u32>,
     pub min: [f32; 3],

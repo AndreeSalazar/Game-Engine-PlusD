@@ -16,6 +16,7 @@ pub(crate) fn instance(transform: [[f32; 4]; 4], tint: [f32; 4]) -> Instance {
     [x, y, z, translation, tint]
 }
 
+#[derive(Clone)]
 pub(crate) struct Mesh {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,

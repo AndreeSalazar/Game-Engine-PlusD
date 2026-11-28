@@ -236,9 +236,13 @@ impl Raster {
         vertices: &[[f32; 6]],
         indices: &[u32],
     ) -> Result<(), &'static str> {
-        self.terrain = Mesh::new(device, vertices, indices, false)?;
-        self.terrain_kernel_ready = false;
+        self.activate_terrain(Mesh::new(device, vertices, indices, false)?);
         Ok(())
+    }
+
+    pub(crate) fn activate_terrain(&mut self, mesh: Mesh) {
+        self.terrain = mesh;
+        self.terrain_kernel_ready = false;
     }
 
     pub(crate) fn set_terrain_chunks(
