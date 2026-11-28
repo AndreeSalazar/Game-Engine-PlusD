@@ -10,7 +10,7 @@ use crate::{
     material,
 };
 
-type CameraData = [[f32; 4]; 10];
+type CameraData = [[f32; 4]; 18];
 
 pub(crate) const MAX_MARKERS: usize = 16;
 pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -37,6 +37,8 @@ pub(crate) struct Raster {
     pub(crate) local_lighting: LocalLightBuffer,
     white: wgpu::BindGroup,
     pub(crate) snow_material: Option<wgpu::BindGroup>,
+    pub(crate) snow_trail: [[f32; 4]; 8],
+    pub(crate) snow_trail_count: u8,
     camera: CameraUniform,
     camera_layout: wgpu::BindGroupLayout,
     terrain_instance: wgpu::Buffer,
@@ -175,6 +177,8 @@ impl Raster {
             local_lighting,
             white,
             snow_material: None,
+            snow_trail: [[0.0; 4]; 8],
+            snow_trail_count: 0,
             camera,
             camera_layout,
             terrain_instance,
@@ -258,7 +262,8 @@ impl Raster {
         let [focal, near, far] = RASTER_PROJECTION;
         let [fog_color, fog_range] = self.atmosphere.map_or([[0.0; 4]; 2], Atmosphere::uniforms);
         let snow = matches!(self.terrain_surface, TerrainSurface::Snow);
-        let uniform: CameraData = [
+        let mut uniform = [[0.0; 4]; 18];
+        uniform[..10].copy_from_slice(&[
             [eye[0], eye[1], eye[2], aspect],
             [right[0], right[1], right[2], 0.0],
             [up[0], up[1], up[2], 0.0],
@@ -271,10 +276,11 @@ impl Raster {
             [
                 f32::from(u8::from(snow)),
                 f32::from(u8::from(self.snow_material.is_some())),
-                0.0,
+                f32::from(self.snow_trail_count),
                 0.0,
             ],
-        ];
+        ]);
+        uniform[10..].copy_from_slice(&self.snow_trail);
         queue.write_buffer(&self.camera.buffer, 0, bytemuck::bytes_of(&uniform));
         if !markers.is_empty() {
             let mut instances = [[[0.0; 4]; 5]; MAX_MARKERS];
@@ -691,7 +697,8 @@ mod reflection_tests {
 
     #[test]
     fn planar_camera_mirrors_height_and_keeps_a_right_handed_basis() {
-        let original = [
+        let mut original = [[0.0; 4]; 18];
+        original[..10].copy_from_slice(&[
             [2.0, 11.0, 4.0, 1.77],
             [1.0, 0.0, 0.0, 0.0],
             [0.0, 1.0, 0.0, 0.0],
@@ -702,7 +709,7 @@ mod reflection_tests {
             [0.20, 0.30, 0.40, 0.05],
             [20.0, 200.0, 0.90, 15.0],
             [1.0, 0.0, 0.0, 0.0],
-        ];
+        ]);
         let reflected = reflected_camera(original, 8.0);
         assert_eq!(reflected[0], [2.0, 5.0, 4.0, 1.77]);
         assert_eq!(reflected[1], [-1.0, 0.0, 0.0, 0.0]);

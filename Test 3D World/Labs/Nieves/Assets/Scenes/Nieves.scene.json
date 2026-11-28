@@ -2,7 +2,7 @@
   "level_name": "Nieves · Paso del Viento",
   "mode": "explore",
   "seed": 8941,
-  "spawn": [0, 25],
+  "spawn": [1.2, 22],
   "terrain": true,
   "terrain_surface": "snow",
   "snow_textures": [
@@ -15,13 +15,18 @@
   "grading": {
     "min": [-27, -39],
     "max": [27, 33],
-    "feather": 18,
-    "paths": [
-      { "min": [-2, -32], "max": [2, 27] },
-      { "min": [-11, 5], "max": [-2, 8] },
-      { "min": [2, -21], "max": [9, -18] }
-    ]
+    "feather": 18
   },
+  "snow_trail": [
+    [2.2, 29, 1.2, 22],
+    [1.2, 22, -1.2, 15],
+    [-1.2, 15, -2, 7],
+    [-2, 7, -0.4, -4],
+    [-0.4, -4, 2.4, -17],
+    [2.4, -17, 1.6, -31],
+    [-2, 7, -9.2, 6],
+    [2.4, -17, 8.2, -21]
+  ],
   "atmosphere": {
     "color": [0.55, 0.68, 0.83],
     "distance": [29, 230],
@@ -42,17 +47,23 @@
       "position": [9, -23],
       "contacts": [{ "offset": [0, 0.025, 0], "radii": [2.65, 2.65], "height_fade": 0.20, "strength": 0.43 }]
     },
-    { "model": "Assets/Environment/Baliza.glb", "position": [-2.4, 18] },
-    { "model": "Assets/Environment/Baliza.glb", "position": [2.4, 13] },
-    { "model": "Assets/Environment/Baliza.glb", "position": [-2.4, 0] },
-    { "model": "Assets/Environment/Baliza.glb", "position": [2.4, -8] },
-    { "model": "Assets/Environment/Baliza.glb", "position": [2.4, -26] },
-    { "model": "Assets/Environment/Abeto.glb", "position": [-17, 7] },
-    { "model": "Assets/Environment/Abeto.glb", "position": [-19, -2] },
-    { "model": "Assets/Environment/Abeto.glb", "position": [-14, -9] },
-    { "model": "Assets/Environment/Abeto.glb", "position": [15, -5] },
+    { "model": "Assets/Environment/Baliza.glb", "position": [-2.7, 18] },
+    { "model": "Assets/Environment/Baliza.glb", "position": [1.1, 13] },
+    { "model": "Assets/Environment/Baliza.glb", "position": [-3.7, 0] },
+    { "model": "Assets/Environment/Baliza.glb", "position": [2.6, -8] },
+    { "model": "Assets/Environment/Baliza.glb", "position": [4.2, -26] },
+    { "model": "Assets/Environment/Abeto.glb", "position": [-8.2, 14.3] },
+    { "model": "Assets/Environment/AbetoJoven.glb", "position": [-13, 11] },
+    { "model": "Assets/Environment/AbetoViento.glb", "position": [-17, 7] },
+    { "model": "Assets/Environment/AbetoJoven.glb", "position": [-19, -2] },
+    { "model": "Assets/Environment/AbetoViento.glb", "position": [-14, -9] },
+    { "model": "Assets/Environment/Abeto.glb", "position": [6.4, 8.8] },
+    { "model": "Assets/Environment/AbetoJoven.glb", "position": [9.1, 5.7] },
+    { "model": "Assets/Environment/AbetoViento.glb", "position": [15, -5] },
     { "model": "Assets/Environment/Abeto.glb", "position": [19, -11] },
-    { "model": "Assets/Environment/Abeto.glb", "position": [20, -35] },
-    { "model": "Assets/Environment/Abeto.glb", "position": [-8, -28] }
+    { "model": "Assets/Environment/AbetoJoven.glb", "position": [20, -35] },
+    { "model": "Assets/Environment/AbetoViento.glb", "position": [-8, -28] },
+    { "model": "Assets/Environment/Ventisquero.glb", "position": [-4.8, 19.2] },
+    { "model": "Assets/Environment/Ventisquero.glb", "position": [-4.7, 1.3] }
   ]
 }

@@ -41,6 +41,8 @@ struct Scene {
     atmosphere: Option<SceneAtmosphere>,
     terrain_surface: Option<SceneTerrainSurface>,
     snow_textures: Option<[PathBuf; 5]>,
+    #[serde(default)]
+    snow_trail: Vec<[f32; 4]>,
     food: Option<[f32; 2]>,
     pup: Option<[f32; 2]>,
     prop: Option<[f32; 2]>,
@@ -237,6 +239,7 @@ pub struct Project {
     pub atmosphere: Option<Atmosphere>,
     pub terrain_surface: TerrainSurface,
     pub snow_textures: Option<[PathBuf; 5]>,
+    pub snow_trail: Vec<[f32; 4]>,
     pub trial: Option<(TrialLayout, [f32; 2])>,
     pub pup_model: Option<PathBuf>,
     pub prop_model: Option<PathBuf>,
@@ -269,6 +272,7 @@ impl Default for Project {
             atmosphere: None,
             terrain_surface: TerrainSurface::default(),
             snow_textures: None,
+            snow_trail: Vec::new(),
             trial: Some((
                 TrialLayout {
                     spawn: [0.0, 9.0],
@@ -418,6 +422,9 @@ impl Project {
             })
             .transpose()
             .map_err(|error| format!("{}: {error}", scene_path.display()))?;
+        if !scene.snow_trail.is_empty() && snow_textures.is_none() {
+            return Err("snow_trail requires snow_textures".into());
+        }
         if scene.grading.is_some() && (!terrain || scene.mode != SceneMode::Explore) {
             return Err("grading requires explore with terrain enabled".into());
         }
@@ -565,6 +572,7 @@ impl Project {
             atmosphere,
             terrain_surface,
             snow_textures,
+            snow_trail: scene.snow_trail,
             trial,
             pup_model: scene
                 .pup_model

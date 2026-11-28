@@ -9,6 +9,7 @@ struct Camera {
     fog_color_and_falloff: vec4<f32>,
     fog_range_opacity_height: vec4<f32>,
     terrain_options: vec4<f32>,
+    snow_trail: array<vec4<f32>, 8>,
 }
 
 @group(0) @binding(0) var<uniform> camera: Camera;

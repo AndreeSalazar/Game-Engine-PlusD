@@ -114,6 +114,18 @@ fn snow_albedo(world: vec3<f32>, normal: vec3<f32>, field: f32) -> vec3<f32> {
     return mix(rock, snow, snow_cover(normal, field));
 }
 
+fn snow_trail_distance(position: vec2<f32>) -> f32 {
+    var nearest = 256.0;
+    for (var i = 0u; i < u32(camera.terrain_options.z); i++) {
+        let segment = camera.snow_trail[i];
+        let direction = segment.zw - segment.xy;
+        let offset = position - segment.xy;
+        let along = clamp(dot(offset, direction) / dot(direction, direction), 0.0, 1.0);
+        nearest = min(nearest, length(offset - direction * along));
+    }
+    return nearest;
+}
+
 fn textured_snow(point: SurfacePoint, geometric: vec3<f32>, field: f32) -> vec4<f32> {
     let snow_uv = point.world.xz / 3.0;
     let rock_uv = point.world.xz / 4.0;
@@ -123,14 +135,23 @@ fn textured_snow(point: SurfacePoint, geometric: vec3<f32>, field: f32) -> vec4<
     let rock_normal = textureSample(emission, emission_sampler, rock_uv).xyz * 2.0 - 1.0;
     let surface = textureSample(metallic_roughness, metallic_roughness_sampler, snow_uv).rg;
     let cover = snow_cover(geometric, field);
-    let detail = mix(rock_normal, snow_normal, cover);
+    let distance = length(camera.eye_and_aspect.xyz - point.world);
+    let micro = 1.0 - smoothstep(14.0, 76.0, distance);
+    let detail = mix(vec3(0.0, 0.0, 1.0), mix(rock_normal, snow_normal, cover), micro);
     let tangent_axis = select(vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0), abs(geometric.x) > 0.98);
     let tangent = normalize(tangent_axis - geometric * dot(geometric, tangent_axis));
     let normal = normalize(geometric * max(detail.z, 0.3)
         + (tangent * detail.x + cross(tangent, geometric) * detail.y) * 0.76);
-    let macro_tint = mix(vec3(0.79, 0.84, 0.90), vec3(1.06), field);
-    let albedo = mix(rock, snow, cover) * macro_tint;
-    let roughness = clamp(mix(0.88, surface.g, cover), 0.12, 1.0);
+    let macro_tint = mix(vec3(0.83, 0.88, 0.93), vec3(1.04), field);
+    let ground = mix(mix(vec3(0.19, 0.23, 0.28), rock, micro),
+        mix(vec3(0.76, 0.81, 0.87), snow, micro), cover) * macro_tint;
+    let distance_to_trail = snow_trail_distance(point.world.xz);
+    let shoulder = 1.0 - smoothstep(1.2, 2.2, distance_to_trail + (field - 0.5) * 0.6);
+    let rut = 1.0 - smoothstep(0.14, 0.42, abs(distance_to_trail - 0.79));
+    let gravel = clamp(rock * 0.83 + vec3(0.066, 0.073, 0.08), vec3(0.0), vec3(1.0));
+    let packed = mix(ground * vec3(0.80, 0.83, 0.87), gravel, micro * (0.32 + 0.46 * rut));
+    let albedo = mix(ground, packed, shoulder);
+    let roughness = clamp(mix(mix(0.88, surface.g, cover * micro), 0.61, shoulder * rut), 0.12, 1.0);
     let ao = mix(0.9, surface.r, cover);
     let sun = sunlight_visibility(point.world, geometric);
     let contact = contact_visibility(point.world, geometric);
@@ -235,7 +256,10 @@ fn shade_pbr(base: vec3<f32>, n: vec3<f32>, world: vec3<f32>, rough: f32, metal:
     let v = eye / max(length(eye), 1e-4);
     let f0 = mix(vec3(0.04), base, metal);
     let ambient = pbr_environment(base, f0, n, v, max(dot(n, v), 0.0), rough, metal, ao);
-    return ambient + pbr_direct(base, n, v, l, rough, metal) * (2.0 * sun_visibility);
+    let winter = camera.terrain_options.x > 0.5;
+    let sky_fill = select(vec3(1.0), vec3(1.04, 1.10, 1.19), winter);
+    let direct = select(2.0, 1.68, winter);
+    return ambient * sky_fill + pbr_direct(base, n, v, l, rough, metal) * (direct * sun_visibility);
 }
 
 fn pbr_direct(base: vec3<f32>, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, rough: f32, metal: f32) -> vec3<f32> {

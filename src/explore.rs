@@ -121,6 +121,7 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                         renderer.set_mesh(&mesh.vertices, &mesh.indices)?;
                         renderer.set_atmosphere(project.atmosphere)?;
                         renderer.set_terrain_surface(project.terrain_surface)?;
+                        renderer.set_snow_trail(&project.snow_trail)?;
                         if let Some(maps) = snow_maps.take() {
                             let maps: [plusd_assets::Texture; 5] =
                                 maps.try_into().map_err(|_| "expected five snow maps")?;

@@ -349,6 +349,30 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
         Ok(())
     }
 
+    /// Defines the centerline of packed-snow paths in world XZ meters.
+    pub fn set_snow_trail(&mut self, segments: &[[f32; 4]]) -> Result<(), &'static str> {
+        let raster = self
+            .raster
+            .as_mut()
+            .ok_or("set the landscape before the snow trail")?;
+        if segments.len() > raster.snow_trail.len()
+            || segments.iter().any(|&[ax, az, bx, bz]| {
+                ![ax, az, bx, bz]
+                    .into_iter()
+                    .all(|value| (-256.0..=256.0).contains(&value))
+                    || (bx - ax) * (bx - ax) + (bz - az) * (bz - az) < 0.25
+            })
+        {
+            return Err(
+                "snow trail accepts up to eight segments of at least half a meter inside the valley",
+            );
+        }
+        raster.snow_trail.fill([0.0; 4]);
+        raster.snow_trail[..segments.len()].copy_from_slice(segments);
+        raster.snow_trail_count = segments.len() as u8;
+        Ok(())
+    }
+
     /// Uploads tiled snow color, normal, packed AO/roughness, rock color and rock normal.
     /// Returns the logical RGBA8 mip bytes, excluding driver padding and staging.
     pub fn set_snow_textures(&mut self, maps: [&TextureData<'_>; 5]) -> Result<u64, &'static str> {
