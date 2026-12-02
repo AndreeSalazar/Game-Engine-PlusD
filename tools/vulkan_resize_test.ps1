@@ -1,0 +1,86 @@
+# Ciclo de ventana para la demostración Vulkan (corte GPU · B02).
+#
+# Compila antes el ejemplo y ejecuta este script:
+#   cargo build --example vulkan_demo
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\vulkan_resize_test.ps1
+#
+# Redimensiona, minimiza, restaura y cierra la ventana con la API Win32, con
+# PLUSD_VK_VALIDATION=1. Falla si el proceso termina con error o si la capa de
+# validación emite cualquier mensaje o reporta objetos filtrados.
+
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class Win {
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")]
+    public static extern bool ShowWindow(IntPtr hWnd, int command);
+    [DllImport("user32.dll")]
+    public static extern bool PostMessage(IntPtr hWnd, uint message, IntPtr w, IntPtr l);
+}
+"@
+
+$root = Split-Path -Parent $PSScriptRoot
+$exe = Join-Path $root 'target\debug\examples\vulkan_demo.exe'
+if (-not (Test-Path $exe)) {
+    "FAIL: falta $exe; ejecuta cargo build --example vulkan_demo"
+    exit 1
+}
+
+$env:PLUSD_VK_VALIDATION = '1'
+Remove-Item Env:\PLUSD_VK_FRAMES -ErrorAction SilentlyContinue
+
+$psi = [System.Diagnostics.ProcessStartInfo]::new()
+$psi.FileName = $exe
+$psi.WorkingDirectory = $root
+$psi.UseShellExecute = $false
+$psi.RedirectStandardOutput = $true
+$psi.RedirectStandardError = $true
+$p = [System.Diagnostics.Process]::Start($psi)
+
+$hwnd = [IntPtr]::Zero
+for ($i = 0; $i -lt 150; $i++) {
+    Start-Sleep -Milliseconds 200
+    $p.Refresh()
+    if ($p.HasExited) { break }
+    if ($p.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $p.MainWindowHandle; break }
+}
+if ($hwnd -eq [IntPtr]::Zero) {
+    "FAIL: no apareció la ventana"
+    if (-not $p.HasExited) { $p.Kill(); $p.WaitForExit() }
+    $p.StandardError.ReadToEnd() | Select-Object -First 20
+    exit 1
+}
+"ventana hwnd=$hwnd"
+
+Start-Sleep -Milliseconds 800
+[void][Win]::SetWindowPos($hwnd, [IntPtr]::Zero, 100, 100, 900, 500, 0x0004)
+"resize 900x500"
+Start-Sleep -Milliseconds 900
+[void][Win]::SetWindowPos($hwnd, [IntPtr]::Zero, 140, 140, 1100, 650, 0x0004)
+"resize 1100x650"
+Start-Sleep -Milliseconds 900
+[void][Win]::ShowWindow($hwnd, 6)
+"minimizada"
+Start-Sleep -Milliseconds 1200
+[void][Win]::ShowWindow($hwnd, 9)
+"restaurada"
+Start-Sleep -Milliseconds 1200
+[void][Win]::PostMessage($hwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+"WM_CLOSE enviado"
+
+if (-not $p.WaitForExit(20000)) {
+    "FAIL: el proceso no terminó"
+    $p.Kill()
+    $p.WaitForExit()
+    exit 1
+}
+$err = $p.StandardError.ReadToEnd()
+$out = $p.StandardOutput.ReadToEnd()
+"exit=$($p.ExitCode)"
+$messages = ($err -split "`n" | Select-String -Pattern 'VUID|Validation Error|leaked' | Measure-Object).Count
+"validation_messages=$messages"
+$err -split "`n" | Where-Object { $_ -match 'vulkan-demo:' } | Select-Object -First 8
+if ($out.Trim()) { $out.Trim() }
+if ($p.ExitCode -ne 0 -or $messages -ne 0) { exit 1 }

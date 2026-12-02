@@ -113,12 +113,12 @@ cargo run --example vulkan_demo
 $env:PLUSD_VK_VALIDATION='1'; $env:PLUSD_VK_FRAMES='90'; cargo run --example vulkan_demo
 # Ciclo de ventana automático (usa la API Win32 sobre el proceso ya compilado):
 cargo build --example vulkan_demo
-powershell -NoProfile -ExecutionPolicy Bypass -File target\vk_resize_test.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\vulkan_resize_test.ps1
 ```
 
 La sonda sale con 0 si hay al menos un dispositivo y con 1 si falta el cargador,
 falla Vulkan o no hay dispositivos. La demo cierra la ventana a mano o, con
 `PLUSD_VK_FRAMES`, tras presentar ese número de cuadros; sale con 0 si el
-contexto, la swapchain y la presentación funcionaron. El script de resize vive en
-`target/` (no versionado) y redimensiona, minimiza, restaura y cierra la ventana;
-falla si el proceso sale con error o si la validación emite un mensaje.
+contexto, la swapchain y la presentación funcionaron. `tools/vulkan_resize_test.ps1`
+redimensiona, minimiza, restaura y cierra la ventana; falla si el proceso sale con
+error o si la validación emite un mensaje.
