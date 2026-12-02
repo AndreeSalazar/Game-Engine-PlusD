@@ -11,6 +11,8 @@ struct Camera {
     terrain_options: vec4<f32>,
     snow_trail: array<vec4<f32>, 8>,
     atlas_origin: vec4<f32>,
+    // Direction toward the sun. Shared by shadows, sky and water shading.
+    sun_direction: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> camera: Camera;

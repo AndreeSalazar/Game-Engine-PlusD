@@ -23,6 +23,7 @@ mod raster;
 mod reticle;
 mod shadow;
 mod terrain_kernel;
+mod timing;
 mod water;
 
 pub use atmosphere::Atmosphere;
@@ -30,10 +31,27 @@ pub use local_light::{ContactShadow, LightBlocker, PointLight};
 pub use material::{Filter, TextureData, Wrap};
 pub use reticle::Reticle;
 pub use terrain_kernel::TerrainChunk;
+pub use timing::{PassTime, TimingReport};
 pub use water::WaterBody;
 
 /// Focal scale, near and far planes shared by culling and the raster shader.
 pub const RASTER_PROJECTION: [f32; 3] = [1.73, 0.10, 750.0];
+
+/// Receiver sampling policy for the same directional shadow map.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+pub enum ShadowFilter {
+    Standard = 0,
+    Adaptive = 1,
+    Reference = 2,
+}
+
+/// One camera-following cascade of the directional shadow map.
+#[derive(Clone, Copy, PartialEq)]
+pub struct ShadowCascade {
+    pub projection: [[f32; 4]; 4],
+    pub split: f32,
+}
 
 pub enum TerrainDraw<'a> {
     All,
@@ -125,6 +143,7 @@ pub struct Renderer<T> {
     raster: Option<raster::Raster>,
     reticle: reticle::Overlay,
     hud: hud::Hud,
+    timing: timing::Timing,
 }
 
 /// Prepares terrain buffers on the same device as the active renderer.
@@ -203,7 +222,10 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("PlusD device"),
-                required_features: adapter.features() & wgpu::Features::MULTI_DRAW_INDIRECT_COUNT,
+                required_features: adapter.features()
+                    & (wgpu::Features::MULTI_DRAW_INDIRECT_COUNT
+                        | wgpu::Features::TIMESTAMP_QUERY
+                        | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS),
                 ..Default::default()
             })
             .await?;
@@ -214,6 +236,7 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
         let callback_flag = Arc::clone(&device_lost);
         device.set_device_lost_callback(move |_, _| callback_flag.store(true, Ordering::Release));
 
+        let timing = timing::Timing::new(&device, &queue);
         Ok(Self {
             surface,
             target,
@@ -229,7 +252,18 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
             raster: None,
             reticle: reticle::Overlay::default(),
             hud: hud::Hud::default(),
+            timing,
         })
+    }
+
+    /// True when the adapter samples GPU pass timestamps.
+    pub fn timing_enabled(&self) -> bool {
+        self.timing.enabled()
+    }
+
+    /// Last completed GPU sample. Missing passes did not run in that frame.
+    pub fn timing_report(&mut self) -> Option<TimingReport> {
+        self.timing.take_report()
     }
 
     pub fn adapter_summary(&self) -> impl fmt::Display {
@@ -390,20 +424,30 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
             .set_shadow_resolution(&self.device, resolution)
     }
 
-    pub fn set_shadow_projection(
+    pub fn set_shadow_cascades(
         &mut self,
-        projection: Option<[[f32; 4]; 4]>,
+        cascades: Option<[ShadowCascade; 3]>,
     ) -> Result<(), &'static str> {
-        if projection
-            .as_ref()
-            .is_some_and(|matrix| matrix.iter().flatten().any(|value| !value.is_finite()))
-        {
-            return Err("invalid light projection");
+        if let Some(list) = &cascades {
+            let mut previous = 0.0;
+            for cascade in list {
+                if !cascade.split.is_finite()
+                    || cascade.split <= previous
+                    || cascade
+                        .projection
+                        .iter()
+                        .flatten()
+                        .any(|value| !value.is_finite())
+                {
+                    return Err("invalid shadow cascades");
+                }
+                previous = cascade.split;
+            }
         }
         self.raster
             .as_mut()
             .ok_or("set the landscape before shadows")?
-            .shadow_projection = projection;
+            .shadow_cascades = cascades;
         Ok(())
     }
 
@@ -440,6 +484,21 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
             .as_mut()
             .ok_or("set the landscape before lighting")?
             .lighting = lighting;
+        Ok(())
+    }
+
+    /// Sets the direction toward the sun, in world space and normalized on the GPU.
+    pub fn set_sun(&mut self, direction: [f32; 3]) -> Result<(), &'static str> {
+        let length_squared: f32 = direction.iter().map(|value| value * value).sum();
+        if !direction.iter().all(|value| value.is_finite())
+            || !(0.01..=4.0).contains(&length_squared)
+        {
+            return Err("sun direction must be a finite non-zero vector");
+        }
+        self.raster
+            .as_mut()
+            .ok_or("set the landscape before the sun")?
+            .sun = direction;
         Ok(())
     }
 
@@ -557,7 +616,7 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
     pub fn set_view_quality(
         &mut self,
         focal_scale: f32,
-        fine_shadows: bool,
+        shadows: ShadowFilter,
     ) -> Result<(), &'static str> {
         if !(0.5..=8.0).contains(&focal_scale) {
             return Err("invalid camera focal scale");
@@ -567,7 +626,7 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
             .as_mut()
             .ok_or("set the landscape before view quality")?;
         raster.projection[0] = focal_scale;
-        raster.fine_shadows = fine_shadows;
+        raster.shadow_filter = shadows;
         Ok(())
     }
 
@@ -606,7 +665,7 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
         camera: [[f32; 3]; 4],
         markers: &[Marker],
         before_present: impl FnOnce(),
-    ) -> Result<Option<impl fmt::Debug>, Box<dyn Error>> {
+    ) -> Result<Option<wgpu::TextureFormat>, Box<dyn Error>> {
         self.draw_terrain(size, camera, markers, TerrainDraw::All, before_present)
     }
 
@@ -617,7 +676,7 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
         markers: &[Marker],
         terrain: TerrainDraw<'_>,
         before_present: impl FnOnce(),
-    ) -> Result<Option<impl fmt::Debug>, Box<dyn Error>> {
+    ) -> Result<Option<wgpu::TextureFormat>, Box<dyn Error>> {
         if self.device_lost.load(Ordering::Acquire) {
             return Err("wgpu device was lost".into());
         }
@@ -676,6 +735,7 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
             .scene_color
             .as_ref()
             .ok_or("linear scene target is missing")?;
+        self.timing.begin_frame(&self.device);
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -690,9 +750,10 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
                     view: &scene_color.view,
                     format: scene_color.format,
                     size,
+                    camera,
                 },
-                camera,
                 (markers, terrain),
+                &mut self.timing,
             )?;
         } else {
             let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -714,6 +775,7 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
                 ..Default::default()
             });
         }
+        self.timing.begin(&mut encoder, timing::Pass::Post);
         self.post.draw(
             &self.device,
             &self.queue,
@@ -721,11 +783,28 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
             scene_color,
             &frame.texture,
         );
-        self.reticle
-            .draw(&self.device, &mut encoder, &frame.texture);
-        self.hud
-            .draw(&self.device, &self.queue, &mut encoder, &frame.texture);
+        self.timing.end(&mut encoder, timing::Pass::Post);
+        if self.reticle.style.is_some() {
+            self.timing.begin(&mut encoder, timing::Pass::Reticle);
+            self.reticle
+                .draw(&self.device, &mut encoder, &frame.texture);
+            self.timing.end(&mut encoder, timing::Pass::Reticle);
+        } else {
+            self.reticle
+                .draw(&self.device, &mut encoder, &frame.texture);
+        }
+        if self.hud.visible() {
+            self.timing.begin(&mut encoder, timing::Pass::Hud);
+            self.hud
+                .draw(&self.device, &self.queue, &mut encoder, &frame.texture);
+            self.timing.end(&mut encoder, timing::Pass::Hud);
+        } else {
+            self.hud
+                .draw(&self.device, &self.queue, &mut encoder, &frame.texture);
+        }
+        self.timing.finish(&mut encoder);
         self.queue.submit([encoder.finish()]);
+        self.timing.submitted();
         before_present();
         self.queue.present(frame);
         if suboptimal {

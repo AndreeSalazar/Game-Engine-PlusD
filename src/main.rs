@@ -1,7 +1,6 @@
 use std::{error::Error, path::PathBuf, process::ExitCode, time::Instant};
 
 use plusd_game::{ConstructionConfig, InteractionTarget};
-use plusd_render::RASTER_PROJECTION;
 use plusd_render::{Backend, Renderer, Reticle};
 use plusd_scene::View;
 use plusd_visibility::Frustum;
@@ -18,8 +17,10 @@ mod paged_terrain;
 mod play;
 mod portal_stream;
 mod project;
+mod shadows;
 mod terrain_view;
 mod tree;
+mod view_profile;
 mod world_stream;
 
 use model_asset::StaticProp;
@@ -164,15 +165,17 @@ fn run() -> Result<(), Box<dyn Error>> {
         plusd_terrain::ground_at(seed, x, z).ok_or("pup is outside the valley")?,
         z,
     ];
-    let title = play.title(&project.name, false);
+    let mut view_profile = view_profile::ViewProfile::default();
+    let title = view_profile.title(&play.title(&project.name, false));
     let mut current_title = title.clone();
-    let mut update_title = |window: &Window, play: &play::Play| {
-        let next = play.title(&project.name, window.cursor_captured());
-        if next != current_title {
-            window.set_title(&next);
-            current_title = next;
-        }
-    };
+    let mut update_title =
+        |window: &Window, play: &play::Play, profile: &view_profile::ViewProfile| {
+            let next = profile.title(&play.title(&project.name, window.cursor_captured()));
+            if next != current_title {
+                window.set_title(&next);
+                current_title = next;
+            }
+        };
 
     let mut renderer = None;
     let mut terrain = TerrainView::default();
@@ -183,7 +186,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut last_vegetation_view = None;
     let mut vegetation_counts = ([0; 2], 0);
     let mut last_hud = None;
-    let mut last_shadow_projection = None;
+    let mut last_shadow_cascades: Option<[plusd_render::ShadowCascade; 3]> = None;
     let mut hud_layout = Vec::new();
     let mut hud_rects = Vec::new();
     let mut hud_atlas = project
@@ -209,6 +212,14 @@ fn run() -> Result<(), Box<dyn Error>> {
                     let mut gpu =
                         pollster::block_on(Renderer::new(window.clone(), options.backend))?;
                     eprintln!("Game PlusD GPU: {}", gpu.adapter_summary());
+                    eprintln!(
+                        "Game PlusD timings: {}",
+                        if gpu.timing_enabled() {
+                            "GPU timestamps every 60 frames"
+                        } else {
+                            "unsupported by this adapter"
+                        }
+                    );
                     if let Some(atlas) = hud_atlas.take() {
                         gpu.set_hud_atlas(&plusd_render::TextureData {
                             size: atlas.size,
@@ -222,6 +233,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                     let mesh = plusd_terrain::generate(seed);
                     gpu.set_mesh(&mesh.vertices, &mesh.indices)?;
                     gpu.set_atmosphere(project.atmosphere)?;
+                    gpu.set_sun(project.sun)?;
                     gpu.set_terrain_surface(project.terrain_surface)?;
                     local_lighting.upload(&mut gpu)?;
                     if let Some(resolution) = project.shadow_resolution {
@@ -285,7 +297,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                     }
                     let tick = play.tick();
                     if tick.phase_changed {
-                        update_title(window, &play);
+                        update_title(window, &play, &view_profile);
                     }
                     if tick.footstep
                         && let Some(output) = &mut output
@@ -367,48 +379,47 @@ fn run() -> Result<(), Box<dyn Error>> {
                             forward,
                         } = view;
                         let camera = [eye, right, up, forward];
-                        let shadow_projection = project
+                        let projection = view_profile.projection();
+                        let terrain_lod_pixels = view_profile.lod(terrain_lod_pixels);
+                        view_profile.apply(gpu, true)?;
+                        let shadow_cascades = project
                             .shadow_resolution
                             .filter(|_| !play.is_orbital() && !play.is_night())
-                            .and_then(|resolution| {
-                                let [x, _, z] = eye;
-                                let center_x = x + forward[0] * 12.0;
-                                let center_z = z + forward[2] * 12.0;
-                                let center_y = plusd_terrain::ground_at(seed, center_x, center_z)
-                                    .unwrap_or(eye[1]);
-                                plusd_shadow::directional(
-                                    [center_x, center_y, center_z],
-                                    [-0.70, 0.55, -0.40],
-                                    32.0,
-                                    60.0,
+                            .map(|resolution| {
+                                shadows::cascades(
+                                    eye,
+                                    forward,
+                                    project.sun,
+                                    project.shadow_splits,
                                     resolution,
                                 )
-                            });
-                        if shadow_projection != last_shadow_projection {
-                            gpu.set_shadow_projection(shadow_projection)?;
-                            if let (Some(tree), Some(projection)) = (&mut tree, shadow_projection) {
-                                tree.update_shadow(gpu, projection)?;
+                            })
+                            .transpose()?;
+                        if shadow_cascades != last_shadow_cascades {
+                            gpu.set_shadow_cascades(shadow_cascades)?;
+                            if let (Some(tree), Some(list)) = (&mut tree, shadow_cascades) {
+                                tree.update_shadow(gpu, &list.map(|cascade| cascade.projection))?;
                             }
-                            last_shadow_projection = shadow_projection;
+                            last_shadow_cascades = shadow_cascades;
                         }
                         if (tree.is_some() || grass.is_some())
-                            && last_vegetation_view != Some((camera, size))
+                            && last_vegetation_view != Some((camera, size, projection))
                         {
                             let aspect = size[0] as f32 / size[1] as f32;
-                            let frustum = Frustum::perspective(camera, aspect, RASTER_PROJECTION);
+                            let frustum = Frustum::perspective(camera, aspect, projection);
                             if let Some(tree) = &mut tree {
                                 vegetation_counts.0 = tree.update(gpu, &frustum, eye, size[1])?;
                             }
                             if let Some(grass) = &mut grass {
                                 vegetation_counts.1 = grass.update(gpu, &frustum, eye)?;
                             }
-                            last_vegetation_view = Some((camera, size));
+                            last_vegetation_view = Some((camera, size, projection));
                         }
                         let total = terrain.total();
                         let (ranges, stats) = terrain.select(
                             camera,
                             size,
-                            RASTER_PROJECTION,
+                            projection,
                             options.terrain_culling,
                             terrain_lod_pixels,
                         );
@@ -433,7 +444,11 @@ fn run() -> Result<(), Box<dyn Error>> {
                                 );
                                 last_presented_size = Some(size);
                             }
-                            let view_mode = (size, play.is_orbital());
+                            view_profile.presented();
+                            if let Some(report) = gpu.timing_report() {
+                                eprintln!("Game PlusD {report}");
+                            }
+                            let view_mode = (size, play.is_orbital(), projection[0]);
                             if last_reported_view != Some(view_mode) {
                                 eprintln!(
                                     "Game PlusD terrain submitted: {}/{} chunks, {}/{} triangles, {} draws",
@@ -462,18 +477,18 @@ fn run() -> Result<(), Box<dyn Error>> {
                         pup.pause();
                         effects_tick = None;
                     }
-                    update_title(window, &play);
+                    update_title(window, &play, &view_profile);
                 }
                 Event::FocusLost => {
                     play.clear_input();
-                    update_title(window, &play);
+                    update_title(window, &play, &view_profile);
                 }
                 Event::PrimaryClick => {
                     if !play.is_orbital() {
                         if let Err(error) = window.capture_cursor() {
                             eprintln!("Game PlusD window: could not capture cursor: {error}");
                         }
-                        update_title(window, &play);
+                        update_title(window, &play, &view_profile);
                     }
                 }
                 Event::MouseMotion { delta } => {
@@ -491,6 +506,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                         output.feed();
                     }
                     if pressed && !repeat {
+                        view_profile.key(key);
                         match key {
                             Key::H if play.can_headpat() => pup.headpats()?,
                             Key::R if !play.is_orbital() => pup.reset()?,
@@ -500,7 +516,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                     if play.is_orbital() || (matches!(key, Key::Escape) && pressed) {
                         window.release_cursor();
                     }
-                    update_title(window, &play);
+                    update_title(window, &play, &view_profile);
                     window.request_redraw();
                 }
                 Event::CloseRequested => {

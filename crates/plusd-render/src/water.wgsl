@@ -106,7 +106,7 @@ fn water_fragment(point: WaterPoint) -> @location(0) vec4<f32> {
     let deep = select(vec3(0.016, 0.12, 0.17), vec3(0.024, 0.13, 0.105), planar);
     let body = mix(shallow, deep, depth_tint);
     let sky = mix(camera.sky_and_brightness.xyz, vec3(0.12, 0.39, 0.59), 0.48);
-    let sun = normalize(vec3(-0.70, 0.55, -0.40));
+    let sun = normalize(camera.sun_direction.xyz);
     let glint = 0.25 * pow(max(dot(normal, normalize(sun + eye)), 0.0), 64.0);
     let bank = 1.0 - smoothstep(0.06, 0.22, shore);
     let foam = bank * smoothstep(0.48, 0.90, 0.5 + 0.18 * crest + 0.20 * ripples + 0.12 * cross);

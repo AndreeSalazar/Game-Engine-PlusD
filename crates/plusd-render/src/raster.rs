@@ -5,13 +5,14 @@ use crate::local_light::LocalLightBuffer;
 use crate::model::{IDENTITY, Instance, Mesh, Model, instance};
 use crate::shadow::Shadows;
 use crate::terrain_kernel::TerrainKernel;
+use crate::timing::{Pass, Timing};
 use crate::water::Water;
 use crate::{
     Atmosphere, Lighting, Marker, RASTER_PROJECTION, TerrainChunk, TerrainDraw, TerrainSurface,
     WaterBody, material,
 };
 
-type CameraData = [[f32; 4]; 19];
+type CameraData = [[f32; 4]; 20];
 
 pub(crate) const MAX_MARKERS: usize = 16;
 pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -35,6 +36,8 @@ pub(crate) struct Raster {
     pub(crate) models: Vec<Model>,
     pub(crate) material_layout: wgpu::BindGroupLayout,
     pub(crate) lighting: Lighting,
+    /// Direction toward the sun, shared by shadows, sky and water shading.
+    pub(crate) sun: [f32; 3],
     pub(crate) atmosphere: Option<Atmosphere>,
     pub(crate) terrain_surface: TerrainSurface,
     pub(crate) local_lighting: LocalLightBuffer,
@@ -44,7 +47,7 @@ pub(crate) struct Raster {
     pub(crate) snow_trail_count: u8,
     pub(crate) atlas_origin: Option<[f32; 2]>,
     pub(crate) projection: [f32; 3],
-    pub(crate) fine_shadows: bool,
+    pub(crate) shadow_filter: crate::ShadowFilter,
     camera: CameraUniform,
     camera_layout: wgpu::BindGroupLayout,
     terrain_instance: wgpu::Buffer,
@@ -60,7 +63,7 @@ pub(crate) struct Raster {
     depth: Option<DepthTarget>,
     water: Option<Water>,
     shadows: Shadows,
-    pub(crate) shadow_projection: Option<[[f32; 4]; 4]>,
+    pub(crate) shadow_cascades: Option<[crate::ShadowCascade; 3]>,
     pub(crate) water_phase: f32,
     pub(crate) wind_phase: f32,
 }
@@ -117,6 +120,7 @@ pub(crate) struct RasterTarget<'a> {
     pub(crate) view: &'a wgpu::TextureView,
     pub(crate) format: wgpu::TextureFormat,
     pub(crate) size: [u32; 2],
+    pub(crate) camera: [[f32; 3]; 4],
 }
 
 impl Raster {
@@ -180,6 +184,7 @@ impl Raster {
             models: Vec::new(),
             material_layout,
             lighting: Lighting::default(),
+            sun: [-0.70, 0.55, -0.40],
             atmosphere: None,
             terrain_surface: TerrainSurface::default(),
             local_lighting,
@@ -189,7 +194,7 @@ impl Raster {
             snow_trail_count: 0,
             atlas_origin: None,
             projection: RASTER_PROJECTION,
-            fine_shadows: false,
+            shadow_filter: crate::ShadowFilter::Standard,
             camera,
             camera_layout,
             terrain_instance,
@@ -199,7 +204,7 @@ impl Raster {
             depth: None,
             water: None,
             shadows,
-            shadow_projection: None,
+            shadow_cascades: None,
             water_phase: 0.0,
             wind_phase: 0.0,
         })
@@ -269,8 +274,8 @@ impl Raster {
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         target: RasterTarget<'_>,
-        camera: [[f32; 3]; 4],
         (markers, terrain): (&[Marker], TerrainDraw<'_>),
+        timing: &mut Timing,
     ) -> Result<(), &'static str> {
         if let TerrainDraw::Ranges(ranges) = &terrain {
             let mut previous_end = 0;
@@ -302,19 +307,19 @@ impl Raster {
             kernel.select(
                 queue,
                 encoder,
-                camera,
+                target.camera,
                 target.size,
                 self.projection,
                 (culling, error_pixels),
             )?;
         }
         let aspect = target.size[0] as f32 / target.size[1] as f32;
-        let [eye, right, up, forward] = camera;
+        let [eye, right, up, forward] = target.camera;
         let [r, g, b] = self.lighting.sky;
         let [focal, near, far] = self.projection;
         let [fog_color, fog_range] = self.atmosphere.map_or([[0.0; 4]; 2], Atmosphere::uniforms);
         let snow = matches!(self.terrain_surface, TerrainSurface::Snow);
-        let mut uniform: CameraData = [[0.0; 4]; 19];
+        let mut uniform: CameraData = [[0.0; 4]; 20];
         uniform[..10].copy_from_slice(&[
             [eye[0], eye[1], eye[2], aspect],
             [right[0], right[1], right[2], 0.0],
@@ -329,13 +334,15 @@ impl Raster {
                 f32::from(u8::from(snow)),
                 f32::from(u8::from(self.snow_material.is_some())),
                 f32::from(self.snow_trail_count),
-                f32::from(u8::from(self.fine_shadows)),
+                f32::from(self.shadow_filter as u8),
             ],
         ]);
         uniform[10..18].copy_from_slice(&self.snow_trail);
         if let Some([x, z]) = self.atlas_origin {
             uniform[18] = [x, z, 1.0, 0.0];
         }
+        let [sun_x, sun_y, sun_z] = self.sun;
+        uniform[19] = [sun_x, sun_y, sun_z, 0.0];
         queue.write_buffer(&self.camera.buffer, 0, bytemuck::bytes_of(&uniform));
         if !markers.is_empty() {
             let mut instances = [[[0.0; 4]; 5]; MAX_MARKERS];
@@ -471,13 +478,20 @@ impl Raster {
             .as_ref()
             .filter(|water| water.visible_from(eye[1]));
 
+        let shadow_pass = self.shadow_cascades.is_some();
+        if shadow_pass {
+            timing.begin(encoder, Pass::Shadow);
+        }
         self.shadows.draw(
             queue,
             encoder,
-            self.shadow_projection,
+            self.shadow_cascades.as_ref(),
             self.wind_phase,
             &self.models,
         );
+        if shadow_pass {
+            timing.end(encoder, Pass::Shadow);
+        }
         if let (Some(level), Some(reflection)) = (
             active_water.and_then(Water::reflection_level),
             depth.reflection.as_ref(),
@@ -487,6 +501,7 @@ impl Raster {
                 0,
                 bytemuck::bytes_of(&reflected_camera(uniform, level)),
             );
+            timing.begin(encoder, Pass::Reflection);
             self.draw_opaque(
                 encoder,
                 (&reflection.color, &reflection.depth),
@@ -494,7 +509,9 @@ impl Raster {
                 None,
                 false,
             )?;
+            timing.end(encoder, Pass::Reflection);
         }
+        timing.begin(encoder, Pass::Opaque);
         self.draw_opaque(
             encoder,
             (target.view, &depth.view),
@@ -502,12 +519,14 @@ impl Raster {
             Some((terrain, markers.len())),
             active_water.is_some(),
         )?;
+        timing.end(encoder, Pass::Opaque);
         if let (Some(water), Some(binding)) = (
             self.water
                 .as_mut()
                 .filter(|water| water.visible_from(eye[1])),
             depth.water_binding.as_ref(),
         ) {
+            timing.begin(encoder, Pass::Water);
             water.draw(
                 (device, queue),
                 encoder,
@@ -516,6 +535,7 @@ impl Raster {
                 (&self.camera_layout, &self.camera.binding),
                 self.water_phase,
             );
+            timing.end(encoder, Pass::Water);
         }
         Ok(())
     }
@@ -758,7 +778,7 @@ mod reflection_tests {
 
     #[test]
     fn planar_camera_mirrors_height_and_keeps_a_right_handed_basis() {
-        let mut original = [[0.0; 4]; 19];
+        let mut original = [[0.0; 4]; 20];
         original[..10].copy_from_slice(&[
             [2.0, 11.0, 4.0, 1.77],
             [1.0, 0.0, 0.0, 0.0],
@@ -771,6 +791,7 @@ mod reflection_tests {
             [20.0, 200.0, 0.90, 15.0],
             [1.0, 0.0, 0.0, 0.0],
         ]);
+        original[19] = [-0.2, 0.9, 0.3, 0.0];
         let reflected = reflected_camera(original, 8.0);
         assert_eq!(reflected[0], [2.0, 5.0, 4.0, 1.77]);
         assert_eq!(reflected[1], [-1.0, 0.0, 0.0, 0.0]);
@@ -778,5 +799,6 @@ mod reflection_tests {
         assert_eq!(reflected[3], original[3]);
         assert_eq!(reflected[6], [8.0, 1.0, 0.0, 0.0]);
         assert_eq!(reflected[7..], original[7..]);
+        assert_eq!(reflected[19], [-0.2, 0.9, 0.3, 0.0]);
     }
 }

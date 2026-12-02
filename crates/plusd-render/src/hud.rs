@@ -10,6 +10,10 @@ pub(crate) struct Hud {
 }
 
 impl Hud {
+    pub(crate) fn visible(&self) -> bool {
+        self.vertices.is_some() && self.count != 0
+    }
+
     pub(crate) fn set_atlas(
         &mut self,
         device: &wgpu::Device,

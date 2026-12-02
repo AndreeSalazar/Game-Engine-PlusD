@@ -1,8 +1,8 @@
 //! Free scene viewer. Composes engine crates without instantiating a game.
 use std::{error::Error, time::Instant};
 
-use plusd_render::{RASTER_PROJECTION, Renderer};
-use plusd_scene::{PhotoCamera, View};
+use plusd_render::Renderer;
+use plusd_scene::View;
 use plusd_visibility::Frustum;
 use plusd_window::{Event, Key, WindowConfig};
 
@@ -13,6 +13,7 @@ use crate::{
     paged_terrain::PageWindow,
     portal_stream::{PortalStream, arrival},
     tree::TreeAsset,
+    view_profile::ViewProfile,
     world_stream::{WorldStream, advance},
 };
 
@@ -105,11 +106,9 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
     let mut grass = None;
     let mut tree = None;
     let mut vegetation_view = None;
-    let mut photo = PhotoCamera::default();
-    let mut photo_mode = false;
-    let mut camera_changed = false;
+    let mut view_profile = ViewProfile::default();
     let mut presented = None;
-    let mut shadow = None;
+    let mut shadow: Option<[plusd_render::ShadowCascade; 3]> = None;
     let mut decorations = model_asset::load_decorations(&project.decorations, ground)?;
     if let Some(portal) = &project.atlas_portal {
         for [x, z] in portal.ends {
@@ -139,7 +138,7 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
         |name| format!("{} | {name}", project.name),
     );
     let title = format!(
-        "{} | Cámara libre · F6: profesional | WASD · ↑/↓ altura · Clic: mirar · Esc: soltar ratón",
+        "{} | Escena libre | WASD · ↑/↓ altura · Clic: mirar · Esc: soltar ratón",
         label
     );
     let title = if project.atlas_portal.is_some() {
@@ -149,10 +148,11 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
     } else {
         title
     };
+    let initial_title = view_profile.title(&title);
     eprintln!("PlusD explore level: {label}");
     plusd_window::run(
         WindowConfig {
-            title: &title,
+            title: &initial_title,
             logical_size: project.window_size,
         },
         |window, event| {
@@ -161,6 +161,14 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                     let mut renderer =
                         pollster::block_on(Renderer::new(window.clone(), options.backend))?;
                     eprintln!("PlusD explore GPU: {}", renderer.adapter_summary());
+                    eprintln!(
+                        "PlusD explore timings: {}",
+                        if renderer.timing_enabled() {
+                            "GPU timestamps every 60 frames"
+                        } else {
+                            "unsupported by this adapter"
+                        }
+                    );
                     if project.terrain {
                         if let Some((pages, world)) = &mut atlas {
                             terrain_on_gpu = std::env::var_os("PLUSD_ATLAS_CPU").is_none()
@@ -189,6 +197,7 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                             terrain = TerrainView::new(mesh.chunks);
                         }
                         renderer.set_atmosphere(project.atmosphere)?;
+                        renderer.set_sun(project.sun)?;
                         renderer.set_terrain_surface(project.terrain_surface)?;
                         renderer.set_snow_trail(&project.snow_trail)?;
                         if let Some(maps) = snow_maps.take() {
@@ -273,7 +282,6 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                             terrace,
                         )?);
                     }
-                    camera_changed = photo_mode;
                     gpu = Some(renderer);
                 }
                 Event::RedrawRequested => {
@@ -423,42 +431,31 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                     } = View::from_eye(eye, yaw, pitch);
                     let camera = [eye, right, up, forward];
                     if let Some(renderer) = &mut gpu {
-                        let mut projection = RASTER_PROJECTION;
-                        let mut error_pixels = lod;
-                        if photo_mode {
-                            projection[0] = photo.focal_scale();
-                            error_pixels *= 0.67;
-                        }
-                        if camera_changed {
-                            let exposure = if photo_mode {
-                                photo.exposure_multiplier()
-                            } else {
-                                1.0
-                            };
-                            renderer.set_exposure(exposure)?;
-                            if project.terrain {
-                                renderer.set_view_quality(projection[0], photo_mode)?;
-                            }
-                        }
+                        let projection = view_profile.projection();
+                        let error_pixels = view_profile.lod(lod);
+                        view_profile.apply(renderer, project.terrain)?;
                         if project.terrain && vegetation_view != Some((camera, size, projection)) {
-                            let light_projection =
-                                project.shadow_resolution.and_then(|resolution| {
-                                    plusd_shadow::directional(
+                            let light_cascades = project
+                                .shadow_resolution
+                                .map(|resolution| {
+                                    crate::shadows::cascades(
                                         eye,
-                                        [-0.70, 0.55, -0.40],
-                                        48.0,
-                                        100.0,
+                                        forward,
+                                        project.sun,
+                                        project.shadow_splits,
                                         resolution,
                                     )
-                                });
-                            if shadow != light_projection {
-                                renderer.set_shadow_projection(light_projection)?;
-                                if let (Some(tree), Some(projection)) =
-                                    (&mut tree, light_projection)
-                                {
-                                    tree.update_shadow(renderer, projection)?;
+                                })
+                                .transpose()?;
+                            if shadow != light_cascades {
+                                renderer.set_shadow_cascades(light_cascades)?;
+                                if let (Some(tree), Some(list)) = (&mut tree, light_cascades) {
+                                    tree.update_shadow(
+                                        renderer,
+                                        &list.map(|cascade| cascade.projection),
+                                    )?;
                                 }
-                                shadow = light_projection;
+                                shadow = light_cascades;
                             }
                             let frustum = Frustum::perspective(
                                 camera,
@@ -501,17 +498,9 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                                 );
                                 presented = Some(size);
                             }
-                            if camera_changed {
-                                if photo_mode {
-                                    eprintln!(
-                                        "PlusD camera presented: professional {} mm {:+.2} EV",
-                                        photo.focal_mm(),
-                                        photo.exposure_ev()
-                                    );
-                                } else {
-                                    eprintln!("PlusD camera presented: free");
-                                }
-                                camera_changed = false;
+                            view_profile.presented();
+                            if let Some(report) = renderer.timing_report() {
+                                eprintln!("PlusD explore {report}");
                             }
                             if let Some(requested) = portal_frame.take() {
                                 eprintln!(
@@ -547,23 +536,8 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                     Key::Up => held[4] = pressed,
                     Key::Down => held[5] = pressed,
                     Key::Escape if pressed => window.release_cursor(),
-                    Key::F6 | Key::F7 | Key::F8 | Key::F9 if pressed && !repeat => {
-                        match key {
-                            Key::F6 => photo_mode = !photo_mode,
-                            Key::F7 if photo_mode => photo.next_lens(),
-                            Key::F8 if photo_mode => photo.adjust_exposure(-1),
-                            Key::F9 if photo_mode => photo.adjust_exposure(1),
-                            _ => return Ok(()),
-                        }
-                        camera_changed = true;
-                        if photo_mode {
-                            window.set_title(&format!(
-                                "{label} | Cámara profesional · {} mm · {:+.2} EV | F6: libre · F7: lente · F8/F9: EV",
-                                photo.focal_mm(), photo.exposure_ev()
-                            ));
-                        } else {
-                            window.set_title(&title);
-                        }
+                    key if pressed && !repeat && view_profile.key(key) => {
+                        window.set_title(&view_profile.title(&title));
                         window.request_redraw();
                     }
                     Key::E if pressed && !repeat => {

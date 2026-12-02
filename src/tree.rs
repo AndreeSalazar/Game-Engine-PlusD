@@ -75,18 +75,19 @@ impl Trees {
     pub fn update_shadow(
         &mut self,
         gpu: &mut Renderer<Window>,
-        projection: [[f32; 4]; 4],
+        projections: &[[[f32; 4]; 4]],
     ) -> Result<(), &'static str> {
         self.shadow_batch.clear();
         for &plant in &self.plants {
             let [x, y, z] = plant.origin;
             let height = self.height * plant.scale * 0.5;
             let radius = self.radius * plant.scale + 0.4;
-            if plusd_shadow::intersects(
-                projection,
-                [x, y + height, z],
-                [radius, height + 0.5, radius],
-            ) {
+            let center = [x, y + height, z];
+            let half = [radius, height + 0.5, radius];
+            if projections
+                .iter()
+                .any(|projection| plusd_shadow::intersects(*projection, center, half))
+            {
                 self.shadow_batch
                     .push(placement(plant, plant.yaw, 0.0, 0.13).transform);
             }

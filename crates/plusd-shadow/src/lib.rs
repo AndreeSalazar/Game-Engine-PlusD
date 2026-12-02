@@ -45,6 +45,50 @@ pub fn directional(
     view.is_finite().then(|| view.to_cols_array_2d())
 }
 
+/// One cascade of a directional light: an orthographic projection and the view
+/// distance it covers from the previous split.
+#[derive(Clone, Copy)]
+pub struct Cascade {
+    pub projection: [[f32; 4]; 4],
+    pub split: f32,
+}
+
+/// Builds three camera-following cascades. Each one is centered on the middle of
+/// its depth range along `forward` and sized to cover the view cone there.
+pub fn cascades(
+    eye: [f32; 3],
+    forward: [f32; 3],
+    toward_light: [f32; 3],
+    splits: [f32; 3],
+    half_depth: f32,
+    resolution: u32,
+) -> Option<[Cascade; 3]> {
+    let eye = Vec3::from_array(eye);
+    let forward = Vec3::from_array(forward).try_normalize()?;
+    if !splits.iter().all(|split| split.is_finite() && *split > 0.0)
+        || !(splits[0] < splits[1] && splits[1] < splits[2])
+    {
+        return None;
+    }
+    let mut cascades = [Cascade {
+        projection: Mat4::IDENTITY.to_cols_array_2d(),
+        split: 0.0,
+    }; 3];
+    for (index, cascade) in cascades.iter_mut().enumerate() {
+        let previous = if index == 0 { 0.0 } else { splits[index - 1] };
+        let center = eye + forward * ((previous + splits[index]) * 0.5);
+        cascade.projection = directional(
+            center.to_array(),
+            toward_light,
+            splits[index],
+            half_depth,
+            resolution,
+        )?;
+        cascade.split = splits[index];
+    }
+    Some(cascades)
+}
+
 /// Conservative box test in the orthographic light volume.
 pub fn intersects(columns: [[f32; 4]; 4], center: [f32; 3], half: [f32; 3]) -> bool {
     let projected = Mat4::from_cols_array_2d(&columns).transform_point3(Vec3::from_array(center));
@@ -86,5 +130,20 @@ mod tests {
             [9.5, 0.0, 0.0],
             [1.0; 3]
         ));
+    }
+
+    #[test]
+    fn cascades_follow_the_view_and_reject_bad_splits() {
+        let eye = [0.0, 1.0, 0.0];
+        let forward = [0.0, 0.0, -1.0];
+        let light = [0.0, 1.0, 0.0];
+        let list = cascades(eye, forward, light, [12.0, 32.0, 80.0], 80.0, 2048).unwrap();
+        assert_eq!(list.map(|cascade| cascade.split), [12.0, 32.0, 80.0]);
+        assert_ne!(list[0].projection, list[1].projection);
+        assert!(intersects(list[0].projection, [0.0, 1.0, -6.0], [0.1; 3]));
+        assert!(!intersects(list[0].projection, [0.0, 1.0, -20.0], [0.1; 3]));
+        assert!(intersects(list[1].projection, [0.0, 1.0, -20.0], [0.1; 3]));
+        assert!(cascades(eye, forward, light, [32.0, 12.0, 80.0], 80.0, 2048).is_none());
+        assert!(cascades(eye, [0.0; 3], light, [12.0, 32.0, 80.0], 80.0, 2048).is_none());
     }
 }

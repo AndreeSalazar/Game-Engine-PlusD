@@ -14,6 +14,10 @@ const MAX_JSON_BYTES: u64 = 64 * 1024;
 const DEFAULT_MOUSE_SENSITIVITY: f32 = 0.0025;
 const DEFAULT_AUDIO_GAIN: f32 = 0.65;
 const DEFAULT_TERRAIN_LOD_PIXELS: f32 = 1.5;
+/// Morning sun used by the valley before a scene overrides it.
+const DEFAULT_SUN: [f32; 3] = [-0.70, 0.55, -0.40];
+/// View distances covered by the three directional shadow cascades.
+const DEFAULT_SHADOW_SPLITS: [f32; 3] = [12.0, 32.0, 80.0];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -26,6 +30,7 @@ struct Settings {
     audio_gain: Option<f32>,
     terrain_lod_pixels: Option<f32>,
     shadow_resolution: Option<u32>,
+    shadow_splits: Option<[f32; 3]>,
 }
 
 #[derive(Deserialize)]
@@ -41,6 +46,7 @@ struct Scene {
     terrain: Option<bool>,
     grading: Option<Grading>,
     atmosphere: Option<SceneAtmosphere>,
+    sun: Option<[f32; 3]>,
     terrain_surface: Option<SceneTerrainSurface>,
     snow_textures: Option<[PathBuf; 5]>,
     #[serde(default)]
@@ -249,11 +255,13 @@ pub struct Project {
     pub audio_gain: f32,
     pub terrain_lod_pixels: f32,
     pub shadow_resolution: Option<u32>,
+    pub shadow_splits: [f32; 3],
     pub seed: u32,
     pub spawn: [f32; 2],
     pub terrain: bool,
     pub grading: Option<Grading>,
     pub atmosphere: Option<Atmosphere>,
+    pub sun: [f32; 3],
     pub terrain_surface: TerrainSurface,
     pub snow_textures: Option<[PathBuf; 5]>,
     pub snow_trail: Vec<[f32; 4]>,
@@ -284,11 +292,13 @@ impl Default for Project {
             audio_gain: DEFAULT_AUDIO_GAIN,
             terrain_lod_pixels: DEFAULT_TERRAIN_LOD_PIXELS,
             shadow_resolution: None,
+            shadow_splits: DEFAULT_SHADOW_SPLITS,
             seed: 8941,
             spawn: [0.0, 9.0],
             terrain: true,
             grading: None,
             atmosphere: None,
+            sun: DEFAULT_SUN,
             terrain_surface: TerrainSurface::default(),
             snow_textures: None,
             snow_trail: Vec::new(),
@@ -336,6 +346,18 @@ impl Project {
             .is_some_and(|resolution| !matches!(resolution, 512 | 1024 | 2048 | 4096))
         {
             return Err(format!("{}: invalid shadow_resolution", settings_path.display()).into());
+        }
+        let shadow_splits = settings.shadow_splits.unwrap_or(DEFAULT_SHADOW_SPLITS);
+        if !shadow_splits
+            .iter()
+            .all(|split| split.is_finite() && (4.0..=200.0).contains(split))
+            || !(shadow_splits[0] < shadow_splits[1] && shadow_splits[1] < shadow_splits[2])
+        {
+            return Err(format!(
+                "{}: shadow_splits must be three increasing distances in 4..200 m",
+                settings_path.display()
+            )
+            .into());
         }
         if settings.format_version != 1
             || settings.name.trim().is_empty()
@@ -486,6 +508,16 @@ impl Project {
             })
             .transpose()
             .map_err(|error| format!("{}: {error}", scene_path.display()))?;
+        let sun = scene.sun.unwrap_or(DEFAULT_SUN);
+        let sun_length_squared: f32 = sun.iter().map(|value| value * value).sum();
+        if !sun.iter().all(|value| value.is_finite()) || !(0.01..=4.0).contains(&sun_length_squared)
+        {
+            return Err(format!(
+                "{}: sun must be a finite non-zero direction",
+                scene_path.display()
+            )
+            .into());
+        }
         if !scene.snow_trail.is_empty() && snow_textures.is_none() {
             return Err("snow_trail requires snow_textures".into());
         }
@@ -631,11 +663,13 @@ impl Project {
             audio_gain,
             terrain_lod_pixels,
             shadow_resolution,
+            shadow_splits,
             seed: scene.seed,
             spawn: scene.spawn,
             terrain,
             grading: scene.grading,
             atmosphere,
+            sun,
             terrain_surface,
             snow_textures,
             snow_trail: scene.snow_trail,
@@ -764,7 +798,7 @@ mod tests {
             root.join("ProjectSettings/Project.json"),
             br#"{
             "format_version": 1, "name": "Test Valley", "window_size": [960, 540], "mouse_sensitivity": 0.004,
-            "audio_gain": 0.4, "terrain_lod_pixels": 0.75,
+            "audio_gain": 0.4, "terrain_lod_pixels": 0.75, "shadow_splits": [10, 30, 70],
             "start_scene": "Assets/Scenes/Play test.json"
         }"#,
         )
@@ -774,6 +808,7 @@ mod tests {
             br#"{
             "seed": 4321, "spawn": [1, 9], "food": [1, 3], "pup": [1, -5],
             "prop": [-1, 4], "prop_model": "Assets/Test log.glb",
+            "sun": [-0.2, 0.9, 0.3],
             "tree": { "position": [-2, -7], "lod_pixels": 90 },
             "water": { "min": [-40, -60], "max": [12, -10], "level": 8.45 },
             "day": { "bed": [1, -6], "duration_seconds": 25, "bed_surface_height": 0.24 }
@@ -792,6 +827,8 @@ mod tests {
         assert_eq!(project.audio_gain, 0.4);
         assert_eq!(project.terrain_lod_pixels, 0.75);
         assert_eq!(project.seed, 4321);
+        assert_eq!(project.sun, [-0.2, 0.9, 0.3]);
+        assert_eq!(project.shadow_splits, [10.0, 30.0, 70.0]);
         let (layout, prop) = project.trial.unwrap();
         assert_eq!(layout.spawn, [1.0, 9.0]);
         assert_eq!(prop, [-1.0, 4.0]);

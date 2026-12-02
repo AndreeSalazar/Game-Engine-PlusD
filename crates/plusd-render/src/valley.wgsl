@@ -97,7 +97,7 @@ fn field_noise(position: vec2<f32>) -> f32 {
 }
 
 fn lighting(normal: vec3<f32>) -> f32 {
-    let sun = normalize(vec3(-0.70, 0.55, -0.40));
+    let sun = normalize(camera.sun_direction.xyz);
     let light = dot(normal, sun);
     return 0.56 + 0.22 * smoothstep(0.22, 0.28, light)
         + 0.22 * smoothstep(0.49, 0.55, light);
@@ -182,7 +182,7 @@ fn fragment(point: SurfacePoint) -> @location(0) vec4<f32> {
     var ground_light = band;
     if camera.terrain_options.x > 0.5 {
         ground_color = snow_albedo(vec3(surface_xz.x, point.world.y, surface_xz.y), normal, field);
-        let sun = normalize(vec3(-0.70, 0.55, -0.40));
+        let sun = normalize(camera.sun_direction.xyz);
         ground_light = 0.53 + 0.47 * max(0.0, dot(normal, sun));
     }
     let lit = ground_color * ground_light + vec3(0.012, 0.021, 0.027);
@@ -253,7 +253,7 @@ fn model_fragment(point: ModelPoint, @builtin(front_facing) front: bool) -> @loc
 
 fn shade_pbr(base: vec3<f32>, n: vec3<f32>, world: vec3<f32>, rough: f32, metal: f32, ao: f32,
     sun_visibility: f32) -> vec3<f32> {
-    let l = normalize(vec3(-0.70, 0.55, -0.40));
+    let l = normalize(camera.sun_direction.xyz);
     let eye = camera.eye_and_aspect.xyz - world;
     let v = eye / max(length(eye), 1e-4);
     let f0 = mix(vec3(0.04), base, metal);
