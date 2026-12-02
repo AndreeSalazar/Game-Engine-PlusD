@@ -1,11 +1,11 @@
-//! Categoría `swapchain`: superficie de Windows, formato, modo de presentación
+//! Categoría `swapchain`: superficie nativa, formato, modo de presentación
 //! y recreación por tamaño.
 //!
 //! Este módulo no graba comandos ni sincroniza: solo posee la superficie, la
 //! swapchain y sus vistas de imagen. `present` los compone con `command`.
 
 use ash::vk;
-use raw_window_handle::RawWindowHandle;
+use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 
 use crate::core::Error;
 
@@ -16,29 +16,41 @@ pub(crate) struct Surface {
 }
 
 impl Surface {
-    /// Crea una superficie Win32 a partir del handle que entrega `plusd-window`.
-    ///
-    /// Solo se acepta `RawWindowHandle::Win32`. Otro handle devuelve
-    /// `Error::Unsupported`; la pista objetivo es Windows de escritorio.
+    /// Crea la superficie compatible con los handles de la ventana.
     pub(crate) fn create(
         entry: &ash::Entry,
         instance: &ash::Instance,
         handle: RawWindowHandle,
+        display: RawDisplayHandle,
     ) -> Result<Self, Error> {
-        let RawWindowHandle::Win32(window) = handle else {
-            return Err(Error::Unsupported("una superficie Win32"));
-        };
-        let hinstance = window
-            .hinstance
-            .map(|value| value.get())
-            .unwrap_or_default();
-        let info = vk::Win32SurfaceCreateInfoKHR::default()
-            .hinstance(hinstance)
-            .hwnd(window.hwnd.get());
-        let win32 = ash::khr::win32_surface::Instance::new(entry, instance);
-        // SAFETY: `info` apunta a handles vivos de la ventana y sobrevive a la
-        // llamada; la instancia está viva y habilita `VK_KHR_win32_surface`.
-        let raw = unsafe { win32.create_win32_surface(&info, None) }.map_err(Error::Vulkan)?;
+        let raw = match (handle, display) {
+            #[cfg(windows)]
+            (RawWindowHandle::Win32(window), RawDisplayHandle::Windows(_)) => {
+                let hinstance = window
+                    .hinstance
+                    .ok_or(Error::Unsupported("HWND sin HINSTANCE"))?;
+                let info = vk::Win32SurfaceCreateInfoKHR::default()
+                    .hinstance(hinstance.get())
+                    .hwnd(window.hwnd.get());
+                let loader = ash::khr::win32_surface::Instance::new(entry, instance);
+                // SAFETY: la extensión Win32 está habilitada y la ventana se conserva.
+                unsafe { loader.create_win32_surface(&info, None) }
+            }
+            #[cfg(target_os = "linux")]
+            (RawWindowHandle::Xlib(window), RawDisplayHandle::Xlib(display)) => {
+                let connection = display
+                    .display
+                    .ok_or(Error::Unsupported("conexión Xlib ausente"))?;
+                let info = vk::XlibSurfaceCreateInfoKHR::default()
+                    .dpy(connection.as_ptr().cast())
+                    .window(window.window);
+                let loader = ash::khr::xlib_surface::Instance::new(entry, instance);
+                // SAFETY: la instancia habilitó Xlib y Present mantiene vivos ambos handles.
+                unsafe { loader.create_xlib_surface(&info, None) }
+            }
+            _ => return Err(Error::Unsupported("una superficie Vulkan Win32 o Xlib")),
+        }
+        .map_err(Error::Vulkan)?;
         Ok(Self {
             loader: ash::khr::surface::Instance::new(entry, instance),
             raw,

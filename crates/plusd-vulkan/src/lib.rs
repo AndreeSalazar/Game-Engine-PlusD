@@ -18,12 +18,18 @@ mod command;
 mod context;
 mod core;
 mod device;
+#[cfg(feature = "preview")]
+mod memory;
+#[cfg(feature = "preview")]
+mod pipeline;
 mod present;
 #[cfg(feature = "preview")]
-mod preview;
+mod scene;
 mod swapchain;
 
 pub use context::{Context, ContextOptions, validation_from_env};
 pub use core::{Error, REQUIRED_INSTANCE_EXTENSIONS, api_text, missing_extensions};
 pub use device::Info;
 pub use present::Present;
+#[cfg(feature = "preview")]
+pub use scene::TerrainView;

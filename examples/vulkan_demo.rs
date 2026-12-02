@@ -12,7 +12,9 @@
 use std::{error::Error, process::ExitCode};
 
 use plusd_vulkan::{Context, Present};
-use plusd_window::{Event, WindowConfig};
+use plusd_window::{Event, Window, WindowConfig};
+#[cfg(feature = "vulkan-preview")]
+use {plusd_scene::View, plusd_vulkan::TerrainView, plusd_window::Key, std::time::Instant};
 
 /// Color sólido de la prueba: azul noche, distinto del fondo de wgpu.
 const COLOR: [f32; 4] = [0.055, 0.085, 0.14, 1.0];
@@ -30,11 +32,7 @@ impl std::fmt::Display for Done {
 impl Error for Done {}
 
 struct State {
-    // El orden importa: `present` se destruye antes que `_context`, porque sus
-    // handles salen del dispositivo del contexto. Los campos de un struct se
-    // sueltan en el orden en que se declaran.
-    present: Present,
-    _context: Context,
+    present: Present<Window>,
     frames: u32,
     limit: u32,
 }
@@ -51,6 +49,11 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
+    #[cfg(feature = "vulkan-preview")]
+    let mut valley = std::env::args()
+        .nth(1)
+        .map(|seed| seed.parse().map(Valley::new))
+        .transpose()?;
     let limit = std::env::var("PLUSD_VK_FRAMES")
         .ok()
         .and_then(|value| value.parse().ok())
@@ -67,20 +70,38 @@ fn run() -> Result<(), Box<dyn Error>> {
                     let mut options = plusd_vulkan::validation_from_env();
                     options.presentation = true;
                     let context = Context::new(options)?;
-                    let present =
-                        Present::new(&context, window.raw_handle()?, window.drawable_size())?;
+                    let adapter = context.summary();
+                    #[allow(unused_mut)]
+                    let mut present =
+                        Present::new(context, window.clone(), window.drawable_size())?;
+                    #[cfg(feature = "vulkan-preview")]
+                    if let Some(valley) = &valley {
+                        let mesh = plusd_terrain::generate(valley.seed);
+                        let end =
+                            mesh.chunks.last().ok_or("valle sin terreno")?.indices.end as usize;
+                        present.set_terrain(&mesh.vertices, &mesh.indices[..end])?;
+                        eprintln!(
+                            "vulkan-demo: terreno indexado · semilla {} · {} vértices · {} triángulos",
+                            valley.seed,
+                            mesh.vertices.len(),
+                            end / 3
+                        );
+                        window.set_title(
+                            "Game PlusD · Vulkan nativo · WASD: mover · ←/→: girar · ↑/↓: mirar",
+                        );
+                    }
                     let [width, height] = present.extent();
                     eprintln!(
                         "vulkan-demo: {} · {width}x{height} · {}",
-                        context.summary(),
+                        adapter,
                         present.format_name()
                     );
-                    if cfg!(feature = "vulkan-preview") {
+                    #[cfg(feature = "vulkan-preview")]
+                    if valley.is_none() {
                         eprintln!("vulkan-demo: pipeline GLSL/SPIR-V, triángulo de diagnóstico");
                     }
                     state = Some(State {
                         present,
-                        _context: context,
                         frames: 0,
                         limit,
                     });
@@ -93,7 +114,17 @@ fn run() -> Result<(), Box<dyn Error>> {
                     if window.drawable_size().contains(&0) {
                         return Ok(());
                     }
-                    match current.present.draw(COLOR) {
+                    #[cfg(feature = "vulkan-preview")]
+                    let drawn = if let Some(valley) = &mut valley {
+                        current
+                            .present
+                            .draw_terrain([0.25, 0.43, 0.62, 1.0], valley.view())
+                    } else {
+                        current.present.draw(COLOR)
+                    };
+                    #[cfg(not(feature = "vulkan-preview"))]
+                    let drawn = current.present.draw(COLOR);
+                    match drawn {
                         Ok(()) => current.frames += 1,
                         Err(plusd_vulkan::Error::OutOfDate) => {
                             current.present.recreate()?;
@@ -122,9 +153,97 @@ fn run() -> Result<(), Box<dyn Error>> {
                     }
                 }
                 Event::CloseRequested => state = None,
+                #[cfg(feature = "vulkan-preview")]
+                Event::Key { key, pressed, .. } => {
+                    if let Some(valley) = &mut valley {
+                        valley.key(key, pressed);
+                    }
+                }
+                #[cfg(feature = "vulkan-preview")]
+                Event::FocusLost => {
+                    if let Some(valley) = &mut valley {
+                        valley.held.fill(false);
+                        valley.tick = None;
+                    }
+                }
                 _ => {}
             }
             Ok(())
         },
     )
+}
+
+#[cfg(feature = "vulkan-preview")]
+struct Valley {
+    seed: u32,
+    xz: [f32; 2],
+    yaw: f32,
+    pitch: f32,
+    held: [bool; 8],
+    tick: Option<Instant>,
+}
+
+#[cfg(feature = "vulkan-preview")]
+impl Valley {
+    fn new(seed: u32) -> Self {
+        Self {
+            seed,
+            xz: [0.0, 9.0],
+            yaw: 0.0,
+            pitch: 0.11,
+            held: [false; 8],
+            tick: None,
+        }
+    }
+
+    fn key(&mut self, key: Key, pressed: bool) {
+        let index = match key {
+            Key::A => 0,
+            Key::D => 1,
+            Key::S => 2,
+            Key::W => 3,
+            Key::Left => 4,
+            Key::Right => 5,
+            Key::Up => 6,
+            Key::Down => 7,
+            _ => return,
+        };
+        self.held[index] = pressed;
+    }
+
+    fn view(&mut self) -> TerrainView {
+        let now = Instant::now();
+        let dt = self
+            .tick
+            .replace(now)
+            .map_or(0.0, |last| (now - last).as_secs_f32().min(0.05));
+        let axis = |positive: usize, negative: usize| {
+            f32::from(u8::from(self.held[positive])) - f32::from(u8::from(self.held[negative]))
+        };
+        self.yaw = (self.yaw + axis(4, 5) * dt * 1.6).rem_euclid(std::f32::consts::TAU);
+        self.pitch = (self.pitch + axis(7, 6) * dt * 1.6).clamp(-1.52, 1.52);
+        let plan = View::from_eye([0.0; 3], self.yaw, 0.0);
+        let (side, front) = (axis(1, 0), axis(3, 2));
+        let speed = dt * 6.0 / side.hypot(front).max(1.0);
+        let limit = plusd_terrain::WORLD_SIZE as f32 * 0.5 - 1.0;
+        for (axis, component) in [0, 2].into_iter().enumerate() {
+            self.xz[axis] = (self.xz[axis]
+                + speed * (plan.right[component] * side + plan.forward[component] * front))
+                .clamp(-limit, limit);
+        }
+        let [x, z] = self.xz;
+        let y = plusd_terrain::ground_at(self.seed, x, z).unwrap_or(0.0) + 1.75;
+        let View {
+            eye,
+            right,
+            up,
+            forward,
+        } = View::from_eye([x, y, z], self.yaw, self.pitch);
+        TerrainView {
+            basis: [eye, right, up, forward],
+            focal: 1.73,
+            near: 0.10,
+            far: 750.0,
+        }
+    }
 }

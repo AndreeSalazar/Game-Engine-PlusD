@@ -10,13 +10,23 @@ fn main() {
     let tool = |name: &str| {
         sdk.as_ref().map_or_else(
             || name.into(),
-            |sdk| Path::new(sdk).join("Bin").join(name).into_os_string(),
+            |sdk| {
+                Path::new(sdk)
+                    .join(if cfg!(windows) { "Bin" } else { "bin" })
+                    .join(name)
+                    .into_os_string()
+            },
         )
     };
     let suffix = env::consts::EXE_SUFFIX;
-    for stage in ["vert", "frag"] {
-        let source = format!("shaders/scene/preview.{stage}");
-        let output = Path::new(&out).join(format!("preview.{stage}.spv"));
+    for shader in [
+        "preview.vert",
+        "preview.frag",
+        "terrain.vert",
+        "terrain.frag",
+    ] {
+        let source = format!("shaders/scene/{shader}");
+        let output = Path::new(&out).join(format!("{shader}.spv"));
         println!("cargo:rerun-if-changed={source}");
         run(Command::new(tool(&format!("glslc{suffix}")))
             .args(["--target-env=vulkan1.3", &source, "-o"])

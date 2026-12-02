@@ -2,10 +2,12 @@ use std::io::Cursor;
 
 use ash::vk;
 
-use crate::Error;
+use crate::{Error, memory::DEPTH_FORMAT, scene::Mesh};
 
 const VERTEX: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/preview.vert.spv"));
 const FRAGMENT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/preview.frag.spv"));
+const TERRAIN_VERTEX: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/terrain.vert.spv"));
+const TERRAIN_FRAGMENT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/terrain.frag.spv"));
 
 pub(crate) struct Pipeline {
     device: ash::Device,
@@ -15,14 +17,23 @@ pub(crate) struct Pipeline {
 }
 
 impl Pipeline {
-    pub(crate) fn new(device: &ash::Device, format: vk::Format) -> Result<Self, Error> {
-        let vertex = Shader::new(device, VERTEX)?;
-        let fragment = Shader::new(device, FRAGMENT)?;
-        // SAFETY: layout vacío; los dos shaders internos no tienen descriptores.
-        let layout = unsafe {
-            device.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default(), None)
+    pub(crate) fn new(
+        device: &ash::Device,
+        format: vk::Format,
+        terrain: bool,
+    ) -> Result<Self, Error> {
+        let vertex = Shader::new(device, if terrain { TERRAIN_VERTEX } else { VERTEX })?;
+        let fragment = Shader::new(device, if terrain { TERRAIN_FRAGMENT } else { FRAGMENT })?;
+        let push = [vk::PushConstantRange::default()
+            .stage_flags(vk::ShaderStageFlags::VERTEX)
+            .size(64)];
+        let mut layout_info = vk::PipelineLayoutCreateInfo::default();
+        if terrain {
+            layout_info = layout_info.push_constant_ranges(&push);
         }
-        .map_err(Error::Vulkan)?;
+        // SAFETY: los shaders internos tienen el mismo contrato de push constants y ningún descriptor.
+        let layout =
+            unsafe { device.create_pipeline_layout(&layout_info, None) }.map_err(Error::Vulkan)?;
         let stages = [
             vk::PipelineShaderStageCreateInfo::default()
                 .stage(vk::ShaderStageFlags::VERTEX)
@@ -33,7 +44,20 @@ impl Pipeline {
                 .module(fragment.raw)
                 .name(c"main"),
         ];
-        let input = vk::PipelineVertexInputStateCreateInfo::default();
+        let bindings = [vk::VertexInputBindingDescription::default().stride(24)];
+        let attributes = [
+            vk::VertexInputAttributeDescription::default().format(vk::Format::R32G32B32_SFLOAT),
+            vk::VertexInputAttributeDescription::default()
+                .location(1)
+                .format(vk::Format::R32G32B32_SFLOAT)
+                .offset(12),
+        ];
+        let mut input = vk::PipelineVertexInputStateCreateInfo::default();
+        if terrain {
+            input = input
+                .vertex_binding_descriptions(&bindings)
+                .vertex_attribute_descriptions(&attributes);
+        }
         let assembly = vk::PipelineInputAssemblyStateCreateInfo::default()
             .topology(vk::PrimitiveTopology::TRIANGLE_LIST);
         let viewport = vk::PipelineViewportStateCreateInfo::default()
@@ -52,7 +76,14 @@ impl Pipeline {
         let formats = [format];
         let mut rendering =
             vk::PipelineRenderingCreateInfo::default().color_attachment_formats(&formats);
-        let info = vk::GraphicsPipelineCreateInfo::default()
+        let depth = vk::PipelineDepthStencilStateCreateInfo::default()
+            .depth_test_enable(true)
+            .depth_write_enable(true)
+            .depth_compare_op(vk::CompareOp::LESS);
+        if terrain {
+            rendering = rendering.depth_attachment_format(DEPTH_FORMAT);
+        }
+        let mut info = vk::GraphicsPipelineCreateInfo::default()
             .stages(&stages)
             .layout(layout)
             .vertex_input_state(&input)
@@ -63,6 +94,9 @@ impl Pipeline {
             .color_blend_state(&blend)
             .dynamic_state(&dynamic)
             .push_next(&mut rendering);
+        if terrain {
+            info = info.depth_stencil_state(&depth);
+        }
         // SAFETY: los módulos, layout y estructuras están vivos; el formato corresponde a la swapchain.
         let pipeline = match unsafe {
             device.create_graphics_pipelines(vk::PipelineCache::null(), &[info], None)
@@ -90,20 +124,45 @@ impl Pipeline {
         })
     }
 
-    pub(crate) fn draw(&self, command: vk::CommandBuffer, extent: vk::Extent2D) {
+    pub(crate) fn draw(
+        &self,
+        command: vk::CommandBuffer,
+        extent: vk::Extent2D,
+        terrain: Option<(&Mesh, &[[f32; 4]; 4])>,
+    ) {
         let viewport = vk::Viewport::default()
             .width(extent.width as f32)
             .height(extent.height as f32)
             .max_depth(1.0);
         let scissor = vk::Rect2D::default().extent(extent);
         // SAFETY: se llama dentro del dynamic rendering compatible y ambos estados dinámicos
-        // cubren el attachment actual. El vertex shader lee exactamente tres índices.
+        // cubren el attachment actual. La malla y sus índices fueron validados al subirlos.
         unsafe {
             self.device
                 .cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, self.pipeline);
             self.device.cmd_set_viewport(command, 0, &[viewport]);
             self.device.cmd_set_scissor(command, 0, &[scissor]);
-            self.device.cmd_draw(command, 3, 1, 0, 0);
+            if let Some((mesh, camera)) = terrain {
+                self.device.cmd_push_constants(
+                    command,
+                    self.layout,
+                    vk::ShaderStageFlags::VERTEX,
+                    0,
+                    bytemuck::bytes_of(camera),
+                );
+                self.device
+                    .cmd_bind_vertex_buffers(command, 0, &[mesh.vertices.raw], &[0]);
+                self.device.cmd_bind_index_buffer(
+                    command,
+                    mesh.indices.raw,
+                    0,
+                    vk::IndexType::UINT32,
+                );
+                self.device
+                    .cmd_draw_indexed(command, mesh.count, 1, 0, 0, 0);
+            } else {
+                self.device.cmd_draw(command, 3, 1, 0, 0);
+            }
         }
     }
 }

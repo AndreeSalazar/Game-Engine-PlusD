@@ -8,7 +8,17 @@ use std::fmt;
 
 use ash::vk;
 
-/// Extensiones de instancia que necesita la presentación en Windows.
+#[cfg(target_os = "linux")]
+const PLATFORM_EXTENSION: &std::ffi::CStr = c"VK_KHR_xlib_surface";
+#[cfg(not(target_os = "linux"))]
+const PLATFORM_EXTENSION: &std::ffi::CStr = c"VK_KHR_win32_surface";
+const SURFACE_EXTENSIONS: [&std::ffi::CStr; 2] = [c"VK_KHR_surface", PLATFORM_EXTENSION];
+
+/// Extensiones de instancia para la plataforma de presentación.
+#[cfg(target_os = "linux")]
+pub const REQUIRED_INSTANCE_EXTENSIONS: [&str; 2] = ["VK_KHR_surface", "VK_KHR_xlib_surface"];
+/// Extensiones de instancia para la plataforma de presentación.
+#[cfg(not(target_os = "linux"))]
 pub const REQUIRED_INSTANCE_EXTENSIONS: [&str; 2] = ["VK_KHR_surface", "VK_KHR_win32_surface"];
 
 /// Capa de validación que se pide cuando el contexto arranca en modo estricto.
@@ -96,8 +106,7 @@ impl Instance {
             return Err(Error::MissingExtensions(missing));
         }
 
-        let mut extension_names: Vec<&std::ffi::CStr> =
-            vec![c"VK_KHR_surface", c"VK_KHR_win32_surface"];
+        let mut extension_names = SURFACE_EXTENSIONS.to_vec();
         let mut layer_names: Vec<&std::ffi::CStr> = Vec::new();
         if validation {
             // SAFETY: el cargador devuelve una lista propia de capas.
@@ -264,11 +273,11 @@ mod tests {
     #[test]
     fn missing_extensions_reports_only_the_absent_ones() {
         let available = vec!["VK_KHR_surface".to_owned()];
-        assert_eq!(missing_extensions(&available), vec!["VK_KHR_win32_surface"]);
-        let complete = vec![
-            "VK_KHR_surface".to_owned(),
-            "VK_KHR_win32_surface".to_owned(),
-        ];
+        assert_eq!(
+            missing_extensions(&available),
+            vec![REQUIRED_INSTANCE_EXTENSIONS[1]]
+        );
+        let complete = REQUIRED_INSTANCE_EXTENSIONS.map(str::to_owned);
         assert!(missing_extensions(&complete).is_empty());
     }
 }

@@ -5,14 +5,16 @@ set 2 de `common/`; el set 1 es el material.
 
 B03a ya compila `preview.vert` y `preview.frag`. El vertex shader genera tres
 posiciones por índice, el fragment shader interpola color y el pipeline usa un
-layout vacío y el formato de la swapchain. Los archivos de la tabla siguiente
-forman el contrato de la escena que se incorporará después.
+layout vacío y el formato de la swapchain. B03b usa `terrain.vert` y
+`terrain.frag` con posiciones y normales intercaladas (24 B), índices u32,
+D32 y una cámara de 64 B por push constants. Los sets de la tabla describen
+la futura escena con materiales, sombras y luces.
 
 ## Archivos
 
 | Archivo | Etapas | Qué dibuja |
 | --- | --- | --- |
-| `terrain.vert` / `terrain.frag` | vertex + fragment | Superficie del valle (posiciones e índices, sin instancias). |
+| `terrain.vert` / `terrain.frag` | vertex + fragment | Valle indexado con iluminación direccional y color por pendiente. Implementado. |
 | `model.vert` / `model.frag` | vertex + fragment | Malla instanciada con albedo, normales y corte alfa. |
 | `sky.vert` / `sky.frag` | vertex + fragment | Triángulo de pantalla completa con el color del cielo. |
 | `pbr.h` | incluye | `shade_pbr`, `pbr_direct`, `pbr_environment`. |

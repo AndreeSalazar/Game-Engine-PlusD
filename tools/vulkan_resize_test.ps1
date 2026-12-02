@@ -8,6 +8,8 @@
 # PLUSD_VK_VALIDATION=1. Falla si el proceso termina con error o si la capa de
 # validación emite cualquier mensaje o reporta objetos filtrados.
 
+param([uint32]$TerrainSeed)
+
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
@@ -37,6 +39,9 @@ $psi.WorkingDirectory = $root
 $psi.UseShellExecute = $false
 $psi.RedirectStandardOutput = $true
 $psi.RedirectStandardError = $true
+if ($PSBoundParameters.ContainsKey('TerrainSeed')) {
+    $psi.Arguments = "$TerrainSeed"
+}
 $p = [System.Diagnostics.Process]::Start($psi)
 
 $hwnd = [IntPtr]::Zero
@@ -79,8 +84,9 @@ if (-not $p.WaitForExit(20000)) {
 $err = $p.StandardError.ReadToEnd()
 $out = $p.StandardOutput.ReadToEnd()
 "exit=$($p.ExitCode)"
-$messages = ($err -split "`n" | Select-String -Pattern 'VUID|Validation Error|leaked' | Measure-Object).Count
+$messages = ($err -split "`n" | Select-String -Pattern 'VUID|Vulkan validation|leaked' | Measure-Object).Count
 "validation_messages=$messages"
 $err -split "`n" | Where-Object { $_ -match 'vulkan-demo:' } | Select-Object -First 8
 if ($out.Trim()) { $out.Trim() }
+if ($PSBoundParameters.ContainsKey('TerrainSeed') -and $err -notlike "*terreno indexado*") { exit 1 }
 if ($p.ExitCode -ne 0 -or $messages -ne 0) { exit 1 }

@@ -3,7 +3,7 @@
 Pista objetivo. La base técnica está cerrada y el crate ya presenta: instancia
 segura, mensajería de validación, dispositivo físico elegido por capacidades,
 dispositivo lógico con cola de gráficos, superficie Win32, swapchain, comandos y
-sincronización. B03a dibuja un triángulo de diagnóstico con GLSL compilado a SPIR-V y prepara la ruta para geometría del juego.
+sincronización. B03b dibuja el valle con la malla de `plusd-terrain` y la cámara de `plusd-scene`. Windows está verificado. Linux tiene una ruta Xlib pendiente de prueba en un escritorio Linux.
 
 La descomposición en categorías, el árbol de shaders y las dos formas de organizar
 los crates están en [ARQUITECTURA.md](ARQUITECTURA.md). El contrato de descriptores
@@ -56,7 +56,7 @@ categoría (decisión 10 de [ARQUITECTURA.md](ARQUITECTURA.md)).
 | B01 | Cierra las decisiones 1–3, crea el crate, la instancia segura, la validación y el dispositivo lógico; sin swapchain. | `tools/plusd.ps1 -Offline` verde, sin dependencias cruzadas y sonda con RTX 3060. |
 | B02 | 🟢 Swapchain win32 con `oldSwapchain`, comandos, sincronización y cuadro de color sólido, sin wgpu. | Presentar en RTX 3060 con validación activa y ciclo abrir → resize → minimizar/restaurar → cerrar sin fugas. |
 | B03a | Primer pipeline nativo con GLSL/SPIR-V, viewport y scissor dinámicos. | Lanzar con validación activa y presentar 90 cuadros. |
-| B03b | Buffer de vértices e índices con el terreno del valle y la cámara del juego. | Comparar con la pista WGPU a la misma pose, resolución y exposición. |
+| B03b | Buffers de vértices e índices, profundidad D32 y cámara recorrible. | 90 cuadros y ciclo de ventana en Windows. |
 | B04 | Memoria por tipo, barreras y tiempos por pase propios. | Publicar método, muestras y p50/p95. |
 | B05 | Materiales, sombras y agua. | Paridad visual con la pista WGPU y presupuesto declarado. |
 
@@ -88,7 +88,7 @@ sin wgpu de por medio.
 | `cargo run --example vulkan_demo` | 🟢 1280 × 720, `B8G8R8A8_SRGB`, 90 cuadros presentados con `PLUSD_VK_FRAMES=90`. |
 | Misma prueba con `PLUSD_VK_VALIDATION=1` | 🟢 exit 0, cero mensajes de validación y cero objetos filtrados al destruir. |
 | Ciclo de ventana con `PLUSD_VK_VALIDATION=1` | 🟢 1280 × 720 → 884 × 461 → 1084 × 611 → minimizar (0 × 0, dibujo suspendido) → restaurar 1084 × 611 → cerrar. Exit 0, cero mensajes de validación. |
-| `tools/plusd.ps1 -Run -Backend vulkan-native` | Pipeline nativo de diagnóstico. El juego por Vulkan se selecciona con `-Backend wgpu-vulkan`. |
+| `tools/plusd.ps1 -Run -Backend vulkan-native` | Valle nativo. El juego por Vulkan se selecciona con `-Backend wgpu-vulkan`. |
 
 La sonda y la demo crean `Context` (instancia + dispositivo + cola), la segunda
 además superficie, swapchain, pool y semáforos. `Present::draw` adquiere, graba
@@ -102,7 +102,7 @@ misma superficie sin retirar la anterior devuelve `ERROR_NATIVE_WINDOW_IN_USE_KH
 retira; la anterior solo se destruye después de que la creación tenga éxito. La
 prueba automática de resize lo detectó antes de dar B02 por cerrado.
 
-La vista B03a usa los shaders de [scene/](../../crates/plusd-vulkan/shaders/scene/README.md). B03b añade memoria de vértices, índices y terreno. Las rutas de proyecto se abren con WGPU.
+El visor usa los shaders de [scene/](../../crates/plusd-vulkan/shaders/scene/README.md). Los vértices e índices viven en memoria visible al host y coherente. La profundidad D32 usa memoria local del dispositivo. La cámara se entrega en 64 bytes de push constants. Staging hacia VRAM y el [kernel nativo](../../crates/plusd-vulkan/shaders/compute/README.md) quedan para terreno paginado.
 
 ## Cómo se prueba
 
@@ -118,7 +118,7 @@ cargo build --example vulkan_demo
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\vulkan_resize_test.ps1
 ```
 
-La vista B03a requiere `glslc` y `spirv-val` del Vulkan SDK, a través de `VULKAN_SDK` o en `PATH`. Cargo solo los usa al habilitar `vulkan-preview`. El ejecutable nativo se construye con `--no-default-features`.
+El visor requiere `glslc` y `spirv-val` del Vulkan SDK, a través de `VULKAN_SDK` o en `PATH`. Cargo solo los usa al habilitar `vulkan-preview`. El ejecutable nativo se construye con `--no-default-features`.
 
 La sonda sale con 0 si hay al menos un dispositivo y con 1 si falta el cargador,
 falla Vulkan o no hay dispositivos. La demo cierra la ventana a mano o, con
@@ -126,3 +126,15 @@ falla Vulkan o no hay dispositivos. La demo cierra la ventana a mano o, con
 contexto, la swapchain y la presentación funcionaron. `tools/vulkan_resize_test.ps1`
 redimensiona, minimiza, restaura y cierra la ventana; falla si el proceso sale con
 error o si la validación emite un mensaje.
+
+### Recorrer el valle
+
+En Windows, `tools/plusd.ps1 -Offline -Run -Backend vulkan-native -Seed 8941` abre el valle. Usa **WASD** para moverte y las **flechas** para mirar. Con el binario recién compilado por el lanzador, `tools/vulkan_resize_test.ps1 -TerrainSeed 8941` prueba el redimensionado del terreno y su profundidad.
+
+En Linux se requiere sesión X11, driver Vulkan 1.3, Rust y las herramientas de shaders en PATH o en VULKAN_SDK. La ruta queda pendiente de prueba gráfica.
+
+```bash
+cargo run --locked --no-default-features --features vulkan-preview --example vulkan_demo -- 8941
+```
+
+El argumento es la semilla. El ejemplo con la feature y sin semilla abre el triángulo de diagnóstico.

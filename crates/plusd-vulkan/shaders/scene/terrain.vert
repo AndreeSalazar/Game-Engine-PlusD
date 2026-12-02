@@ -1,0 +1,26 @@
+#version 450
+layout(location = 0) in vec3 position;
+layout(location = 1) in vec3 normal;
+layout(location = 0) out vec3 surface_normal;
+layout(location = 1) out float altitude;
+layout(push_constant) uniform Camera {
+    vec4 eye_aspect;
+    vec4 right_focal;
+    vec4 up_near;
+    vec4 forward_far;
+} camera;
+
+void main() {
+    vec3 delta = position - camera.eye_aspect.xyz;
+    float depth = dot(delta, camera.forward_far.xyz);
+    float near_plane = camera.up_near.w;
+    float far_plane = camera.forward_far.w;
+    gl_Position = vec4(
+        dot(delta, camera.right_focal.xyz) * camera.right_focal.w / camera.eye_aspect.w,
+        -dot(delta, camera.up_near.xyz) * camera.right_focal.w,
+        (depth - near_plane) * far_plane / (far_plane - near_plane),
+        depth
+    );
+    surface_normal = normal;
+    altitude = position.y;
+}

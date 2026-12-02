@@ -19,9 +19,9 @@ Set-StrictMode -Version Latest
 $root = Split-Path -Parent $PSScriptRoot
 $limit = 1000
 if ($Run -and $Backend -eq 'vulkan-native') {
-    foreach ($option in 'Project','Seed','Model','Prop','TerrainCulling','TerrainLodPixels') {
+    foreach ($option in 'Project','Model','Prop','TerrainCulling','TerrainLodPixels') {
         if ($PSBoundParameters.ContainsKey($option)) {
-            throw "Vulkan nativo ejecuta la vista de diagnóstico. La opción -$option corresponde al juego en -Backend wgpu-vulkan o wgpu-dx12."
+            throw "Vulkan nativo ejecuta el visor de terreno. La opción -$option corresponde al juego en -Backend wgpu-vulkan o wgpu-dx12."
         }
     }
 }
@@ -94,7 +94,8 @@ try {
         if ($Backend -eq 'vulkan-native') {
             $native = @('--example', 'vulkan_demo', '--no-default-features', '--features', 'vulkan-preview')
             Invoke-Cargo (@('clippy') + $native + $mode + @('--', '-D', 'warnings'))
-            Invoke-Cargo (@('run') + $native + $mode)
+            $terrainSeed = if ($PSBoundParameters.ContainsKey('Seed')) { $Seed } else { 8941 }
+            Invoke-Cargo (@('run') + $native + $mode + @('--', "$terrainSeed"))
             return
         }
         $game = @('--backend', ($Backend -replace '^wgpu-', ''))

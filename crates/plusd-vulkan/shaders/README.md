@@ -29,7 +29,7 @@ recepción la compilan `scene/` y `water/`.
 - Cada carpeta documenta su contrato de descriptores en su propio `README.md`.
 - Un binding nuevo se añade al contrato y al `pipeline layout` a la vez. No se
   inventan bindings sobre la marcha.
-- B03a usa GLSL. Con la feature `preview`, `build.rs` compila los dos shaders de
-  `scene/preview.*` con `glslc` y valida SPIR-V para Vulkan 1.3 con `spirv-val`.
+- Con la feature `preview`, `build.rs` compila `scene/preview.*` y
+  `scene/terrain.*` con `glslc` y valida SPIR-V para Vulkan 1.3 con `spirv-val`.
   Cargo deja los binarios en su directorio de salida y el pipeline los embebe.
 - Los demás directorios documentan los contratos para los próximos pases.

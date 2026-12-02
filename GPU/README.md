@@ -10,7 +10,7 @@ del ejecutable raíz.
 
 | Selector de `tools/plusd.ps1 -Run` | Qué ejecuta |
 | --- | --- |
-| `-Backend vulkan-native` | Vista nativa de diagnóstico con triángulo GLSL/SPIR-V. Requiere Vulkan SDK. |
+| `-Backend vulkan-native` | Valle recorrible con GLSL/SPIR-V. Requiere Vulkan SDK y admite `-Seed`. |
 | `-Backend wgpu-vulkan -Project 'Family time test'` | Juego con wgpu sobre Vulkan. `vulkan` conserva el mismo significado. |
 | `-Backend wgpu-dx12 -Project 'Family time test'` | Juego con wgpu sobre DX12. `dx12` conserva el mismo significado y sigue siendo el valor por defecto. |
 
@@ -50,9 +50,9 @@ Cada implementación usa sus propios módulos. El lanzador selecciona la pista. 
 | Pista | Estado | Evidencia |
 | --- | --- | --- |
 | WGPU | 🟢 En uso. DX12 y Vulkan presentan Nieves, Atlas, Embarcadero y el Patio. | `No incluye/CARRILES.md`, carriles R06a y R06c. |
-| VULKAN | Vista de diagnóstico con el primer pipeline gráfico nativo y presentación Win32. | [VULKAN](VULKAN/README.md) y carriles B02/B03a. |
+| VULKAN | Valle indexado, cámara y profundidad. Win32 verificado. Xlib pendiente de ejecución en Linux. | [VULKAN](VULKAN/README.md) y carril B03b. |
 
-La vista nativa dibuja el triángulo por índice de vértice. El siguiente corte incorpora buffers de terreno, profundidad y cámara. Las escenas jugables se abren por WGPU.
+Los dos renderizadores consumen mallas de `plusd-terrain` y vistas de `plusd-scene` a través del ejecutable. Cada renderer posee sus recursos y shaders. El [kernel WGSL](../crates/Kernel-GPU/README.md) selecciona visibilidad para WGPU. El [kernel Vulkan](../crates/plusd-vulkan/shaders/compute/README.md) tiene un contrato pendiente de implementar. Family Time completo se abre por WGPU.
 
 ## Decisión registrada
 
@@ -75,7 +75,7 @@ añadir otro lint hay que replicarlo en `crates/plusd-vulkan/Cargo.toml`.
 | B01 | 🟢 | Decisión de base, excepción de `unsafe`, crate `plusd-vulkan`, instancia y dispositivo lógico, sonda `vulkan-probe` y contrato de shaders. | `tools/plusd.ps1 -Offline` verde y sonda con la RTX 3060 detectada, con y sin validación. |
 | B02 | 🟢 | Swapchain Win32 con `oldSwapchain`, pool, semáforos por imagen y cuadro de color sólido en `vulkan_demo`. | Presentar en RTX 3060 con validación activa, resize, minimizar/restaurar y cierre sin fugas. |
 | B03a | Vista nativa | GLSL, validación SPIR-V y pipeline de diagnóstico. | Dibujar con la capa de validación. |
-| B03b | Siguiente | Memoria de vértices e índices y terreno del valle con la cámara del juego. | Comparar con WGPU a la misma pose y resolución. |
+| B03b | Windows verificado | Terreno indexado, profundidad y cámara. | 90 cuadros y ciclo de ventana con validación activa. |
 | B04 | ⬜ | Diagnóstico propio: memoria por tipo, barreras y tiempos por pase. | Publicar método y números observados. |
 
 ## Reglas de la carpeta

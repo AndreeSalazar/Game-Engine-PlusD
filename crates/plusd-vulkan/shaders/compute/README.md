@@ -1,5 +1,9 @@
 # compute · visibilidad de terreno
 
+Contrato para el kernel nativo. El visor B03b dibuja el terreno indexado
+completo. La selección y el LOD en GPU se ejecutan hoy en
+[Kernel-GPU para WGPU](../../../Kernel-GPU/README.md).
+
 Selecciona páginas de terreno, calcula su LOD y escribe argumentos de dibujo
 indirecto. No dibuja ni conoce materiales.
 

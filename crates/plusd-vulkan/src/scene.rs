@@ -1,0 +1,78 @@
+use ash::vk;
+
+use crate::{
+    Error,
+    memory::{Buffer, MemoryInfo},
+};
+
+pub(crate) struct Mesh {
+    pub(crate) vertices: Buffer,
+    pub(crate) indices: Buffer,
+    pub(crate) count: u32,
+}
+
+impl Mesh {
+    pub(crate) fn new(
+        device: &ash::Device,
+        memory: MemoryInfo,
+        vertices: &[[f32; 6]],
+        indices: &[u32],
+    ) -> Result<Self, Error> {
+        let count = u32::try_from(indices.len())
+            .map_err(|_| Error::Unsupported("el tamaño de la malla"))?;
+        if count == 0
+            || !count.is_multiple_of(3)
+            || indices.iter().any(|&i| i as usize >= vertices.len())
+            || vertices.iter().flatten().any(|v| !v.is_finite())
+        {
+            return Err(Error::Unsupported("una malla Vulkan vacía o inválida"));
+        }
+        Ok(Self {
+            vertices: Buffer::upload(
+                device,
+                memory,
+                bytemuck::cast_slice(vertices),
+                vk::BufferUsageFlags::VERTEX_BUFFER,
+            )?,
+            indices: Buffer::upload(
+                device,
+                memory,
+                bytemuck::cast_slice(indices),
+                vk::BufferUsageFlags::INDEX_BUFFER,
+            )?,
+            count,
+        })
+    }
+}
+
+/// Vista de cámara en coordenadas locales con proyección perspectiva.
+#[derive(Clone, Copy)]
+pub struct TerrainView {
+    pub basis: [[f32; 3]; 4],
+    pub focal: f32,
+    pub near: f32,
+    pub far: f32,
+}
+
+impl TerrainView {
+    pub(crate) fn pack(self, extent: vk::Extent2D) -> Result<[[f32; 4]; 4], Error> {
+        let [eye, right, up, forward] = self.basis;
+        if !self.basis.iter().flatten().all(|v| v.is_finite())
+            || ![self.focal, self.near, self.far]
+                .iter()
+                .all(|v| v.is_finite())
+            || self.focal <= 0.0
+            || self.near <= 0.0
+            || self.far <= self.near
+        {
+            return Err(Error::Unsupported("una cámara Vulkan inválida"));
+        }
+        let extend = |[x, y, z]: [f32; 3], w| [x, y, z, w];
+        Ok([
+            extend(eye, extent.width as f32 / extent.height as f32),
+            extend(right, self.focal),
+            extend(up, self.near),
+            extend(forward, self.far),
+        ])
+    }
+}

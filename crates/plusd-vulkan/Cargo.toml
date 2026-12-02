@@ -6,7 +6,7 @@ publish = false
 description = "Pista Vulkan nativa de Game PlusD. Unico paquete del workspace con unsafe permitido."
 
 [features]
-preview = []
+preview = ["dep:bytemuck"]
 
 [lints.rust]
 # Excepcion documentada en GPU/VULKAN/README.md y No incluye/CARRILES.md.
@@ -22,6 +22,7 @@ unsafe_code = "allow"
 [dependencies]
 ash = { version = "=0.38.0", default-features = false, features = ["loaded", "debug"] }
 raw-window-handle = "=0.6.2"
+bytemuck = { version = "=1.25.2", optional = true }
 
 [[bin]]
 name = "vulkan-probe"

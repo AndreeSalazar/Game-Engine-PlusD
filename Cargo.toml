@@ -28,7 +28,21 @@ publish = false
 
 [features]
 default = ["wgpu-game"]
-wgpu-game = ["dep:plusd-render", "dep:plusd-kernel-gpu"]
+wgpu-game = [
+    "dep:plusd-render",
+    "dep:plusd-kernel-gpu",
+    "dep:plusd-animation",
+    "dep:plusd-assets",
+    "dep:plusd-audio",
+    "dep:plusd-game",
+    "dep:plusd-shadow",
+    "dep:plusd-ui",
+    "dep:plusd-vegetation",
+    "dep:plusd-visibility",
+    "dep:pollster",
+    "dep:serde",
+    "dep:serde_json",
+]
 vulkan-preview = ["plusd-vulkan/preview"]
 
 [lints]
@@ -40,20 +54,20 @@ path = "src/main.rs"
 required-features = ["wgpu-game"]
 
 [dependencies]
-plusd-animation = { path = "crates/plusd-animation" }
-plusd-assets = { path = "crates/plusd-assets" }
-plusd-audio = { path = "crates/plusd-audio", features = ["device"] }
-plusd-game = { path = "crates/plusd-game" }
+plusd-animation = { path = "crates/plusd-animation", optional = true }
+plusd-assets = { path = "crates/plusd-assets", optional = true }
+plusd-audio = { path = "crates/plusd-audio", features = ["device"], optional = true }
+plusd-game = { path = "crates/plusd-game", optional = true }
 plusd-window = { path = "crates/plusd-window" }
 plusd-vulkan = { path = "crates/plusd-vulkan" }
 plusd-render = { path = "crates/plusd-render", optional = true }
 plusd-kernel-gpu = { path = "crates/Kernel-GPU", optional = true }
 plusd-scene = { path = "crates/plusd-scene" }
 plusd-terrain = { path = "crates/plusd-terrain" }
-plusd-visibility = { path = "crates/plusd-visibility" }
-plusd-vegetation = { path = "crates/plusd-vegetation" }
-plusd-ui = { path = "crates/plusd-ui" }
-plusd-shadow = { path = "crates/plusd-shadow" }
-pollster = "=0.4.0"
-serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = "=1.0.154"
+plusd-visibility = { path = "crates/plusd-visibility", optional = true }
+plusd-vegetation = { path = "crates/plusd-vegetation", optional = true }
+plusd-ui = { path = "crates/plusd-ui", optional = true }
+plusd-shadow = { path = "crates/plusd-shadow", optional = true }
+pollster = { version = "=0.4.0", optional = true }
+serde = { version = "=1.0.229", features = ["derive"], optional = true }
+serde_json = { version = "=1.0.154", optional = true }

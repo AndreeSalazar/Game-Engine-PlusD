@@ -5,20 +5,34 @@
 //! *dynamic rendering* y lo presenta. La feature `preview` añade un pipeline
 //! de diagnóstico.
 //!
-//! El `Context` que lo crea debe vivir más que `Present`: los handles crudos del
-//! dispositivo se copian, no se poseen. En la práctica se declara `context`
-//! antes que `present` y Rust los destruye en orden inverso.
+//! Present retiene la ventana y el contexto hasta destruir los recursos hijos.
 
 use ash::vk;
-use raw_window_handle::RawWindowHandle;
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use crate::command::{Pool, Sync};
 use crate::context::Context;
 use crate::core::Error;
 use crate::swapchain::{Surface, Swapchain};
+#[cfg(feature = "preview")]
+use crate::{
+    TerrainView,
+    memory::{DEPTH_FORMAT, Depth, MemoryInfo},
+    pipeline::Pipeline,
+    scene::Mesh,
+};
+
+#[cfg(feature = "preview")]
+struct Terrain {
+    mesh: Mesh,
+    depth: Depth,
+    memory: MemoryInfo,
+}
+
+type CameraData = [[f32; 4]; 4];
 
 /// Ventana lista para presentar el cuadro de diagnóstico de Vulkan.
-pub struct Present {
+pub struct Present<W> {
     device: ash::Device,
     instance: ash::Instance,
     physical: vk::PhysicalDevice,
@@ -29,15 +43,22 @@ pub struct Present {
     surface: Surface,
     size: [u32; 2],
     #[cfg(feature = "preview")]
-    preview: crate::preview::Pipeline,
+    pipeline: Pipeline,
+    #[cfg(feature = "preview")]
+    terrain: Option<Terrain>,
+    _context: Context,
+    _window: W,
 }
 
-impl Present {
+impl<W> Present<W> {
     /// Abre la superficie y la swapchain para el tamaño físico actual.
     ///
     /// El contexto debe haberse creado con `ContextOptions::presentation = true`;
     /// si no, devuelve `Error::Unsupported` en lugar de fallar dentro del driver.
-    pub fn new(context: &Context, handle: RawWindowHandle, size: [u32; 2]) -> Result<Self, Error> {
+    pub fn new(context: Context, window: W, size: [u32; 2]) -> Result<Self, Error>
+    where
+        W: HasWindowHandle + HasDisplayHandle,
+    {
         if !context.presentation() {
             return Err(Error::Unsupported(
                 "presentar con un contexto sin swapchain habilitada",
@@ -47,7 +68,13 @@ impl Present {
         let entry = context.instance().entry();
         let device = context.device().raw();
         let physical = context.device().physical();
-        let surface = Surface::create(entry, instance, handle)?;
+        let handle = window
+            .window_handle()
+            .map_err(|_| Error::Unsupported("el handle de ventana"))?;
+        let display = window
+            .display_handle()
+            .map_err(|_| Error::Unsupported("el handle de pantalla"))?;
+        let surface = Surface::create(entry, instance, handle.as_raw(), display.as_raw())?;
         if !surface.supports(physical, context.graphics_queue())? {
             return Err(Error::NoPresentQueue);
         }
@@ -62,7 +89,7 @@ impl Present {
         let pool = Pool::create(device, context.graphics_queue())?;
         let sync = Sync::create(device, swapchain.image_count())?;
         #[cfg(feature = "preview")]
-        let preview = crate::preview::Pipeline::new(device, swapchain.format())?;
+        let pipeline = Pipeline::new(device, swapchain.format(), false)?;
         Ok(Self {
             device: device.clone(),
             instance: instance.clone(),
@@ -74,7 +101,11 @@ impl Present {
             surface,
             size,
             #[cfg(feature = "preview")]
-            preview,
+            pipeline,
+            #[cfg(feature = "preview")]
+            terrain: None,
+            _context: context,
+            _window: window,
         })
     }
 
@@ -84,8 +115,58 @@ impl Present {
     /// llamador puede hacerlo con `resize` y volver a intentar. Un tamaño cero
     /// (ventana minimizada) no dibuja y devuelve `Ok`.
     pub fn draw(&mut self, color: [f32; 4]) -> Result<(), Error> {
+        self.draw_frame(color, None)
+    }
+
+    /// Sube terreno estático. Las posiciones y normales usan seis f32 por vértice.
+    #[cfg(feature = "preview")]
+    pub fn set_terrain(&mut self, vertices: &[[f32; 6]], indices: &[u32]) -> Result<(), Error> {
+        // SAFETY: el dispositivo físico pertenece a la instancia que conserva el contexto.
+        let (format, memory) = unsafe {
+            (
+                self.instance
+                    .get_physical_device_format_properties(self.physical, DEPTH_FORMAT),
+                MemoryInfo(
+                    self.instance
+                        .get_physical_device_memory_properties(self.physical),
+                ),
+            )
+        };
+        if !format
+            .optimal_tiling_features
+            .contains(vk::FormatFeatureFlags::DEPTH_STENCIL_ATTACHMENT)
+        {
+            return Err(Error::Unsupported("profundidad D32_SFLOAT"));
+        }
+        let mesh = Mesh::new(&self.device, memory, vertices, indices)?;
+        let depth = Depth::new(&self.device, memory, self.swapchain.extent())?;
+        let pipeline = Pipeline::new(&self.device, self.swapchain.format(), true)?;
+        // SAFETY: se espera al dispositivo antes de reemplazar recursos de un cuadro previo.
+        unsafe { self.device.device_wait_idle() }.map_err(Error::Vulkan)?;
+        self.pipeline = pipeline;
+        self.terrain = Some(Terrain {
+            mesh,
+            depth,
+            memory,
+        });
+        Ok(())
+    }
+
+    /// Presenta el terreno desde una cámara con el aspecto de la swapchain actual.
+    #[cfg(feature = "preview")]
+    pub fn draw_terrain(&mut self, color: [f32; 4], view: TerrainView) -> Result<(), Error> {
+        self.draw_frame(color, Some(view.pack(self.swapchain.extent())?))
+    }
+
+    fn draw_frame(&mut self, color: [f32; 4], camera: Option<CameraData>) -> Result<(), Error> {
         if self.size.contains(&0) {
             return Ok(());
+        }
+        #[cfg(feature = "preview")]
+        if self.terrain.is_some() != camera.is_some() {
+            return Err(Error::Unsupported(
+                "dibujar terreno sin malla y cámara compatibles",
+            ));
         }
         self.sync.wait()?;
         let (image, suboptimal) = match unsafe {
@@ -102,7 +183,7 @@ impl Present {
         };
 
         let command = self.pool.begin()?;
-        self.record(command, image, color)?;
+        self.record(command, image, color, camera)?;
         // SAFETY: el command buffer está grabando y pertenece al pool.
         unsafe { self.device.end_command_buffer(command) }.map_err(Error::Vulkan)?;
 
@@ -115,6 +196,7 @@ impl Present {
             .wait_dst_stage_mask(&stages)
             .command_buffers(&commands)
             .signal_semaphores(&signal);
+        self.sync.reset()?;
         // SAFETY: el comando terminó de grabarse, los semáforos y el fence
         // pertenecen a este dispositivo y la cola es la de gráficos.
         unsafe {
@@ -172,8 +254,12 @@ impl Present {
             self.swapchain.raw(),
         )?;
         #[cfg(feature = "preview")]
-        if self.preview.format != next.format() {
-            self.preview = crate::preview::Pipeline::new(&self.device, next.format())?;
+        if self.pipeline.format != next.format() {
+            self.pipeline = Pipeline::new(&self.device, next.format(), self.terrain.is_some())?;
+        }
+        #[cfg(feature = "preview")]
+        if let Some(terrain) = &mut self.terrain {
+            terrain.depth = Depth::new(&self.device, terrain.memory, next.extent())?;
         }
         // La swapchain anterior queda retirada cuando `next` se crea. Asignarla
         // aquí la destruye junto con sus vistas, ya sin trabajo en vuelo.
@@ -195,7 +281,13 @@ impl Present {
         format!("{:?}", self.swapchain.format())
     }
 
-    fn record(&self, command: vk::CommandBuffer, image: u32, color: [f32; 4]) -> Result<(), Error> {
+    fn record(
+        &self,
+        command: vk::CommandBuffer,
+        image: u32,
+        color: [f32; 4],
+        _camera: Option<CameraData>,
+    ) -> Result<(), Error> {
         let view = self.swapchain.view(image);
         let range = vk::ImageSubresourceRange::default()
             .aspect_mask(vk::ImageAspectFlags::COLOR)
@@ -244,10 +336,28 @@ impl Present {
             })
             .layer_count(1)
             .color_attachments(&attachments);
+        #[cfg(feature = "preview")]
+        let depth = self
+            .terrain
+            .as_ref()
+            .map(|terrain| terrain.depth.attachment(command));
+        #[cfg(feature = "preview")]
+        let info = if let Some(depth) = &depth {
+            info.depth_attachment(depth)
+        } else {
+            info
+        };
         // SAFETY: el attachment apunta a la vista de la imagen adquirida y el área cabe en ella.
         unsafe { self.device.cmd_begin_rendering(command, &info) };
         #[cfg(feature = "preview")]
-        self.preview.draw(command, self.swapchain.extent());
+        self.pipeline.draw(
+            command,
+            self.swapchain.extent(),
+            self.terrain
+                .as_ref()
+                .zip(_camera.as_ref())
+                .map(|(terrain, camera)| (&terrain.mesh, camera)),
+        );
         // SAFETY: el mismo command buffer tiene una instancia de rendering abierta.
         unsafe { self.device.cmd_end_rendering(command) };
 
@@ -277,7 +387,7 @@ impl Present {
     }
 }
 
-impl Drop for Present {
+impl<W> Drop for Present<W> {
     fn drop(&mut self) {
         // SAFETY: se espera a que el dispositivo termine antes de destruir
         // semáforos, pool, vistas y swapchain, en ese orden de campos.

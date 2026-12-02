@@ -125,7 +125,7 @@ impl Sync {
         }
     }
 
-    /// Espera al cuadro anterior y deja el fence listo para el siguiente envío.
+    /// Espera al cuadro anterior.
     pub(crate) fn wait(&self) -> Result<(), Error> {
         // SAFETY: el fence pertenece a este dispositivo y solo se espera desde
         // el hilo que graba y envía.
@@ -133,9 +133,11 @@ impl Sync {
             self.device
                 .wait_for_fences(&[self.in_flight], true, u64::MAX)
         }
-        .map_err(Error::Vulkan)?;
-        // SAFETY: la espera terminó; el fence puede reiniciarse para el próximo
-        // envío.
+        .map_err(Error::Vulkan)
+    }
+
+    pub(crate) fn reset(&self) -> Result<(), Error> {
+        // SAFETY: Present esperó al cuadro anterior y tiene un nuevo envío listo.
         unsafe { self.device.reset_fences(&[self.in_flight]) }.map_err(Error::Vulkan)
     }
 

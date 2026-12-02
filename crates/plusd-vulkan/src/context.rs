@@ -4,8 +4,7 @@
 //! cortes siguientes (`memory`, `swapchain`, `command`, …) reciben prestado el
 //! contexto y nunca crean instancia ni dispositivo por su cuenta.
 //!
-//! `Context` debe declararse antes que cualquier objeto que use sus handles
-//! (`Present`, por ejemplo) para que esos objetos se destruyan primero.
+//! `Present` toma el contexto y lo conserva hasta destruir los recursos hijos.
 
 use crate::core::{Error, Instance};
 use crate::device::{self, Device, Info};
