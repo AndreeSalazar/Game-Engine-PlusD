@@ -88,11 +88,25 @@ impl Coast {
             }
         }
         let [x, z, xx, zz, y] = self.water;
-        let i = vertices.len() as u32;
-        for [a, b] in [[x, z], [x, zz], [xx, z], [xx, zz]] {
-            vertices.push([a, y, b, 0.0, 1.0, 0.0, 1.0]);
+        // Sample the recovered bed across the water rectangle, limiting upload size per sector.
+        let columns = ((xx - x) / 2.0).ceil().clamp(1.0, 128.0) as u32;
+        let rows = ((zz - z) / 2.0).ceil().clamp(1.0, 128.0) as u32;
+        let first = vertices.len() as u32;
+        for row in 0..=rows {
+            for col in 0..=columns {
+                let px = x + (xx - x) * (col as f32 / columns as f32);
+                let pz = z + (zz - z) * (row as f32 / rows as f32);
+                let depth = y - self.ground([px, pz]);
+                // The surface payload is a normal on land and bed depth in Y on water.
+                vertices.push([px, y, pz, 0.0, depth, 0.0, 1.0]);
+                if row < rows && col < columns {
+                    let i = first + row * (columns + 1) + col;
+                    let j = i + columns + 1;
+                    indices.extend([i, j, i + 1, i + 1, j, j + 1]);
+                }
+            }
         }
-        indices.extend([i, i + 1, i + 2, i + 2, i + 1, i + 3]);
+        let water_triangles = rows * columns * 2;
         // Full-screen triangle at the far plane, drawn after opaque geometry.
         let sky = vertices.len() as u32;
         for [x, y] in [[-1.0, -1.0], [3.0, -1.0], [-1.0, 3.0]] {
@@ -101,7 +115,7 @@ impl Coast {
         indices.extend([sky, sky + 1, sky + 2]);
         present.set_surface_mesh(&vertices, &indices)?;
         eprintln!(
-            "Costa ash: origen {:?}, 8192 triángulos PAMH y 2 de agua a {y} m",
+            "Costa ash: origen {:?}, 8192 triángulos PAMH y {water_triangles} de agua a {y} m",
             self.origin
         );
         Ok(())
