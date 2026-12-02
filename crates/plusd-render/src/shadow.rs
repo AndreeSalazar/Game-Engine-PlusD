@@ -190,7 +190,7 @@ impl Shadows {
             }
         } else {
             for index in 0..CASCADE_COUNT {
-                let identity = [
+                let identity: [[f32; 4]; 4] = [
                     [1.0, 0.0, 0.0, 0.0],
                     [0.0, 1.0, 0.0, 0.0],
                     [0.0, 0.0, 1.0, 0.0],
