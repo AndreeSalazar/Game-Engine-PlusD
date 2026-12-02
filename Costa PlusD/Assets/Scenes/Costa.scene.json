@@ -1,0 +1,26 @@
+{
+  "mode": "explore",
+  "level_name": "Costa por sectores",
+  "atlas_origin_m": [
+    -4058,
+    88
+  ],
+  "spawn": [
+    0,
+    0
+  ],
+  "seed": 8941,
+  "terrain": true,
+  "water": {
+    "min": [
+      -4092,
+      62
+    ],
+    "max": [
+      -4024,
+      114
+    ],
+    "level": 9.02212047576904,
+    "planar_reflections": true
+  }
+}

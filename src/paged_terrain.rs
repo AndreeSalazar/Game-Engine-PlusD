@@ -29,6 +29,15 @@ impl PageWindow {
         self.center.map_or([0.0; 2], page_origin)
     }
 
+    /// Test world-space X/Z bounds against all terrain pages currently resident.
+    pub(crate) fn overlaps(&self, min: [f32; 2], max: [f32; 2]) -> bool {
+        self.center.is_some()
+            && self.center_meters().into_iter().enumerate().all(|(i, c)| {
+                f64::from(max[i]) > c - RADIUS as f64 * PAGE_METERS
+                    && f64::from(min[i]) < c + (RADIUS + 1) as f64 * PAGE_METERS
+            })
+    }
+
     pub(crate) fn covers_movement(&self, world: [f64; 2]) -> bool {
         let target = Self::address(world);
         self.center.is_some_and(|center| {

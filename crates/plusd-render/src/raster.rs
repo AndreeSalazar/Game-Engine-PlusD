@@ -234,6 +234,15 @@ impl Raster {
         if body.is_some_and(|body| !body.is_valid()) {
             return Err("invalid water bounds or level");
         }
+        match (&mut self.water, body) {
+            (Some(water), Some(body)) => {
+                if water.update_bounds(body) {
+                    return Ok(());
+                }
+            }
+            (None, None) => return Ok(()),
+            _ => {}
+        }
         self.water = body.map(|body| Water::new(device, body));
         self.depth = None;
         Ok(())

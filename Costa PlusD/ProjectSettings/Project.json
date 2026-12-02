@@ -1,0 +1,9 @@
+{
+  "format_version": 1,
+  "name": "Costa PlusD",
+  "start_scene": "Assets/Scenes/Costa.scene.json",
+  "window_size": [
+    1280,
+    720
+  ]
+}

@@ -410,7 +410,11 @@ impl Project {
             level: water.level,
             planar_reflections: water.planar_reflections,
         });
-        let half = plusd_terrain::WORLD_SIZE as f32 / 2.0;
+        let half = if scene.atlas_origin_m.is_some() {
+            crate::paged_terrain::HALF_EXTENT as f32
+        } else {
+            plusd_terrain::WORLD_SIZE as f32 / 2.0
+        };
         if water.is_some_and(|body| {
             !body.is_valid()
                 || !body
@@ -429,7 +433,6 @@ impl Project {
             let extent = crate::paged_terrain::HALF_EXTENT;
             if !terrain
                 || scene.mode != SceneMode::Explore
-                || water.is_some()
                 || trees.is_some()
                 || grass.is_some()
                 || scene.tree.is_some()

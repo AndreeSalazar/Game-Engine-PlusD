@@ -87,9 +87,10 @@ fn water_fragment(point: WaterPoint) -> @location(0) vec4<f32> {
     let down = -to_surface.y / max(dot(to_surface, camera.forward.xyz), 0.1);
     let shore = path * down;
     let phase = water.level_and_phase.y * 6.2831853;
-    let wave = dot(point.world.xz, vec2(0.84, 0.48)) + phase * 3.0;
-    let ripple = dot(point.world.xz, vec2(-1.09, 1.55)) - phase * 5.0;
-    let cross_wave = dot(point.world.xz, vec2(1.43, -0.92)) - phase * 7.0;
+    let surface_xz = point.world.xz - water.bounds.xy;
+    let wave = dot(surface_xz, vec2(0.84, 0.48)) + phase * 3.0;
+    let ripple = dot(surface_xz, vec2(-1.09, 1.55)) - phase * 5.0;
+    let cross_wave = dot(surface_xz, vec2(1.43, -0.92)) - phase * 7.0;
     // Fade normal detail when its wavelength becomes too small on screen.
     let crest = cos(wave) * (1.0 - smoothstep(0.7, 2.0, fwidth(wave)));
     let ripples = cos(ripple) * (1.0 - smoothstep(0.7, 2.0, fwidth(ripple)));

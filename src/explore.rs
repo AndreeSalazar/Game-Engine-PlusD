@@ -95,6 +95,7 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
     let (mut yaw, mut pitch) = (0.0_f32, 0.0_f32);
     let mut held = [false; 6];
     let mut tick = None;
+    let mut water_phase = 0.0;
     let mut gpu = None;
     let mut terrain = TerrainView::default();
     let mut terrain_on_gpu = false;
@@ -239,14 +240,20 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                         if let Some(resolution) = project.shadow_resolution {
                             renderer.set_shadow_resolution(resolution)?;
                         }
-                        if project.water.is_some() {
+                        if atlas.is_none() && project.water.is_some() {
                             renderer.set_water(project.water)?;
                         }
                         if let Some((pages, _)) = &atlas {
                             for decoration in decorations.drain(..) {
                                 placed.push(decoration.submit_placed(&mut renderer)?);
                             }
-                            rebase_content(&mut renderer, &placed, &local_lighting, pages)?;
+                            rebase_content(
+                                &mut renderer,
+                                &placed,
+                                &local_lighting,
+                                pages,
+                                project.water,
+                            )?;
                         } else {
                             for decoration in decorations.drain(..) {
                                 decoration.submit(&mut renderer)?;
@@ -336,7 +343,13 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                                 }
                                 "synchronous fallback"
                             };
-                            rebase_content(renderer, &placed, &local_lighting, pages)?;
+                            rebase_content(
+                                renderer,
+                                &placed,
+                                &local_lighting,
+                                pages,
+                                project.water,
+                            )?;
                             *world = destination;
                             eye[1] = height + 1.75;
                             yaw = 0.0;
@@ -356,6 +369,12 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                     let dt = tick
                         .replace(now)
                         .map_or(0.0, |last: Instant| (now - last).as_secs_f32().min(0.1));
+                    if let Some(renderer) = &mut gpu
+                        && project.water.is_some()
+                    {
+                        water_phase = (water_phase + dt / 20.0) % 1.0;
+                        renderer.set_water_phase(water_phase);
+                    }
                     let axis = |positive: usize, negative: usize| {
                         f32::from(u8::from(held[positive])) - f32::from(u8::from(held[negative]))
                     };
@@ -387,7 +406,13 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                                 terrain_on_gpu,
                             )?;
                             *pages = next.pages;
-                            rebase_content(renderer, &placed, &local_lighting, pages)?;
+                            rebase_content(
+                                renderer,
+                                &placed,
+                                &local_lighting,
+                                pages,
+                                project.water,
+                            )?;
                             if atlas_jump.take().is_some() {
                                 eye[1] = atlas_ground(target[0], target[1])
                                     .ok_or("invalid atlas destination")?
@@ -651,8 +676,19 @@ fn rebase_content(
     props: &[model_asset::PlacedProp],
     lighting: &crate::local_lighting::LocalLighting,
     pages: &PageWindow,
+    water: Option<plusd_render::WaterBody>,
 ) -> Result<(), Box<dyn Error>> {
     let origin = pages.origin().map(|value| value as f32);
+    if let Some(body) = water {
+        let local = pages
+            .overlaps(body.min, body.max)
+            .then(|| plusd_render::WaterBody {
+                min: core::array::from_fn(|i| body.min[i] - origin[i]),
+                max: core::array::from_fn(|i| body.max[i] - origin[i]),
+                ..body
+            });
+        renderer.set_water(local)?;
+    }
     let center = pages.center_meters().map(|value| value as f32);
     for prop in props {
         prop.rebase(renderer, origin, center)?;

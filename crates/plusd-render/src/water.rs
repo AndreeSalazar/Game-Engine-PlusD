@@ -98,6 +98,14 @@ impl Water {
         }
     }
 
+    pub(crate) fn update_bounds(&mut self, body: WaterBody) -> bool {
+        if self.body.planar_reflections != body.planar_reflections {
+            return false;
+        }
+        self.body = body;
+        true
+    }
+
     pub(crate) fn visible_from(&self, eye_height: f32) -> bool {
         eye_height > self.body.level
     }
