@@ -1,0 +1,25 @@
+[package]
+name = "plusd-vulkan"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Pista Vulkan nativa de Game PlusD. Unico paquete del workspace con unsafe permitido."
+
+[lints.rust]
+# Excepcion documentada en GPU/VULKAN/README.md y No incluye/CARRILES.md.
+# Vulkan crea y destruye objetos del driver con handles crudos; la API publica
+# de este crate es segura y cada bloque unsafe lleva su nota SAFETY.
+#
+# Cargo no permite combinar `workspace = true` con overrides, y un `forbid` del
+# workspace no se puede anular con atributos. Por eso este paquete declara su
+# tabla en lugar de heredarla. Hoy el workspace solo fija `unsafe_code`, asi que
+# no se pierde ninguna otra regla; al añadir lints nuevos hay que replicarlos.
+unsafe_code = "allow"
+
+[dependencies]
+ash = { version = "=0.38.0", default-features = false, features = ["loaded", "debug"] }
+raw-window-handle = "=0.6.2"
+
+[[bin]]
+name = "vulkan-probe"
+path = "src/bin/vulkan_probe.rs"

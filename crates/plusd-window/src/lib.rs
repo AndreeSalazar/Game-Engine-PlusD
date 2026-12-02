@@ -9,7 +9,7 @@ use std::{
 };
 
 use raw_window_handle::{
-    DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle,
+    DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawWindowHandle, WindowHandle,
 };
 use winit::{
     application::ApplicationHandler,
@@ -41,6 +41,14 @@ impl Window {
         }
         let size = self.0.window.inner_size();
         [size.width, size.height]
+    }
+
+    /// Standard handle for native presentation paths such as Vulkan or DX12.
+    ///
+    /// The owning window keeps the handle valid; callers must not cache it
+    /// across window destruction.
+    pub fn raw_handle(&self) -> Result<RawWindowHandle, HandleError> {
+        Ok(self.window_handle()?.as_raw())
     }
 
     pub fn scale_factor(&self) -> f64 {

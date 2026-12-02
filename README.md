@@ -5,6 +5,7 @@ Motor gráfico propio en Rust para portar *Family Time* desde Unity. Las [reglas
 - `sandbox` conecta plataforma, escena, terreno, juego, assets, animación y renderizador.
 - `plusd-window` gestiona la ventana nativa, el bucle de eventos y el DPI.
 - `plusd-render` gestiona wgpu y la presentación. Su código usa `no_std` con `alloc`. Los backends de escritorio de wgpu usan `std`.
+- `plusd-vulkan` abre la pista Vulkan nativa sobre `ash`. Hoy solo sondea cargador, extensiones y dispositivos; no dibuja. Es el único paquete con `unsafe` permitido.
 - `plusd-scene` calcula la vista de cámara y `plusd-terrain` genera mallas reproducibles por semilla. Ambos son `no_std`.
 - `plusd-visibility` prueba cajas contra el frustum en `no_std`. El ejecutable agrupa los rangos visibles de terreno para el renderer.
 - `plusd-game` es `no_std` y mantiene el movimiento en suelo y las reglas de la entrega de comida.
@@ -29,6 +30,18 @@ El registro indica chunks, triángulos, llamadas de dibujo y distribución por n
 El script comprueba el máximo de 1000 líneas por archivo de código propio y el formato antes de compilar. Después ejecuta Clippy y las pruebas del workspace. Añadir `-Offline` para trabajar con dependencias ya disponibles en la caché.
 
 Cada crate puede construirse por separado. La verificación previa comprueba que el ejecutable sea quien conecte los paquetes. `TrialLayout` permite configurar la posición inicial, la comida y el cachorro al crear el juego.
+
+## Pistas de GPU
+
+El trabajo gráfico está separado en dos pistas aisladas que no se importan entre sí: [WGPU](GPU/WGPU/README.md) conserva la ruta raster que presenta todas las escenas y [VULKAN](GPU/VULKAN/README.md) es la pista nativa en curso. El [contrato de aislamiento](GPU/README.md) fija qué datos cruzan el límite y qué posee cada pista.
+
+```powershell
+cargo run -p plusd-vulkan --bin vulkan-probe
+cargo run --example vulkan_demo
+$env:PLUSD_VK_VALIDATION='1'; $env:PLUSD_VK_FRAMES='90'; cargo run --example vulkan_demo
+```
+
+La sonda informa la versión del cargador, las extensiones de instancia, si falta alguna extensión de superficie y los dispositivos físicos encontrados. No abre ventana ni dibuja. La demostración abre una ventana, crea la swapchain Win32 y presenta un color sólido que responde a redimensionar y minimizar; `PLUSD_VK_FRAMES` la cierra sola tras ese número de cuadros para la prueba automática.
 
 ## Abrir el proyecto Family time test
 

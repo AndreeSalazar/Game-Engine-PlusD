@@ -2,6 +2,7 @@
 members = [
     "crates/plusd-window",
     "crates/plusd-render",
+    "crates/plusd-vulkan",
     "crates/Kernel-GPU",
     "crates/plusd-scene",
     "crates/plusd-terrain",
@@ -38,6 +39,7 @@ plusd-assets = { path = "crates/plusd-assets" }
 plusd-audio = { path = "crates/plusd-audio", features = ["device"] }
 plusd-game = { path = "crates/plusd-game" }
 plusd-window = { path = "crates/plusd-window" }
+plusd-vulkan = { path = "crates/plusd-vulkan" }
 plusd-render = { path = "crates/plusd-render" }
 plusd-kernel-gpu = { path = "crates/Kernel-GPU" }
 plusd-scene = { path = "crates/plusd-scene" }

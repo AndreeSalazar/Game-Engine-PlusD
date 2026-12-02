@@ -1,0 +1,255 @@
+//! Categoría `device`: elección del dispositivo físico, dispositivo lógico y colas.
+//!
+//! Elige el mejor dispositivo disponible, exige una familia de colas con
+//! `GRAPHICS` y crea un dispositivo lógico mínimo. No asigna memoria ni graba
+//! comandos: eso pertenece a `memory` y `command`.
+//!
+//! Cuando el contexto se abre para presentar, además habilita
+//! `VK_KHR_swapchain` y la feature de *dynamic rendering* (Vulkan 1.3 o la
+//! extensión promovida). Sin esos dos datos la swapchain no se puede usar.
+
+use std::fmt;
+
+use ash::vk;
+
+use crate::core::{Error, Instance, api_text};
+
+/// Un dispositivo físico con los datos que importan para elegirlo y reportarlo.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Info {
+    pub name: String,
+    pub kind: &'static str,
+    pub api: u32,
+    pub driver: u32,
+}
+
+impl fmt::Display for Info {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "{} [{}] Vulkan {} driver {}",
+            self.name,
+            self.kind,
+            api_text(self.api),
+            self.driver
+        )
+    }
+}
+
+/// Dispositivo lógico con su cola de gráficos y las capacidades habilitadas.
+pub(crate) struct Device {
+    raw: ash::Device,
+    physical: vk::PhysicalDevice,
+    graphics: u32,
+    queue: vk::Queue,
+    info: Info,
+    presentation: bool,
+}
+
+impl Device {
+    /// Crea el dispositivo lógico sobre el mejor dispositivo físico disponible.
+    ///
+    /// Con `presentation` habilitado exige Vulkan 1.3, `VK_KHR_swapchain` y
+    /// *dynamic rendering*. Si falta algo devuelve `Error::Unsupported` en lugar
+    /// de crear un dispositivo que después no podría presentar.
+    pub(crate) fn create(instance: &Instance, presentation: bool) -> Result<Self, Error> {
+        let raw_instance = instance.raw();
+        // SAFETY: la instancia está viva y no se destruye mientras exista `Self`.
+        let physical_devices =
+            unsafe { raw_instance.enumerate_physical_devices() }.map_err(Error::Vulkan)?;
+        let mut best: Option<(vk::PhysicalDevice, Info, u32, u8)> = None;
+        for physical in physical_devices {
+            // SAFETY: `physical` salió de esta instancia y sigue siendo válido.
+            let properties = unsafe { raw_instance.get_physical_device_properties(physical) };
+            // SAFETY: misma instancia y mismo dispositivo físico.
+            let families =
+                unsafe { raw_instance.get_physical_device_queue_family_properties(physical) };
+            let Some(graphics) = families
+                .iter()
+                .position(|family| family.queue_flags.contains(vk::QueueFlags::GRAPHICS))
+            else {
+                continue;
+            };
+            let score = rank(properties.device_type);
+            let better = best
+                .as_ref()
+                .is_none_or(|(_, _, _, current)| score > *current);
+            if better {
+                best = Some((physical, info_of(&properties), graphics as u32, score));
+            }
+        }
+        let Some((physical, info, graphics, _)) = best else {
+            return Err(Error::NoDevice);
+        };
+
+        let mut extension_names: Vec<&std::ffi::CStr> = Vec::new();
+        let mut features = vk::PhysicalDeviceDynamicRenderingFeatures::default();
+        if presentation {
+            if info.api < vk::API_VERSION_1_3 {
+                return Err(Error::Unsupported("Vulkan 1.3 para dynamic rendering"));
+            }
+            let available = unsafe { raw_instance.enumerate_device_extension_properties(physical) }
+                .map_err(Error::Vulkan)?;
+            let has_swapchain = available.iter().any(|extension| {
+                extension
+                    .extension_name_as_c_str()
+                    .map(|name| name == vk::KHR_SWAPCHAIN_NAME)
+                    .unwrap_or(false)
+            });
+            if !has_swapchain {
+                return Err(Error::Unsupported("VK_KHR_swapchain"));
+            }
+            // SAFETY: la consulta escribe solo en las estructuras encadenadas.
+            unsafe {
+                let mut query = vk::PhysicalDeviceFeatures2::default().push_next(&mut features);
+                raw_instance.get_physical_device_features2(physical, &mut query);
+            }
+            if features.dynamic_rendering != vk::TRUE {
+                return Err(Error::Unsupported("dynamic rendering"));
+            }
+            extension_names.push(vk::KHR_SWAPCHAIN_NAME);
+            features = features.dynamic_rendering(true);
+        }
+
+        let priorities = [1.0f32];
+        let queue_info = [vk::DeviceQueueCreateInfo::default()
+            .queue_family_index(graphics)
+            .queue_priorities(&priorities)];
+        let extension_pointers: Vec<*const std::ffi::c_char> =
+            extension_names.iter().map(|name| name.as_ptr()).collect();
+        let mut create_info = vk::DeviceCreateInfo::default().queue_create_infos(&queue_info);
+        if presentation {
+            create_info = create_info
+                .enabled_extension_names(&extension_pointers)
+                .push_next(&mut features);
+        }
+        // SAFETY: la instancia está viva, los punteros de `create_info` y
+        // `priorities` la sobreviven, y el dispositivo se destruye en `Drop`.
+        let raw = unsafe { raw_instance.create_device(physical, &create_info, None) }
+            .map_err(Error::Vulkan)?;
+        // SAFETY: la cola 0 de la familia elegida se creó con prioridad 1.0.
+        let queue = unsafe { raw.get_device_queue(graphics, 0) };
+
+        Ok(Self {
+            raw,
+            physical,
+            graphics,
+            queue,
+            info,
+            presentation,
+        })
+    }
+
+    pub(crate) fn raw(&self) -> &ash::Device {
+        &self.raw
+    }
+
+    pub(crate) fn physical(&self) -> vk::PhysicalDevice {
+        self.physical
+    }
+
+    pub(crate) fn queue(&self) -> vk::Queue {
+        self.queue
+    }
+
+    pub(crate) fn graphics_queue(&self) -> u32 {
+        self.graphics
+    }
+
+    pub(crate) fn info(&self) -> &Info {
+        &self.info
+    }
+
+    /// `true` si el dispositivo se abrió con swapchain y dynamic rendering.
+    pub(crate) fn presentation(&self) -> bool {
+        self.presentation
+    }
+}
+
+impl Drop for Device {
+    fn drop(&mut self) {
+        // SAFETY: no queda ningún objeto hijo del dispositivo y se destruye una
+        // sola vez. La instancia se destruye después porque `Context` la declara
+        // más tarde.
+        unsafe { self.raw.destroy_device(None) };
+    }
+}
+
+/// Enumera los dispositivos físicos sin crear un dispositivo lógico.
+pub(crate) fn list(instance: &Instance) -> Result<Vec<Info>, Error> {
+    let raw_instance = instance.raw();
+    // SAFETY: la instancia está viva durante la llamada.
+    let physical_devices =
+        unsafe { raw_instance.enumerate_physical_devices() }.map_err(Error::Vulkan)?;
+    Ok(physical_devices
+        .into_iter()
+        .map(|physical| {
+            // SAFETY: `physical` salió de esta instancia y sigue siendo válido.
+            let properties = unsafe { raw_instance.get_physical_device_properties(physical) };
+            info_of(&properties)
+        })
+        .collect())
+}
+
+fn info_of(properties: &vk::PhysicalDeviceProperties) -> Info {
+    Info {
+        name: match properties.device_name_as_c_str() {
+            Ok(name) => name.to_string_lossy().into_owned(),
+            Err(_) => String::from("<sin nombre>"),
+        },
+        kind: kind_text(properties.device_type),
+        api: properties.api_version,
+        driver: properties.driver_version,
+    }
+}
+
+fn kind_text(kind: vk::PhysicalDeviceType) -> &'static str {
+    match kind {
+        vk::PhysicalDeviceType::DISCRETE_GPU => "discreta",
+        vk::PhysicalDeviceType::INTEGRATED_GPU => "integrada",
+        vk::PhysicalDeviceType::VIRTUAL_GPU => "virtual",
+        vk::PhysicalDeviceType::CPU => "cpu",
+        _ => "otra",
+    }
+}
+
+/// Preferencia de dispositivo. Más alto es mejor.
+fn rank(kind: vk::PhysicalDeviceType) -> u8 {
+    match kind {
+        vk::PhysicalDeviceType::DISCRETE_GPU => 4,
+        vk::PhysicalDeviceType::INTEGRATED_GPU => 3,
+        vk::PhysicalDeviceType::VIRTUAL_GPU => 2,
+        vk::PhysicalDeviceType::CPU => 1,
+        _ => 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rank_prefers_discrete_then_integrated() {
+        assert!(
+            rank(vk::PhysicalDeviceType::DISCRETE_GPU)
+                > rank(vk::PhysicalDeviceType::INTEGRATED_GPU)
+        );
+        assert!(
+            rank(vk::PhysicalDeviceType::INTEGRATED_GPU)
+                > rank(vk::PhysicalDeviceType::VIRTUAL_GPU)
+        );
+        assert!(rank(vk::PhysicalDeviceType::VIRTUAL_GPU) > rank(vk::PhysicalDeviceType::CPU));
+        assert_eq!(rank(vk::PhysicalDeviceType::OTHER), 0);
+    }
+
+    #[test]
+    fn info_display_names_kind_and_versions() {
+        let info = Info {
+            name: "GPU".to_owned(),
+            kind: "discreta",
+            api: vk::API_VERSION_1_3,
+            driver: 7,
+        };
+        assert_eq!(info.to_string(), "GPU [discreta] Vulkan 1.3.0 driver 7");
+    }
+}

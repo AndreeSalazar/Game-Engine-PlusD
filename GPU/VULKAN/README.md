@@ -1,0 +1,124 @@
+# GPU · Pista VULKAN
+
+Pista objetivo. La base técnica está cerrada y el crate ya presenta: instancia
+segura, mensajería de validación, dispositivo físico elegido por capacidades,
+dispositivo lógico con cola de gráficos, superficie Win32, swapchain, comandos y
+sincronización. Todavía no dibuja geometría ni conoce la escena.
+
+La descomposición en categorías, el árbol de shaders y las dos formas de organizar
+los crates están en [ARQUITECTURA.md](ARQUITECTURA.md). El contrato de descriptores
+de cada carpeta de shaders vive en `crates/plusd-vulkan/shaders/`.
+
+## Qué debe entregar
+
+Una ruta de presentación y dibujo que hable Vulkan directamente, con control
+explícito de:
+
+- Instancia, capas de validación y extensiones requeridas y opcionales.
+- Dispositivo físico elegido por capacidades reales, no por nombre.
+- Colas, swapchain, adquisición y presentación con su política de reciclado.
+- Asignación de memoria por tipo y por uso, con bytes lógicos publicados.
+- Barreras, layouts y sincronización por semáforos de línea de tiempo.
+- Render passes o *dynamic rendering*, decidido con una medida, no por moda.
+- Shaders SPIR-V con su reflexión de descriptores.
+
+## Qué consume
+
+- `plusd-window`: handle estándar `raw-window-handle 0.6.2` y tamaño físico.
+- `plusd-scene`: vista de cámara en coordenadas de mundo.
+- `plusd-terrain`, `plusd-assets`, `plusd-animation`: geometría y poses ya resueltas.
+- `src/project.rs`: escena, sol, atmósfera y presupuestos.
+- La descripción de cuadro definida en `GPU/README.md`. Nada de simulación.
+
+## Decisiones cerradas
+
+| # | Decisión | Elegido | Coste aceptado |
+| --- | --- | --- | --- |
+| 1 | Base de la API | `ash 0.38.0`, la misma versión que ya resuelve wgpu | Control total con `unsafe` explícito en cada llamada. |
+| 2 | Excepción de `unsafe` | `crates/plusd-vulkan` declara `[lints.rust] unsafe_code = "allow"` y expone una API segura | Cargo no permite heredar `workspace = true` y sobrescribir; este paquete no hereda lints nuevos del workspace. |
+| 3 | Ubicación | `crates/plusd-vulkan`, con el binario `vulkan-probe` | La verificación previa solo acepta paquetes dentro del workspace; `GPU/` guarda plan y evidencia. |
+
+La organización en crates también está cerrada: un solo crate con módulos por
+categoría (decisión 10 de [ARQUITECTURA.md](ARQUITECTURA.md)).
+
+## Decisiones abiertas
+
+| # | Decisión | Opciones | Criterio |
+| --- | --- | --- | --- |
+| 4 | Alcance del primer cuadro | color sólido, después triángulo, después terreno | Un cuadro sólido valida swapchain, sincronización y presentación antes de tocar geometría. |
+| 5 | Validación | capas de validación activas por variable de entorno | Un fallo de validación es rojo, no una advertencia. |
+| 6 | Puente de shaders | SPIR-V nativo o `naga` desde WGSL | `naga` acelera la paridad pero reintroduce una dependencia de wgpu; debe declararse. |
+
+## Orden de cortes
+
+| Corte | Qué hace | Prueba de salida |
+| --- | --- | --- |
+| B00 | Estructura, contrato y carril. | Enlaces revisados; el motor compila igual. |
+| B01 | Cierra las decisiones 1–3, crea el crate, la instancia segura, la validación y el dispositivo lógico; sin swapchain. | `tools/plusd.ps1 -Offline` verde, sin dependencias cruzadas y sonda con RTX 3060. |
+| B02 | 🟢 Swapchain win32 con `oldSwapchain`, comandos, sincronización y cuadro de color sólido, sin wgpu. | Presentar en RTX 3060 con validación activa y ciclo abrir → resize → minimizar/restaurar → cerrar sin fugas. |
+| B03 | ⬜ Buffer de vértices e índices con el terreno del valle y la cámara del juego. | Comparar con la pista WGPU a la misma pose, resolución y exposición. |
+| B04 | Memoria por tipo, barreras y tiempos por pase propios. | Publicar método, muestras y p50/p95. |
+| B05 | Materiales, sombras y agua. | Paridad visual con la pista WGPU y presupuesto declarado. |
+
+## Riesgos conocidos
+
+- **`unsafe`.** Resuelto en B01: un solo crate con la excepción declarada. La
+  revisión sigue siendo manual, bloque a bloque, y cualquier `unsafe` nuevo fuera
+  de `crates/plusd-vulkan` rompe la compilación.
+- **Presentación en Windows.** Resuelto en B02 con `VK_KHR_win32_surface`: abrir,
+  resize, minimizar/restaurar y cerrar presentan con validación limpia.
+- **Dos rutas que divergen.** Si la pista WGPU sigue recibiendo efectos y la Vulkan
+  no, la comparación deja de ser válida. Cada efecto nuevo se decide una vez y se
+  implementa en la pista que corresponda, o se documenta la diferencia.
+- **Contenido.** Los shaders WGSL no se reutilizan: hay que producir SPIR-V. Se
+  puede compilar WGSL a SPIR-V con `naga` como puente temporal, pero eso vuelve a
+  introducir una dependencia de wgpu y debe declararse como tal.
+- **Presupuesto.** La pista Vulkan no sustituye la raster jugable hasta que B05
+  pase la comparación; hasta entonces el juego sigue en WGPU.
+
+## Estado
+
+🟢 B02: Vulkan presenta por sí mismo un cuadro de color sólido en la RTX 3060,
+sin wgpu de por medio.
+
+| Comprobación | Resultado |
+| --- | --- |
+| `tools/plusd.ps1 -Offline` | 🟢 exit 0 con formato, Clippy `-D warnings`, fronteras y 65 pruebas (5 de selección de swapchain). |
+| `vulkan-probe` | 🟢 RTX 3060: cargador 1.4.341, dispositivo discreto, `Context` con cola 0. |
+| `cargo run --example vulkan_demo` | 🟢 1280 × 720, `B8G8R8A8_SRGB`, 90 cuadros presentados con `PLUSD_VK_FRAMES=90`. |
+| Misma prueba con `PLUSD_VK_VALIDATION=1` | 🟢 exit 0, cero mensajes de validación y cero objetos filtrados al destruir. |
+| Ciclo de ventana con `PLUSD_VK_VALIDATION=1` | 🟢 1280 × 720 → 884 × 461 → 1084 × 611 → minimizar (0 × 0, dibujo suspendido) → restaurar 1084 × 611 → cerrar. Exit 0, cero mensajes de validación. |
+| `sandbox --backend vulkan` | ⬜ No conectado: sin geometría, mostraría un color sólido en lugar del juego. Se conecta en B03. |
+
+La sonda y la demo crean `Context` (instancia + dispositivo + cola), la segunda
+además superficie, swapchain, pool y semáforos. `Present::draw` adquiere, graba
+un *dynamic rendering* con `CLEAR`, envía y presenta. Los semáforos de
+presentación son uno por imagen, porque reutilizar uno solo entre imágenes es un
+error de validación (`VUID-vkQueueSubmit-pSignalSemaphores-00067`).
+
+**Fallo corregido en la prueba de resize.** Crear una segunda swapchain sobre la
+misma superficie sin retirar la anterior devuelve `ERROR_NATIVE_WINDOW_IN_USE_KHR`.
+`Swapchain::create` recibe ahora la swapchain vieja en `oldSwapchain` y la nueva la
+retira; la anterior solo se destruye después de que la creación tenga éxito. La
+prueba automática de resize lo detectó antes de dar B02 por cerrado.
+
+No hay memoria de vértices, shaders compilados ni escena: B03 añade el terreno.
+La pista WGPU sigue siendo la que dibuja el juego.
+
+## Cómo se prueba
+
+```
+cargo run -p plusd-vulkan --bin vulkan-probe
+cargo run --example vulkan_demo
+$env:PLUSD_VK_VALIDATION='1'; $env:PLUSD_VK_FRAMES='90'; cargo run --example vulkan_demo
+# Ciclo de ventana automático (usa la API Win32 sobre el proceso ya compilado):
+cargo build --example vulkan_demo
+powershell -NoProfile -ExecutionPolicy Bypass -File target\vk_resize_test.ps1
+```
+
+La sonda sale con 0 si hay al menos un dispositivo y con 1 si falta el cargador,
+falla Vulkan o no hay dispositivos. La demo cierra la ventana a mano o, con
+`PLUSD_VK_FRAMES`, tras presentar ese número de cuadros; sale con 0 si el
+contexto, la swapchain y la presentación funcionaron. El script de resize vive en
+`target/` (no versionado) y redimensiona, minimiza, restaura y cierra la ventana;
+falla si el proceso sale con error o si la validación emite un mensaje.

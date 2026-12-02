@@ -524,6 +524,7 @@ dependencies = [
  "plusd-ui",
  "plusd-vegetation",
  "plusd-visibility",
+ "plusd-vulkan",
  "plusd-window",
  "pollster",
  "serde",
@@ -1453,6 +1454,14 @@ version = "0.1.0"
 [[package]]
 name = "plusd-visibility"
 version = "0.1.0"
+
+[[package]]
+name = "plusd-vulkan"
+version = "0.1.0"
+dependencies = [
+ "ash",
+ "raw-window-handle",
+]
 
 [[package]]
 name = "plusd-window"
