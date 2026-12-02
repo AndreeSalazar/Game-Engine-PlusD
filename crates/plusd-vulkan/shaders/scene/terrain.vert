@@ -1,6 +1,9 @@
 #version 450
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 normal;
+layout(location=2) in float material;
+layout(location=2) flat out float surface_type;
+layout(location=3) out vec2 local_xz;
 layout(location = 0) out vec3 surface_normal;
 layout(location = 1) out float altitude;
 layout(push_constant) uniform Camera {
@@ -23,4 +26,6 @@ void main() {
     );
     surface_normal = normal;
     altitude = position.y;
+    surface_type = material;
+    local_xz = position.xz;
 }

@@ -43,7 +43,7 @@ wgpu-game = [
     "dep:serde",
     "dep:serde_json",
 ]
-vulkan-preview = ["plusd-vulkan/preview"]
+vulkan-preview = ["plusd-vulkan/preview", "dep:serde", "dep:serde_json"]
 
 [lints]
 workspace = true

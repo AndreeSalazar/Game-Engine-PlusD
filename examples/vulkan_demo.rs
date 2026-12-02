@@ -9,6 +9,9 @@
 //! `PLUSD_VK_FRAMES` cierra la demostración tras presentar ese número de
 //! cuadros y sale con 0; sirve para la prueba automática del carril.
 
+#[cfg(feature = "vulkan-preview")]
+mod coast;
+
 use std::{error::Error, process::ExitCode};
 
 use plusd_vulkan::{Context, Present};
@@ -50,10 +53,22 @@ fn main() -> ExitCode {
 
 fn run() -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "vulkan-preview")]
-    let mut valley = std::env::args()
-        .nth(1)
-        .map(|seed| seed.parse().map(Valley::new))
-        .transpose()?;
+    let mut valley = {
+        let mut args = std::env::args_os().skip(1);
+        match args.next() {
+            Some(flag) if flag == "--costa" => {
+                let path = args.next().ok_or("--costa requiere un sector JSON")?;
+                let mut view = Valley::new(0);
+                view.coast = Some(coast::Coast::load(std::path::Path::new(&path))?);
+                view.pitch = 0.3;
+                Some(view)
+            }
+            Some(seed) => Some(Valley::new(
+                seed.to_str().ok_or("semilla inválida")?.parse()?,
+            )),
+            None => None,
+        }
+    };
     let limit = std::env::var("PLUSD_VK_FRAMES")
         .ok()
         .and_then(|value| value.parse().ok())
@@ -76,16 +91,20 @@ fn run() -> Result<(), Box<dyn Error>> {
                         Present::new(context, window.clone(), window.drawable_size())?;
                     #[cfg(feature = "vulkan-preview")]
                     if let Some(valley) = &valley {
-                        let mesh = plusd_terrain::generate(valley.seed);
-                        let end =
-                            mesh.chunks.last().ok_or("valle sin terreno")?.indices.end as usize;
-                        present.set_terrain(&mesh.vertices, &mesh.indices[..end])?;
-                        eprintln!(
-                            "vulkan-demo: terreno indexado · semilla {} · {} vértices · {} triángulos",
-                            valley.seed,
-                            mesh.vertices.len(),
-                            end / 3
-                        );
+                        if let Some(coast) = &valley.coast {
+                            coast.upload(&mut present)?;
+                        } else {
+                            let mesh = plusd_terrain::generate(valley.seed);
+                            let end =
+                                mesh.chunks.last().ok_or("valle sin terreno")?.indices.end as usize;
+                            present.set_terrain(&mesh.vertices, &mesh.indices[..end])?;
+                            eprintln!(
+                                "vulkan-demo: terreno indexado · semilla {} · {} vértices · {} triángulos",
+                                valley.seed,
+                                mesh.vertices.len(),
+                                end / 3
+                            );
+                        }
                         window.set_title(
                             "Game PlusD · Vulkan nativo · WASD: mover · ←/→: girar · ↑/↓: mirar",
                         );
@@ -175,6 +194,7 @@ fn run() -> Result<(), Box<dyn Error>> {
 
 #[cfg(feature = "vulkan-preview")]
 struct Valley {
+    coast: Option<coast::Coast>,
     seed: u32,
     xz: [f32; 2],
     yaw: f32,
@@ -187,6 +207,7 @@ struct Valley {
 impl Valley {
     fn new(seed: u32) -> Self {
         Self {
+            coast: None,
             seed,
             xz: [0.0, 9.0],
             yaw: 0.0,
@@ -225,14 +246,23 @@ impl Valley {
         let plan = View::from_eye([0.0; 3], self.yaw, 0.0);
         let (side, front) = (axis(1, 0), axis(3, 2));
         let speed = dt * 6.0 / side.hypot(front).max(1.0);
-        let limit = plusd_terrain::WORLD_SIZE as f32 * 0.5 - 1.0;
+
         for (axis, component) in [0, 2].into_iter().enumerate() {
+            let limit = self
+                .coast
+                .as_ref()
+                .map_or(plusd_terrain::WORLD_SIZE as f32 * 0.5 - 1.0, |c| {
+                    c.half_extent(axis)
+                });
             self.xz[axis] = (self.xz[axis]
                 + speed * (plan.right[component] * side + plan.forward[component] * front))
                 .clamp(-limit, limit);
         }
         let [x, z] = self.xz;
-        let y = plusd_terrain::ground_at(self.seed, x, z).unwrap_or(0.0) + 1.75;
+        let y = self.coast.as_ref().map_or_else(
+            || plusd_terrain::ground_at(self.seed, x, z).unwrap_or(0.0),
+            |c| c.eye_height(self.xz),
+        ) + 1.75;
         let View {
             eye,
             right,

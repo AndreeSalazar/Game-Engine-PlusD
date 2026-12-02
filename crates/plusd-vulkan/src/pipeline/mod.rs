@@ -44,13 +44,17 @@ impl Pipeline {
                 .module(fragment.raw)
                 .name(c"main"),
         ];
-        let bindings = [vk::VertexInputBindingDescription::default().stride(24)];
+        let bindings = [vk::VertexInputBindingDescription::default().stride(28)];
         let attributes = [
             vk::VertexInputAttributeDescription::default().format(vk::Format::R32G32B32_SFLOAT),
             vk::VertexInputAttributeDescription::default()
                 .location(1)
                 .format(vk::Format::R32G32B32_SFLOAT)
                 .offset(12),
+            vk::VertexInputAttributeDescription::default()
+                .location(2)
+                .format(vk::Format::R32_SFLOAT)
+                .offset(24),
         ];
         let mut input = vk::PipelineVertexInputStateCreateInfo::default();
         if terrain {

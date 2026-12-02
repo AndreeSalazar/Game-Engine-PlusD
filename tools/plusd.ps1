@@ -6,6 +6,7 @@ param(
     [string]$Backend = 'dx12',
     [uint32]$Seed,
     [string]$Project,
+    [string]$Sector,
     [string]$Model,
     [string]$Prop,
     [ValidateSet('on', 'off')]
@@ -25,6 +26,10 @@ if ($Run -and $Backend -eq 'vulkan-native') {
         }
     }
 }
+if ($Sector -and ($Backend -ne 'vulkan-native' -or !$Run -or $PSBoundParameters.ContainsKey('Seed'))) {
+    throw '-Sector requiere -Run -Backend vulkan-native y selecciona la costa en lugar de la semilla.'
+}
+$sectorPath = if ($Sector) { (Resolve-Path -LiteralPath $Sector).Path }
 $projectPath = if ($Project) { (Resolve-Path -LiteralPath $Project).Path }
 $modelPath = if ($Model) { (Resolve-Path -LiteralPath $Model).Path }
 $propPath = if ($Prop) { (Resolve-Path -LiteralPath $Prop).Path }
@@ -94,6 +99,10 @@ try {
         if ($Backend -eq 'vulkan-native') {
             $native = @('--example', 'vulkan_demo', '--no-default-features', '--features', 'vulkan-preview')
             Invoke-Cargo (@('clippy') + $native + $mode + @('--', '-D', 'warnings'))
+            if ($sectorPath) {
+                Invoke-Cargo (@('run') + $native + $mode + @('--', '--costa', $sectorPath))
+                return
+            }
             $terrainSeed = if ($PSBoundParameters.ContainsKey('Seed')) { $Seed } else { 8941 }
             Invoke-Cargo (@('run') + $native + $mode + @('--', "$terrainSeed"))
             return

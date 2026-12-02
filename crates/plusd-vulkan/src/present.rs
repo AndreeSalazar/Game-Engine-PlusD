@@ -121,6 +121,20 @@ impl<W> Present<W> {
     /// Sube terreno estático. Las posiciones y normales usan seis f32 por vértice.
     #[cfg(feature = "preview")]
     pub fn set_terrain(&mut self, vertices: &[[f32; 6]], indices: &[u32]) -> Result<(), Error> {
+        let vertices: Vec<_> = vertices
+            .iter()
+            .map(|&[x, y, z, nx, ny, nz]| [x, y, z, nx, ny, nz, 0.0])
+            .collect();
+        self.set_surface_mesh(&vertices, indices)
+    }
+
+    /// Indexed XYZ, normal and surface type (land = 0, water = 1).
+    #[cfg(feature = "preview")]
+    pub fn set_surface_mesh(
+        &mut self,
+        vertices: &[[f32; 7]],
+        indices: &[u32],
+    ) -> Result<(), Error> {
         // SAFETY: el dispositivo físico pertenece a la instancia que conserva el contexto.
         let (format, memory) = unsafe {
             (
