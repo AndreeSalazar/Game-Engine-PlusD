@@ -66,7 +66,7 @@ impl Overlay {
 fn pipeline(device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("Reticle shader"),
-        source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(include_str!("reticle.wgsl"))),
+        source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(include_str!("../shaders/ui/reticle.wgsl"))),
     });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("Reticle pipeline"),

@@ -3,6 +3,11 @@
 Pipelines que dibujan la escena opaca antes del post. Comparten el set 0 y el
 set 2 de `common/`; el set 1 es el material.
 
+B03a ya compila `preview.vert` y `preview.frag`. El vertex shader genera tres
+posiciones por índice, el fragment shader interpola color y el pipeline usa un
+layout vacío y el formato de la swapchain. Los archivos de la tabla siguiente
+forman el contrato de la escena que se incorporará después.
+
 ## Archivos
 
 | Archivo | Etapas | Qué dibuja |

@@ -177,7 +177,7 @@ fn pipeline(
 ) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("ACES tone mapping shader"),
-        source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(include_str!("post.wgsl"))),
+        source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(include_str!("../shaders/post/post.wgsl"))),
     });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("Tone mapping pipeline"),

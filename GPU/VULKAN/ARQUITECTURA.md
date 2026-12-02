@@ -135,7 +135,7 @@ la numeración:
 
 | # | Decisión | Estado |
 | --- | --- | --- |
-| 7 | Lenguaje de shaders: GLSL con `shaderc`, WGSL con `naga`, o HLSL con `dxc`. | Abierta. Afecta a B04. |
+| 7 | Lenguaje de shaders | B03a usa GLSL compilado con `glslc` y validado con `spirv-val` para Vulkan 1.3. |
 | 8 | *Dynamic rendering* o render passes clásicos. | **Cerrada: dynamic rendering.** Sin `VkRenderPass` ni `VkFramebuffer`, el pase de color se abre y cierra con `vkCmdBeginRendering`. Coste: exige Vulkan 1.3 y la feature `dynamicRendering`, comprobadas al abrir el dispositivo. B02 presentó 90 cuadros con validación limpia. |
 | 9 | Formato del color de escena: `R16G16B16A16_SFLOAT` o `B10G11R11_UFLOAT`. | Abierta hasta que exista un pase de escena (B03/B04). B02 presentó en `B8G8R8A8_SRGB`, que es el formato de swapchain, no el de trabajo. |
 | 10 | Organización de crates: opción A o B. | **Cerrada: opción A.** Un crate `plusd-vulkan` con módulos por categoría. Se extrae un crate cuando una categoría tenga consumidor externo. |

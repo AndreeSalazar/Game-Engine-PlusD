@@ -29,9 +29,7 @@ recepción la compilan `scene/` y `water/`.
 - Cada carpeta documenta su contrato de descriptores en su propio `README.md`.
 - Un binding nuevo se añade al contrato y al `pipeline layout` a la vez. No se
   inventan bindings sobre la marcha.
-- El lenguaje fuente está abierto (decisión 7 de `GPU/VULKAN/ARQUITECTURA.md`):
-  GLSL con `shaderc`, WGSL con `naga` o HLSL con `dxc`. El contrato de descriptores
-  no cambia con esa decisión.
-- El crate compila con `include_str!` desde su propia carpeta; no hay rutas
-  mágicas.
-- El SPIR-V generado no se versiona: se produce en el build.
+- B03a usa GLSL. Con la feature `preview`, `build.rs` compila los dos shaders de
+  `scene/preview.*` con `glslc` y valida SPIR-V para Vulkan 1.3 con `spirv-val`.
+  Cargo deja los binarios en su directorio de salida y el pipeline los embebe.
+- Los demás directorios documentan los contratos para los próximos pases.

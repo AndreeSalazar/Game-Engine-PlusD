@@ -11,14 +11,16 @@
 //! (pool, fences y semáforos) y, en cortes posteriores, `memory`, `shader`,
 //! `pipeline`, `frame` y `scene`.
 //!
-//! Hoy el crate presenta un cuadro de color sólido. No dibuja geometría ni
-//! conoce la escena: eso llega con el terreno en B03.
+//! Presenta un cuadro de color sólido y, con la feature `preview`, un triángulo
+//! de diagnóstico con los shaders GLSL compilados en el build.
 
 mod command;
 mod context;
 mod core;
 mod device;
 mod present;
+#[cfg(feature = "preview")]
+mod preview;
 mod swapchain;
 
 pub use context::{Context, ContextOptions, validation_from_env};

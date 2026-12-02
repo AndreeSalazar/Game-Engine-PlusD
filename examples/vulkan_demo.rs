@@ -1,11 +1,10 @@
 //! Demostración de presentación Vulkan nativa (corte B02).
 //!
 //! Abre una ventana con `plusd-window`, crea el contexto Vulkan con swapchain y
-//! dibuja un color sólido hasta que se cierre la ventana.
+//! presenta un color sólido o el triángulo GLSL con `--features vulkan-preview`.
 //!
-//!   cargo run --example vulkan-demo
-//!   $env:PLUSD_VK_VALIDATION='1'; cargo run --example vulkan-demo
-//!   $env:PLUSD_VK_FRAMES='120'; cargo run --example vulkan-demo
+//!   cargo run --example vulkan_demo
+//!   cargo run --example vulkan_demo --features vulkan-preview
 //!
 //! `PLUSD_VK_FRAMES` cierra la demostración tras presentar ese número de
 //! cuadros y sale con 0; sirve para la prueba automática del carril.
@@ -65,8 +64,6 @@ fn run() -> Result<(), Box<dyn Error>> {
         |window, event| {
             match event {
                 Event::Ready => {
-                    // El contexto debe vivir más que `Present`: se guardan en el
-                    // mismo `State` con el contexto primero.
                     let mut options = plusd_vulkan::validation_from_env();
                     options.presentation = true;
                     let context = Context::new(options)?;
@@ -78,6 +75,9 @@ fn run() -> Result<(), Box<dyn Error>> {
                         context.summary(),
                         present.format_name()
                     );
+                    if cfg!(feature = "vulkan-preview") {
+                        eprintln!("vulkan-demo: pipeline GLSL/SPIR-V, triángulo de diagnóstico");
+                    }
                     state = Some(State {
                         present,
                         _context: context,

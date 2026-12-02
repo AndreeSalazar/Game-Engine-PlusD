@@ -193,9 +193,9 @@ impl Water {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Water shading"),
             source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(concat!(
-                include_str!("valley_view.wgsl"),
-                include_str!("local_light.wgsl"),
-                include_str!("water.wgsl")
+                include_str!("../shaders/common/valley_view.wgsl"),
+                include_str!("../shaders/common/local_light.wgsl"),
+                include_str!("../shaders/water/water.wgsl")
             ))),
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {

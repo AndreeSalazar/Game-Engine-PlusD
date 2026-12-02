@@ -2,7 +2,7 @@
 param(
     [switch]$Run,
     [switch]$Offline,
-    [ValidateSet('dx12', 'vulkan')]
+    [ValidateSet('dx12', 'vulkan', 'wgpu-dx12', 'wgpu-vulkan', 'vulkan-native')]
     [string]$Backend = 'dx12',
     [uint32]$Seed,
     [string]$Project,
@@ -18,6 +18,13 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = Split-Path -Parent $PSScriptRoot
 $limit = 1000
+if ($Run -and $Backend -eq 'vulkan-native') {
+    foreach ($option in 'Project','Seed','Model','Prop','TerrainCulling','TerrainLodPixels') {
+        if ($PSBoundParameters.ContainsKey($option)) {
+            throw "Vulkan nativo ejecuta la vista de diagnóstico. La opción -$option corresponde al juego en -Backend wgpu-vulkan o wgpu-dx12."
+        }
+    }
+}
 $projectPath = if ($Project) { (Resolve-Path -LiteralPath $Project).Path }
 $modelPath = if ($Model) { (Resolve-Path -LiteralPath $Model).Path }
 $propPath = if ($Prop) { (Resolve-Path -LiteralPath $Prop).Path }
@@ -29,7 +36,7 @@ function Get-SourceFile([string]$Directory) {
                 -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
                 Get-SourceFile $item.FullName
             }
-        } elseif ($item.Extension -in '.rs', '.wgsl', '.ps1', '.mjs') {
+        } elseif ($item.Extension -in '.rs', '.wgsl', '.vert', '.frag', '.comp', '.glsl', '.ps1', '.mjs') {
             $item
         }
     }
@@ -84,7 +91,13 @@ try {
     Invoke-Cargo (@('clippy', '--workspace', '--all-targets') + $mode + @('--', '-D', 'warnings'))
     Invoke-Cargo (@('test', '--workspace') + $mode)
     if ($Run) {
-        $game = @('--backend', $Backend)
+        if ($Backend -eq 'vulkan-native') {
+            $native = @('--example', 'vulkan_demo', '--no-default-features', '--features', 'vulkan-preview')
+            Invoke-Cargo (@('clippy') + $native + $mode + @('--', '-D', 'warnings'))
+            Invoke-Cargo (@('run') + $native + $mode)
+            return
+        }
+        $game = @('--backend', ($Backend -replace '^wgpu-', ''))
         if ($PSBoundParameters.ContainsKey('Seed')) { $game += @('--seed', "$Seed") }
         if ($projectPath) { $game += @('--project', $projectPath) }
         if ($modelPath) { $game += @('--model', $modelPath) }

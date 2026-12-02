@@ -367,11 +367,11 @@ impl Raster {
             let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("Valley shading"),
                 source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(concat!(
-                    include_str!("valley_view.wgsl"),
-                    include_str!("local_light.wgsl"),
-                    include_str!("wind.wgsl"),
-                    include_str!("shadow_receive.wgsl"),
-                    include_str!("valley.wgsl")
+                    include_str!("../shaders/common/valley_view.wgsl"),
+                    include_str!("../shaders/common/local_light.wgsl"),
+                    include_str!("../shaders/common/wind.wgsl"),
+                    include_str!("../shaders/common/shadow_receive.wgsl"),
+                    include_str!("../shaders/scene/valley.wgsl")
                 ))),
             });
             (

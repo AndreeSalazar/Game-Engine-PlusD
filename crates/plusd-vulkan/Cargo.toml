@@ -5,6 +5,9 @@ edition = "2024"
 publish = false
 description = "Pista Vulkan nativa de Game PlusD. Unico paquete del workspace con unsafe permitido."
 
+[features]
+preview = []
+
 [lints.rust]
 # Excepcion documentada en GPU/VULKAN/README.md y No incluye/CARRILES.md.
 # Vulkan crea y destruye objetos del driver con handles crudos; la API publica

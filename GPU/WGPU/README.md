@@ -19,11 +19,13 @@ de regresión cuando la pista Vulkan avance.
 | `crates/plusd-render/src/local_light.rs` | 168 | Luces locales, huellas y bloqueadores. |
 | `crates/plusd-render/src/hud.rs` | 141 | Marcos de HUD y atlas. |
 | `crates/plusd-render/src/{reticle,mipmap,atmosphere}.rs` | 87 / 79 / 54 | Mira, mips y perfil de atmósfera. |
-| `crates/plusd-render/src/*.wgsl` | 7 archivos | `valley`, `valley_view`, `shadow_cast`, `shadow_receive`, `water`, `local_light`, `post`, `hud`, `reticle`, `wind`. |
+| [Shaders WGSL](../../crates/plusd-render/shaders/README.md) | 10 archivos | Módulos compartidos, escena, sombras, agua, post e interfaz. |
 | `crates/Kernel-GPU/` | 1 WGSL + Rust | Kernel de visibilidad de terreno en GPU. |
 
 `wgpu` se declara sin `default-features` y con `std`, `dx12`, `vulkan` y `wgsl`.
 No hay backend OpenGL ni WebGPU en la ruta de escritorio.
+
+Usa `tools/plusd.ps1 -Run -Backend wgpu-vulkan` o `-Backend wgpu-dx12` para arrancar. Los nombres `vulkan` y `dx12` también funcionan.
 
 ## Qué no debe filtrarse a la otra pista
 

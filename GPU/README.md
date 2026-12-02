@@ -6,6 +6,16 @@ decisiones y la evidencia viven aquí; el código de cada pista vive en `crates/
 porque la verificación previa rechaza dependencias entre paquetes declaradas fuera
 del ejecutable raíz.
 
+## Selección al arrancar
+
+| Selector de `tools/plusd.ps1 -Run` | Qué ejecuta |
+| --- | --- |
+| `-Backend vulkan-native` | Vista nativa de diagnóstico con triángulo GLSL/SPIR-V. Requiere Vulkan SDK. |
+| `-Backend wgpu-vulkan -Project 'Family time test'` | Juego con wgpu sobre Vulkan. `vulkan` conserva el mismo significado. |
+| `-Backend wgpu-dx12 -Project 'Family time test'` | Juego con wgpu sobre DX12. `dx12` conserva el mismo significado y sigue siendo el valor por defecto. |
+
+Los dos árboles de shaders tienen sus propios archivos y contratos. [Vulkan nativo](../crates/plusd-vulkan/shaders/README.md) · [WGPU](../crates/plusd-render/shaders/README.md)
+
 ## Por qué existe
 
 Hoy `plusd-render` es una sola implementación sobre `wgpu 30.0.1` con las features
@@ -33,22 +43,16 @@ Lo que cruza el límite es **descripción de cuadro**, no código compartido:
 - Luces, atmósfera, agua, HUD y mira.
 - Resultado: formato presentado, contadores de draws y tiempos por pase.
 
-Ninguna pista importa la otra. `sandbox` elige con `--backend`, y una pista que no
-esté lista se declara en su README en lugar de fingir que funciona.
+Cada implementación usa sus propios módulos. El lanzador selecciona la pista. Dentro de `sandbox`, `--backend` selecciona la API de wgpu.
 
 ## Estado actual
 
 | Pista | Estado | Evidencia |
 | --- | --- | --- |
 | WGPU | 🟢 En uso. DX12 y Vulkan presentan Nieves, Atlas, Embarcadero y el Patio. | `No incluye/CARRILES.md`, carriles R06a y R06c. |
-| VULKAN | 🟢 Presenta por sí misma un color sólido desde el crate `plusd-vulkan`: swapchain Win32, comandos y sincronización, con resize y minimizar. | `VULKAN/README.md` y carril GPU B02. |
+| VULKAN | Vista de diagnóstico con el primer pipeline gráfico nativo y presentación Win32. | [VULKAN](VULKAN/README.md) y carriles B02/B03a. |
 
-La pista Vulkan ya presenta un cuadro propio sin wgpu de por medio. Todavía no
-dibuja geometría ni conoce la escena: el consumidor provisional es el ejemplo
-`vulkan_demo`, que pasa por el bucle de `plusd-window`. La pista WGPU sigue siendo
-la única que dibuja el juego, y esa es la condición para que la comparación de B03
-tenga sentido. `sandbox --backend vulkan` se conectará cuando Vulkan pueda dibujar
-la escena; adelantarlo hoy mostraría un color sólido en lugar del juego.
+La vista nativa dibuja el triángulo por índice de vértice. El siguiente corte incorpora buffers de terreno, profundidad y cámara. Las escenas jugables se abren por WGPU.
 
 ## Decisión registrada
 
@@ -70,7 +74,8 @@ añadir otro lint hay que replicarlo en `crates/plusd-vulkan/Cargo.toml`.
 | B00 | 🟢 | Esta estructura, el contrato y el carril registrado. | Revisar enlaces y `git status`; el motor sigue compilando igual. |
 | B01 | 🟢 | Decisión de base, excepción de `unsafe`, crate `plusd-vulkan`, instancia y dispositivo lógico, sonda `vulkan-probe` y contrato de shaders. | `tools/plusd.ps1 -Offline` verde y sonda con la RTX 3060 detectada, con y sin validación. |
 | B02 | 🟢 | Swapchain Win32 con `oldSwapchain`, pool, semáforos por imagen y cuadro de color sólido en `vulkan_demo`. | Presentar en RTX 3060 con validación activa, resize, minimizar/restaurar y cierre sin fugas. |
-| B03 | ⬜ siguiente | Memoria de vértices e índices y el terreno del valle con la cámara del juego. | Comparar con la pista WGPU a la misma pose, resolución y exposición. |
+| B03a | Vista nativa | GLSL, validación SPIR-V y pipeline de diagnóstico. | Dibujar con la capa de validación. |
+| B03b | Siguiente | Memoria de vértices e índices y terreno del valle con la cámara del juego. | Comparar con WGPU a la misma pose y resolución. |
 | B04 | ⬜ | Diagnóstico propio: memoria por tipo, barreras y tiempos por pase. | Publicar método y números observados. |
 
 ## Reglas de la carpeta

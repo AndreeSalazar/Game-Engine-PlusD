@@ -139,8 +139,8 @@ impl Shadows {
             let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("Shadow caster shader"),
                 source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(concat!(
-                    include_str!("wind.wgsl"),
-                    include_str!("shadow_cast.wgsl")
+                    include_str!("../shaders/common/wind.wgsl"),
+                    include_str!("../shaders/shadow/shadow_cast.wgsl")
                 ))),
             });
             [

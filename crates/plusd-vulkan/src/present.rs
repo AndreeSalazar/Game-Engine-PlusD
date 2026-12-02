@@ -2,8 +2,8 @@
 //!
 //! `Present` es el primer consumidor real de las categorías base: crea la
 //! superficie desde el handle de `plusd-window`, abre la swapchain, graba un
-//! *dynamic rendering* sin pipeline con un color de limpieza y lo presenta.
-//! No conoce la escena ni crea shaders.
+//! *dynamic rendering* y lo presenta. La feature `preview` añade un pipeline
+//! de diagnóstico.
 //!
 //! El `Context` que lo crea debe vivir más que `Present`: los handles crudos del
 //! dispositivo se copian, no se poseen. En la práctica se declara `context`
@@ -17,7 +17,7 @@ use crate::context::Context;
 use crate::core::Error;
 use crate::swapchain::{Surface, Swapchain};
 
-/// Ventana lista para presentar cuadros de color sólido.
+/// Ventana lista para presentar el cuadro de diagnóstico de Vulkan.
 pub struct Present {
     device: ash::Device,
     instance: ash::Instance,
@@ -28,6 +28,8 @@ pub struct Present {
     swapchain: Swapchain,
     surface: Surface,
     size: [u32; 2],
+    #[cfg(feature = "preview")]
+    preview: crate::preview::Pipeline,
 }
 
 impl Present {
@@ -59,6 +61,8 @@ impl Present {
         )?;
         let pool = Pool::create(device, context.graphics_queue())?;
         let sync = Sync::create(device, swapchain.image_count())?;
+        #[cfg(feature = "preview")]
+        let preview = crate::preview::Pipeline::new(device, swapchain.format())?;
         Ok(Self {
             device: device.clone(),
             instance: instance.clone(),
@@ -69,10 +73,12 @@ impl Present {
             swapchain,
             surface,
             size,
+            #[cfg(feature = "preview")]
+            preview,
         })
     }
 
-    /// Dibuja un cuadro de color sólido y lo presenta.
+    /// Graba y presenta un cuadro de diagnóstico.
     ///
     /// `Err(Error::OutOfDate)` significa que la swapchain debe recrearse; el
     /// llamador puede hacerlo con `resize` y volver a intentar. Un tamaño cero
@@ -165,6 +171,10 @@ impl Present {
             self.size,
             self.swapchain.raw(),
         )?;
+        #[cfg(feature = "preview")]
+        if self.preview.format != next.format() {
+            self.preview = crate::preview::Pipeline::new(&self.device, next.format())?;
+        }
         // La swapchain anterior queda retirada cuando `next` se crea. Asignarla
         // aquí la destruye junto con sus vistas, ya sin trabajo en vuelo.
         self.swapchain = next;
@@ -234,12 +244,12 @@ impl Present {
             })
             .layer_count(1)
             .color_attachments(&attachments);
-        // SAFETY: el attachment apunta a la vista de la imagen adquirida y el
-        // área cabe en ella; `info` sobrevive a las dos llamadas.
-        unsafe {
-            self.device.cmd_begin_rendering(command, &info);
-            self.device.cmd_end_rendering(command);
-        }
+        // SAFETY: el attachment apunta a la vista de la imagen adquirida y el área cabe en ella.
+        unsafe { self.device.cmd_begin_rendering(command, &info) };
+        #[cfg(feature = "preview")]
+        self.preview.draw(command, self.swapchain.extent());
+        // SAFETY: el mismo command buffer tiene una instancia de rendering abierta.
+        unsafe { self.device.cmd_end_rendering(command) };
 
         // SAFETY: la imagen ya se usó como attachment y se transfiere a
         // presentación; el command buffer sigue grabando.

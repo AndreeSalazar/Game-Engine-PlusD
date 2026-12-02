@@ -26,12 +26,18 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[features]
+default = ["wgpu-game"]
+wgpu-game = ["dep:plusd-render", "dep:plusd-kernel-gpu"]
+vulkan-preview = ["plusd-vulkan/preview"]
+
 [lints]
 workspace = true
 
 [[bin]]
 name = "sandbox"
 path = "src/main.rs"
+required-features = ["wgpu-game"]
 
 [dependencies]
 plusd-animation = { path = "crates/plusd-animation" }
@@ -40,8 +46,8 @@ plusd-audio = { path = "crates/plusd-audio", features = ["device"] }
 plusd-game = { path = "crates/plusd-game" }
 plusd-window = { path = "crates/plusd-window" }
 plusd-vulkan = { path = "crates/plusd-vulkan" }
-plusd-render = { path = "crates/plusd-render" }
-plusd-kernel-gpu = { path = "crates/Kernel-GPU" }
+plusd-render = { path = "crates/plusd-render", optional = true }
+plusd-kernel-gpu = { path = "crates/Kernel-GPU", optional = true }
 plusd-scene = { path = "crates/plusd-scene" }
 plusd-terrain = { path = "crates/plusd-terrain" }
 plusd-visibility = { path = "crates/plusd-visibility" }
