@@ -14,7 +14,10 @@ layout(push_constant) uniform Camera {
     vec4 forward_far;
 } camera;
 
+layout(location=3) in vec3 base_color;
+layout(location=5) out vec3 tint;
 void main() {
+    tint = base_color;
     vec3 delta = position - camera.eye_aspect.xyz;
     float depth = dot(delta, camera.forward_far.xyz);
     float near_plane = camera.up_near.w;

@@ -6,6 +6,7 @@ layout(location=3) in vec2 local_xz;
 layout(location = 0) out vec4 target;
 
 layout(location=4) in vec3 ray;
+layout(location=5) in vec3 tint;
 layout(push_constant) uniform Clock { layout(offset=64) float seconds; } clock_data;
 const vec3 sunlight = vec3(-0.44, 0.29, -0.85);
 
@@ -78,6 +79,12 @@ void main() {
         float foam = (1.0-smoothstep(0.05,0.75,depth))
                    * smoothstep(0.57,0.82,noise2(local_xz*2.0+clock_data.seconds*0.21));
         color = mix(color,vec3(0.79,0.83,0.78),foam*0.77);
+    } else if (surface_type == 3.0) {
+        vec3 n = normalize(surface_normal);
+        float diffuse = max(dot(n,sun),0.0);
+        float highlight = pow(max(dot(reflect(-sun,n),-direction),0.0),48.0);
+        color = tint*(vec3(0.32,0.37,0.42)+direct*diffuse*vec3(0.99,0.89,0.72))
+              + vec3(0.16,0.15,0.13)*direct*highlight;
     } else {
         vec3 n = normalize(surface_normal);
         vec3 grass = mix(vec3(0.060,0.115,0.041),vec3(0.21,0.245,0.085),patchiness);

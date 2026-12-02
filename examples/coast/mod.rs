@@ -11,13 +11,23 @@ pub struct Coast {
     step: [f32; 2],
     heights: Vec<f32>,
     water: [f32; 5],
+    #[serde(default)]
+    props: Option<Props>,
+}
+
+#[derive(Deserialize)]
+struct Props {
+    source: String,
+    vertices: Vec<[f32; 9]>,
+    indices: Vec<u32>,
+    placements: Vec<[f32; 3]>,
 }
 
 impl Coast {
     pub fn load(path: &Path) -> Result<Self, Box<dyn Error>> {
         let mut bytes = Vec::new();
-        File::open(path)?.take(262145).read_to_end(&mut bytes)?;
-        if bytes.len() > 262144 {
+        File::open(path)?.take(8388609).read_to_end(&mut bytes)?;
+        if bytes.len() > 8388608 {
             return Err("sector demasiado grande".into());
         }
         let coast: Self = serde_json::from_slice(&bytes)?;
@@ -113,7 +123,48 @@ impl Coast {
             vertices.push([x, y, 0.0, 0.0, 1.0, 0.0, 2.0]);
         }
         indices.extend([sky, sky + 1, sky + 2]);
-        present.set_surface_mesh(&vertices, &indices)?;
+        if let Some(props) = &self.props {
+            if props.indices.is_empty()
+                || !props.indices.len().is_multiple_of(3)
+                || props
+                    .indices
+                    .iter()
+                    .any(|&i| i as usize >= props.vertices.len())
+                || props.placements.len() > 32
+                || props.vertices.len().saturating_mul(props.placements.len()) > 1_000_000
+                || props.indices.len().saturating_mul(props.placements.len()) > 3_000_000
+            {
+                return Err("malla de objetos inválida".into());
+            }
+            let mut colored =
+                Vec::with_capacity(vertices.len() + props.vertices.len() * props.placements.len());
+            colored.extend(
+                vertices
+                    .into_iter()
+                    .map(|[x, y, z, nx, ny, nz, m]| [x, y, z, nx, ny, nz, m, 1.0, 1.0, 1.0]),
+            );
+            for &[px, py, pz] in &props.placements {
+                let base = colored.len() as u32;
+                colored.extend(
+                    props
+                        .vertices
+                        .iter()
+                        .map(|&[x, y, z, nx, ny, nz, r, g, b]| {
+                            [px + x, py + y, pz + z, nx, ny, nz, 3.0, r, g, b]
+                        }),
+                );
+                indices.extend(props.indices.iter().map(|i| base + i));
+            }
+            present.set_colored_surface_mesh(&colored, &indices)?;
+            eprintln!(
+                "Costa ash: {} · {} colocaciones · {} triángulos por objeto",
+                props.source,
+                props.placements.len(),
+                props.indices.len() / 3
+            );
+        } else {
+            present.set_surface_mesh(&vertices, &indices)?;
+        }
         eprintln!(
             "Costa ash: origen {:?}, 8192 triángulos PAMH y {water_triangles} de agua a {y} m",
             self.origin

@@ -135,6 +135,20 @@ impl<W> Present<W> {
         vertices: &[[f32; 7]],
         indices: &[u32],
     ) -> Result<(), Error> {
+        let colored: Vec<_> = vertices
+            .iter()
+            .map(|&[x, y, z, nx, ny, nz, m]| [x, y, z, nx, ny, nz, m, 1.0, 1.0, 1.0])
+            .collect();
+        self.set_colored_surface_mesh(&colored, indices)
+    }
+
+    /// XYZ, normal, surface type, linear base color.
+    #[cfg(feature = "preview")]
+    pub fn set_colored_surface_mesh(
+        &mut self,
+        vertices: &[[f32; 10]],
+        indices: &[u32],
+    ) -> Result<(), Error> {
         // SAFETY: el dispositivo físico pertenece a la instancia que conserva el contexto.
         let (format, memory) = unsafe {
             (

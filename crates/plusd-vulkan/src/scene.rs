@@ -15,7 +15,7 @@ impl Mesh {
     pub(crate) fn new(
         device: &ash::Device,
         memory: MemoryInfo,
-        vertices: &[[f32; 7]],
+        vertices: &[[f32; 10]],
         indices: &[u32],
     ) -> Result<Self, Error> {
         let count = u32::try_from(indices.len())
