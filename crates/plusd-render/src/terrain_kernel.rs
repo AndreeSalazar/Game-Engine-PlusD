@@ -22,6 +22,7 @@ pub(crate) struct TerrainKernel {
 }
 
 struct Pages {
+    source: Vec<PageWords>,
     records: wgpu::Buffer,
     draws: wgpu::Buffer,
     bindings: wgpu::BindGroup,
@@ -71,14 +72,23 @@ impl TerrainKernel {
             .map(|chunk| pack(chunk, index_count))
             .collect::<Result<_, _>>()?;
         let count = records.len() as u32;
-        self.previous_view = None;
-        if let Some(pages) = &self.pages
+        if let Some(pages) = &mut self.pages
             && pages.count == count
         {
-            queue.write_buffer(&pages.records, 0, bytemuck::cast_slice(&records));
+            for range in changed_runs(&pages.source, &records) {
+                let offset = (range.start * core::mem::size_of::<PageWords>()) as u64;
+                queue.write_buffer(
+                    &pages.records,
+                    offset,
+                    bytemuck::cast_slice(&records[range]),
+                );
+                self.previous_view = None;
+            }
+            pages.source = records;
             return Ok(());
         }
-        let records = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        self.previous_view = None;
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Terrain page bounds and LOD history"),
             contents: bytemuck::cast_slice(&records),
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
@@ -100,7 +110,7 @@ impl TerrainKernel {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: records.as_entire_binding(),
+                    resource: buffer.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
@@ -109,7 +119,8 @@ impl TerrainKernel {
             ],
         });
         self.pages = Some(Pages {
-            records,
+            source: records,
+            records: buffer,
             draws,
             bindings,
             count,
@@ -166,6 +177,23 @@ impl TerrainKernel {
     }
 }
 
+fn changed_runs<'a>(
+    previous: &'a [PageWords],
+    current: &'a [PageWords],
+) -> impl Iterator<Item = Range<usize>> + 'a {
+    let mut index = 0;
+    core::iter::from_fn(move || {
+        while index < current.len() && previous[index] == current[index] {
+            index += 1;
+        }
+        let start = index;
+        while index < current.len() && previous[index] != current[index] {
+            index += 1;
+        }
+        (start < index).then_some(start..index)
+    })
+}
+
 fn pack(chunk: &TerrainChunk, index_count: u32) -> Result<PageWords, &'static str> {
     if chunk
         .min
@@ -206,6 +234,20 @@ fn pack(chunk: &TerrainChunk, index_count: u32) -> Result<PageWords, &'static st
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn uploads_only_changed_page_runs() {
+        let previous = [[0; 16]; 6];
+        let mut current = previous;
+        assert_eq!(changed_runs(&previous, &current).count(), 0);
+        for i in [0, 1, 4, 5] {
+            current[i][0] = 1;
+        }
+        assert_eq!(
+            changed_runs(&previous, &current).collect::<Vec<_>>(),
+            [0..2, 4..6]
+        );
+    }
 
     #[test]
     fn packs_index_counts_and_rejects_invalid_ranges() {
