@@ -10,6 +10,7 @@ const TERRAIN_VERTEX: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/terrain.
 const TERRAIN_FRAGMENT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/terrain.frag.spv"));
 
 pub(crate) struct Pipeline {
+    start: std::time::Instant,
     device: ash::Device,
     layout: vk::PipelineLayout,
     pipeline: vk::Pipeline,
@@ -24,9 +25,15 @@ impl Pipeline {
     ) -> Result<Self, Error> {
         let vertex = Shader::new(device, if terrain { TERRAIN_VERTEX } else { VERTEX })?;
         let fragment = Shader::new(device, if terrain { TERRAIN_FRAGMENT } else { FRAGMENT })?;
-        let push = [vk::PushConstantRange::default()
-            .stage_flags(vk::ShaderStageFlags::VERTEX)
-            .size(64)];
+        let push = [
+            vk::PushConstantRange::default()
+                .stage_flags(vk::ShaderStageFlags::VERTEX)
+                .size(64),
+            vk::PushConstantRange::default()
+                .stage_flags(vk::ShaderStageFlags::FRAGMENT)
+                .offset(64)
+                .size(4),
+        ];
         let mut layout_info = vk::PipelineLayoutCreateInfo::default();
         if terrain {
             layout_info = layout_info.push_constant_ranges(&push);
@@ -121,6 +128,7 @@ impl Pipeline {
             }
         };
         Ok(Self {
+            start: std::time::Instant::now(),
             device: device.clone(),
             layout,
             pipeline,
@@ -153,6 +161,13 @@ impl Pipeline {
                     vk::ShaderStageFlags::VERTEX,
                     0,
                     bytemuck::bytes_of(camera),
+                );
+                self.device.cmd_push_constants(
+                    command,
+                    self.layout,
+                    vk::ShaderStageFlags::FRAGMENT,
+                    64,
+                    bytemuck::bytes_of(&self.start.elapsed().as_secs_f32()),
                 );
                 self.device
                     .cmd_bind_vertex_buffers(command, 0, &[mesh.vertices.raw], &[0]);

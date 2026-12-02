@@ -93,6 +93,12 @@ impl Coast {
             vertices.push([a, y, b, 0.0, 1.0, 0.0, 1.0]);
         }
         indices.extend([i, i + 1, i + 2, i + 2, i + 1, i + 3]);
+        // Full-screen triangle at the far plane, drawn after opaque geometry.
+        let sky = vertices.len() as u32;
+        for [x, y] in [[-1.0, -1.0], [3.0, -1.0], [-1.0, 3.0]] {
+            vertices.push([x, y, 0.0, 0.0, 1.0, 0.0, 2.0]);
+        }
+        indices.extend([sky, sky + 1, sky + 2]);
         present.set_surface_mesh(&vertices, &indices)?;
         eprintln!(
             "Costa ash: origen {:?}, 8192 triángulos PAMH y 2 de agua a {y} m",
