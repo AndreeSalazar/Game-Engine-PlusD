@@ -78,7 +78,7 @@ impl ViewProfile {
     pub(crate) fn title(&self, base: &str) -> String {
         if self.active {
             format!(
-                "{base} | Profesional {} mm · {:+.2} EV · {} | F6–F10",
+                "{base} | Profesional {} mm · {:+.2} EV · {} | F6: modo · F7: lente · F8/F9: EV · F10: sombras",
                 self.photo.focal_mm(),
                 self.photo.exposure_ev(),
                 self.filter_name()
@@ -111,5 +111,37 @@ impl ViewProfile {
             ShadowFilter::Reference => "referencia",
             ShadowFilter::Standard => "estándar",
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn comparison_changes_only_the_filter_and_restores_free_projection() {
+        let mut profile = ViewProfile::default();
+        assert!(!profile.key(Key::F10));
+        assert!(profile.key(Key::F6));
+        assert!(profile.key(Key::F7));
+        assert!(profile.key(Key::F9));
+        let projection = profile.projection();
+        let exposure = profile.photo.exposure_ev();
+        for expected in [
+            ShadowFilter::Reference,
+            ShadowFilter::Standard,
+            ShadowFilter::Adaptive,
+        ] {
+            assert!(profile.key(Key::F10));
+            assert!(core::mem::discriminant(&profile.filter) == core::mem::discriminant(&expected));
+            assert_eq!(profile.projection(), projection);
+            assert_eq!(profile.photo.exposure_ev(), exposure);
+        }
+        assert!(profile.key(Key::F6));
+        assert_eq!(profile.projection(), RASTER_PROJECTION);
+        assert_eq!(profile.lod(1.5), 1.5);
+        assert!(profile.key(Key::F6));
+        assert_eq!(profile.projection(), projection);
+        assert_eq!(profile.photo.exposure_ev(), exposure);
     }
 }

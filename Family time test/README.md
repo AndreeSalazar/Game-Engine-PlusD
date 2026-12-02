@@ -86,6 +86,16 @@ En `Morning.scene.json`, `tree.position` coloca el árbol del campamento y `tree
 
 El HUD de primera persona muestra la fase del día, el cachorro de prueba y el estado de la ración. **E** actualiza el estado al recoger o alimentar. **F1** libera la vista orbital del HUD. **R** vuelve a la mañana.
 
+### Cámara profesional durante el juego
+
+```powershell
+.\tools\plusd.ps1 -Offline -Run -Backend vulkan -Project '.\Family time test'
+```
+
+**F6** cambia el perfil desde la vista actual. Puedes seguir moviéndote e interactuando. **F7** cambia de lente y **F8/F9** ajustan la exposición. **F10** alterna sombras adaptativas, referencia 5 × 5 y estándar 3 × 3, con la misma lente y exposición. El título indica el filtro activo.
+
+Para comparar, mantén la cámara quieta frente al borde de una sombra durante el día. El filtro adaptativo toma nueve muestras centrales y añade las 16 exteriores cuando detecta una transición. La referencia toma las 25 y permite detectar detalles que solo caen en el anillo exterior. Los tres filtros comparten el mapa de sombras del juego.
+
 ## Sombras
 
 Las sombras direccionales se ajustan con `shadow_resolution` en `ProjectSettings/Project.json`. Usa `512`, `1024`, `2048` o `4096` para el tamaño del mapa, y `0` para desactivar. El pase cubre la zona cercana en primera persona durante el día. Los árboles conservan el recorte de la copa al proyectar sombra.
