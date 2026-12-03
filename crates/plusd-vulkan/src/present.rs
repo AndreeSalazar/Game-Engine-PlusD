@@ -48,6 +48,8 @@ pub struct Present<W> {
     #[cfg(feature = "preview")]
     actor_walk: [f32; 7],
     #[cfg(feature = "preview")]
+    material_view: u32,
+    #[cfg(feature = "preview")]
     terrain: Option<Terrain>,
     _context: Context,
     _window: W,
@@ -105,6 +107,8 @@ impl<W> Present<W> {
             size,
             #[cfg(feature = "preview")]
             pipeline,
+            #[cfg(feature = "preview")]
+            material_view: 0,
             #[cfg(feature = "preview")]
             terrain: None,
             #[cfg(feature = "preview")]
@@ -236,6 +240,11 @@ impl<W> Present<W> {
             memory,
         });
         Ok(())
+    }
+
+    #[cfg(feature = "preview")]
+    pub fn set_material_view(&mut self, view: u32) {
+        self.material_view = view.min(5);
     }
 
     #[cfg(feature = "preview")]
@@ -473,6 +482,7 @@ impl<W> Present<W> {
             command,
             self.swapchain.extent(),
             &self.actor_walk,
+            self.material_view,
             self.terrain
                 .as_ref()
                 .zip(_camera.as_ref())

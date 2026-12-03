@@ -112,7 +112,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                             );
                         }
                         window.set_title(if valley.coast.as_ref().is_some_and(|c| c.world_walk) {
-                            "PlusD · Leonida · WASD: caminar · Flechas: cámara · H: mantener pose"
+                            "PlusD · Leonida · WASD: caminar · Flechas: cámara · H: mantener pose · F6: comparar"
                         } else if valley
                             .coast
                             .as_ref()
@@ -195,8 +195,36 @@ fn run() -> Result<(), Box<dyn Error>> {
                 }
                 Event::CloseRequested => state = None,
                 #[cfg(feature = "vulkan-preview")]
-                Event::Key { key, pressed, .. } => {
+                Event::Key {
+                    key,
+                    pressed,
+                    repeat,
+                } => {
                     if let Some(valley) = &mut valley {
+                        if matches!(key, Key::F6)
+                            && pressed
+                            && !repeat
+                            && valley.coast.as_ref().is_some_and(|c| c.world_walk)
+                            && let Some(current) = state.as_mut()
+                        {
+                            const VIEWS: [&str; 6] = [
+                                "Compuesto",
+                                "Color base",
+                                "Normales",
+                                "Luz difusa",
+                                "Reflejo especular",
+                                "Piel sin difusión",
+                            ];
+                            valley.material_view = (valley.material_view + 1) % VIEWS.len();
+                            current
+                                .present
+                                .set_material_view(valley.material_view as u32);
+                            let label = VIEWS[valley.material_view];
+                            window.set_title(&format!(
+                                "PlusD · {label} · F6: comparar · H: mantener pose"
+                            ));
+                            eprintln!("Vista de material: {label}");
+                        }
                         valley.key(key, pressed);
                     }
                 }
@@ -228,6 +256,7 @@ struct Valley {
     walk_weight: f32,
     idle_time: f32,
     hold_pose: bool,
+    material_view: usize,
     velocity: [f32; 2],
     walk_time: f32,
     held: [bool; 8],
@@ -248,6 +277,7 @@ impl Valley {
             walk_weight: 0.0,
             idle_time: 0.0,
             hold_pose: false,
+            material_view: 0,
             velocity: [0.0; 2],
             walk_time: 0.0,
             held: [false; 8],

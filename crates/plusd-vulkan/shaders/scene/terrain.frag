@@ -8,7 +8,7 @@ layout(location = 0) out vec4 target;
 layout(location=4) in vec3 ray;
 layout(location=5) in vec3 tint;
 layout(location=6) in float ribbon_side;
-layout(push_constant) uniform Clock { layout(offset=64) float seconds; } clock_data;
+layout(push_constant) uniform Clock { layout(offset=64) float seconds; float material_view; } clock_data;
 const vec3 sunlight = vec3(-0.44, 0.29, -0.85);
 
 float hash(vec2 p) {
@@ -86,9 +86,12 @@ void main() {
         float highlight = pow(max(dot(reflect(-sun,n),-direction),0.0),48.0);
         vec3 hemi=mix(vec3(0.16,0.12,0.10),vec3(0.47,0.55,0.64),0.5+0.5*n.y);
         vec3 halfVector=normalize(sun-direction);
+        vec3 skinDiffuse=vec3(diffuse);
         if(surface_type==4.0) { // skin: wrapped direct light and broad, warm scatter
-            diffuse=clamp((dot(n,sun)+0.28)/1.28,0.0,1.0);
-            hemi+=vec3(0.075,0.029,0.018)*(1.0-diffuse);
+            // Wider angular response for red than blue at the light terminator.
+            vec3 wrap=vec3(0.43,0.24,0.12);
+            if (clock_data.material_view!=5.0)
+                skinDiffuse=clamp((dot(n,sun)+wrap)/(1.0+wrap),0.0,1.0);
             highlight=0.32*pow(max(dot(n,halfVector),0.0),32.0);
         } else if(surface_type==5.0) { // eyes: tight corneal highlight
             highlight=3.2*pow(max(dot(n,halfVector),0.0),155.0);
@@ -108,8 +111,17 @@ void main() {
         }
         // Character lighting calibration: SixNG daylight, sunny 16:00.
         const vec3 keyColor=vec3(1.0,0.980393,0.932444)*0.946757;
-        color=tint*(hemi+direct*diffuse*keyColor)
-             +vec3(0.20,0.18,0.16)*direct*highlight;
+        vec3 lighting=hemi+direct*(surface_type==4.0?skinDiffuse:vec3(diffuse))*keyColor;
+        vec3 specular=vec3(0.20,0.18,0.16)*direct*highlight;
+        color=tint*lighting+specular;
+        int mode=int(clock_data.material_view);
+        if(mode>=1 && mode<=4) {
+            if(mode==1) target=vec4(tint,1.0);
+            if(mode==2) target=vec4(n*0.5+0.5,1.0);
+            if(mode==3) target=vec4(lighting,1.0);
+            if(mode==4) target=vec4(specular,1.0);
+            return;
+        }
     } else {
         vec3 n = normalize(surface_normal);
         vec3 grass = mix(vec3(0.060,0.115,0.041),vec3(0.21,0.245,0.085),patchiness);
