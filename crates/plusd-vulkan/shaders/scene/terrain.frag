@@ -106,7 +106,9 @@ void main() {
                 highlight = 0.0;
             }
         }
-        color=tint*(hemi+direct*diffuse*vec3(1.08,0.95,0.79))
+        // Character lighting calibration: SixNG daylight, sunny 16:00.
+        const vec3 keyColor=vec3(1.0,0.980393,0.932444)*0.946757;
+        color=tint*(hemi+direct*diffuse*keyColor)
              +vec3(0.20,0.18,0.16)*direct*highlight;
     } else {
         vec3 n = normalize(surface_normal);

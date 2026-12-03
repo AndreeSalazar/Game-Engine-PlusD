@@ -15,17 +15,35 @@ layout(push_constant) uniform Camera {
     float seconds;
     layout(offset=80) vec4 actor_transform;
     float walk_time;
+    float walk_weight;
+    float idle_time;
 } camera;
 
 layout(location=3) in vec3 base_color;
 layout(location=5) out vec3 tint;
 layout(set=0,binding=0,std430) readonly buffer Motion { uint data[]; } motion;
-mat4 jointPose(uint joint,uint frame) {
-    uint offset=9u+5u*motion.data[1]+12u*(frame*motion.data[2]+joint);
+mat4 jointPose(uint base,uint joint,uint frame) {
+    uint offset=base+12u*(frame*motion.data[2]+joint);
     mat4 m=mat4(1.0);
     for(uint row=0;row<3;row++) for(uint col=0;col<4;col++)
         m[col][row]=uintBitsToFloat(motion.data[offset+row*4u+col]);
     return m;
+}
+mat4 sampleJoint(uint joint,float phase) {
+    uint base=9u+5u*motion.data[1];
+    uint frames=motion.data[3];
+    uint a=uint(phase);
+    float weight=camera.walk_weight;
+    uint extra=base+12u*frames*motion.data[2];
+    bool blend=camera.walk_time>=0.0 && extra<uint(motion.data.length()) && weight<1.0;
+    mat4 walking=mat4(0.0);
+    if (!blend || weight>0.0)
+        walking=(1.0-fract(phase))*jointPose(base,joint,a)+fract(phase)*jointPose(base,joint,min(a+1u,frames-1u));
+    if (!blend) return walking;
+    uint count=motion.data[extra];
+    float t=fract(camera.idle_time/uintBitsToFloat(motion.data[extra+1u]))*float(count-1u);
+    mat4 idle=(1.0-fract(t))*jointPose(extra+2u,joint,uint(t))+fract(t)*jointPose(extra+2u,joint,min(uint(t)+1u,count-1u));
+    return idle*(1.0-weight)+walking*weight;
 }
 layout(location=6) out float ribbon_side;
 void main() {
@@ -37,7 +55,7 @@ void main() {
     if(material==3.0 && motion.data[1]>0u && uint(gl_VertexIndex)>=motion.data[0]){
         uint vertex=uint(gl_VertexIndex)-motion.data[0];
         float phase=fract((camera.walk_time<0.0?camera.seconds:camera.walk_time)/uintBitsToFloat(motion.data[4]))*float(motion.data[3]-1u);
-        uint a=uint(phase), b=min(a+1u,motion.data[3]-1u);
+
         vec3 pivot=uintBitsToFloat(uvec3(motion.data[5],motion.data[6],motion.data[7]));
         mat4 pose=mat4(0.0);
         if(vertex<motion.data[1]){
@@ -47,15 +65,15 @@ void main() {
             vec4 weights=vec4(unpackUnorm2x16(motion.data[k+2u]),unpackUnorm2x16(motion.data[k+3u]));
             weights/=max(dot(weights,vec4(1.0)),0.00001);
             for(int j=0;j<4;j++) if(weights[j]>0){
-                pose+=weights[j]*((1.0-fract(phase))*jointPose(ids[j],a)+fract(phase)*jointPose(ids[j],b));
+                pose+=weights[j]*sampleJoint(ids[j],phase);
             }
             kind=float(motion.data[k+4u]);
         } else {
             uint head=motion.data[8]&2047u;
-            pose=(1.0-fract(phase))*jointPose(head,a)+fract(phase)*jointPose(head,b);
+            pose=sampleJoint(head,phase);
             // The exported strips have eight pairs of vertices from root to tip.
             float tip=float(((vertex-motion.data[1])/2u)%8u)/7.0;
-            if ((vertex-motion.data[1])/16u < (motion.data[8]>>11)) point.x+=0.006*tip*tip*sin(camera.seconds*5.1+point.z*4.0);
+            if ((vertex-motion.data[1])/16u < (motion.data[8]>>11)) point.x+=0.006*tip*tip*sin((camera.walk_time<0.0?camera.seconds:camera.idle_time)*5.1+point.z*4.0);
             ribbon_side=float((vertex-motion.data[1])%2u);
             kind=6.0;
         }

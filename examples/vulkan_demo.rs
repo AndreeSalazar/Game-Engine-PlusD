@@ -112,7 +112,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                             );
                         }
                         window.set_title(if valley.coast.as_ref().is_some_and(|c| c.world_walk) {
-                            "PlusD · Leonida · WASD: caminar · Flechas: cámara"
+                            "PlusD · Leonida · WASD: caminar · Flechas: cámara · H: mantener pose"
                         } else if valley
                             .coast
                             .as_ref()
@@ -152,9 +152,12 @@ fn run() -> Result<(), Box<dyn Error>> {
                     let drawn = if let Some(valley) = &mut valley {
                         let view = valley.view();
                         if valley.coast.as_ref().is_some_and(|c| c.world_walk) {
-                            current
-                                .present
-                                .set_actor_walk(valley.actor_delta, valley.walk_time);
+                            current.present.set_actor_locomotion(
+                                valley.actor_delta,
+                                valley.walk_time,
+                                valley.walk_weight,
+                                valley.idle_time,
+                            );
                         }
                         current.present.draw_terrain([0.25, 0.43, 0.62, 1.0], view)
                     } else {
@@ -201,6 +204,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                 Event::FocusLost => {
                     if let Some(valley) = &mut valley {
                         valley.held.fill(false);
+                        valley.hold_pose = false;
                         valley.velocity = [0.0; 2];
                         valley.tick = None;
                     }
@@ -221,6 +225,9 @@ struct Valley {
     pitch: f32,
     orbit_distance: f32,
     actor_delta: [f32; 4],
+    walk_weight: f32,
+    idle_time: f32,
+    hold_pose: bool,
     velocity: [f32; 2],
     walk_time: f32,
     held: [bool; 8],
@@ -238,6 +245,9 @@ impl Valley {
             pitch: 0.11,
             orbit_distance: 3.0,
             actor_delta: [0.0; 4],
+            walk_weight: 0.0,
+            idle_time: 0.0,
+            hold_pose: false,
             velocity: [0.0; 2],
             walk_time: 0.0,
             held: [false; 8],
@@ -246,6 +256,10 @@ impl Valley {
     }
 
     fn key(&mut self, key: Key, pressed: bool) {
+        if matches!(key, Key::H) {
+            self.hold_pose = pressed;
+            return;
+        }
         let index = match key {
             Key::A => 0,
             Key::D => 1,
@@ -288,6 +302,8 @@ impl Valley {
         if let Some(c) = &self.coast
             && c.world_walk
         {
+            let dt = if self.hold_pose { 0.0 } else { dt };
+            self.idle_time += dt;
             let flat = View::from_eye([0.0; 3], self.yaw, 0.0);
             let (side, front) = (axis(1, 0), axis(3, 2));
             let norm = side.hypot(front).max(1.0);
@@ -301,6 +317,7 @@ impl Valley {
                     *speed = 0.0;
                 }
             }
+            self.walk_weight = (self.velocity[0].hypot(self.velocity[1]) / 1.8).min(1.0);
             let previous = self.xz;
             self.xz[0] =
                 (self.xz[0] + self.velocity[0] * dt).clamp(-c.half_extent(0), c.half_extent(0));

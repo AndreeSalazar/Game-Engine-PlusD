@@ -33,7 +33,7 @@ impl Pipeline {
         let push = [
             vk::PushConstantRange::default()
                 .stage_flags(vk::ShaderStageFlags::VERTEX)
-                .size(100),
+                .size(108),
             vk::PushConstantRange::default()
                 .stage_flags(vk::ShaderStageFlags::FRAGMENT)
                 .offset(64)
@@ -154,7 +154,7 @@ impl Pipeline {
         &self,
         command: vk::CommandBuffer,
         extent: vk::Extent2D,
-        walk: &[f32; 5],
+        walk: &[f32; 7],
         terrain: Option<(&Mesh, &[[f32; 4]; 4])>,
     ) {
         let viewport = vk::Viewport::default()

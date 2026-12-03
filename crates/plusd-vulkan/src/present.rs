@@ -46,7 +46,7 @@ pub struct Present<W> {
     #[cfg(feature = "preview")]
     pipeline: Pipeline,
     #[cfg(feature = "preview")]
-    actor_walk: [f32; 5],
+    actor_walk: [f32; 7],
     #[cfg(feature = "preview")]
     terrain: Option<Terrain>,
     _context: Context,
@@ -108,7 +108,7 @@ impl<W> Present<W> {
             #[cfg(feature = "preview")]
             terrain: None,
             #[cfg(feature = "preview")]
-            actor_walk: [0.0, 0.0, 0.0, 0.0, -1.0],
+            actor_walk: [0.0, 0.0, 0.0, 0.0, -1.0, 1.0, 0.0],
             _context: context,
             _window: window,
         })
@@ -176,11 +176,20 @@ impl<W> Present<W> {
                 || count > vertices.len() - base
                 || !(1..=2048).contains(&joints)
                 || !(2..=4096).contains(&frames)
-                || words.len() != 9 + 5 * count + 12 * joints * frames
+                || words.len() < 9 + 5 * count + 12 * joints * frames
                 || (words[8] & 2047) as usize >= joints
                 || !(0.001..=3600.0).contains(&f32::from_bits(words[4]))
             {
                 return Err(Error::Unsupported("cabecera de animación inválida"));
+            }
+            let extra = &words[9 + 5 * count + 12 * joints * frames..];
+            if !extra.is_empty()
+                && (extra.len() < 2
+                    || !(2..=4096).contains(&extra[0])
+                    || !(0.001..=3600.0).contains(&f32::from_bits(extra[1]))
+                    || extra.len() != 2 + 12 * joints * extra[0] as usize)
+            {
+                return Err(Error::Unsupported("clip de reposo inválido"));
             }
             for row in words[9..9 + 5 * count].as_chunks::<5>().0 {
                 if [row[0] & 65535, row[0] >> 16, row[1] & 65535, row[1] >> 16]
@@ -231,6 +240,20 @@ impl<W> Present<W> {
 
     #[cfg(feature = "preview")]
     pub fn set_actor_walk(&mut self, transform: [f32; 4], seconds: f32) {
+        self.set_actor_locomotion(transform, seconds, 1.0, 0.0);
+    }
+
+    #[cfg(feature = "preview")]
+    pub fn set_actor_locomotion(
+        &mut self,
+        transform: [f32; 4],
+        seconds: f32,
+        weight: f32,
+        idle_time: f32,
+    ) {
+        if !weight.is_finite() || !idle_time.is_finite() {
+            return;
+        }
         if transform.iter().all(|x| x.is_finite()) && seconds.is_finite() {
             self.actor_walk = [
                 transform[0],
@@ -238,6 +261,8 @@ impl<W> Present<W> {
                 transform[2],
                 transform[3],
                 seconds,
+                weight.clamp(0.0, 1.0),
+                idle_time,
             ];
         }
     }
