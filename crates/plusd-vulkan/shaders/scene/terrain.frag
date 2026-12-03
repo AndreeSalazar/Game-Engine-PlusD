@@ -7,6 +7,7 @@ layout(location = 0) out vec4 target;
 
 layout(location=4) in vec3 ray;
 layout(location=5) in vec3 tint;
+layout(location=6) in float ribbon_side;
 layout(push_constant) uniform Clock { layout(offset=64) float seconds; } clock_data;
 const vec3 sunlight = vec3(-0.44, 0.29, -0.85);
 
@@ -94,7 +95,16 @@ void main() {
         } else if(surface_type==6.0) { // hair ribbons are double-sided
             float strandLight=abs(dot(n,sun));
             diffuse=0.28+0.72*strandLight;
-            highlight=0.46*pow(abs(dot(n,halfVector)),18.0);
+            // Follow the deformed strip along a line of constant ribbon width.
+            vec3 strand = dFdx(ray)*dFdy(ribbon_side) - dFdy(ray)*dFdx(ribbon_side);
+            float strandLength = length(strand);
+            if (strandLength > 1e-8) {
+                float along = dot(strand/strandLength, halfVector);
+                float across = max(1.0 - along*along, 0.0);
+                highlight = (0.58*pow(across,18.0) + 0.16*pow(across,4.0))*strandLight;
+            } else {
+                highlight = 0.0;
+            }
         }
         color=tint*(hemi+direct*diffuse*vec3(1.08,0.95,0.79))
              +vec3(0.20,0.18,0.16)*direct*highlight;

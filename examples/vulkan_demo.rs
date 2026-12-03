@@ -163,7 +163,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                     #[cfg(not(feature = "vulkan-preview"))]
                     let drawn = current.present.draw(COLOR);
                     match drawn {
-                        Ok(()) => current.frames += 1,
+                        Ok(()) => current.frames = current.frames.saturating_add(1),
                         Err(plusd_vulkan::Error::OutOfDate) => {
                             current.present.recreate()?;
                             window.request_redraw();
@@ -201,6 +201,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                 Event::FocusLost => {
                     if let Some(valley) = &mut valley {
                         valley.held.fill(false);
+                        valley.velocity = [0.0; 2];
                         valley.tick = None;
                     }
                 }
@@ -220,6 +221,7 @@ struct Valley {
     pitch: f32,
     orbit_distance: f32,
     actor_delta: [f32; 4],
+    velocity: [f32; 2],
     walk_time: f32,
     held: [bool; 8],
     tick: Option<Instant>,
@@ -236,6 +238,7 @@ impl Valley {
             pitch: 0.11,
             orbit_distance: 3.0,
             actor_delta: [0.0; 4],
+            velocity: [0.0; 2],
             walk_time: 0.0,
             held: [false; 8],
             tick: None,
@@ -290,13 +293,26 @@ impl Valley {
             let norm = side.hypot(front).max(1.0);
             let dx = (flat.right[0] * side + flat.forward[0] * front) / norm;
             let dz = (flat.right[2] * side + flat.forward[2] * front) / norm;
+            // Ease acceleration, braking and changes of direction in world space.
+            let response = 1.0 - (-10.0 * dt).exp();
+            for (speed, target) in self.velocity.iter_mut().zip([dx * 1.8, dz * 1.8]) {
+                *speed += (target - *speed) * response;
+                if target == 0.0 && speed.abs() < 0.01 {
+                    *speed = 0.0;
+                }
+            }
             let previous = self.xz;
-            self.xz[0] = (self.xz[0] + dx * dt * 1.8).clamp(-c.half_extent(0), c.half_extent(0));
-            self.xz[1] = (self.xz[1] + dz * dt * 1.8).clamp(-c.half_extent(1), c.half_extent(1));
+            self.xz[0] =
+                (self.xz[0] + self.velocity[0] * dt).clamp(-c.half_extent(0), c.half_extent(0));
+            self.xz[1] =
+                (self.xz[1] + self.velocity[1] * dt).clamp(-c.half_extent(1), c.half_extent(1));
             let distance = (self.xz[0] - previous[0]).hypot(self.xz[1] - previous[1]);
             if distance > 0.0 {
                 self.walk_time += distance / 1.8;
-                self.actor_delta[3] = (-dx).atan2(-dz);
+                let heading = (-self.velocity[0]).atan2(-self.velocity[1]);
+                let difference = heading - self.actor_delta[3];
+                let shortest = difference.sin().atan2(difference.cos());
+                self.actor_delta[3] += shortest * (1.0 - (-12.0 * dt).exp());
             }
             let y = c.ground(self.xz);
             self.actor_delta[..3].copy_from_slice(&[

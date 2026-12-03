@@ -27,7 +27,9 @@ mat4 jointPose(uint joint,uint frame) {
         m[col][row]=uintBitsToFloat(motion.data[offset+row*4u+col]);
     return m;
 }
+layout(location=6) out float ribbon_side;
 void main() {
+    ribbon_side = 0.0;
     tint = base_color;
     vec3 point=position;
     vec3 n=normal;
@@ -54,6 +56,7 @@ void main() {
             // The exported strips have eight pairs of vertices from root to tip.
             float tip=float(((vertex-motion.data[1])/2u)%8u)/7.0;
             if ((vertex-motion.data[1])/16u < (motion.data[8]>>11)) point.x+=0.006*tip*tip*sin(camera.seconds*5.1+point.z*4.0);
+            ribbon_side=float((vertex-motion.data[1])%2u);
             kind=6.0;
         }
         point=pivot+(pose*vec4(point-pivot,1.0)).xyz;
@@ -80,7 +83,7 @@ void main() {
     surface_normal = n;
     altitude = position.y;
     surface_type = kind;
-    local_xz = position.xz;
+    local_xz = point.xz;
     ray = delta;
     if (material == 2.0) {
         gl_Position = vec4(position.xy, 0.99999994, 1.0);
