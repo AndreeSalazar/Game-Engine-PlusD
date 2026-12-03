@@ -29,7 +29,7 @@ mat4 jointPose(uint base,uint joint,uint frame) {
         m[col][row]=uintBitsToFloat(motion.data[offset+row*4u+col]);
     return m;
 }
-mat4 sampleJoint(uint joint,float phase) {
+mat4 sampleJointAt(uint joint,float phase,float idleSeconds) {
     uint base=9u+5u*motion.data[1];
     uint frames=motion.data[3];
     uint a=uint(phase);
@@ -41,7 +41,7 @@ mat4 sampleJoint(uint joint,float phase) {
         walking=(1.0-fract(phase))*jointPose(base,joint,a)+fract(phase)*jointPose(base,joint,min(a+1u,frames-1u));
     if (!blend) return walking;
     uint count=motion.data[extra];
-    float t=fract(camera.idle_time/uintBitsToFloat(motion.data[extra+1u]))*float(count-1u);
+    float t=fract(idleSeconds/uintBitsToFloat(motion.data[extra+1u]))*float(count-1u);
     mat4 idle=(1.0-fract(t))*jointPose(extra+2u,joint,uint(t))+fract(t)*jointPose(extra+2u,joint,min(uint(t)+1u,count-1u));
     return idle*(1.0-weight)+walking*weight;
 }
@@ -67,15 +67,26 @@ void main() {
             vec4 weights=vec4(unpackUnorm2x16(motion.data[k+2u]),unpackUnorm2x16(motion.data[k+3u]));
             weights/=max(dot(weights,vec4(1.0)),0.00001);
             for(int j=0;j<4;j++) if(weights[j]>0){
-                pose+=weights[j]*sampleJoint(ids[j],phase);
+                pose+=weights[j]*sampleJointAt(ids[j],phase,camera.idle_time);
             }
             kind=float(motion.data[k+4u]);
         } else {
             uint head=motion.data[8]&2047u;
-            pose=sampleJoint(head,phase);
+            pose=sampleJointAt(head,phase,camera.idle_time);
             // The exported strips have eight pairs of vertices from root to tip.
             float tip=float(((vertex-motion.data[1])/2u)%8u)/7.0;
-            if ((vertex-motion.data[1])/16u < (motion.data[8]>>11)) point.x+=0.006*tip*tip*sin((camera.walk_time<0.0?camera.seconds:camera.idle_time)*5.1+point.z*4.0);
+            if (tip>0.0 && (vertex-motion.data[1])/16u < (motion.data[8]>>11)) {
+                // Sample head movement behind the current pose. A common delay per
+                // segment preserves ribbon width and leaves roots and eyebrows attached.
+                float lag=0.075*tip*tip;
+                float duration=uintBitsToFloat(motion.data[4]);
+                float walkSeconds=camera.walk_time<0.0?camera.seconds:camera.walk_time;
+                float delayed=fract(max(0.0,walkSeconds-lag)/duration)*float(motion.data[3]-1u);
+                mat4 past=sampleJointAt(head,delayed,max(0.0,camera.idle_time-lag));
+                vec3 delta=((past-pose)*vec4(point-pivot,1.0)).xyz;
+
+                pose[3].xyz+=delta*min(1.0,0.028/max(length(delta),0.0001));
+            }
             ribbon_side=float((vertex-motion.data[1])%2u);
             kind=6.0;
         }

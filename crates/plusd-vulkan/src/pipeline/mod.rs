@@ -227,7 +227,14 @@ impl Pipeline {
                     self.layout,
                     vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
                     64,
-                    bytemuck::bytes_of(&[self.start.elapsed().as_secs_f32(), compose_params[5]]),
+                    bytemuck::bytes_of(&[
+                        if compose_params[23] >= 0.0 {
+                            compose_params[23]
+                        } else {
+                            self.start.elapsed().as_secs_f32()
+                        },
+                        compose_params[5],
+                    ]),
                 );
                 self.device.cmd_push_constants(
                     command,

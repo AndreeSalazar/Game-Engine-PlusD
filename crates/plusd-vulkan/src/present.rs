@@ -202,6 +202,10 @@ pub struct Present<W> {
     #[cfg(feature = "preview")]
     actor_walk: [f32; 7],
     #[cfg(feature = "preview")]
+    replay: bool,
+    #[cfg(feature = "preview")]
+    skip_static_history: bool,
+    #[cfg(feature = "preview")]
     material_view: u32,
     #[cfg(feature = "preview")]
     daylight: [u32; 5],
@@ -269,6 +273,10 @@ impl<W> Present<W> {
             pipeline,
             #[cfg(feature = "preview")]
             material_view: 0,
+            #[cfg(feature = "preview")]
+            replay: std::env::var_os("PLUSD_COMPARAR_PASEO").is_some(),
+            #[cfg(feature = "preview")]
+            skip_static_history: std::env::var_os("PLUSD_SIN_HISTORIAL_ESTATICO").is_some(),
             #[cfg(feature = "preview")]
             daylight: [0; 5],
             #[cfg(feature = "preview")]
@@ -752,6 +760,12 @@ impl<W> Present<W> {
                 [dot(1), -dot(2), dot(3)]
             };
             compose_params[0] = cam[1][3];
+            compose_params[22] = f32::from(self.skip_static_history);
+            compose_params[23] = if self.replay {
+                self.actor_walk[6]
+            } else {
+                -1.0
+            };
             if let Some((old, light, mode)) = previous {
                 compose_params[1] = f32::from(light == self.daylight && mode == self.material_view);
                 let offset: [f32; 3] = core::array::from_fn(|i| cam[0][i] - old[0][i]);

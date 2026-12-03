@@ -95,6 +95,8 @@ fn run() -> Result<(), Box<dyn Error>> {
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(0);
+    #[cfg(feature = "vulkan-preview")]
+    let replay = std::env::var_os("PLUSD_COMPARAR_PASEO").is_some();
     let mut state: Option<State> = None;
     plusd_window::run(
         WindowConfig {
@@ -172,7 +174,13 @@ fn run() -> Result<(), Box<dyn Error>> {
                     }
                     #[cfg(feature = "vulkan-preview")]
                     let drawn = if let Some(valley) = &mut valley {
-                        let view = valley.view();
+                        let view = if replay {
+                            valley.held[3] = current.frames < 72;
+                            valley.held[4] = (24..92).contains(&current.frames);
+                            valley.advance(1.0 / 60.0)
+                        } else {
+                            valley.view()
+                        };
                         if let Some(c) = &mut valley.coast {
                             c.stream([view.basis[0][0], view.basis[0][2]], &mut current.present)?;
                         }
@@ -373,6 +381,10 @@ impl Valley {
             .tick
             .replace(now)
             .map_or(0.0, |last| (now - last).as_secs_f32().min(0.05));
+        self.advance(dt)
+    }
+
+    fn advance(&mut self, dt: f32) -> TerrainView {
         let axis = |positive: usize, negative: usize| {
             f32::from(u8::from(self.held[positive])) - f32::from(u8::from(self.held[negative]))
         };

@@ -144,7 +144,7 @@ void main(){
  if(effects) color=resolveEdges(pixel,size,color);
  // Reproject only static opaque layers; animated surfaces have no motion vectors.
  bool staticLayer=scene.a==0.0 || scene.a==7.0 || scene.a==8.0 || scene.a==9.0;
- if(effects && staticLayer && center.w>0.0 && settings.historyValid>0.5){
+ if(effects && staticLayer && center.w>0.0 && settings.historyValid>0.5 && settings.oldLens.y<0.5){
      vec4 point=vec4(position,1.0);
      vec3 old=vec3(dot(settings.oldX,point),dot(settings.oldY,point),dot(settings.oldZ,point));
      if(old.z>0.01){
