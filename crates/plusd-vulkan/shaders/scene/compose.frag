@@ -7,11 +7,23 @@ layout(binding=2) uniform sampler2D historyHDR;
 layout(push_constant) uniform OutputSettings {layout(offset=64) float focal; float historyValid; float sunX; float sunY; float sunZ; float materialView; float rightX; float rightY; float rightZ; layout(offset=108) uint lightDir; layout(offset=124) float exposure;} settings;
 layout(location=0) out vec4 result;
 const vec2 ring[8]=vec2[](vec2(1,0),vec2(0.707,0.707),vec2(0,1),vec2(-0.707,0.707),vec2(-1,0),vec2(-0.707,-0.707),vec2(0,-1),vec2(0.707,-0.707));
-float filterShadow(sampler2D map,vec2 uv,float depth,float bias){
-    vec2 texel=1.0/vec2(textureSize(map,0)); float sum=0.0;
-    for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++)
-        sum+=step(depth-bias,texture(map,uv+vec2(x,y)*texel).r);
-    return sum/9.0;
+// Compare each stored depth at its texel centre on the receiver's plane.
+float filterShadow(sampler2D map, vec2 lightXY, float span, float depth,
+                   vec2 depthSlope, float bias) {
+    ivec2 size = textureSize(map, 0);
+    vec2 pixel = (0.5 + lightXY / span) * vec2(size) - 0.5;
+    ivec2 nearest = ivec2(floor(pixel + 0.5));
+    float lit = 0.0, weights = 0.0;
+    for (int y=-2; y<=2; ++y) for (int x=-2; x<=2; ++x) {
+        ivec2 tap = clamp(nearest + ivec2(x,y), ivec2(0), size-1);
+        vec2 offset = vec2(tap) - pixel;
+        vec2 tent = max(vec2(0.0), 2.0-abs(offset));
+        float w = tent.x * tent.y;
+        float receiver = depth + dot(depthSlope, offset * span / vec2(size));
+        lit += w * step(receiver-bias, texelFetch(map,tap,0).r);
+        weights += w;
+    }
+    return lit / max(weights,0.001);
 }
 float shadowVisibility(vec3 position,vec3 normal,vec3 sun){
     vec3 right=vec3(settings.rightX,settings.rightY,settings.rightZ);
@@ -20,11 +32,14 @@ float shadowVisibility(vec3 position,vec3 normal,vec3 sun){
     float edge=max(abs(lightXY.x),abs(lightXY.y));
     float depth=(400.0-dot(position,sun))/800.0;
     if(edge>127.5 || depth<0.0 || depth>1.0)return 1.0;
-    float bias=(0.025+0.10*(1.0-clamp(dot(normal,sun),0.0,1.0)))/800.0;
-    float farValue=filterShadow(shadowFar,0.5+lightXY/256.0,depth,bias*3.0);
+    float ndl=dot(normal,sun);
+    vec2 slope=vec2(dot(normal,right),-dot(normal,up))
+               / (800.0*(ndl<0.0?-1.0:1.0)*max(abs(ndl),0.05));
+    float bias=(0.008+0.0009*length(position))/800.0;
+    if(edge<=20.0) return filterShadow(shadowNear,lightXY,48.0,depth,slope,bias);
+    float farValue=filterShadow(shadowFar,lightXY,256.0,depth,slope,bias*2.0);
     if(edge>=23.8)return mix(farValue,1.0,smoothstep(122.0,127.5,edge));
-    float nearValue=filterShadow(shadowNear,0.5+lightXY/48.0,depth,bias);
-    return mix(nearValue,farValue,smoothstep(20.0,23.8,edge));
+    return mix(filterShadow(shadowNear,lightXY,48.0,depth,slope,bias),farValue,smoothstep(20.0,23.8,edge));
 }
 bool traceSurface(vec3 origin,vec3 direction,float scale,ivec2 size,float stepSize,out ivec2 hit) {
     float previousGap=-1.0;

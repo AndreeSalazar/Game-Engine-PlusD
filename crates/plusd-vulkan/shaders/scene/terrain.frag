@@ -30,6 +30,12 @@ float noise2(vec2 p) {
                mix(hash(i+vec2(0,1)),hash(i+1.0),f.x),f.y);
 }
 
+// Average sub-pixel noise towards its mean to avoid sparkling in motion.
+float groundNoise(vec2 p) {
+    float footprint=max(length(dFdx(p)),length(dFdy(p)));
+    return mix(noise2(p),0.5,smoothstep(0.32,1.0,footprint));
+}
+
 float cloudDensity(vec2 p) {
     p += vec2(clock_data.seconds * 0.009, 0.0);
     return 0.50*noise2(p) + 0.28*noise2(p*2.07+9.2)
@@ -135,9 +141,27 @@ void main() {
         }
     } else {
         vec3 n = normalize(surface_normal);
-        vec3 grass = mix(vec3(0.060,0.115,0.041),vec3(0.21,0.245,0.085),patchiness);
-        float rock = smoothstep(0.09,0.55,1.0-n.y+0.12*(patchiness-0.5));
-        vec3 ground = mix(grass,sand*0.90,rock);
+        vec3 face=cross(dFdx(ray),dFdy(ray));
+        face*=sign(dot(face,n));
+        if(dot(face,face)>1e-14) geometry.xyz=worldToView*normalize(face);
+        mat2 rotate=mat2(0.8,-0.6,0.6,0.8);
+        vec2 metres=rotate*local_xz;
+        float variation=groundNoise(metres*0.48+vec2(12.1,6.7));
+        float clumps=groundNoise(rotate*metres*3.2);
+        float grains=groundNoise(metres*24.0);
+        float soil=smoothstep(0.47,0.70,0.40*patchiness+0.38*variation+0.22*clumps);
+        vec3 grass=mix(vec3(0.044,0.082,0.026),vec3(0.19,0.205,0.069),variation);
+        vec3 earth=mix(vec3(0.103,0.066,0.034),vec3(0.24,0.164,0.082),clumps);
+        vec3 ground=mix(grass,earth,soil)*(0.78+0.30*clumps+0.20*grains);
+        float rock=smoothstep(0.09,0.55,1.0-n.y+0.12*(patchiness-0.5));
+        ground=mix(ground,sand*(0.72+0.36*grains),rock);
+        // Surface gradient bump mapping in metres on the geometric surface.
+        float height=0.018*clumps+0.003*grains;
+        vec3 dx=dFdx(ray),dy=dFdy(ray);
+        vec3 tx=cross(dy,n),ty=cross(n,dx);
+        float det=dot(dx,tx);
+        if(abs(det)>1e-9)
+            n=normalize(n-(dFdx(height)*tx+dFdy(height)*ty)/det);
         vec3 ambient = mix(vec3(0.18,0.19,0.16),vec3(0.37,0.43,0.50),n.y*0.5+0.5);
         if (surface_type==7.0) { ambient *= tint.r; if (!hasCycle()) direct *= tint.g; }
         color = ground*(ambient*skyLight() + direct*keyLight()*vec3(0.99,0.89,0.72)*max(dot(n,sun),0.0));
