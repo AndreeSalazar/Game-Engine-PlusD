@@ -13,6 +13,11 @@ pub struct Coast {
     water: [f32; 5],
     #[serde(default)]
     props: Option<Props>,
+    #[serde(default)]
+    prop_file: Option<String>,
+    #[serde(default)]
+    actor_position: [f32; 3],
+    pub camera_target: Option<[f32; 3]>,
 }
 
 #[derive(Deserialize)]
@@ -23,6 +28,47 @@ struct Props {
     placements: Vec<[f32; 3]>,
 }
 
+// File header: ASH1, little-endian vertex and index counts, then nine f32 per vertex and u32 indices.
+fn read_actor(path: &Path) -> Result<Props, Box<dyn Error>> {
+    let mut file = File::open(path)?;
+    let mut header = [0u8; 12];
+    file.read_exact(&mut header)?;
+    let count = |start| u32::from_le_bytes(header[start..start + 4].try_into().unwrap()) as usize;
+    let nv = count(4);
+    let ni = count(8);
+    if &header[..4] != b"ASH1"
+        || nv == 0
+        || nv > 1_000_000
+        || ni == 0
+        || ni > 3_000_000
+        || !ni.is_multiple_of(3)
+        || file.metadata()?.len() != (12 + nv * 36 + ni * 4) as u64
+    {
+        return Err("archivo de actor truncado o dimensiones inválidas".into());
+    }
+    let mut reader = std::io::BufReader::new(file);
+    let mut vertices = Vec::with_capacity(nv);
+    for _ in 0..nv {
+        let mut bytes = [0u8; 36];
+        reader.read_exact(&mut bytes)?;
+        vertices.push(core::array::from_fn(|i| {
+            f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap())
+        }));
+    }
+    let mut indices = Vec::with_capacity(ni);
+    for _ in 0..ni {
+        let mut bytes = [0u8; 4];
+        reader.read_exact(&mut bytes)?;
+        indices.push(u32::from_le_bytes(bytes));
+    }
+    Ok(Props {
+        source: path.display().to_string(),
+        vertices,
+        indices,
+        placements: vec![[0.0; 3]],
+    })
+}
+
 impl Coast {
     pub fn load(path: &Path) -> Result<Self, Box<dyn Error>> {
         let mut bytes = Vec::new();
@@ -30,7 +76,35 @@ impl Coast {
         if bytes.len() > 8388608 {
             return Err("sector demasiado grande".into());
         }
-        let coast: Self = serde_json::from_slice(&bytes)?;
+        let mut coast: Self = serde_json::from_slice(&bytes)?;
+        if let Some(name) = &coast.prop_file {
+            if coast.props.is_some()
+                || std::path::Path::new(name)
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    != Some(name.as_str())
+            {
+                return Err("archivo de actor inválido".into());
+            }
+            let dir = path
+                .canonicalize()?
+                .parent()
+                .ok_or("sector sin directorio")?
+                .to_owned();
+            let file = dir.join(name).canonicalize()?;
+            if !file.starts_with(&dir) {
+                return Err("actor fuera del sector".into());
+            }
+            let mut props = read_actor(&file)?;
+            props.placements[0] = coast.actor_position;
+            coast.props = Some(props);
+        }
+        if coast
+            .camera_target
+            .is_some_and(|t| t.iter().any(|v| !v.is_finite()))
+        {
+            return Err("objetivo de cámara inválido".into());
+        }
         let [x, z, xx, zz, _] = coast.water;
         if coast.heights.len() != N * N
             || coast.step.iter().any(|s| !(0.1..=64.0).contains(s))

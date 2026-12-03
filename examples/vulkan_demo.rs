@@ -106,7 +106,16 @@ fn run() -> Result<(), Box<dyn Error>> {
                             );
                         }
                         window.set_title(
-                            "Game PlusD · Vulkan nativo · WASD: mover · ←/→: girar · ↑/↓: mirar",
+                            if valley
+                                .coast
+                                .as_ref()
+                                .and_then(|c| c.camera_target)
+                                .is_some()
+                            {
+                                "PlusD · Actor Vulkan · Flechas: orbitar · W/S: acercar o alejar"
+                            } else {
+                                "Game PlusD · Vulkan nativo · WASD: mover · ←/→: girar · ↑/↓: mirar"
+                            },
                         );
                     }
                     let [width, height] = present.extent();
@@ -199,6 +208,7 @@ struct Valley {
     xz: [f32; 2],
     yaw: f32,
     pitch: f32,
+    orbit_distance: f32,
     held: [bool; 8],
     tick: Option<Instant>,
 }
@@ -212,6 +222,7 @@ impl Valley {
             xz: [0.0, 9.0],
             yaw: 0.0,
             pitch: 0.11,
+            orbit_distance: 3.0,
             held: [false; 8],
             tick: None,
         }
@@ -243,6 +254,17 @@ impl Valley {
         };
         self.yaw = (self.yaw + axis(4, 5) * dt * 1.6).rem_euclid(std::f32::consts::TAU);
         self.pitch = (self.pitch + axis(7, 6) * dt * 1.6).clamp(-1.52, 1.52);
+        if let Some(target) = self.coast.as_ref().and_then(|c| c.camera_target) {
+            self.orbit_distance = (self.orbit_distance - axis(3, 2) * dt * 2.0).clamp(0.45, 12.0);
+            let mut view = View::from_eye([0.0; 3], self.yaw, self.pitch);
+            view.eye = core::array::from_fn(|i| target[i] - view.forward[i] * self.orbit_distance);
+            return TerrainView {
+                basis: [view.eye, view.right, view.up, view.forward],
+                focal: 1.73,
+                near: 0.05,
+                far: 750.0,
+            };
+        }
         let plan = View::from_eye([0.0; 3], self.yaw, 0.0);
         let (side, front) = (axis(1, 0), axis(3, 2));
         let speed = dt * 6.0 / side.hypot(front).max(1.0);
