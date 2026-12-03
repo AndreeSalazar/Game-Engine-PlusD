@@ -142,7 +142,11 @@ void main() {
             vec3 wrap=vec3(0.43,0.24,0.12);
             if (clock_data.material_view!=5.0)
                 skinDiffuse=clamp((dot(n,sun)+wrap)/(1.0+wrap),0.0,1.0);
-            highlight=0.32*pow(max(dot(n,halfVector),0.0),32.0);
+            float nh=max(dot(n,halfVector),0.0);
+            highlight=diffuse*(0.23*pow(nh,22.0)+0.32*pow(nh,80.0));
+        } else if(surface_type==3.0) { // Fabric fibres scatter at grazing angles.
+            float grazing=pow(1.0-clamp(dot(n,-direction),0.0,1.0),3.0);
+            highlight=diffuse*(0.09*pow(max(dot(n,halfVector),0.0),8.0)+0.38*grazing);
         } else if(surface_type==5.0) { // eyes: tight corneal highlight
             highlight=3.2*pow(max(dot(n,halfVector),0.0),155.0);
         } else if(surface_type==6.0) { // hair ribbons are double-sided
@@ -154,7 +158,9 @@ void main() {
             if (strandLength > 1e-8) {
                 float along = dot(strand/strandLength, halfVector);
                 float across = max(1.0 - along*along, 0.0);
-                highlight = (0.58*pow(across,18.0) + 0.16*pow(across,4.0))*strandLight;
+                float footprint=clamp(fwidth(along),0.0,0.5);
+                float exponent=18.0/(1.0+18.0*footprint*footprint);
+                highlight=(0.58*sqrt(exponent/18.0)*pow(across,exponent)+0.16*pow(across,4.0))*strandLight;
             } else {
                 highlight = 0.0;
             }

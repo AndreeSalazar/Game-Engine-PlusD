@@ -58,6 +58,56 @@ bool traceSurface(vec3 origin,vec3 direction,float scale,ivec2 size,float stepSi
     }
     return false;
 }
+// Spatial edge resolve on linear HDR. Measure contrast in compressed luminance
+// so single bright specular samples do not smear across the silhouette.
+float edgeLuma(vec3 c) {
+    float y = dot(c,vec3(0.2126,0.7152,0.0722));
+    return y/(1.0+y);
+}
+vec3 resolveEdges(ivec2 p, ivec2 size, vec3 c) {
+    vec3 taps[4];
+    float l[4];
+    const ivec2 dirs[4]=ivec2[](ivec2(-1,0),ivec2(1,0),ivec2(0,-1),ivec2(0,1));
+    float mid=edgeLuma(c);
+    for(int i=0;i<4;++i){
+        taps[i]=texelFetch(sceneHDR,clamp(p+dirs[i],ivec2(0),size-1),0).rgb;
+        l[i]=edgeLuma(taps[i]);
+    }
+    float low=min(mid,min(min(l[0],l[1]),min(l[2],l[3])));
+    float high=max(mid,max(max(l[0],l[1]),max(l[2],l[3])));
+    float contrast=high-low;
+    if(contrast<max(0.025,0.1*high)) return c;
+    vec2 grad=vec2(l[1]-l[0],l[3]-l[2]);
+    // Corners and diagonal stair steps benefit most. Straight edges stay sharp.
+    float diagonal=min(abs(grad.x),abs(grad.y))/max(0.001,max(abs(grad.x),abs(grad.y)));
+    float subpixel=abs(0.25*(l[0]+l[1]+l[2]+l[3])-mid)/contrast;
+    float w=clamp(subpixel*(0.22+0.55*diagonal),0.0,0.48);
+    return mix(c,0.25*(taps[0]+taps[1]+taps[2]+taps[3]),w);
+}
+
+// Ambient obscurance in camera space, with a metre-scale falloff and
+// two sampling radii to retain contact at the neck and around clothing.
+float ambientVisibility(ivec2 pixel, ivec2 size, vec3 position, vec3 normal,float scale){
+    float occ=0.0;
+    float count=0.0;
+    for(int i=0;i<24;++i){
+        float radius=i<12?0.14:0.95;
+        float t=(float(i%12)+0.5)/12.0;
+        float angle=float(i)*2.39996323;
+        vec2 stepPx=vec2(cos(angle),sin(angle))*sqrt(t)*clamp(radius*scale/position.z,1.0,80.0);
+        ivec2 p=pixel+ivec2(round(stepPx));
+        if(all(equal(p,pixel))||any(lessThan(p,ivec2(0)))||any(greaterThanEqual(p,size))) continue;
+        count+=1.0;
+        float z=texelFetch(geometry,p,0).w;
+        if(z<=0.0) continue;
+        vec3 delta=vec3((vec2(p)+0.5-0.5*vec2(size))*z/scale,z)-position;
+        float d2=dot(delta,delta);
+        float falloff=max(0.0,1.0-d2/(radius*radius));
+        float bias=max(0.0015,0.008*radius);
+        occ+=falloff*falloff*max(0.0,dot(normal,delta)-bias)*inversesqrt(max(d2,1e-8));
+    }
+    return exp(-3.0*occ/max(count,1.0));
+}
 void main(){
  ivec2 pixel=ivec2(gl_FragCoord.xy), size=textureSize(sceneHDR,0);
  vec4 scene=texelFetch(sceneHDR,pixel,0);
@@ -70,6 +120,7 @@ void main(){
  ivec2 hit;
  vec3 sun=normalize(vec3(settings.sunX,settings.sunY,settings.sunZ));
  bool effects=(settings.lightDir & 0x04000000u)==0u;
+ if(effects) color=resolveEdges(pixel,size,color);
  if(effects && center.w>0.0)color*=mix(0.55,1.0,shadowVisibility(position,center.xyz,sun));
  if(effects && center.w>0.0 && scene.a==1.0){
     vec3 reflected=reflect(normalize(position),center.xyz);
@@ -102,7 +153,7 @@ void main(){
         color*=0.76;
     vec3 skinGather=color; float skinWeight=1.0;
     float radius=clamp(0.65*scale/center.w,1.0,32.0);
-    float blocked=0.0;
+
     vec3 bounce=vec3(0.0);
     for(int i=0;i<8;i++){
        ivec2 p=pixel+ivec2(round(ring[i]*radius*(i%2==0?1.0:0.55)));
@@ -125,10 +176,11 @@ void main(){
            float facing=max(dot(center.xyz,toSample),0.0)*max(dot(texelFetch(geometry,p,0).xyz,-toSample),0.0);
            bounce+=min(texelFetch(sceneHDR,p,0).rgb,vec3(2.0))*facing*(1.0-dist/1.1);
        }
-       blocked+=max(0.0,dot(center.xyz,delta)/max(dist,0.001)-0.08)*(1.0-smoothstep(0.05,1.1,dist));
+
     }
     if(scene.a==4.0 && settings.materialView!=5.0) color=mix(color,skinGather/skinWeight,vec3(0.44,0.24,0.10));
-    color*=1.0-0.65*blocked/8.0;
+    float visibility=ambientVisibility(pixel,size,position,center.xyz,scale);
+    color*=mix(visibility,1.0,0.58*max(dot(center.xyz,sun),0.0));
     color+=0.18*bounce/8.0;
  }
  color=max(color*exp2(settings.exposure),vec3(0));
