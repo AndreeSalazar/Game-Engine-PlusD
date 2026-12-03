@@ -14,7 +14,16 @@ vec3 lightDirection() { return hasCycle()?normalize(unpackUnorm4x8(clock_data.li
 vec3 keyLight() { return hasCycle()?unpackUnorm4x8(clock_data.keyCloud).rgb*clock_data.strength:vec3(1.0); }
 vec3 skyLight() { vec4 s=unpackUnorm4x8(clock_data.skyAmbient); return hasCycle()?s.rgb*(5.0*s.a):vec3(1.0); }
 float cloudBias() {return hasCycle()?(unpackUnorm4x8(clock_data.keyCloud).a-0.5)*0.42:0.0;}
-vec3 exposed(vec3 c) {return c*exp2(clock_data.ev);}
+vec3 exposed(vec3 c) {
+    vec3 linear = max(c * exp2(clock_data.ev), vec3(0.0));
+    if ((clock_data.lightDir >> 24) != 2u) return linear;
+    // Smooth shoulder above 0.7; scale RGB together to preserve chromaticity.
+    float peak = max(max(linear.r, linear.g), linear.b);
+    if (peak <= 0.7) return linear;
+    float excess = peak - 0.7;
+    float mapped = 0.7 + 0.3 * excess / (excess + 0.3);
+    return linear * (mapped / peak);
+}
 
 float hash(vec2 p) {
     vec3 h = fract(p.xyx * 0.1031);

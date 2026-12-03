@@ -83,6 +83,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     };
     #[cfg(feature = "vulkan-preview")]
     let mut sample = 7usize;
+    #[cfg(feature = "vulkan-preview")]
+    let mut tone_map = true;
     let limit = std::env::var("PLUSD_VK_FRAMES")
         .ok()
         .and_then(|value| value.parse().ok())
@@ -134,9 +136,9 @@ fn run() -> Result<(), Box<dyn Error>> {
                     }
                     #[cfg(feature = "vulkan-preview")]
                     if let Some(light) = cycle.get(sample) {
-                        present.set_daylight(light.packed());
-                        window.set_title(&light.title());
-                        eprintln!("{}", light.title());
+                        present.set_daylight(light.packed(tone_map));
+                        window.set_title(&light.title(tone_map));
+                        eprintln!("{}", light.title(tone_map));
                     }
                     let [width, height] = present.extent();
                     eprintln!(
@@ -217,18 +219,21 @@ fn run() -> Result<(), Box<dyn Error>> {
                     if pressed
                         && !repeat
                         && !cycle.is_empty()
-                        && matches!(key, Key::F7 | Key::F8)
+                        && matches!(key, Key::F7 | Key::F8 | Key::F9)
                         && let Some(current) = state.as_mut()
                     {
-                        sample = if matches!(key, Key::F7) {
+                        sample = if matches!(key, Key::F9) {
+                            tone_map = !tone_map;
+                            sample
+                        } else if matches!(key, Key::F7) {
                             (sample + 13) % cycle.len()
                         } else {
                             sample / 13 * 13 + (sample + 1) % 13
                         };
                         let light = &cycle[sample];
-                        current.present.set_daylight(light.packed());
-                        window.set_title(&light.title());
-                        eprintln!("{}", light.title());
+                        current.present.set_daylight(light.packed(tone_map));
+                        window.set_title(&light.title(tone_map));
+                        eprintln!("{}", light.title(tone_map));
                     }
                     if let Some(valley) = &mut valley {
                         if matches!(key, Key::F6)

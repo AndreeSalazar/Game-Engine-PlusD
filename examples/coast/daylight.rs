@@ -14,24 +14,27 @@ pub struct Daylight {
 }
 
 impl Daylight {
-    pub fn packed(&self) -> [u32; 5] {
+    pub fn packed(&self, tone_map: bool) -> [u32; 5] {
         let rgba = |rgb: [f32; 3], alpha: f32| {
             u32::from_le_bytes(
                 [rgb[0], rgb[1], rgb[2], alpha].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8),
             )
         };
         [
-            rgba(self.dir.map(|x| 0.5 * x + 0.5), 1.0),
+            // The direction alpha byte carries the output mode (1 linear, 2 tone mapped).
+            rgba(self.dir.map(|x| 0.5 * x + 0.5), 0.0) | ((1 + u32::from(tone_map)) << 24),
             rgba(self.dir_col, self.cloud_cover),
             rgba(self.sky_col, self.ambient / 5.0),
             self.dir_strength.to_bits(),
             self.exposure_ev.to_bits(),
         ]
     }
-    pub fn title(&self) -> String {
+    pub fn title(&self, tone_map: bool) -> String {
         format!(
-            "PlusD · Costa · {} {:02}:00 · F7 clima · F8 hora",
-            self.weather, self.hour
+            "PlusD · Costa · {} {:02}:00 · F7 clima · F8 hora · F9 tonos {}",
+            self.weather,
+            self.hour,
+            if tone_map { "activos" } else { "lineales" }
         )
     }
 }
