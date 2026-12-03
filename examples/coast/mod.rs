@@ -1,3 +1,4 @@
+pub mod daylight;
 use plusd_vulkan::Present;
 use plusd_window::Window;
 use serde::Deserialize;

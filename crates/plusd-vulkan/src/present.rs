@@ -50,6 +50,8 @@ pub struct Present<W> {
     #[cfg(feature = "preview")]
     material_view: u32,
     #[cfg(feature = "preview")]
+    daylight: [u32; 5],
+    #[cfg(feature = "preview")]
     terrain: Option<Terrain>,
     _context: Context,
     _window: W,
@@ -109,6 +111,8 @@ impl<W> Present<W> {
             pipeline,
             #[cfg(feature = "preview")]
             material_view: 0,
+            #[cfg(feature = "preview")]
+            daylight: [0; 5],
             #[cfg(feature = "preview")]
             terrain: None,
             #[cfg(feature = "preview")]
@@ -240,6 +244,11 @@ impl<W> Present<W> {
             memory,
         });
         Ok(())
+    }
+
+    #[cfg(feature = "preview")]
+    pub fn set_daylight(&mut self, packed: [u32; 5]) {
+        self.daylight = packed;
     }
 
     #[cfg(feature = "preview")]
@@ -483,6 +492,7 @@ impl<W> Present<W> {
             self.swapchain.extent(),
             &self.actor_walk,
             self.material_view,
+            &self.daylight,
             self.terrain
                 .as_ref()
                 .zip(_camera.as_ref())

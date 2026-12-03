@@ -75,6 +75,14 @@ fn run() -> Result<(), Box<dyn Error>> {
             None => None,
         }
     };
+    #[cfg(feature = "vulkan-preview")]
+    let cycle: Vec<coast::daylight::Daylight> = if std::env::var_os("PLUSD_CICLO_LUZ").is_some() {
+        serde_json::from_str(include_str!("../Costa PlusD/Assets/Ciclo-luz.json"))?
+    } else {
+        Vec::new()
+    };
+    #[cfg(feature = "vulkan-preview")]
+    let mut sample = 7usize;
     let limit = std::env::var("PLUSD_VK_FRAMES")
         .ok()
         .and_then(|value| value.parse().ok())
@@ -123,6 +131,12 @@ fn run() -> Result<(), Box<dyn Error>> {
                         } else {
                             "Game PlusD · Vulkan nativo · WASD: mover · ←/→: girar · ↑/↓: mirar"
                         });
+                    }
+                    #[cfg(feature = "vulkan-preview")]
+                    if let Some(light) = cycle.get(sample) {
+                        present.set_daylight(light.packed());
+                        window.set_title(&light.title());
+                        eprintln!("{}", light.title());
                     }
                     let [width, height] = present.extent();
                     eprintln!(
@@ -200,6 +214,22 @@ fn run() -> Result<(), Box<dyn Error>> {
                     pressed,
                     repeat,
                 } => {
+                    if pressed
+                        && !repeat
+                        && !cycle.is_empty()
+                        && matches!(key, Key::F7 | Key::F8)
+                        && let Some(current) = state.as_mut()
+                    {
+                        sample = if matches!(key, Key::F7) {
+                            (sample + 13) % cycle.len()
+                        } else {
+                            sample / 13 * 13 + (sample + 1) % 13
+                        };
+                        let light = &cycle[sample];
+                        current.present.set_daylight(light.packed());
+                        window.set_title(&light.title());
+                        eprintln!("{}", light.title());
+                    }
                     if let Some(valley) = &mut valley {
                         if matches!(key, Key::F6)
                             && pressed

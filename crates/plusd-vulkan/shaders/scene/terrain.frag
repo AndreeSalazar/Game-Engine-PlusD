@@ -8,8 +8,13 @@ layout(location = 0) out vec4 target;
 layout(location=4) in vec3 ray;
 layout(location=5) in vec3 tint;
 layout(location=6) in float ribbon_side;
-layout(push_constant) uniform Clock { layout(offset=64) float seconds; float material_view; } clock_data;
-const vec3 sunlight = vec3(-0.44, 0.29, -0.85);
+layout(push_constant) uniform Clock { layout(offset=64) float seconds; float material_view; layout(offset=108) uint lightDir; uint keyCloud; uint skyAmbient; float strength; float ev; } clock_data;
+bool hasCycle() { return clock_data.lightDir!=0u; }
+vec3 lightDirection() { return hasCycle()?normalize(unpackUnorm4x8(clock_data.lightDir).xyz*2.0-1.0):normalize(vec3(-0.44,0.29,-0.85)); }
+vec3 keyLight() { return hasCycle()?unpackUnorm4x8(clock_data.keyCloud).rgb*clock_data.strength:vec3(1.0); }
+vec3 skyLight() { vec4 s=unpackUnorm4x8(clock_data.skyAmbient); return hasCycle()?s.rgb*(5.0*s.a):vec3(1.0); }
+float cloudBias() {return hasCycle()?(unpackUnorm4x8(clock_data.keyCloud).a-0.5)*0.42:0.0;}
+vec3 exposed(vec3 c) {return c*exp2(clock_data.ev);}
 
 float hash(vec2 p) {
     vec3 h = fract(p.xyx * 0.1031);
@@ -33,13 +38,14 @@ float cloudDensity(vec2 p) {
 vec3 sky(vec3 dir) {
     float elevation = max(dir.y,0.0);
     vec3 clear = mix(vec3(0.59,0.71,0.79),vec3(0.11,0.34,0.66),sqrt(elevation));
-    float align = max(dot(dir,normalize(sunlight)),0.0);
-    clear += vec3(0.95,0.75,0.46)*(0.28*pow(align,80.0)+smoothstep(0.99988,0.99998,align));
+    float align = max(dot(dir,lightDirection()),0.0);
+    clear *= skyLight();
+    clear += keyLight()*vec3(0.95,0.75,0.46)*(0.28*pow(align,80.0)+smoothstep(0.99988,0.99998,align));
     vec2 p = dir.xz / max(elevation,0.08) * 1.4;
-    float density = cloudDensity(p);
+    float density = cloudDensity(p)+cloudBias();
     float cover = smoothstep(0.46,0.69,density)*smoothstep(0.015,0.12,elevation);
-    float edgeLight = clamp((density-cloudDensity(p+normalize(sunlight.xz)*0.16))*4.0+0.52,0.0,1.0);
-    return mix(clear,mix(vec3(0.40,0.49,0.60),vec3(0.99,0.96,0.88),edgeLight),cover);
+    float edgeLight = clamp((density-cloudBias()-cloudDensity(p+normalize(lightDirection().xz)*0.16))*4.0+0.52,0.0,1.0);
+    return mix(clear,mix(vec3(0.40,0.49,0.60),vec3(0.99,0.96,0.88),edgeLight)*skyLight(),cover);
 }
 
 float filteredWave(vec2 k, float omega, float warp) {
@@ -50,13 +56,13 @@ float filteredWave(vec2 k, float omega, float warp) {
 void main() {
     vec3 direction = normalize(ray);
     if (surface_type == 2.0) {
-        target = vec4(sky(direction),1.0);
+        target = vec4(exposed(sky(direction)),1.0);
         return;
     }
-    vec3 sun = normalize(sunlight);
+    vec3 sun = lightDirection();
     // Project the same translating cloud field onto a nominal 700 m sky layer.
     vec2 cloudUV = (local_xz/700.0 + sun.xz/sun.y)*1.4;
-    float direct = mix(1.0,0.56,smoothstep(0.46,0.69,cloudDensity(cloudUV)));
+    float direct = mix(1.0,0.56,smoothstep(0.46,0.69,cloudDensity(cloudUV)+cloudBias()));
     float patchiness = noise2(local_xz*0.085) * 0.65 + noise2(local_xz*0.37)*0.35;
     vec3 sand = mix(vec3(0.23,0.18,0.105),vec3(0.40,0.33,0.21),patchiness);
     vec3 color;
@@ -74,12 +80,12 @@ void main() {
         vec3 transmission = exp(-vec3(0.78,0.34,0.23)*depth/max(0.30,ndv));
         vec3 body = mix(vec3(0.018,0.124,0.106),sand,transmission);
         // Broaden the reflected sky lobe to soften cloud edges over unresolved ripples.
-        vec3 env = mix(sky(reflected),vec3(0.44,0.59,0.67),0.35);
-        color = mix(body*(0.64+0.36*direct),env,fresnel);
-        color += vec3(1.0,0.87,0.65)*direct*pow(max(dot(reflected,sun),0.0),180.0)*0.62;
+        vec3 env = mix(sky(reflected),vec3(0.44,0.59,0.67)*skyLight(),0.35);
+        color = mix(body*(0.64*skyLight()+0.36*direct*keyLight()),env,fresnel);
+        color += keyLight()*vec3(1.0,0.87,0.65)*direct*pow(max(dot(reflected,sun),0.0),180.0)*0.62;
         float foam = (1.0-smoothstep(0.05,0.75,depth))
                    * smoothstep(0.57,0.82,noise2(local_xz*2.0+clock_data.seconds*0.21));
-        color = mix(color,vec3(0.79,0.83,0.78),foam*0.77);
+        color = mix(color,vec3(0.79,0.83,0.78)*skyLight(),foam*0.77);
     } else if (surface_type >= 3.0 && surface_type < 7.0) {
         vec3 n = normalize(surface_normal);
         float diffuse = max(dot(n,sun),0.0);
@@ -111,8 +117,8 @@ void main() {
         }
         // Character lighting calibration: SixNG daylight, sunny 16:00.
         const vec3 keyColor=vec3(1.0,0.980393,0.932444)*0.946757;
-        vec3 lighting=hemi+direct*(surface_type==4.0?skinDiffuse:vec3(diffuse))*keyColor;
-        vec3 specular=vec3(0.20,0.18,0.16)*direct*highlight;
+        vec3 lighting=hemi*skyLight()+direct*(surface_type==4.0?skinDiffuse:vec3(diffuse))*(hasCycle()?keyLight():keyColor);
+        vec3 specular=keyLight()*vec3(0.20,0.18,0.16)*direct*highlight;
         color=tint*lighting+specular;
         int mode=int(clock_data.material_view);
         if(mode>=1 && mode<=4) {
@@ -128,9 +134,9 @@ void main() {
         float rock = smoothstep(0.09,0.55,1.0-n.y+0.12*(patchiness-0.5));
         vec3 ground = mix(grass,sand*0.90,rock);
         vec3 ambient = mix(vec3(0.18,0.19,0.16),vec3(0.37,0.43,0.50),n.y*0.5+0.5);
-        if (surface_type==7.0) { ambient *= tint.r; direct *= tint.g; }
-        color = ground*(ambient + direct*vec3(0.99,0.89,0.72)*max(dot(n,sun),0.0));
+        if (surface_type==7.0) { ambient *= tint.r; if (!hasCycle()) direct *= tint.g; }
+        color = ground*(ambient*skyLight() + direct*keyLight()*vec3(0.99,0.89,0.72)*max(dot(n,sun),0.0));
     }
     float haze = 1.0-exp(-length(ray)*0.00085);
-    target = vec4(mix(color,vec3(0.59,0.71,0.79),haze),1.0);
+    target = vec4(exposed(mix(color,vec3(0.59,0.71,0.79)*skyLight(),haze)),1.0);
 }

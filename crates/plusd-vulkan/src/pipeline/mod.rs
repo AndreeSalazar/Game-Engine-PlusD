@@ -37,7 +37,7 @@ impl Pipeline {
             vk::PushConstantRange::default()
                 .stage_flags(vk::ShaderStageFlags::FRAGMENT)
                 .offset(64)
-                .size(8),
+                .size(64),
         ];
         let mut layout_info = vk::PipelineLayoutCreateInfo::default();
         let layouts;
@@ -156,6 +156,7 @@ impl Pipeline {
         extent: vk::Extent2D,
         walk: &[f32; 7],
         material_view: u32,
+        daylight: &[u32; 5],
         terrain: Option<(&Mesh, &[[f32; 4]; 4])>,
     ) {
         let viewport = vk::Viewport::default()
@@ -188,9 +189,16 @@ impl Pipeline {
                 self.device.cmd_push_constants(
                     command,
                     self.layout,
-                    vk::ShaderStageFlags::VERTEX,
+                    vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
                     80,
                     bytemuck::bytes_of(walk),
+                );
+                self.device.cmd_push_constants(
+                    command,
+                    self.layout,
+                    vk::ShaderStageFlags::FRAGMENT,
+                    108,
+                    bytemuck::bytes_of(daylight),
                 );
                 if let Some(set) = &self.palette {
                     self.device.cmd_bind_descriptor_sets(
