@@ -108,6 +108,27 @@ float ambientVisibility(ivec2 pixel, ivec2 size, vec3 position, vec3 normal,floa
     }
     return exp(-3.0*occ/max(count,1.0));
 }
+// Compact HDR bloom for the native preview. Suppress isolated hot samples
+// with luminance weighting and gather at two screen-space scales.
+vec3 bloomHalo(ivec2 pixel,ivec2 size,float exposure){
+    vec3 halo=vec3(0.0);
+    float total=0.0;
+    for(int i=0;i<16;++i){
+        float radius=(i<8?3.0:8.0)*float(size.y)/720.0;
+        vec2 axis=ring[i%8];
+        if(i>=8) axis=mat2(0.92388,0.38268,-0.38268,0.92388)*axis;
+        ivec2 tap=pixel+ivec2(round(axis*radius));
+        if(any(lessThan(tap,ivec2(0)))||any(greaterThanEqual(tap,size))) continue;
+        vec4 sampleHDR=texelFetch(sceneHDR,tap,0);
+        if(sampleHDR.a<0.0) continue;
+        vec3 light=max(sampleHDR.rgb*exposure,vec3(0.0));
+        float y=dot(light,vec3(0.2126,0.7152,0.0722));
+        float w=(i<8?1.0:0.45)/(1.0+y);
+        halo+=light*(max(y-0.85,0.0)/max(y,0.001))*w;
+        total+=w;
+    }
+    return halo/max(total,0.001);
+}
 void main(){
  ivec2 pixel=ivec2(gl_FragCoord.xy), size=textureSize(sceneHDR,0);
  vec4 scene=texelFetch(sceneHDR,pixel,0);
@@ -183,7 +204,9 @@ void main(){
     color*=mix(visibility,1.0,0.58*max(dot(center.xyz,sun),0.0));
     color+=0.18*bounce/8.0;
  }
- color=max(color*exp2(settings.exposure),vec3(0));
+ float exposure=exp2(settings.exposure);
+ color=max(color*exposure,vec3(0));
+ if(effects) color+=0.12*bloomHalo(pixel,size,exposure);
  if(((settings.lightDir>>24)&3u)==2u){
     float peak=max(max(color.r,color.g),color.b);
     if(peak>0.7){float excess=peak-0.7;color*=(0.7+0.3*excess/(excess+0.3))/peak;}
