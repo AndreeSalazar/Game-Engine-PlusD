@@ -15,28 +15,37 @@ impl PaletteSet {
         buffer: Option<&Buffer>,
         images: &[vk::ImageView],
     ) -> Result<Self, Error> {
-        let (kind, count, stage) = if buffer.is_some() {
-            (
-                vk::DescriptorType::STORAGE_BUFFER,
-                1,
-                vk::ShaderStageFlags::VERTEX,
-            )
-        } else {
-            (
-                vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
-                images.len() as u32,
-                vk::ShaderStageFlags::FRAGMENT,
-            )
-        };
-        let binding: Vec<_> = (0..count)
-            .map(|slot| {
+        let first_image = u32::from(buffer.is_some());
+        let mut binding = Vec::new();
+        let mut sizes = Vec::new();
+        if buffer.is_some() {
+            binding.push(
                 vk::DescriptorSetLayoutBinding::default()
-                    .binding(slot)
-                    .descriptor_type(kind)
+                    .binding(0)
+                    .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
                     .descriptor_count(1)
-                    .stage_flags(stage)
-            })
-            .collect();
+                    .stage_flags(vk::ShaderStageFlags::VERTEX),
+            );
+            sizes.push(vk::DescriptorPoolSize {
+                ty: vk::DescriptorType::STORAGE_BUFFER,
+                descriptor_count: 1,
+            });
+        }
+        for i in 0..images.len() as u32 {
+            binding.push(
+                vk::DescriptorSetLayoutBinding::default()
+                    .binding(first_image + i)
+                    .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
+                    .descriptor_count(1)
+                    .stage_flags(vk::ShaderStageFlags::FRAGMENT),
+            );
+        }
+        if !images.is_empty() {
+            sizes.push(vk::DescriptorPoolSize {
+                ty: vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
+                descriptor_count: images.len() as u32,
+            });
+        }
         // SAFETY: layout and pool descriptions reference local arrays during creation.
         let layout = unsafe {
             device.create_descriptor_set_layout(
@@ -52,10 +61,6 @@ impl PaletteSet {
             sampler: vk::Sampler::null(),
             set: vk::DescriptorSet::null(),
         };
-        let sizes = [vk::DescriptorPoolSize {
-            ty: kind,
-            descriptor_count: count,
-        }];
         // SAFETY: the pool owns one set; the terrain owns the buffer until submitted draws complete.
         unsafe {
             result.pool = device
@@ -86,14 +91,21 @@ impl PaletteSet {
                         .buffer_info(&info)],
                     &[],
                 );
-            } else {
+            }
+            if !images.is_empty() {
+                let sampler_info = if buffer.is_some() {
+                    vk::SamplerCreateInfo::default()
+                        .min_filter(vk::Filter::LINEAR)
+                        .mag_filter(vk::Filter::LINEAR)
+                        .mipmap_mode(vk::SamplerMipmapMode::LINEAR)
+                        .max_lod(9.0)
+                } else {
+                    vk::SamplerCreateInfo::default()
+                        .address_mode_u(vk::SamplerAddressMode::CLAMP_TO_EDGE)
+                        .address_mode_v(vk::SamplerAddressMode::CLAMP_TO_EDGE)
+                };
                 result.sampler = device
-                    .create_sampler(
-                        &vk::SamplerCreateInfo::default()
-                            .address_mode_u(vk::SamplerAddressMode::CLAMP_TO_EDGE)
-                            .address_mode_v(vk::SamplerAddressMode::CLAMP_TO_EDGE),
-                        None,
-                    )
+                    .create_sampler(&sampler_info, None)
                     .map_err(Error::Vulkan)?;
                 for (slot, view) in images.iter().enumerate() {
                     let info = [vk::DescriptorImageInfo::default()
@@ -103,8 +115,8 @@ impl PaletteSet {
                     device.update_descriptor_sets(
                         &[vk::WriteDescriptorSet::default()
                             .dst_set(result.set)
-                            .dst_binding(slot as u32)
-                            .descriptor_type(kind)
+                            .dst_binding(first_image + slot as u32)
+                            .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
                             .image_info(&info)],
                         &[],
                     );

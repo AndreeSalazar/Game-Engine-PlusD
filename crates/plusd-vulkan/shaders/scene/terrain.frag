@@ -1,4 +1,6 @@
 #version 450
+layout(binding=1) uniform sampler2D groundColor;
+layout(binding=2) uniform sampler2D groundSurface;
 layout(location = 0) in vec3 surface_normal;
 layout(location = 1) in float altitude;
 layout(location=2) flat in float surface_type;
@@ -21,6 +23,26 @@ float hash(vec2 p) {
     vec3 h = fract(p.xyx * 0.1031);
     h += dot(h, h.yzx + 33.33);
     return fract((h.x + h.y) * h.z);
+}
+
+float precipitation(){return float(clock_data.lightDir>>27)/5.0;}
+
+// Radial gradients in overlapping cells give falling rain independent impact times.
+vec2 rainSlopes(vec2 metres) {
+    vec2 grid=metres*4.0;
+    float resolved=1.0-smoothstep(0.08,0.4,max(length(dFdx(grid)),length(dFdy(grid))));
+    vec2 tilt=vec2(0.0);
+    for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){
+        vec2 cell=floor(grid)+vec2(x,y);
+        vec2 centre=cell+vec2(hash(cell+2.0),hash(cell+17.0));
+        vec2 d=grid-centre;
+        float radius=length(d);
+        float age=fract(clock_data.seconds*1.37+hash(cell+4.0));
+        float wave=radius-age*0.85;
+        float envelope=exp(-95.0*wave*wave)*smoothstep(0.0,0.09,age)*(1.0-age);
+        tilt+=d/max(radius,0.001)*cos(wave*32.0)*envelope;
+    }
+    return tilt*resolved*0.04;
 }
 
 float noise2(vec2 p) {
@@ -82,6 +104,7 @@ void main() {
                    + vec2(-0.027,0.052)*filteredWave(vec2(-1.25,2.15),-1.7,warp)
                    + vec2(0.032,0.018)*filteredWave(vec2(3.7,1.8),2.6,-warp)
                    + vec2(-0.015,0.023)*filteredWave(vec2(-5.3,6.2),-3.2,warp);
+        if(precipitation()>0.0) slope+=precipitation()*rainSlopes(local_xz);
         vec3 n = normalize(vec3(-slope.x,1.0,-slope.y));
         geometry.xyz=worldToView*n;
         float ndv = clamp(dot(n,-direction),0.0,1.0);
@@ -162,9 +185,29 @@ void main() {
         float det=dot(dx,tx);
         if(abs(det)>1e-9)
             n=normalize(n-(dFdx(height)*tx+dFdy(height)*ty)/det);
+        // Tiled mineral detail in world metres. Offset and rotate the second sample
+        // so a single repeated feature does not dominate broad slopes.
+        vec2 uv=local_xz/3.2;
+        vec2 uv2=rotate*uv*0.79+vec2(0.31,0.53);
+        vec3 mineral=mix(texture(groundColor,uv).rgb,texture(groundColor,uv2).rgb,variation);
+        vec4 m1=texture(groundSurface,uv), m2=texture(groundSurface,uv2);
+        vec2 relief=mix(m1.xy*2.0-1.0,transpose(rotate)*(m2.xy*2.0-1.0),variation);
+        float exposedSoil=clamp(0.18+soil*0.78+rock*0.55,0.0,1.0);
+        ground=mix(ground,mineral,exposedSoil);
+        n=normalize(n+vec3(relief.x,0.0,relief.y)*exposedSoil);
+        float roughness=clamp(mix(m1.a,m2.a,variation),0.5,1.0);
+        float wet=precipitation()*smoothstep(0.55,0.98,n.y);
+        ground*=mix(1.0,0.66,wet);
+        roughness=mix(roughness,0.28,wet);
+        vec3 halfDir=sun-direction;
+        float ndh=max(dot(n,halfDir/max(length(halfDir),0.001)),0.0);
+        float a2=pow(roughness,4.0);
+        float denom=ndh*ndh*(a2-1.0)+1.0;
+        float spec=a2/(3.141593*denom*denom)*0.04;
         vec3 ambient = mix(vec3(0.18,0.19,0.16),vec3(0.37,0.43,0.50),n.y*0.5+0.5);
         if (surface_type==7.0) { ambient *= tint.r; if (!hasCycle()) direct *= tint.g; }
         color = ground*(ambient*skyLight() + direct*keyLight()*vec3(0.99,0.89,0.72)*max(dot(n,sun),0.0));
+        color+=direct*keyLight()*max(dot(n,sun),0.0)*spec*exposedSoil;
     }
     float haze = 1.0-exp(-length(ray)*0.00085);
     target = vec4(mix(color,vec3(0.59,0.71,0.79)*skyLight(),haze),surface_type);

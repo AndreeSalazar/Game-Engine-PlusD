@@ -120,6 +120,18 @@ impl FrameImage {
         } else {
             vk::ImageAspectFlags::COLOR
         };
+        Self::allocate_image(device, memory, extent, format, usage, aspect, 1)
+    }
+
+    fn allocate_image(
+        device: &ash::Device,
+        memory: MemoryInfo,
+        extent: vk::Extent2D,
+        format: vk::Format,
+        usage: vk::ImageUsageFlags,
+        aspect: vk::ImageAspectFlags,
+        levels: u32,
+    ) -> Result<Self, Error> {
         let info = vk::ImageCreateInfo::default()
             .image_type(vk::ImageType::TYPE_2D)
             .format(format)
@@ -128,7 +140,7 @@ impl FrameImage {
                 height: extent.height,
                 depth: 1,
             })
-            .mip_levels(1)
+            .mip_levels(levels)
             .array_layers(1)
             .samples(vk::SampleCountFlags::TYPE_1)
             .tiling(vk::ImageTiling::OPTIMAL)
@@ -149,7 +161,7 @@ impl FrameImage {
             .image(image)
             .view_type(vk::ImageViewType::TYPE_2D)
             .format(format)
-            .subresource_range(depth_range().aspect_mask(aspect));
+            .subresource_range(depth_range().aspect_mask(aspect).level_count(levels));
         // SAFETY: la memoria cumple los requisitos y la vista cubre la única capa de profundidad.
         unsafe {
             device
@@ -160,6 +172,109 @@ impl FrameImage {
                 .map_err(Error::Vulkan)?;
         }
         Ok(depth)
+    }
+
+    pub(crate) fn upload_ground_map(
+        device: &ash::Device,
+        memory: MemoryInfo,
+        pool: &crate::command::Pool,
+        queue: vk::Queue,
+        format: vk::Format,
+        bytes: &[u8],
+    ) -> Result<Self, Error> {
+        const LEVELS: u32 = 10;
+        let mut regions = Vec::new();
+        let mut offset = 0;
+        for mip in 0..LEVELS {
+            let size = 512 >> mip;
+            regions.push(
+                vk::BufferImageCopy::default()
+                    .buffer_offset(offset)
+                    .image_subresource(
+                        vk::ImageSubresourceLayers::default()
+                            .aspect_mask(vk::ImageAspectFlags::COLOR)
+                            .mip_level(mip)
+                            .layer_count(1),
+                    )
+                    .image_extent(vk::Extent3D {
+                        width: size,
+                        height: size,
+                        depth: 1,
+                    }),
+            );
+            offset += u64::from(size * size * 4);
+        }
+        if offset != bytes.len() as u64 {
+            return Err(Error::Unsupported("cadena mip de terreno inválida"));
+        }
+        let image = Self::allocate_image(
+            device,
+            memory,
+            vk::Extent2D {
+                width: 512,
+                height: 512,
+            },
+            format,
+            vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST,
+            vk::ImageAspectFlags::COLOR,
+            LEVELS,
+        )?;
+        let staging = Buffer::upload(device, memory, bytes, vk::BufferUsageFlags::TRANSFER_SRC)?;
+        let cmd = pool.begin()?;
+        let range = depth_range()
+            .aspect_mask(vk::ImageAspectFlags::COLOR)
+            .level_count(LEVELS);
+        let barrier = vk::ImageMemoryBarrier::default()
+            .image(image.image)
+            .subresource_range(range)
+            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED);
+        // The caller drains the shared pool before upload. Wait for this one-time transfer before releasing staging.
+        unsafe {
+            device.cmd_pipeline_barrier(
+                cmd,
+                vk::PipelineStageFlags::TOP_OF_PIPE,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::DependencyFlags::empty(),
+                &[],
+                &[],
+                &[barrier
+                    .old_layout(vk::ImageLayout::UNDEFINED)
+                    .new_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
+                    .dst_access_mask(vk::AccessFlags::TRANSFER_WRITE)],
+            );
+            device.cmd_copy_buffer_to_image(
+                cmd,
+                staging.raw,
+                image.image,
+                vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                &regions,
+            );
+            device.cmd_pipeline_barrier(
+                cmd,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::PipelineStageFlags::FRAGMENT_SHADER,
+                vk::DependencyFlags::empty(),
+                &[],
+                &[],
+                &[barrier
+                    .old_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
+                    .new_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
+                    .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
+                    .dst_access_mask(vk::AccessFlags::SHADER_READ)],
+            );
+            device.end_command_buffer(cmd).map_err(Error::Vulkan)?;
+            let cmds = [cmd];
+            device
+                .queue_submit(
+                    queue,
+                    &[vk::SubmitInfo::default().command_buffers(&cmds)],
+                    vk::Fence::null(),
+                )
+                .map_err(Error::Vulkan)?;
+            device.queue_wait_idle(queue).map_err(Error::Vulkan)?;
+        }
+        Ok(image)
     }
 
     pub(crate) fn prepare_history(&self, command: vk::CommandBuffer) {

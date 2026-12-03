@@ -26,6 +26,7 @@ use crate::{
 struct Terrain {
     shadow_pipeline: Pipeline,
     _palette: crate::memory::Buffer,
+    _ground_maps: [FrameImage; 2],
     mesh: Mesh,
     depth: FrameImage,
     frame: SceneFrame,
@@ -300,7 +301,33 @@ impl<W> Present<W> {
             bytemuck::cast_slice(words),
             vk::BufferUsageFlags::STORAGE_BUFFER,
         )?;
-        let pipeline = Pipeline::new(&self.device, HDR, Some(&palette), &[])?;
+        unsafe { self.device.device_wait_idle() }.map_err(Error::Vulkan)?;
+        let upload = |format, data: &[u8]| {
+            FrameImage::upload_ground_map(
+                &self.device,
+                memory,
+                &self.pool,
+                self.queue,
+                format,
+                data,
+            )
+        };
+        let maps = [
+            upload(
+                vk::Format::R8G8B8A8_SRGB,
+                include_bytes!("../shaders/scene/materials/suelo-color.rgba"),
+            )?,
+            upload(
+                vk::Format::R8G8B8A8_UNORM,
+                include_bytes!("../shaders/scene/materials/suelo-superficie.rgba"),
+            )?,
+        ];
+        let pipeline = Pipeline::new(
+            &self.device,
+            HDR,
+            Some(&palette),
+            &[maps[0].view, maps[1].view],
+        )?;
         let shadow_pipeline = Pipeline::new(&self.device, DEPTH_FORMAT, Some(&palette), &[])?;
         // SAFETY: se espera al dispositivo antes de reemplazar recursos de un cuadro previo.
         unsafe { self.device.device_wait_idle() }.map_err(Error::Vulkan)?;
@@ -308,6 +335,7 @@ impl<W> Present<W> {
         self.terrain = Some(Terrain {
             shadow_pipeline,
             _palette: palette,
+            _ground_maps: maps,
             mesh,
             depth,
             frame,

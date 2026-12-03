@@ -29,7 +29,7 @@ impl Pipeline {
     ) -> Result<Self, Error> {
         let terrain = buffer.is_some();
         let shadows = format == DEPTH_FORMAT && terrain;
-        let post = !images.is_empty();
+        let post = !terrain && !images.is_empty();
         let palette = if terrain || post {
             Some(PaletteSet::new(device, buffer, images)?)
         } else {

@@ -20,10 +20,16 @@ impl Daylight {
                 [rgb[0], rgb[1], rgb[2], alpha].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8),
             )
         };
+        // Strength classes from the W_MOD_precip_* modules in the local timecycle.
+        let rain: u32 = match self.weather.as_str() {
+            "drizzle" | "thunderstorm" => 3,
+            "shower" | "rain" | "hurricane" => 5,
+            _ => 0,
+        };
         [
-            // The direction alpha byte carries the output mode (1 linear, 2 tone mapped).
+            // Keep the three output flags below the precipitation bits.
             rgba(self.dir.map(|x| 0.5 * x + 0.5), 0.0)
-                | ((1 + u32::from(tone_map) + 4 * u32::from(!composition)) << 24),
+                | ((1 + u32::from(tone_map) + 4 * u32::from(!composition) + (rain << 3)) << 24),
             rgba(self.dir_col, self.cloud_cover),
             rgba(self.sky_col, self.ambient / 5.0),
             self.dir_strength.to_bits(),
