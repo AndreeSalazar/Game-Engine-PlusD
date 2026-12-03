@@ -498,7 +498,7 @@ fn coastal_walk_reaches_the_pier_and_stops_at_the_drop() {
     let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("Costa PlusD/Assets/Paseo.scene.json");
     let coast = coast::Coast::load(&file).unwrap();
-    assert!(coast.occupied([-12.0, -54.0], 0.18));
+    assert!(coast.occupied([-17.0, -50.0], 0.18)); // Mirador
     let mut v = Valley::new(0);
     v.xz = [coast.actor_position[0], coast.actor_position[2]];
     v.yaw = std::f32::consts::PI;
