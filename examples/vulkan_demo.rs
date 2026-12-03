@@ -65,6 +65,10 @@ fn run() -> Result<(), Box<dyn Error>> {
                 {
                     view.xz = [c.actor_position[0], c.actor_position[2]];
                     view.orbit_distance = 4.0;
+                    if c.facing_water {
+                        view.yaw = std::f32::consts::PI;
+                        view.actor_delta[3] = view.yaw;
+                    }
                 }
                 view.pitch = 0.3;
                 Some(view)
@@ -169,6 +173,9 @@ fn run() -> Result<(), Box<dyn Error>> {
                     #[cfg(feature = "vulkan-preview")]
                     let drawn = if let Some(valley) = &mut valley {
                         let view = valley.view();
+                        if let Some(c) = &mut valley.coast {
+                            c.stream([view.basis[0][0], view.basis[0][2]], &mut current.present)?;
+                        }
                         if valley.coast.as_ref().is_some_and(|c| c.world_walk) {
                             current.present.set_actor_locomotion(
                                 valley.actor_delta,
@@ -352,7 +359,7 @@ impl Valley {
             eprintln!(
                 "Leonida · posición local [{:.2}, {:.2}, {:.2}] · marcha {:.2} s",
                 self.xz[0],
-                c.ground(self.xz),
+                c.walk_height(self.xz),
                 self.xz[1],
                 self.walk_time
             );
@@ -389,13 +396,21 @@ impl Valley {
                     *speed = 0.0;
                 }
             }
-            self.walk_weight = (self.velocity[0].hypot(self.velocity[1]) / 1.8).min(1.0);
             let previous = self.xz;
             self.xz[0] =
                 (self.xz[0] + self.velocity[0] * dt).clamp(-c.half_extent(0), c.half_extent(0));
             self.xz[1] =
                 (self.xz[1] + self.velocity[1] * dt).clamp(-c.half_extent(1), c.half_extent(1));
+            if !c.can_step(previous, [self.xz[0], previous[1]]) {
+                self.xz[0] = previous[0];
+            }
+            if !c.can_step([self.xz[0], previous[1]], self.xz) {
+                self.xz[1] = previous[1];
+            }
             let distance = (self.xz[0] - previous[0]).hypot(self.xz[1] - previous[1]);
+            if dt > 0.0 {
+                self.walk_weight = (distance / (1.8 * dt)).min(1.0);
+            }
             if distance > 0.0 {
                 self.walk_time += distance / 1.8;
                 let heading = (-self.velocity[0]).atan2(-self.velocity[1]);
@@ -403,7 +418,7 @@ impl Valley {
                 let shortest = difference.sin().atan2(difference.cos());
                 self.actor_delta[3] += shortest * (1.0 - (-12.0 * dt).exp());
             }
-            let y = c.ground(self.xz);
+            let y = c.walk_height(self.xz);
             self.actor_delta[..3].copy_from_slice(&[
                 self.xz[0] - c.actor_position[0],
                 y - c.actor_position[1],
@@ -412,7 +427,18 @@ impl Valley {
             let target = [self.xz[0], y + 1.15, self.xz[1]];
             let mut view = View::from_eye([0.0; 3], self.yaw, self.pitch);
             view.eye = core::array::from_fn(|i| target[i] - view.forward[i] * self.orbit_distance);
-            view.eye[1] = view.eye[1].max(c.ground([view.eye[0], view.eye[2]]) + 0.3);
+            for i in 1..=16 {
+                let k = i as f32 / 16.0;
+                let probe: [f32; 3] =
+                    core::array::from_fn(|j| target[j] + k * (view.eye[j] - target[j]));
+                if c.occupied([probe[0], probe[2]], 0.08) {
+                    view.eye = core::array::from_fn(|j| {
+                        target[j] + (k - 0.0625) * (view.eye[j] - target[j])
+                    });
+                    break;
+                }
+            }
+            view.eye[1] = view.eye[1].max(c.walk_height([view.eye[0], view.eye[2]]) + 0.3);
             return TerrainView {
                 basis: [view.eye, view.right, view.up, view.forward],
                 focal: 1.73,
@@ -464,4 +490,25 @@ impl Valley {
             far: 750.0,
         }
     }
+}
+
+#[cfg(all(test, feature = "vulkan-preview"))]
+#[test]
+fn coastal_walk_reaches_the_pier_and_stops_at_the_drop() {
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("Costa PlusD/Assets/Paseo.scene.json");
+    let coast = coast::Coast::load(&file).unwrap();
+    assert!(coast.occupied([-12.0, -54.0], 0.18));
+    let mut v = Valley::new(0);
+    v.xz = [coast.actor_position[0], coast.actor_position[2]];
+    v.yaw = std::f32::consts::PI;
+    v.coast = Some(coast);
+    v.key(Key::W, true);
+    for _ in 0..1800 {
+        v.tick = Some(Instant::now() - std::time::Duration::from_secs_f32(1.0 / 60.0));
+        v.view();
+    }
+    assert!((-10.0..-9.63).contains(&v.xz[1]), "pier end at {:?}", v.xz);
+    assert!((v.coast.as_ref().unwrap().walk_height(v.xz) - 11.01).abs() < 0.001);
+    assert_eq!(v.walk_weight, 0.0);
 }

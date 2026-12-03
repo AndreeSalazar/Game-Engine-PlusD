@@ -20,6 +20,12 @@ pub(crate) struct Pipeline {
     pub(crate) format: vk::Format,
 }
 
+type SceneDraw<'a> = (
+    &'a Mesh,
+    &'a [[f32; 4]; 4],
+    &'a std::collections::BTreeMap<usize, Mesh>,
+);
+
 impl Pipeline {
     pub(crate) fn new(
         device: &ash::Device,
@@ -61,8 +67,8 @@ impl Pipeline {
                 .size(108),
             vk::PushConstantRange::default()
                 .stage_flags(vk::ShaderStageFlags::FRAGMENT)
-                .offset(64)
-                .size(64),
+                .offset(0)
+                .size(128),
         ];
         let mut layout_info = vk::PipelineLayoutCreateInfo::default();
         let layouts;
@@ -192,9 +198,9 @@ impl Pipeline {
         command: vk::CommandBuffer,
         extent: vk::Extent2D,
         walk: &[f32; 7],
-        compose_params: &[f32; 9],
+        compose_params: &[f32; 25],
         daylight: &[u32; 5],
-        terrain: Option<(&Mesh, &[[f32; 4]; 4])>,
+        terrain: Option<SceneDraw<'_>>,
     ) {
         let viewport = vk::Viewport::default()
             .width(extent.width as f32)
@@ -208,11 +214,11 @@ impl Pipeline {
                 .cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, self.pipeline);
             self.device.cmd_set_viewport(command, 0, &[viewport]);
             self.device.cmd_set_scissor(command, 0, &[scissor]);
-            if let Some((mesh, camera)) = terrain {
+            if let Some((mesh, camera, layers)) = terrain {
                 self.device.cmd_push_constants(
                     command,
                     self.layout,
-                    vk::ShaderStageFlags::VERTEX,
+                    vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
                     0,
                     bytemuck::bytes_of(camera),
                 );
@@ -247,18 +253,27 @@ impl Pipeline {
                         &[],
                     );
                 }
-                self.device
-                    .cmd_bind_vertex_buffers(command, 0, &[mesh.vertices.raw], &[0]);
-                self.device.cmd_bind_index_buffer(
-                    command,
-                    mesh.indices.raw,
-                    0,
-                    vk::IndexType::UINT32,
-                );
-                self.device
-                    .cmd_draw_indexed(command, mesh.count, 1, 0, 0, 0);
+                for mesh in std::iter::once(mesh).chain(layers.values()) {
+                    self.device
+                        .cmd_bind_vertex_buffers(command, 0, &[mesh.vertices.raw], &[0]);
+                    self.device.cmd_bind_index_buffer(
+                        command,
+                        mesh.indices.raw,
+                        0,
+                        vk::IndexType::UINT32,
+                    );
+                    self.device
+                        .cmd_draw_indexed(command, mesh.count, 1, 0, 0, 0);
+                }
             } else {
                 if let Some(set) = &self.palette {
+                    self.device.cmd_push_constants(
+                        command,
+                        self.layout,
+                        vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
+                        0,
+                        bytemuck::cast_slice(&compose_params[9..]),
+                    );
                     self.device.cmd_push_constants(
                         command,
                         self.layout,
@@ -271,7 +286,7 @@ impl Pipeline {
                         self.layout,
                         vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
                         96,
-                        bytemuck::cast_slice(&compose_params[8..]),
+                        bytemuck::cast_slice(&compose_params[8..9]),
                     );
                     self.device.cmd_bind_descriptor_sets(
                         command,

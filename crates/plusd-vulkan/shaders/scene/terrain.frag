@@ -111,7 +111,10 @@ void main() {
         float fresnel = 0.02 + 0.98*pow(1.0-ndv,5.0);
         vec3 reflected = reflect(direction,n);
         vec3 transmission = exp(-vec3(0.78,0.34,0.23)*depth/max(0.30,ndv));
-        vec3 body = mix(vec3(0.018,0.124,0.106),sand,transmission);
+        vec3 refracted=refract(direction,n,1.0/1.333);
+        vec2 bed=local_xz+refracted.xz*min(depth,5.0)/max(0.3,-refracted.y);
+        vec3 bedColor=mix(sand,texture(groundColor,bed/3.2).rgb,0.62);
+        vec3 body = mix(vec3(0.018,0.124,0.106),bedColor,transmission);
         // Broaden the reflected sky lobe to soften cloud edges over unresolved ripples.
         vec3 env = mix(sky(reflected),vec3(0.44,0.59,0.67)*skyLight(),0.35);
         color = mix(body*(0.64*skyLight()+0.36*direct*keyLight()),env,fresnel);
@@ -119,6 +122,14 @@ void main() {
         float foam = (1.0-smoothstep(0.05,0.75,depth))
                    * smoothstep(0.57,0.82,noise2(local_xz*2.0+clock_data.seconds*0.21));
         color = mix(color,vec3(0.79,0.83,0.78)*skyLight(),foam*0.77);
+    } else if(surface_type>=8.0 && surface_type<=10.0) {
+        vec3 n=normalize(surface_normal);
+        float sunDot=dot(n,sun);
+        float light=surface_type==10.0?0.20+0.80*abs(sunDot):max(0.0,sunDot);
+        float grain=surface_type==8.0?groundNoise(vec2(local_xz.x*8.0,local_xz.y*0.8+altitude*5.0)):groundNoise(local_xz*12.0);
+        vec3 albedo=tint*(0.85+0.3*grain);
+        vec3 ambient=mix(vec3(0.21,0.17,0.11),vec3(0.46,0.52,0.61),0.5+0.5*n.y);
+        color=albedo*(ambient*skyLight()+light*direct*keyLight());
     } else if (surface_type >= 3.0 && surface_type < 7.0) {
         vec3 n = normalize(surface_normal);
         float diffuse = max(dot(n,sun),0.0);

@@ -24,6 +24,7 @@ use crate::{
 
 #[cfg(feature = "preview")]
 struct Terrain {
+    layers: std::collections::BTreeMap<usize, Mesh>,
     shadow_pipeline: Pipeline,
     _palette: crate::memory::Buffer,
     _ground_maps: [FrameImage; 2],
@@ -41,6 +42,7 @@ struct SceneFrame {
     hdr: FrameImage,
     geometry: FrameImage,
     history: FrameImage,
+    previous_geometry: FrameImage,
     shadow: [FrameImage; 2],
     previous: std::cell::Cell<Option<(CameraData, [u32; 5], u32)>>,
 }
@@ -55,6 +57,7 @@ impl SceneFrame {
         let hdr = FrameImage::new(device, memory, extent, HDR)?;
         let geometry = FrameImage::new(device, memory, extent, HDR)?;
         let history = FrameImage::new(device, memory, extent, HDR)?;
+        let previous_geometry = FrameImage::new(device, memory, extent, HDR)?;
         let shadow_extent = vk::Extent2D {
             width: 1024,
             height: 1024,
@@ -73,6 +76,7 @@ impl SceneFrame {
                 history.view,
                 shadow[0].view,
                 shadow[1].view,
+                previous_geometry.view,
             ],
         )?;
         Ok(Self {
@@ -81,11 +85,105 @@ impl SceneFrame {
             geometry,
             history,
             shadow,
+            previous_geometry,
             previous: std::cell::Cell::new(None),
         })
     }
 }
 
+#[cfg(feature = "preview")]
+struct GpuTimer {
+    device: ash::Device,
+    pool: vk::QueryPool,
+    mask: u64,
+    milliseconds: f64,
+    frames: u32,
+    totals: [f64; 3],
+}
+
+#[cfg(feature = "preview")]
+impl GpuTimer {
+    fn new(
+        device: &ash::Device,
+        instance: &ash::Instance,
+        physical: vk::PhysicalDevice,
+        family: u32,
+    ) -> Result<Option<Self>, Error> {
+        if std::env::var_os("PLUSD_GPU_TIMINGS").is_none() {
+            return Ok(None);
+        }
+        let bits = unsafe { instance.get_physical_device_queue_family_properties(physical) }
+            [family as usize]
+            .timestamp_valid_bits;
+        if bits == 0 {
+            return Ok(None);
+        }
+        let props = unsafe { instance.get_physical_device_properties(physical) };
+        let pool = unsafe {
+            device.create_query_pool(
+                &vk::QueryPoolCreateInfo::default()
+                    .query_type(vk::QueryType::TIMESTAMP)
+                    .query_count(4),
+                None,
+            )
+        }
+        .map_err(Error::Vulkan)?;
+        Ok(Some(Self {
+            device: device.clone(),
+            pool,
+            mask: u64::MAX >> (64 - bits),
+            milliseconds: f64::from(props.limits.timestamp_period) * 1e-6,
+            frames: 0,
+            totals: [0.0; 3],
+        }))
+    }
+    fn mark(&self, cmd: vk::CommandBuffer, i: u32) {
+        unsafe {
+            if i == 0 {
+                self.device.cmd_reset_query_pool(cmd, self.pool, 0, 4);
+            }
+            self.device.cmd_write_timestamp(
+                cmd,
+                vk::PipelineStageFlags::BOTTOM_OF_PIPE,
+                self.pool,
+                i,
+            );
+        }
+    }
+    fn read(&mut self) -> Result<(), Error> {
+        let mut values = [0u64; 4];
+        unsafe {
+            self.device.get_query_pool_results(
+                self.pool,
+                0,
+                &mut values,
+                vk::QueryResultFlags::TYPE_64,
+            )
+        }
+        .map_err(Error::Vulkan)?;
+        self.frames += 1;
+        for (sum, pair) in self.totals.iter_mut().zip(values.windows(2)) {
+            *sum += ((pair[1].wrapping_sub(pair[0])) & self.mask) as f64 * self.milliseconds;
+        }
+        if self.frames == 60 {
+            let [shadow, scene, compose] = self.totals.map(|x| x / 60.0);
+            eprintln!(
+                "GPU · media de 60 cuadros · sombras {shadow:.2} ms · escena {scene:.2} ms · composición e historial {compose:.2} ms"
+            );
+            self.frames = 0;
+            self.totals = [0.0; 3];
+        }
+        Ok(())
+    }
+}
+#[cfg(feature = "preview")]
+impl Drop for GpuTimer {
+    fn drop(&mut self) {
+        unsafe {
+            self.device.destroy_query_pool(self.pool, None);
+        }
+    }
+}
 type CameraData = [[f32; 4]; 4];
 
 /// Ventana lista para presentar el cuadro de diagnóstico de Vulkan.
@@ -109,6 +207,10 @@ pub struct Present<W> {
     daylight: [u32; 5],
     #[cfg(feature = "preview")]
     terrain: Option<Terrain>,
+    #[cfg(feature = "preview")]
+    timer: Option<GpuTimer>,
+    #[cfg(feature = "preview")]
+    timing_pending: bool,
     _context: Context,
     _window: W,
 }
@@ -173,6 +275,10 @@ impl<W> Present<W> {
             terrain: None,
             #[cfg(feature = "preview")]
             actor_walk: [0.0, 0.0, 0.0, 0.0, -1.0, 1.0, 0.0],
+            #[cfg(feature = "preview")]
+            timer: GpuTimer::new(device, instance, physical, context.graphics_queue())?,
+            #[cfg(feature = "preview")]
+            timing_pending: false,
             _context: context,
             _window: window,
         })
@@ -333,6 +439,7 @@ impl<W> Present<W> {
         unsafe { self.device.device_wait_idle() }.map_err(Error::Vulkan)?;
         self.pipeline = pipeline;
         self.terrain = Some(Terrain {
+            layers: Default::default(),
             shadow_pipeline,
             _palette: palette,
             _ground_maps: maps,
@@ -341,6 +448,32 @@ impl<W> Present<W> {
             frame,
             memory,
         });
+        Ok(())
+    }
+
+    #[cfg(feature = "preview")]
+    pub fn load_world_layer(
+        &mut self,
+        id: usize,
+        vertices: &[[f32; 10]],
+        indices: &[u32],
+    ) -> Result<(), Error> {
+        let terrain = self
+            .terrain
+            .as_mut()
+            .ok_or(Error::Unsupported("capa sin terreno"))?;
+        let mesh = Mesh::new(&self.device, terrain.memory, vertices, indices)?;
+        self.sync.wait()?;
+        terrain.layers.insert(id, mesh);
+        Ok(())
+    }
+
+    #[cfg(feature = "preview")]
+    pub fn release_world_layer(&mut self, id: usize) -> Result<(), Error> {
+        self.sync.wait()?;
+        if let Some(t) = &mut self.terrain {
+            t.layers.remove(&id);
+        }
         Ok(())
     }
 
@@ -400,6 +533,13 @@ impl<W> Present<W> {
             ));
         }
         self.sync.wait()?;
+        #[cfg(feature = "preview")]
+        if self.timing_pending
+            && let Some(timer) = &mut self.timer
+        {
+            timer.read()?;
+            self.timing_pending = false;
+        }
         let (image, suboptimal) = match unsafe {
             self.swapchain.loader().acquire_next_image(
                 self.swapchain.raw(),
@@ -436,6 +576,10 @@ impl<W> Present<W> {
         }
         .map_err(Error::Vulkan)?;
 
+        #[cfg(feature = "preview")]
+        {
+            self.timing_pending = self.timer.is_some() && camera.is_some();
+        }
         let swapchains = [self.swapchain.raw()];
         let indices = [image];
         let present = vk::PresentInfoKHR::default()
@@ -570,12 +714,16 @@ impl<W> Present<W> {
             .layer_count(1)
             .color_attachments(&attachments);
         #[cfg(feature = "preview")]
-        let mut compose_params = [0.0; 9];
+        let mut compose_params = [0.0; 25];
         #[cfg(feature = "preview")]
         if let (Some(t), Some(cam)) = (self.terrain.as_ref(), _camera.as_ref()) {
+            if let Some(timer) = &self.timer {
+                timer.mark(command, 0);
+            }
             let signature = (*cam, self.daylight, self.material_view);
             if t.frame.previous.get().is_none() {
                 t.frame.history.prepare_history(command);
+                t.frame.previous_geometry.prepare_history(command);
             }
             let previous = t.frame.previous.replace(Some(signature));
             let sun = if self.daylight[0] == 0 {
@@ -604,7 +752,18 @@ impl<W> Present<W> {
                 [dot(1), -dot(2), dot(3)]
             };
             compose_params[0] = cam[1][3];
-            compose_params[1] = f32::from(previous == Some(signature));
+            if let Some((old, light, mode)) = previous {
+                compose_params[1] = f32::from(light == self.daylight && mode == self.material_view);
+                let offset: [f32; 3] = core::array::from_fn(|i| cam[0][i] - old[0][i]);
+                for axis in 0..3 {
+                    let sign = if axis == 1 { -1.0 } else { 1.0 };
+                    let normal: [f32; 3] = core::array::from_fn(|i| old[axis + 1][i] * sign);
+                    let base = 9 + 4 * axis;
+                    compose_params[base..base + 3].copy_from_slice(&view_axis(normal));
+                    compose_params[base + 3] = normal.iter().zip(offset).map(|(n, x)| n * x).sum();
+                }
+                compose_params[21] = old[1][3];
+            }
             compose_params[2..5].copy_from_slice(&view_axis(sun));
             compose_params[5] = self.material_view as f32;
             compose_params[6..9].copy_from_slice(&view_axis(right));
@@ -638,12 +797,15 @@ impl<W> Present<W> {
                     &self.actor_walk,
                     &compose_params,
                     &self.daylight,
-                    Some((&t.mesh, &light_cam)),
+                    Some((&t.mesh, &light_cam, &t.layers)),
                 );
                 unsafe {
                     self.device.cmd_end_rendering(command);
                 }
                 shadow.sample_shadow(command);
+            }
+            if let Some(timer) = &self.timer {
+                timer.mark(command, 1);
             }
             let f = &t.frame;
             f.hdr.color_transition(command, false);
@@ -667,13 +829,16 @@ impl<W> Present<W> {
                 &self.actor_walk,
                 &compose_params,
                 &self.daylight,
-                _camera.as_ref().map(|camera| (&t.mesh, camera)),
+                _camera.as_ref().map(|camera| (&t.mesh, camera, &t.layers)),
             );
             unsafe {
                 self.device.cmd_end_rendering(command);
             }
             f.hdr.color_transition(command, true);
             f.geometry.color_transition(command, true);
+            if let Some(timer) = &self.timer {
+                timer.mark(command, 2);
+            }
         }
         // SAFETY: el attachment apunta a la vista de la imagen adquirida y el área cabe en ella.
         unsafe { self.device.cmd_begin_rendering(command, &info) };
@@ -697,6 +862,17 @@ impl<W> Present<W> {
             t.frame
                 .hdr
                 .save_history(command, &t.frame.history, self.swapchain.extent());
+            t.frame.geometry.save_history(
+                command,
+                &t.frame.previous_geometry,
+                self.swapchain.extent(),
+            );
+        }
+        #[cfg(feature = "preview")]
+        if self.terrain.is_some()
+            && let Some(timer) = &self.timer
+        {
+            timer.mark(command, 3);
         }
         // SAFETY: la imagen ya se usó como attachment y se transfiere a
         // presentación; el command buffer sigue grabando.

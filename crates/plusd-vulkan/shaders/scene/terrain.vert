@@ -90,6 +90,7 @@ void main() {
             point+=camera.actor_transform.xyz;
         }
     }
+    if(material==10.0) point.x+=0.025*sin(point.x*1.7+point.z*0.8+camera.seconds*1.5);
     vec3 delta = point - camera.eye_aspect.xyz;
     float depth = dot(delta, camera.forward_far.xyz);
     float near_plane = camera.up_near.w;

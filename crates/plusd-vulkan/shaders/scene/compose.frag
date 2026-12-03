@@ -4,7 +4,8 @@ layout(binding=1) uniform sampler2D geometry;
 layout(binding=3) uniform sampler2D shadowNear;
 layout(binding=4) uniform sampler2D shadowFar;
 layout(binding=2) uniform sampler2D historyHDR;
-layout(push_constant) uniform OutputSettings {layout(offset=64) float focal; float historyValid; float sunX; float sunY; float sunZ; float materialView; float rightX; float rightY; float rightZ; layout(offset=108) uint lightDir; layout(offset=124) float exposure;} settings;
+layout(binding=5) uniform sampler2D previousGeometry;
+layout(push_constant) uniform OutputSettings {vec4 oldX; vec4 oldY; vec4 oldZ; vec4 oldLens; layout(offset=64) float focal; float historyValid; float sunX; float sunY; float sunZ; float materialView; float rightX; float rightY; float rightZ; layout(offset=108) uint lightDir; layout(offset=124) float exposure;} settings;
 layout(location=0) out vec4 result;
 const vec2 ring[8]=vec2[](vec2(1,0),vec2(0.707,0.707),vec2(0,1),vec2(-0.707,0.707),vec2(-1,0),vec2(-0.707,-0.707),vec2(0,-1),vec2(0.707,-0.707));
 // Compare each stored depth at its texel centre on the receiver's plane.
@@ -75,9 +76,20 @@ void main(){
     if(traceSurface(position+center.xyz*0.06,reflected,scale,size,0.38,hit)){
         vec4 sampleColor=texelFetch(sceneHDR,hit,0);
         if(sampleColor.a!=1.0 && sampleColor.a!=2.0){
-            if(settings.historyValid>0.5){
-                vec4 prev=texelFetch(historyHDR,hit,0);
-                if(prev.a==sampleColor.a) sampleColor.rgb=mix(sampleColor.rgb,clamp(prev.rgb,sampleColor.rgb-0.06,sampleColor.rgb+0.06),0.25);
+            if(settings.historyValid>0.5 && (sampleColor.a==0.0 || sampleColor.a==7.0 || sampleColor.a==8.0 || sampleColor.a==9.0)){
+                float hitDepth=texelFetch(geometry,hit,0).w;
+                vec4 point=vec4((vec2(hit)+0.5-vec2(size)*0.5)*hitDepth/scale,hitDepth,1.0);
+                vec3 old=vec3(dot(settings.oldX,point),dot(settings.oldY,point),dot(settings.oldZ,point));
+                if(old.z>0.01){
+                    vec2 uv=0.5*vec2(size)+old.xy/old.z*(0.5*size.y*settings.oldLens.x);
+                    if(all(greaterThanEqual(uv,vec2(0))) && all(lessThan(uv,vec2(size)))){
+                        ivec2 pixelOld=ivec2(uv);
+                        vec4 prev=texelFetch(historyHDR,pixelOld,0);
+                        float depthOld=texelFetch(previousGeometry,pixelOld,0).w;
+                        if(prev.a==sampleColor.a && abs(depthOld-old.z)<max(0.035,0.003*old.z))
+                            sampleColor.rgb=mix(sampleColor.rgb,clamp(prev.rgb,sampleColor.rgb-0.06,sampleColor.rgb+0.06),0.25);
+                    }
+                }
             }
             float fresnel=0.02+0.98*pow(1.0-clamp(dot(center.xyz,-normalize(position)),0.0,1.0),5.0);
             color=mix(color,sampleColor.rgb,fresnel);
@@ -91,6 +103,7 @@ void main(){
     vec3 skinGather=color; float skinWeight=1.0;
     float radius=clamp(0.65*scale/center.w,1.0,32.0);
     float blocked=0.0;
+    vec3 bounce=vec3(0.0);
     for(int i=0;i<8;i++){
        ivec2 p=pixel+ivec2(round(ring[i]*radius*(i%2==0?1.0:0.55)));
        if(any(lessThan(p,ivec2(0)))||any(greaterThanEqual(p,size))) continue;
@@ -107,10 +120,16 @@ void main(){
        if(z<=0.0) continue;
        vec3 delta=vec3(vec2(p-pixel)*z/scale+slope*(z-center.w),z-center.w);
        float dist=length(delta);
+       if(dist>0.02 && dist<1.1){
+           vec3 toSample=delta/dist;
+           float facing=max(dot(center.xyz,toSample),0.0)*max(dot(texelFetch(geometry,p,0).xyz,-toSample),0.0);
+           bounce+=min(texelFetch(sceneHDR,p,0).rgb,vec3(2.0))*facing*(1.0-dist/1.1);
+       }
        blocked+=max(0.0,dot(center.xyz,delta)/max(dist,0.001)-0.08)*(1.0-smoothstep(0.05,1.1,dist));
     }
     if(scene.a==4.0 && settings.materialView!=5.0) color=mix(color,skinGather/skinWeight,vec3(0.44,0.24,0.10));
     color*=1.0-0.65*blocked/8.0;
+    color+=0.18*bounce/8.0;
  }
  color=max(color*exp2(settings.exposure),vec3(0));
  if(((settings.lightDir>>24)&3u)==2u){

@@ -25,11 +25,29 @@ pub struct Coast {
     pub actor_position: [f32; 3],
     #[serde(default)]
     pub world_walk: bool,
+    #[serde(default)]
+    pub facing_water: bool,
     #[serde(default = "default_shape")]
     shape: [usize; 2],
     #[serde(default)]
     terrain_light: Vec<u16>,
     pub camera_target: Option<[f32; 3]>,
+    #[serde(default)]
+    layers: Vec<Layer>,
+    #[serde(default)]
+    decks: Vec<[f32; 5]>,
+    #[serde(default)]
+    obstacles: Vec<[f32; 4]>,
+}
+#[derive(Deserialize)]
+struct Layer {
+    file: String,
+    material: u8,
+    #[serde(skip)]
+    path: std::path::PathBuf,
+    bounds: [f32; 4],
+    #[serde(skip)]
+    resident: bool,
 }
 
 #[derive(Deserialize)]
@@ -130,6 +148,38 @@ impl Coast {
             props.placements[0] = coast.actor_position;
             coast.props = Some(props);
         }
+        if !coast.layers.is_empty() {
+            let root = path
+                .canonicalize()?
+                .parent()
+                .ok_or("escena sin directorio")?
+                .to_owned();
+            if coast.props.is_none() || coast.layers.len() > 32 {
+                return Err("capas inválidas".into());
+            }
+            for layer in &mut coast.layers {
+                let file = root.join(&layer.file).canonicalize()?;
+                if !file.starts_with(&root) || !(8..=10).contains(&layer.material) {
+                    return Err("capa inválida".into());
+                }
+                let [x, z, xx, zz] = layer.bounds;
+                if layer.bounds.iter().any(|n| !n.is_finite()) || xx < x || zz < z {
+                    return Err("límites de capa inválidos".into());
+                }
+                layer.path = file;
+            }
+        }
+        if coast
+            .decks
+            .iter()
+            .any(|d| d.iter().any(|v| !v.is_finite()) || d[0] >= d[2] || d[1] >= d[3])
+            || coast
+                .obstacles
+                .iter()
+                .any(|d| d.iter().any(|v| !v.is_finite()) || d[0] >= d[2] || d[1] >= d[3])
+        {
+            return Err("colisión inválida".into());
+        }
         if coast
             .camera_target
             .is_some_and(|t| t.iter().any(|v| !v.is_finite()))
@@ -175,6 +225,32 @@ impl Coast {
         }
     }
 
+    pub fn walk_height(&self, pos: [f32; 2]) -> f32 {
+        self.decks
+            .iter()
+            .filter(|d| pos[0] >= d[0] && pos[0] <= d[2] && pos[1] >= d[1] && pos[1] <= d[3])
+            .fold(self.ground(pos), |h, d| h.max(d[4]))
+    }
+    pub fn can_step(&self, from: [f32; 2], to: [f32; 2]) -> bool {
+        if self.occupied(to, 0.18) {
+            return false;
+        }
+        if self.decks.is_empty() {
+            return true;
+        }
+        let height = self.walk_height(to);
+        let [x, z, xx, zz, level] = self.water;
+        let deep = to[0] >= x && to[0] <= xx && to[1] >= z && to[1] <= zz && level - height > 0.45;
+        !deep && (height - self.walk_height(from)).abs() <= 0.32
+    }
+    pub fn occupied(&self, pos: [f32; 2], radius: f32) -> bool {
+        self.obstacles.iter().any(|r| {
+            pos[0] > r[0] - radius
+                && pos[0] < r[2] + radius
+                && pos[1] > r[1] - radius
+                && pos[1] < r[3] + radius
+        })
+    }
     pub fn eye_height(&self, xz: [f32; 2]) -> f32 {
         let [x, z, xx, zz, level] = self.water;
         let ground = self.ground(xz);
@@ -189,6 +265,38 @@ impl Coast {
         (self.shape[axis] - 1) as f32 * 0.5 * self.step[axis]
     }
 
+    pub fn stream(
+        &mut self,
+        pos: [f32; 2],
+        present: &mut Present<Window>,
+    ) -> Result<(), Box<dyn Error>> {
+        for (id, layer) in self.layers.iter_mut().enumerate() {
+            let [x, z, xx, zz] = layer.bounds;
+            let distance = (pos[0] - pos[0].clamp(x, xx)).hypot(pos[1] - pos[1].clamp(z, zz));
+            if distance < 64.0 && !layer.resident {
+                let mesh = read_actor(&layer.path)?;
+                let vertices: Vec<_> = mesh
+                    .vertices
+                    .iter()
+                    .map(|&[x, y, z, nx, ny, nz, r, g, b]| {
+                        [x, y, z, nx, ny, nz, f32::from(layer.material), r, g, b]
+                    })
+                    .collect();
+                present.load_world_layer(id, &vertices, &mesh.indices)?;
+                layer.resident = true;
+                eprintln!(
+                    "Paseo · cargar {} · {} triángulos",
+                    layer.file,
+                    mesh.indices.len() / 3
+                );
+            } else if distance > 80.0 && layer.resident {
+                present.release_world_layer(id)?;
+                layer.resident = false;
+                eprintln!("Paseo · descargar {}", layer.file);
+            }
+        }
+        Ok(())
+    }
     pub fn upload(&self, present: &mut Present<Window>) -> Result<(), Box<dyn Error>> {
         let [width, height] = self.shape;
         let mut vertices = Vec::with_capacity(width * height + 4);
