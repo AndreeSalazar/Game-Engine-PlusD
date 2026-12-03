@@ -14,7 +14,7 @@ pub struct Daylight {
 }
 
 impl Daylight {
-    pub fn packed(&self, tone_map: bool) -> [u32; 5] {
+    pub fn packed(&self, tone_map: bool, composition: bool) -> [u32; 5] {
         let rgba = |rgb: [f32; 3], alpha: f32| {
             u32::from_le_bytes(
                 [rgb[0], rgb[1], rgb[2], alpha].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8),
@@ -22,19 +22,21 @@ impl Daylight {
         };
         [
             // The direction alpha byte carries the output mode (1 linear, 2 tone mapped).
-            rgba(self.dir.map(|x| 0.5 * x + 0.5), 0.0) | ((1 + u32::from(tone_map)) << 24),
+            rgba(self.dir.map(|x| 0.5 * x + 0.5), 0.0)
+                | ((1 + u32::from(tone_map) + 4 * u32::from(!composition)) << 24),
             rgba(self.dir_col, self.cloud_cover),
             rgba(self.sky_col, self.ambient / 5.0),
             self.dir_strength.to_bits(),
             self.exposure_ev.to_bits(),
         ]
     }
-    pub fn title(&self, tone_map: bool) -> String {
+    pub fn title(&self, tone_map: bool, composition: bool) -> String {
         format!(
-            "PlusD · Costa · {} {:02}:00 · F7 clima · F8 hora · F9 tonos {}",
+            "PlusD · Costa · {} {:02}:00 · F7 clima · F8 hora · F9 tonos {} · F10 efectos {}",
             self.weather,
             self.hour,
-            if tone_map { "activos" } else { "lineales" }
+            if tone_map { "activos" } else { "lineales" },
+            if composition { "activos" } else { "base" }
         )
     }
 }

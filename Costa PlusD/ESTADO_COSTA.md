@@ -7,8 +7,8 @@ Entrada nativa: `tools/Costa.cmd` abre la muestra de agua y boyas. `tools/Mandy.
 | 1. Terreno y fondo | plusd-terrain, examples/coast | Recorte PAMH y superficie de agua dibujados. Validar continuidad del relieve entre recortes al desplazarse. |
 | 2. Objetos y colocaciones | HOST, examples/coast, plusd-vulkan | Dos boyas situadas por coordenadas de mapa. Faltan casa, muelle, árboles y edificios del recorrido, con colisiones donde sean accesibles. |
 | 3. Materiales | plusd-assets, plusd-vulkan | La vista de los objetos y Mandy interpola color base por vértice. Introducir UV, muestreo por píxel, normales, rugosidad y transparencia por material. Validar piel, pelo, hojas y cristal. |
-| 4. Luz y atmósfera | plusd-vulkan, plusd-shadow | Sol, cielo procedural y atenuación por nubes. Falta integrar sombras proyectadas por objetos y ocupantes con el pase nativo. |
-| 5. Agua y reflejos | plusd-vulkan | Ondas, profundidad aproximada, espuma y reflejo del cielo. Validar refracción y reflejos de geometría al mover la cámara. |
+| 4. Luz y atmósfera | plusd-vulkan, plusd-shadow | Sol, cielo procedural y atenuación por nubes. El visor ash proyecta sombras direccionales con dos mapas D32 de 1024 × 1024 y añade sombras de contacto en pantalla. |
+| 5. Agua y reflejos | plusd-vulkan | Ondas, espuma, reflejo del cielo y trazado en pantalla contra la profundidad de la escena. Se reutiliza el color HDR anterior para impactos compatibles con cámara y luz estables. La simulación dinámica de aguas someras y la refracción de geometría quedan pendientes. |
 | 6. Lancha | HOST, plusd-assets, plusd-vulkan | Identificar un casco navegable, importar sus materiales y comprobar asientos, motores, volante y escala. La boya es un objeto de navegación estático. |
 | 7. Personajes y animación | plusd-assets, plusd-animation, examples/coast | Mandy reproduce la marcha con deformación por huesos en ash; el pelo sigue la cabeza con oscilación de puntas. El HOST conserva también el clip de reposo. Faltan transiciones jugables, expresiones, Jason y un segundo NPC. |
 | 8. Interacción y navegación | plusd-game, plusd-scene | Control del actor sobre el relieve disponible en Leonida. Pendientes peldaños, puerta, embarque, flotación, colisión y estela. Criterio: completar porche, muelle y giro en lancha con ocupantes anclados. |
@@ -20,3 +20,11 @@ Entrada nativa: `tools/Costa.cmd` abre la muestra de agua y boyas. `tools/Mandy.
 ## Prueba de cierre
 
 Jason sale de la casa, llega al muelle y pasa junto a los NPC. La cámara conserva contacto visual en los escalones y la baranda. Desde la costa se ven edificios, vegetación y sus reflejos. Para la extensión en lancha, comprobar embarque, estela en un giro y cruce de sector. Registrar vídeo, tiempos de cuadro, memoria y errores de validación. La presentación de la muestra de Mandy valida carga, dibujo y cámara de inspección; la prueba de cierre sigue pendiente.
+
+## Composición global en Vulkan
+
+RenderCosta.cmd abre la costa con los efectos globales. F7 cambia el clima, F8 avanza la hora, F9 alterna el mapeo tonal y F10 compara la composición con la imagen base bajo la misma cámara y luz.
+
+El visor genera primero dos mapas de sombra ortográficos con semiextensiones de 24 y 128 m alrededor de la cámara. A continuación dibuja iluminación en RGBA16F y guarda normales en espacio de vista y profundidad lineal en otra imagen RGBA16F. El pase de pantalla aplica visibilidad solar, sombras cortas y oclusión ambiental con ocho muestras. Para el agua busca intersecciones en pantalla y mezcla el reflejo con la superficie según Fresnel. Para píxeles de piel aplica difusión local limitada por material, profundidad y normal. El mapeo tonal se ejecuta al final.
+
+Estas implementaciones son de PlusD. La reflexión local documenta los programas y sus conexiones. La reproducción de las operaciones originales y su validación contra capturas del juego siguen pendientes. La presentación usa una swapchain sRGB. El HDR es interno.

@@ -4,6 +4,9 @@ layout(location = 1) in float altitude;
 layout(location=2) flat in float surface_type;
 layout(location=3) in vec2 local_xz;
 layout(location = 0) out vec4 target;
+layout(location = 1) out vec4 geometry;
+layout(location=7) in vec3 viewNormal;
+layout(location=8) flat in mat3 worldToView;
 
 layout(location=4) in vec3 ray;
 layout(location=5) in vec3 tint;
@@ -14,17 +17,6 @@ vec3 lightDirection() { return hasCycle()?normalize(unpackUnorm4x8(clock_data.li
 vec3 keyLight() { return hasCycle()?unpackUnorm4x8(clock_data.keyCloud).rgb*clock_data.strength:vec3(1.0); }
 vec3 skyLight() { vec4 s=unpackUnorm4x8(clock_data.skyAmbient); return hasCycle()?s.rgb*(5.0*s.a):vec3(1.0); }
 float cloudBias() {return hasCycle()?(unpackUnorm4x8(clock_data.keyCloud).a-0.5)*0.42:0.0;}
-vec3 exposed(vec3 c) {
-    vec3 linear = max(c * exp2(clock_data.ev), vec3(0.0));
-    if ((clock_data.lightDir >> 24) != 2u) return linear;
-    // Smooth shoulder above 0.7; scale RGB together to preserve chromaticity.
-    float peak = max(max(linear.r, linear.g), linear.b);
-    if (peak <= 0.7) return linear;
-    float excess = peak - 0.7;
-    float mapped = 0.7 + 0.3 * excess / (excess + 0.3);
-    return linear * (mapped / peak);
-}
-
 float hash(vec2 p) {
     vec3 h = fract(p.xyx * 0.1031);
     h += dot(h, h.yzx + 33.33);
@@ -63,9 +55,11 @@ float filteredWave(vec2 k, float omega, float warp) {
 }
 
 void main() {
+    geometry=vec4(normalize(viewNormal),1.0/gl_FragCoord.w);
     vec3 direction = normalize(ray);
     if (surface_type == 2.0) {
-        target = vec4(exposed(sky(direction)),1.0);
+        geometry=vec4(0);
+        target = vec4(sky(direction),2.0);
         return;
     }
     vec3 sun = lightDirection();
@@ -83,6 +77,7 @@ void main() {
                    + vec2(0.032,0.018)*filteredWave(vec2(3.7,1.8),2.6,-warp)
                    + vec2(-0.015,0.023)*filteredWave(vec2(-5.3,6.2),-3.2,warp);
         vec3 n = normalize(vec3(-slope.x,1.0,-slope.y));
+        geometry.xyz=worldToView*n;
         float ndv = clamp(dot(n,-direction),0.0,1.0);
         float fresnel = 0.02 + 0.98*pow(1.0-ndv,5.0);
         vec3 reflected = reflect(direction,n);
@@ -135,6 +130,7 @@ void main() {
             if(mode==2) target=vec4(n*0.5+0.5,1.0);
             if(mode==3) target=vec4(lighting,1.0);
             if(mode==4) target=vec4(specular,1.0);
+            target.a=-1.0;
             return;
         }
     } else {
@@ -147,5 +143,5 @@ void main() {
         color = ground*(ambient*skyLight() + direct*keyLight()*vec3(0.99,0.89,0.72)*max(dot(n,sun),0.0));
     }
     float haze = 1.0-exp(-length(ray)*0.00085);
-    target = vec4(exposed(mix(color,vec3(0.59,0.71,0.79)*skyLight(),haze)),1.0);
+    target = vec4(mix(color,vec3(0.59,0.71,0.79)*skyLight(),haze),surface_type);
 }

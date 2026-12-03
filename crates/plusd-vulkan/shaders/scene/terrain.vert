@@ -45,6 +45,8 @@ mat4 sampleJoint(uint joint,float phase) {
     mat4 idle=(1.0-fract(t))*jointPose(extra+2u,joint,uint(t))+fract(t)*jointPose(extra+2u,joint,min(uint(t)+1u,count-1u));
     return idle*(1.0-weight)+walking*weight;
 }
+layout(location=7) out vec3 viewNormal;
+layout(location=8) flat out mat3 worldToView;
 layout(location=6) out float ribbon_side;
 void main() {
     ribbon_side = 0.0;
@@ -98,12 +100,21 @@ void main() {
         (depth - near_plane) * far_plane / (far_plane - near_plane),
         depth
     );
+    worldToView=transpose(mat3(camera.right_focal.xyz,-camera.up_near.xyz,camera.forward_far.xyz));
+    viewNormal=vec3(dot(n,camera.right_focal.xyz),-dot(n,camera.up_near.xyz),dot(n,camera.forward_far.xyz));
+    if(camera.up_near.w<0.0){
+        // Orthographic light space; the radius is supplied by the cascade.
+        gl_Position=vec4(dot(delta,camera.right_focal.xyz)/camera.right_focal.w,
+                        -dot(delta,camera.up_near.xyz)/camera.right_focal.w,
+                        depth/camera.forward_far.w,1.0);
+        if(material==1.0 || material==2.0) gl_Position=vec4(2,2,2,1);
+    }
     surface_normal = n;
     altitude = position.y;
     surface_type = kind;
     local_xz = point.xz;
     ray = delta;
-    if (material == 2.0) {
+    if (material == 2.0 && camera.up_near.w>=0.0) {
         gl_Position = vec4(position.xy, 0.99999994, 1.0);
         ray = camera.forward_far.xyz + (position.x * camera.eye_aspect.w * camera.right_focal.xyz
             - position.y * camera.up_near.xyz) / camera.right_focal.w;

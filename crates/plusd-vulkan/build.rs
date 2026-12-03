@@ -20,6 +20,8 @@ fn main() {
     };
     let suffix = env::consts::EXE_SUFFIX;
     for shader in [
+        "compose.vert",
+        "compose.frag",
         "preview.vert",
         "preview.frag",
         "terrain.vert",

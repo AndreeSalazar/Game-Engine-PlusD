@@ -1,0 +1,106 @@
+#version 450
+layout(binding=0) uniform sampler2D sceneHDR;
+layout(binding=1) uniform sampler2D geometry;
+layout(binding=3) uniform sampler2D shadowNear;
+layout(binding=4) uniform sampler2D shadowFar;
+layout(binding=2) uniform sampler2D historyHDR;
+layout(push_constant) uniform OutputSettings {layout(offset=64) float focal; float historyValid; float sunX; float sunY; float sunZ; float materialView; float rightX; float rightY; float rightZ; layout(offset=108) uint lightDir; layout(offset=124) float exposure;} settings;
+layout(location=0) out vec4 result;
+const vec2 ring[8]=vec2[](vec2(1,0),vec2(0.707,0.707),vec2(0,1),vec2(-0.707,0.707),vec2(-1,0),vec2(-0.707,-0.707),vec2(0,-1),vec2(0.707,-0.707));
+float filterShadow(sampler2D map,vec2 uv,float depth,float bias){
+    vec2 texel=1.0/vec2(textureSize(map,0)); float sum=0.0;
+    for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++)
+        sum+=step(depth-bias,texture(map,uv+vec2(x,y)*texel).r);
+    return sum/9.0;
+}
+float shadowVisibility(vec3 position,vec3 normal,vec3 sun){
+    vec3 right=vec3(settings.rightX,settings.rightY,settings.rightZ);
+    vec3 up=cross(sun,right);
+    vec2 lightXY=vec2(dot(position,right),-dot(position,up));
+    float edge=max(abs(lightXY.x),abs(lightXY.y));
+    float depth=(400.0-dot(position,sun))/800.0;
+    if(edge>127.5 || depth<0.0 || depth>1.0)return 1.0;
+    float bias=(0.025+0.10*(1.0-clamp(dot(normal,sun),0.0,1.0)))/800.0;
+    float farValue=filterShadow(shadowFar,0.5+lightXY/256.0,depth,bias*3.0);
+    if(edge>=23.8)return mix(farValue,1.0,smoothstep(122.0,127.5,edge));
+    float nearValue=filterShadow(shadowNear,0.5+lightXY/48.0,depth,bias);
+    return mix(nearValue,farValue,smoothstep(20.0,23.8,edge));
+}
+bool traceSurface(vec3 origin,vec3 direction,float scale,ivec2 size,float stepSize,out ivec2 hit) {
+    float previousGap=-1.0;
+    for(int i=1;i<=18;i++){
+        float t=float(i)*stepSize*(1.0+float(i)*0.09);
+        vec3 q=origin+direction*t;
+        if(q.z<=0.01) break;
+        vec2 uv=q.xy*scale/q.z+vec2(size)*0.5;
+        if(any(lessThan(uv,vec2(0))) || any(greaterThanEqual(uv,vec2(size)))) break;
+        hit=ivec2(uv);
+        float z=texelFetch(geometry,hit,0).w;
+        float gap=q.z-z;
+        if(z>0.0 && previousGap<0.0 && gap>0.01 && gap<max(0.08,0.12*t)) return true;
+        previousGap=z>0.0?gap:-1.0;
+    }
+    return false;
+}
+void main(){
+ ivec2 pixel=ivec2(gl_FragCoord.xy), size=textureSize(sceneHDR,0);
+ vec4 scene=texelFetch(sceneHDR,pixel,0);
+ vec3 color=scene.rgb;
+ if(scene.a<0.0){result=vec4(color,1);return;}
+ vec4 center=texelFetch(geometry,pixel,0);
+ float scale=0.5*float(size.y)*settings.focal;
+ vec2 slope=(gl_FragCoord.xy-vec2(size)*0.5)/scale;
+ vec3 position=vec3(slope,1.0)*center.w;
+ ivec2 hit;
+ vec3 sun=normalize(vec3(settings.sunX,settings.sunY,settings.sunZ));
+ bool effects=(settings.lightDir & 0x04000000u)==0u;
+ if(effects && center.w>0.0)color*=mix(0.55,1.0,shadowVisibility(position,center.xyz,sun));
+ if(effects && center.w>0.0 && scene.a==1.0){
+    vec3 reflected=reflect(normalize(position),center.xyz);
+    if(traceSurface(position+center.xyz*0.06,reflected,scale,size,0.38,hit)){
+        vec4 sampleColor=texelFetch(sceneHDR,hit,0);
+        if(sampleColor.a!=1.0 && sampleColor.a!=2.0){
+            if(settings.historyValid>0.5){
+                vec4 prev=texelFetch(historyHDR,hit,0);
+                if(prev.a==sampleColor.a) sampleColor.rgb=mix(sampleColor.rgb,clamp(prev.rgb,sampleColor.rgb-0.06,sampleColor.rgb+0.06),0.25);
+            }
+            float fresnel=0.02+0.98*pow(1.0-clamp(dot(center.xyz,-normalize(position)),0.0,1.0),5.0);
+            color=mix(color,sampleColor.rgb,fresnel);
+        }
+    }
+ }
+ // Apply short-range shadows and ambient visibility to opaque surfaces.
+ if(effects && center.w>0.0 && scene.a!=1.0){
+    if(dot(center.xyz,sun)>0.0 && traceSurface(position+center.xyz*0.045,sun,scale,size,0.09,hit))
+        color*=0.76;
+    vec3 skinGather=color; float skinWeight=1.0;
+    float radius=clamp(0.65*scale/center.w,1.0,32.0);
+    float blocked=0.0;
+    for(int i=0;i<8;i++){
+       ivec2 p=pixel+ivec2(round(ring[i]*radius*(i%2==0?1.0:0.55)));
+       if(any(lessThan(p,ivec2(0)))||any(greaterThanEqual(p,size))) continue;
+       float z=texelFetch(geometry,p,0).w;
+       if(scene.a==4.0 && settings.materialView!=5.0){
+           ivec2 skinPixel=clamp(pixel+ivec2(round(ring[i]*clamp(0.008*scale/center.w,1.0,6.0))),ivec2(0),size-1);
+           vec4 neighbor=texelFetch(sceneHDR,skinPixel,0);
+           vec4 g=texelFetch(geometry,skinPixel,0);
+           if(neighbor.a==4.0){
+               float w=exp(-abs(center.w-g.w)*120.0)*max(dot(g.xyz,center.xyz),0.0);
+               skinGather+=w*neighbor.rgb;skinWeight+=w;
+           }
+       }
+       if(z<=0.0) continue;
+       vec3 delta=vec3(vec2(p-pixel)*z/scale+slope*(z-center.w),z-center.w);
+       float dist=length(delta);
+       blocked+=max(0.0,dot(center.xyz,delta)/max(dist,0.001)-0.08)*(1.0-smoothstep(0.05,1.1,dist));
+    }
+    if(scene.a==4.0 && settings.materialView!=5.0) color=mix(color,skinGather/skinWeight,vec3(0.44,0.24,0.10));
+    color*=1.0-0.65*blocked/8.0;
+ }
+ color=max(color*exp2(settings.exposure),vec3(0));
+ if(((settings.lightDir>>24)&3u)==2u){
+    float peak=max(max(color.r,color.g),color.b);
+    if(peak>0.7){float excess=peak-0.7;color*=(0.7+0.3*excess/(excess+0.3))/peak;}
+ }
+ result=vec4(color,1);
+}

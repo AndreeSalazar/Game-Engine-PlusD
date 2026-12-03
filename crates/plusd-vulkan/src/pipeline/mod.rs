@@ -25,11 +25,36 @@ impl Pipeline {
         device: &ash::Device,
         format: vk::Format,
         buffer: Option<&crate::memory::Buffer>,
+        images: &[vk::ImageView],
     ) -> Result<Self, Error> {
         let terrain = buffer.is_some();
-        let palette = buffer.map(|buf| PaletteSet::new(device, buf)).transpose()?;
-        let vertex = Shader::new(device, if terrain { TERRAIN_VERTEX } else { VERTEX })?;
-        let fragment = Shader::new(device, if terrain { TERRAIN_FRAGMENT } else { FRAGMENT })?;
+        let shadows = format == DEPTH_FORMAT && terrain;
+        let post = !images.is_empty();
+        let palette = if terrain || post {
+            Some(PaletteSet::new(device, buffer, images)?)
+        } else {
+            None
+        };
+        let vertex = Shader::new(
+            device,
+            if post {
+                include_bytes!(concat!(env!("OUT_DIR"), "/compose.vert.spv"))
+            } else if terrain {
+                TERRAIN_VERTEX
+            } else {
+                VERTEX
+            },
+        )?;
+        let fragment = Shader::new(
+            device,
+            if post {
+                include_bytes!(concat!(env!("OUT_DIR"), "/compose.frag.spv"))
+            } else if terrain {
+                TERRAIN_FRAGMENT
+            } else {
+                FRAGMENT
+            },
+        )?;
         let push = [
             vk::PushConstantRange::default()
                 .stage_flags(vk::ShaderStageFlags::VERTEX)
@@ -93,13 +118,25 @@ impl Pipeline {
         let samples = vk::PipelineMultisampleStateCreateInfo::default()
             .rasterization_samples(vk::SampleCountFlags::TYPE_1);
         let colors = [vk::PipelineColorBlendAttachmentState::default()
-            .color_write_mask(vk::ColorComponentFlags::RGBA)];
-        let blend = vk::PipelineColorBlendStateCreateInfo::default().attachments(&colors);
+            .color_write_mask(vk::ColorComponentFlags::RGBA); 2];
+        let blend = vk::PipelineColorBlendStateCreateInfo::default().attachments(if shadows {
+            &[]
+        } else if terrain {
+            &colors
+        } else {
+            &colors[..1]
+        });
         let states = [vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR];
         let dynamic = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&states);
-        let formats = [format];
+        let formats = [format; 2];
         let mut rendering =
-            vk::PipelineRenderingCreateInfo::default().color_attachment_formats(&formats);
+            vk::PipelineRenderingCreateInfo::default().color_attachment_formats(if shadows {
+                &[]
+            } else if terrain {
+                &formats
+            } else {
+                &formats[..1]
+            });
         let depth = vk::PipelineDepthStencilStateCreateInfo::default()
             .depth_test_enable(true)
             .depth_write_enable(true)
@@ -108,7 +145,7 @@ impl Pipeline {
             rendering = rendering.depth_attachment_format(DEPTH_FORMAT);
         }
         let mut info = vk::GraphicsPipelineCreateInfo::default()
-            .stages(&stages)
+            .stages(if shadows { &stages[..1] } else { &stages })
             .layout(layout)
             .vertex_input_state(&input)
             .input_assembly_state(&assembly)
@@ -155,7 +192,7 @@ impl Pipeline {
         command: vk::CommandBuffer,
         extent: vk::Extent2D,
         walk: &[f32; 7],
-        material_view: u32,
+        compose_params: &[f32; 9],
         daylight: &[u32; 5],
         terrain: Option<(&Mesh, &[[f32; 4]; 4])>,
     ) {
@@ -184,7 +221,7 @@ impl Pipeline {
                     self.layout,
                     vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
                     64,
-                    bytemuck::bytes_of(&[self.start.elapsed().as_secs_f32(), material_view as f32]),
+                    bytemuck::bytes_of(&[self.start.elapsed().as_secs_f32(), compose_params[5]]),
                 );
                 self.device.cmd_push_constants(
                     command,
@@ -221,6 +258,37 @@ impl Pipeline {
                 self.device
                     .cmd_draw_indexed(command, mesh.count, 1, 0, 0, 0);
             } else {
+                if let Some(set) = &self.palette {
+                    self.device.cmd_push_constants(
+                        command,
+                        self.layout,
+                        vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
+                        64,
+                        bytemuck::cast_slice(&compose_params[..8]),
+                    );
+                    self.device.cmd_push_constants(
+                        command,
+                        self.layout,
+                        vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
+                        96,
+                        bytemuck::cast_slice(&compose_params[8..]),
+                    );
+                    self.device.cmd_bind_descriptor_sets(
+                        command,
+                        vk::PipelineBindPoint::GRAPHICS,
+                        self.layout,
+                        0,
+                        &[set.set],
+                        &[],
+                    );
+                    self.device.cmd_push_constants(
+                        command,
+                        self.layout,
+                        vk::ShaderStageFlags::FRAGMENT,
+                        108,
+                        bytemuck::bytes_of(daylight),
+                    );
+                }
                 self.device.cmd_draw(command, 3, 1, 0, 0);
             }
         }

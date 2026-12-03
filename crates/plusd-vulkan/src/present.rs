@@ -17,17 +17,72 @@ use crate::swapchain::{Surface, Swapchain};
 #[cfg(feature = "preview")]
 use crate::{
     TerrainView,
-    memory::{DEPTH_FORMAT, Depth, MemoryInfo},
+    memory::{DEPTH_FORMAT, FrameImage, MemoryInfo},
     pipeline::Pipeline,
     scene::Mesh,
 };
 
 #[cfg(feature = "preview")]
 struct Terrain {
-    palette: crate::memory::Buffer,
+    shadow_pipeline: Pipeline,
+    _palette: crate::memory::Buffer,
     mesh: Mesh,
-    depth: Depth,
+    depth: FrameImage,
+    frame: SceneFrame,
     memory: MemoryInfo,
+}
+
+#[cfg(feature = "preview")]
+const HDR: vk::Format = vk::Format::R16G16B16A16_SFLOAT;
+#[cfg(feature = "preview")]
+struct SceneFrame {
+    compose: Pipeline,
+    hdr: FrameImage,
+    geometry: FrameImage,
+    history: FrameImage,
+    shadow: [FrameImage; 2],
+    previous: std::cell::Cell<Option<(CameraData, [u32; 5], u32)>>,
+}
+#[cfg(feature = "preview")]
+impl SceneFrame {
+    fn new(
+        device: &ash::Device,
+        memory: MemoryInfo,
+        extent: vk::Extent2D,
+        format: vk::Format,
+    ) -> Result<Self, Error> {
+        let hdr = FrameImage::new(device, memory, extent, HDR)?;
+        let geometry = FrameImage::new(device, memory, extent, HDR)?;
+        let history = FrameImage::new(device, memory, extent, HDR)?;
+        let shadow_extent = vk::Extent2D {
+            width: 1024,
+            height: 1024,
+        };
+        let shadow = [
+            FrameImage::new(device, memory, shadow_extent, DEPTH_FORMAT)?,
+            FrameImage::new(device, memory, shadow_extent, DEPTH_FORMAT)?,
+        ];
+        let compose = Pipeline::new(
+            device,
+            format,
+            None,
+            &[
+                hdr.view,
+                geometry.view,
+                history.view,
+                shadow[0].view,
+                shadow[1].view,
+            ],
+        )?;
+        Ok(Self {
+            compose,
+            hdr,
+            geometry,
+            history,
+            shadow,
+            previous: std::cell::Cell::new(None),
+        })
+    }
 }
 
 type CameraData = [[f32; 4]; 4];
@@ -96,7 +151,7 @@ impl<W> Present<W> {
         let pool = Pool::create(device, context.graphics_queue())?;
         let sync = Sync::create(device, swapchain.image_count())?;
         #[cfg(feature = "preview")]
-        let pipeline = Pipeline::new(device, swapchain.format(), None)?;
+        let pipeline = Pipeline::new(device, swapchain.format(), None, &[])?;
         Ok(Self {
             device: device.clone(),
             instance: instance.clone(),
@@ -219,28 +274,43 @@ impl<W> Present<W> {
                 ),
             )
         };
-        if !format
-            .optimal_tiling_features
-            .contains(vk::FormatFeatureFlags::DEPTH_STENCIL_ATTACHMENT)
-        {
+        if !format.optimal_tiling_features.contains(
+            vk::FormatFeatureFlags::DEPTH_STENCIL_ATTACHMENT
+                | vk::FormatFeatureFlags::SAMPLED_IMAGE,
+        ) {
             return Err(Error::Unsupported("profundidad D32_SFLOAT"));
         }
         let mesh = Mesh::new(&self.device, memory, vertices, indices)?;
-        let depth = Depth::new(&self.device, memory, self.swapchain.extent())?;
+        let hdr_features = unsafe {
+            self.instance
+                .get_physical_device_format_properties(self.physical, HDR)
+        }
+        .optimal_tiling_features;
+        if !hdr_features.contains(
+            vk::FormatFeatureFlags::COLOR_ATTACHMENT | vk::FormatFeatureFlags::SAMPLED_IMAGE,
+        ) {
+            return Err(Error::Unsupported("HDR RGBA16F"));
+        }
+        let extent = self.swapchain.extent();
+        let depth = FrameImage::new(&self.device, memory, extent, DEPTH_FORMAT)?;
+        let frame = SceneFrame::new(&self.device, memory, extent, self.swapchain.format())?;
         let palette = crate::memory::Buffer::upload(
             &self.device,
             memory,
             bytemuck::cast_slice(words),
             vk::BufferUsageFlags::STORAGE_BUFFER,
         )?;
-        let pipeline = Pipeline::new(&self.device, self.swapchain.format(), Some(&palette))?;
+        let pipeline = Pipeline::new(&self.device, HDR, Some(&palette), &[])?;
+        let shadow_pipeline = Pipeline::new(&self.device, DEPTH_FORMAT, Some(&palette), &[])?;
         // SAFETY: se espera al dispositivo antes de reemplazar recursos de un cuadro previo.
         unsafe { self.device.device_wait_idle() }.map_err(Error::Vulkan)?;
         self.pipeline = pipeline;
         self.terrain = Some(Terrain {
-            palette,
+            shadow_pipeline,
+            _palette: palette,
             mesh,
             depth,
+            frame,
             memory,
         });
         Ok(())
@@ -387,16 +457,14 @@ impl<W> Present<W> {
             self.swapchain.raw(),
         )?;
         #[cfg(feature = "preview")]
-        if self.pipeline.format != next.format() {
-            self.pipeline = Pipeline::new(
-                &self.device,
-                next.format(),
-                self.terrain.as_ref().map(|t| &t.palette),
-            )?;
-        }
-        #[cfg(feature = "preview")]
         if let Some(terrain) = &mut self.terrain {
-            terrain.depth = Depth::new(&self.device, terrain.memory, next.extent())?;
+            let depth = FrameImage::new(&self.device, terrain.memory, next.extent(), DEPTH_FORMAT)?;
+            let frame =
+                SceneFrame::new(&self.device, terrain.memory, next.extent(), next.format())?;
+            terrain.depth = depth;
+            terrain.frame = frame;
+        } else if self.pipeline.format != next.format() {
+            self.pipeline = Pipeline::new(&self.device, next.format(), None, &[])?;
         }
         // La swapchain anterior queda retirada cuando `next` se crea. Asignarla
         // aquí la destruye junto con sus vistas, ya sin trabajo en vuelo.
@@ -474,33 +542,134 @@ impl<W> Present<W> {
             .layer_count(1)
             .color_attachments(&attachments);
         #[cfg(feature = "preview")]
-        let depth = self
-            .terrain
-            .as_ref()
-            .map(|terrain| terrain.depth.attachment(command));
+        let mut compose_params = [0.0; 9];
         #[cfg(feature = "preview")]
-        let info = if let Some(depth) = &depth {
-            info.depth_attachment(depth)
-        } else {
-            info
-        };
+        if let (Some(t), Some(cam)) = (self.terrain.as_ref(), _camera.as_ref()) {
+            let signature = (*cam, self.daylight, self.material_view);
+            if t.frame.previous.get().is_none() {
+                t.frame.history.prepare_history(command);
+            }
+            let previous = t.frame.previous.replace(Some(signature));
+            let sun = if self.daylight[0] == 0 {
+                [-0.44, 0.29, -0.85]
+            } else {
+                let v = self.daylight[0].to_le_bytes();
+                [0, 1, 2].map(|i| f32::from(v[i]) / 127.5 - 1.0)
+            };
+            let normalize = |v: [f32; 3]| {
+                let len = v[0].hypot(v[1]).hypot(v[2]);
+                v.map(|x| x / len)
+            };
+            let sun = normalize(sun);
+            let right = if sun[0].hypot(sun[2]) > 0.001 {
+                normalize([sun[2], 0.0, -sun[0]])
+            } else {
+                [1.0, 0.0, 0.0]
+            };
+            let up = [
+                sun[1] * right[2] - sun[2] * right[1],
+                sun[2] * right[0] - sun[0] * right[2],
+                sun[0] * right[1] - sun[1] * right[0],
+            ];
+            let view_axis = |v: [f32; 3]| {
+                let dot = |r: usize| cam[r][0] * v[0] + cam[r][1] * v[1] + cam[r][2] * v[2];
+                [dot(1), -dot(2), dot(3)]
+            };
+            compose_params[0] = cam[1][3];
+            compose_params[1] = f32::from(previous == Some(signature));
+            compose_params[2..5].copy_from_slice(&view_axis(sun));
+            compose_params[5] = self.material_view as f32;
+            compose_params[6..9].copy_from_slice(&view_axis(right));
+            // Reconstruct up from right and sun in the composite.
+            let eye = std::array::from_fn::<_, 3, _>(|i| cam[0][i] + sun[i] * 400.0);
+            let shadow_size = vk::Extent2D {
+                width: 1024,
+                height: 1024,
+            };
+            for (shadow, radius) in t.frame.shadow.iter().zip([24.0, 128.0]) {
+                let light_cam = [
+                    [eye[0], eye[1], eye[2], 1.0],
+                    [right[0], right[1], right[2], radius],
+                    [up[0], up[1], up[2], -1.0],
+                    [-sun[0], -sun[1], -sun[2], 800.0],
+                ];
+                let attachment = shadow.attachment(command);
+                let shadow_info = vk::RenderingInfo::default()
+                    .layer_count(1)
+                    .render_area(vk::Rect2D {
+                        offset: vk::Offset2D::default(),
+                        extent: shadow_size,
+                    })
+                    .depth_attachment(&attachment);
+                unsafe {
+                    self.device.cmd_begin_rendering(command, &shadow_info);
+                }
+                t.shadow_pipeline.draw(
+                    command,
+                    shadow_size,
+                    &self.actor_walk,
+                    &compose_params,
+                    &self.daylight,
+                    Some((&t.mesh, &light_cam)),
+                );
+                unsafe {
+                    self.device.cmd_end_rendering(command);
+                }
+                shadow.sample_shadow(command);
+            }
+            let f = &t.frame;
+            f.hdr.color_transition(command, false);
+            f.geometry.color_transition(command, false);
+            let targets = [
+                attachment.image_view(f.hdr.view),
+                attachment
+                    .image_view(f.geometry.view)
+                    .clear_value(vk::ClearValue {
+                        color: vk::ClearColorValue { float32: [0.0; 4] },
+                    }),
+            ];
+            let depth = t.depth.attachment(command);
+            let scene_info = info.color_attachments(&targets).depth_attachment(&depth);
+            unsafe {
+                self.device.cmd_begin_rendering(command, &scene_info);
+            }
+            self.pipeline.draw(
+                command,
+                self.swapchain.extent(),
+                &self.actor_walk,
+                &compose_params,
+                &self.daylight,
+                _camera.as_ref().map(|camera| (&t.mesh, camera)),
+            );
+            unsafe {
+                self.device.cmd_end_rendering(command);
+            }
+            f.hdr.color_transition(command, true);
+            f.geometry.color_transition(command, true);
+        }
         // SAFETY: el attachment apunta a la vista de la imagen adquirida y el área cabe en ella.
         unsafe { self.device.cmd_begin_rendering(command, &info) };
         #[cfg(feature = "preview")]
-        self.pipeline.draw(
-            command,
-            self.swapchain.extent(),
-            &self.actor_walk,
-            self.material_view,
-            &self.daylight,
-            self.terrain
-                .as_ref()
-                .zip(_camera.as_ref())
-                .map(|(terrain, camera)| (&terrain.mesh, camera)),
-        );
+        self.terrain
+            .as_ref()
+            .map_or(&self.pipeline, |t| &t.frame.compose)
+            .draw(
+                command,
+                self.swapchain.extent(),
+                &self.actor_walk,
+                &compose_params,
+                &self.daylight,
+                None,
+            );
         // SAFETY: el mismo command buffer tiene una instancia de rendering abierta.
         unsafe { self.device.cmd_end_rendering(command) };
 
+        #[cfg(feature = "preview")]
+        if let Some(t) = &self.terrain {
+            t.frame
+                .hdr
+                .save_history(command, &t.frame.history, self.swapchain.extent());
+        }
         // SAFETY: la imagen ya se usó como attachment y se transfiere a
         // presentación; el command buffer sigue grabando.
         unsafe {

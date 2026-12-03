@@ -92,22 +92,37 @@ impl Drop for Buffer {
     }
 }
 
-pub(crate) struct Depth {
+pub(crate) struct FrameImage {
     device: ash::Device,
     image: vk::Image,
     memory: vk::DeviceMemory,
-    view: vk::ImageView,
+    pub(crate) view: vk::ImageView,
 }
 
-impl Depth {
+impl FrameImage {
     pub(crate) fn new(
         device: &ash::Device,
         memory: MemoryInfo,
         extent: vk::Extent2D,
+        format: vk::Format,
     ) -> Result<Self, Error> {
+        let depth_format = format == DEPTH_FORMAT;
+        let usage = if depth_format {
+            vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT | vk::ImageUsageFlags::SAMPLED
+        } else {
+            vk::ImageUsageFlags::COLOR_ATTACHMENT
+                | vk::ImageUsageFlags::SAMPLED
+                | vk::ImageUsageFlags::TRANSFER_SRC
+                | vk::ImageUsageFlags::TRANSFER_DST
+        };
+        let aspect = if depth_format {
+            vk::ImageAspectFlags::DEPTH
+        } else {
+            vk::ImageAspectFlags::COLOR
+        };
         let info = vk::ImageCreateInfo::default()
             .image_type(vk::ImageType::TYPE_2D)
-            .format(DEPTH_FORMAT)
+            .format(format)
             .extent(vk::Extent3D {
                 width: extent.width,
                 height: extent.height,
@@ -117,7 +132,7 @@ impl Depth {
             .array_layers(1)
             .samples(vk::SampleCountFlags::TYPE_1)
             .tiling(vk::ImageTiling::OPTIMAL)
-            .usage(vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT);
+            .usage(usage);
         // SAFETY: el formato se comprobó y la extensión procede de la swapchain.
         let image = unsafe { device.create_image(&info, None) }.map_err(Error::Vulkan)?;
         let mut depth = Self {
@@ -133,8 +148,8 @@ impl Depth {
         let view_info = vk::ImageViewCreateInfo::default()
             .image(image)
             .view_type(vk::ImageViewType::TYPE_2D)
-            .format(DEPTH_FORMAT)
-            .subresource_range(depth_range());
+            .format(format)
+            .subresource_range(depth_range().aspect_mask(aspect));
         // SAFETY: la memoria cumple los requisitos y la vista cubre la única capa de profundidad.
         unsafe {
             device
@@ -147,6 +162,151 @@ impl Depth {
         Ok(depth)
     }
 
+    pub(crate) fn prepare_history(&self, command: vk::CommandBuffer) {
+        self.barrier(
+            command,
+            vk::ImageLayout::UNDEFINED,
+            vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+            vk::PipelineStageFlags::TOP_OF_PIPE,
+            vk::PipelineStageFlags::FRAGMENT_SHADER,
+            vk::AccessFlags::empty(),
+            vk::AccessFlags::SHADER_READ,
+        );
+    }
+    pub(crate) fn save_history(
+        &self,
+        command: vk::CommandBuffer,
+        history: &Self,
+        extent: vk::Extent2D,
+    ) {
+        let read = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
+        let src = vk::ImageLayout::TRANSFER_SRC_OPTIMAL;
+        let dst = vk::ImageLayout::TRANSFER_DST_OPTIMAL;
+        let fragment = vk::PipelineStageFlags::FRAGMENT_SHADER;
+        let transfer = vk::PipelineStageFlags::TRANSFER;
+        self.barrier(
+            command,
+            read,
+            src,
+            fragment,
+            transfer,
+            vk::AccessFlags::SHADER_READ,
+            vk::AccessFlags::TRANSFER_READ,
+        );
+        history.barrier(
+            command,
+            read,
+            dst,
+            fragment,
+            transfer,
+            vk::AccessFlags::SHADER_READ,
+            vk::AccessFlags::TRANSFER_WRITE,
+        );
+        let layer = vk::ImageSubresourceLayers::default()
+            .aspect_mask(vk::ImageAspectFlags::COLOR)
+            .layer_count(1);
+        let copy = vk::ImageCopy::default()
+            .src_subresource(layer)
+            .dst_subresource(layer)
+            .extent(vk::Extent3D {
+                width: extent.width,
+                height: extent.height,
+                depth: 1,
+            });
+        // The two same-format images are in transfer layouts for this copy.
+        unsafe {
+            self.device
+                .cmd_copy_image(command, self.image, src, history.image, dst, &[copy]);
+        }
+        history.barrier(
+            command,
+            dst,
+            read,
+            transfer,
+            fragment,
+            vk::AccessFlags::TRANSFER_WRITE,
+            vk::AccessFlags::SHADER_READ,
+        );
+    }
+    pub(crate) fn color_transition(&self, cmd: vk::CommandBuffer, sample: bool) {
+        let (old, new, src, dst, src_access, dst_access) = if sample {
+            (
+                vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+                vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
+                vk::PipelineStageFlags::FRAGMENT_SHADER,
+                vk::AccessFlags::COLOR_ATTACHMENT_WRITE,
+                vk::AccessFlags::SHADER_READ,
+            )
+        } else {
+            (
+                vk::ImageLayout::UNDEFINED,
+                vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+                vk::PipelineStageFlags::TOP_OF_PIPE,
+                vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
+                vk::AccessFlags::empty(),
+                vk::AccessFlags::COLOR_ATTACHMENT_WRITE,
+            )
+        };
+        self.barrier(cmd, old, new, src, dst, src_access, dst_access);
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn barrier(
+        &self,
+        cmd: vk::CommandBuffer,
+        old: vk::ImageLayout,
+        new: vk::ImageLayout,
+        src: vk::PipelineStageFlags,
+        dst: vk::PipelineStageFlags,
+        src_access: vk::AccessFlags,
+        dst_access: vk::AccessFlags,
+    ) {
+        let barrier = vk::ImageMemoryBarrier::default()
+            .old_layout(old)
+            .new_layout(new)
+            .src_access_mask(src_access)
+            .dst_access_mask(dst_access)
+            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .image(self.image)
+            .subresource_range(depth_range().aspect_mask(vk::ImageAspectFlags::COLOR));
+        // The frame fence protects reuse; geometry writes finish before the composite samples.
+        unsafe {
+            self.device.cmd_pipeline_barrier(
+                cmd,
+                src,
+                dst,
+                vk::DependencyFlags::empty(),
+                &[],
+                &[],
+                &[barrier],
+            );
+        }
+    }
+
+    pub(crate) fn sample_shadow(&self, command: vk::CommandBuffer) {
+        let barrier = vk::ImageMemoryBarrier::default()
+            .old_layout(vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL)
+            .new_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
+            .src_access_mask(vk::AccessFlags::DEPTH_STENCIL_ATTACHMENT_WRITE)
+            .dst_access_mask(vk::AccessFlags::SHADER_READ)
+            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .image(self.image)
+            .subresource_range(depth_range());
+        unsafe {
+            self.device.cmd_pipeline_barrier(
+                command,
+                vk::PipelineStageFlags::EARLY_FRAGMENT_TESTS
+                    | vk::PipelineStageFlags::LATE_FRAGMENT_TESTS,
+                vk::PipelineStageFlags::FRAGMENT_SHADER,
+                vk::DependencyFlags::empty(),
+                &[],
+                &[],
+                &[barrier],
+            );
+        }
+    }
     pub(crate) fn attachment(
         &self,
         command: vk::CommandBuffer,
@@ -181,7 +341,7 @@ impl Depth {
             .image_view(self.view)
             .image_layout(vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL)
             .load_op(vk::AttachmentLoadOp::CLEAR)
-            .store_op(vk::AttachmentStoreOp::DONT_CARE)
+            .store_op(vk::AttachmentStoreOp::STORE)
             .clear_value(vk::ClearValue {
                 depth_stencil: vk::ClearDepthStencilValue {
                     depth: 1.0,
@@ -191,7 +351,7 @@ impl Depth {
     }
 }
 
-impl Drop for Depth {
+impl Drop for FrameImage {
     fn drop(&mut self) {
         // SAFETY: la vista y la imagen se destruyen antes de liberar su memoria.
         unsafe {
