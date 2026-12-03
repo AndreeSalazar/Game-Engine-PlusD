@@ -15,6 +15,9 @@ pub struct Coast {
     props: Option<Props>,
     #[serde(default)]
     prop_file: Option<String>,
+    motion_file: Option<String>,
+    #[serde(skip)]
+    motion: Vec<u32>,
     #[serde(default)]
     actor_position: [f32; 3],
     pub camera_target: Option<[f32; 3]>,
@@ -94,6 +97,25 @@ impl Coast {
             let file = dir.join(name).canonicalize()?;
             if !file.starts_with(&dir) {
                 return Err("actor fuera del sector".into());
+            }
+            if let Some(name) = &coast.motion_file {
+                let motion = dir.join(name).canonicalize()?;
+                if !motion.starts_with(&dir) {
+                    return Err("clip fuera del sector".into());
+                }
+                let mut bytes = Vec::new();
+                File::open(motion)?
+                    .take(64_000_001)
+                    .read_to_end(&mut bytes)?;
+                if bytes.len() < 36 || bytes.len() > 64_000_000 || !bytes.len().is_multiple_of(4) {
+                    return Err("clip inválido".into());
+                }
+                coast.motion = bytes
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|b| u32::from_le_bytes(*b))
+                    .collect();
             }
             let mut props = read_actor(&file)?;
             props.placements[0] = coast.actor_position;
@@ -217,6 +239,7 @@ impl Coast {
                     .into_iter()
                     .map(|[x, y, z, nx, ny, nz, m]| [x, y, z, nx, ny, nz, m, 1.0, 1.0, 1.0]),
             );
+            let actor_start = colored.len();
             for &[px, py, pz] in &props.placements {
                 let base = colored.len() as u32;
                 colored.extend(
@@ -229,7 +252,22 @@ impl Coast {
                 );
                 indices.extend(props.indices.iter().map(|i| base + i));
             }
-            present.set_colored_surface_mesh(&colored, &indices)?;
+            if self.motion.is_empty() {
+                present.set_colored_surface_mesh(&colored, &indices)?;
+            } else {
+                let mut words = self.motion.clone();
+                words[0] = actor_start as u32;
+                for (slot, offset) in words[5..8].iter_mut().zip(self.actor_position) {
+                    *slot = (f32::from_bits(*slot) + offset).to_bits();
+                }
+                present.set_animated_surface_mesh(&colored, &indices, &words)?;
+                eprintln!(
+                    "Animación Vulkan: {} poses, {} huesos, {:.2} segundos",
+                    words[3],
+                    words[2],
+                    f32::from_bits(words[4])
+                );
+            }
             eprintln!(
                 "Costa ash: {} · {} colocaciones · {} triángulos por objeto",
                 props.source,

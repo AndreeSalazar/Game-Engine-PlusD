@@ -24,6 +24,7 @@ use crate::{
 
 #[cfg(feature = "preview")]
 struct Terrain {
+    palette: crate::memory::Buffer,
     mesh: Mesh,
     depth: Depth,
     memory: MemoryInfo,
@@ -89,7 +90,7 @@ impl<W> Present<W> {
         let pool = Pool::create(device, context.graphics_queue())?;
         let sync = Sync::create(device, swapchain.image_count())?;
         #[cfg(feature = "preview")]
-        let pipeline = Pipeline::new(device, swapchain.format(), false)?;
+        let pipeline = Pipeline::new(device, swapchain.format(), None)?;
         Ok(Self {
             device: device.clone(),
             instance: instance.clone(),
@@ -149,6 +150,43 @@ impl<W> Present<W> {
         vertices: &[[f32; 10]],
         indices: &[u32],
     ) -> Result<(), Error> {
+        self.set_animated_surface_mesh(vertices, indices, &[0; 9])
+    }
+
+    /// Palette words: scene vertex base, skinned count, joints, frames, duration,
+    /// pivot XYZ, head joint; five words per skinned vertex and affine frame matrices.
+    #[cfg(feature = "preview")]
+    pub fn set_animated_surface_mesh(
+        &mut self,
+        vertices: &[[f32; 10]],
+        indices: &[u32],
+        words: &[u32],
+    ) -> Result<(), Error> {
+        if words.len() < 9 || words.len() > 16_000_000 {
+            return Err(Error::Unsupported("tamaño de paleta"));
+        }
+        let [base, count, joints, frames] =
+            [words[0], words[1], words[2], words[3]].map(|v| v as usize);
+        if count != 0 {
+            if base > vertices.len()
+                || count > vertices.len() - base
+                || !(1..=2048).contains(&joints)
+                || !(2..=4096).contains(&frames)
+                || words.len() != 9 + 5 * count + 12 * joints * frames
+                || (words[8] & 2047) as usize >= joints
+                || !(0.001..=3600.0).contains(&f32::from_bits(words[4]))
+            {
+                return Err(Error::Unsupported("cabecera de animación inválida"));
+            }
+            for row in words[9..9 + 5 * count].as_chunks::<5>().0 {
+                if [row[0] & 65535, row[0] >> 16, row[1] & 65535, row[1] >> 16]
+                    .iter()
+                    .any(|&v| v as usize >= joints)
+                {
+                    return Err(Error::Unsupported("índice de hueso inválido"));
+                }
+            }
+        }
         // SAFETY: el dispositivo físico pertenece a la instancia que conserva el contexto.
         let (format, memory) = unsafe {
             (
@@ -168,11 +206,18 @@ impl<W> Present<W> {
         }
         let mesh = Mesh::new(&self.device, memory, vertices, indices)?;
         let depth = Depth::new(&self.device, memory, self.swapchain.extent())?;
-        let pipeline = Pipeline::new(&self.device, self.swapchain.format(), true)?;
+        let palette = crate::memory::Buffer::upload(
+            &self.device,
+            memory,
+            bytemuck::cast_slice(words),
+            vk::BufferUsageFlags::STORAGE_BUFFER,
+        )?;
+        let pipeline = Pipeline::new(&self.device, self.swapchain.format(), Some(&palette))?;
         // SAFETY: se espera al dispositivo antes de reemplazar recursos de un cuadro previo.
         unsafe { self.device.device_wait_idle() }.map_err(Error::Vulkan)?;
         self.pipeline = pipeline;
         self.terrain = Some(Terrain {
+            palette,
             mesh,
             depth,
             memory,
@@ -283,7 +328,11 @@ impl<W> Present<W> {
         )?;
         #[cfg(feature = "preview")]
         if self.pipeline.format != next.format() {
-            self.pipeline = Pipeline::new(&self.device, next.format(), self.terrain.is_some())?;
+            self.pipeline = Pipeline::new(
+                &self.device,
+                next.format(),
+                self.terrain.as_ref().map(|t| &t.palette),
+            )?;
         }
         #[cfg(feature = "preview")]
         if let Some(terrain) = &mut self.terrain {

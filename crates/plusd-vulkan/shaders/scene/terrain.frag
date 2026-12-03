@@ -79,12 +79,25 @@ void main() {
         float foam = (1.0-smoothstep(0.05,0.75,depth))
                    * smoothstep(0.57,0.82,noise2(local_xz*2.0+clock_data.seconds*0.21));
         color = mix(color,vec3(0.79,0.83,0.78),foam*0.77);
-    } else if (surface_type == 3.0) {
+    } else if (surface_type >= 3.0) {
         vec3 n = normalize(surface_normal);
         float diffuse = max(dot(n,sun),0.0);
         float highlight = pow(max(dot(reflect(-sun,n),-direction),0.0),48.0);
-        color = tint*(vec3(0.32,0.37,0.42)+direct*diffuse*vec3(0.99,0.89,0.72))
-              + vec3(0.16,0.15,0.13)*direct*highlight;
+        vec3 hemi=mix(vec3(0.16,0.12,0.10),vec3(0.47,0.55,0.64),0.5+0.5*n.y);
+        vec3 halfVector=normalize(sun-direction);
+        if(surface_type==4.0) { // skin: wrapped direct light and broad, warm scatter
+            diffuse=clamp((dot(n,sun)+0.28)/1.28,0.0,1.0);
+            hemi+=vec3(0.075,0.029,0.018)*(1.0-diffuse);
+            highlight=0.32*pow(max(dot(n,halfVector),0.0),32.0);
+        } else if(surface_type==5.0) { // eyes: tight corneal highlight
+            highlight=3.2*pow(max(dot(n,halfVector),0.0),155.0);
+        } else if(surface_type==6.0) { // hair ribbons are double-sided
+            float strandLight=abs(dot(n,sun));
+            diffuse=0.28+0.72*strandLight;
+            highlight=0.46*pow(abs(dot(n,halfVector)),18.0);
+        }
+        color=tint*(hemi+direct*diffuse*vec3(1.08,0.95,0.79))
+             +vec3(0.20,0.18,0.16)*direct*highlight;
     } else {
         vec3 n = normalize(surface_normal);
         vec3 grass = mix(vec3(0.060,0.115,0.041),vec3(0.21,0.245,0.085),patchiness);

@@ -1,3 +1,5 @@
+mod palette;
+use palette::PaletteSet;
 use std::io::Cursor;
 
 use ash::vk;
@@ -10,6 +12,7 @@ const TERRAIN_VERTEX: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/terrain.
 const TERRAIN_FRAGMENT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/terrain.frag.spv"));
 
 pub(crate) struct Pipeline {
+    palette: Option<PaletteSet>,
     start: std::time::Instant,
     device: ash::Device,
     layout: vk::PipelineLayout,
@@ -21,22 +24,28 @@ impl Pipeline {
     pub(crate) fn new(
         device: &ash::Device,
         format: vk::Format,
-        terrain: bool,
+        buffer: Option<&crate::memory::Buffer>,
     ) -> Result<Self, Error> {
+        let terrain = buffer.is_some();
+        let palette = buffer.map(|buf| PaletteSet::new(device, buf)).transpose()?;
         let vertex = Shader::new(device, if terrain { TERRAIN_VERTEX } else { VERTEX })?;
         let fragment = Shader::new(device, if terrain { TERRAIN_FRAGMENT } else { FRAGMENT })?;
         let push = [
             vk::PushConstantRange::default()
                 .stage_flags(vk::ShaderStageFlags::VERTEX)
-                .size(64),
+                .size(68),
             vk::PushConstantRange::default()
                 .stage_flags(vk::ShaderStageFlags::FRAGMENT)
                 .offset(64)
                 .size(4),
         ];
         let mut layout_info = vk::PipelineLayoutCreateInfo::default();
-        if terrain {
-            layout_info = layout_info.push_constant_ranges(&push);
+        let layouts;
+        if let Some(set) = &palette {
+            layouts = [set.layout];
+            layout_info = layout_info
+                .push_constant_ranges(&push)
+                .set_layouts(&layouts);
         }
         // SAFETY: los shaders internos tienen el mismo contrato de push constants y ningún descriptor.
         let layout =
@@ -132,6 +141,7 @@ impl Pipeline {
             }
         };
         Ok(Self {
+            palette,
             start: std::time::Instant::now(),
             device: device.clone(),
             layout,
@@ -169,10 +179,20 @@ impl Pipeline {
                 self.device.cmd_push_constants(
                     command,
                     self.layout,
-                    vk::ShaderStageFlags::FRAGMENT,
+                    vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
                     64,
                     bytemuck::bytes_of(&self.start.elapsed().as_secs_f32()),
                 );
+                if let Some(set) = &self.palette {
+                    self.device.cmd_bind_descriptor_sets(
+                        command,
+                        vk::PipelineBindPoint::GRAPHICS,
+                        self.layout,
+                        0,
+                        &[set.set],
+                        &[],
+                    );
+                }
                 self.device
                     .cmd_bind_vertex_buffers(command, 0, &[mesh.vertices.raw], &[0]);
                 self.device.cmd_bind_index_buffer(
