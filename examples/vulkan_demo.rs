@@ -60,6 +60,12 @@ fn run() -> Result<(), Box<dyn Error>> {
                 let path = args.next().ok_or("--costa requiere un sector JSON")?;
                 let mut view = Valley::new(0);
                 view.coast = Some(coast::Coast::load(std::path::Path::new(&path))?);
+                if let Some(c) = &view.coast
+                    && c.world_walk
+                {
+                    view.xz = [c.actor_position[0], c.actor_position[2]];
+                    view.orbit_distance = 4.0;
+                }
                 view.pitch = 0.3;
                 Some(view)
             }
@@ -105,18 +111,18 @@ fn run() -> Result<(), Box<dyn Error>> {
                                 end / 3
                             );
                         }
-                        window.set_title(
-                            if valley
-                                .coast
-                                .as_ref()
-                                .and_then(|c| c.camera_target)
-                                .is_some()
-                            {
-                                "PlusD · Actor Vulkan · Flechas: orbitar · W/S: acercar o alejar"
-                            } else {
-                                "Game PlusD · Vulkan nativo · WASD: mover · ←/→: girar · ↑/↓: mirar"
-                            },
-                        );
+                        window.set_title(if valley.coast.as_ref().is_some_and(|c| c.world_walk) {
+                            "PlusD · Leonida · WASD: caminar · Flechas: cámara"
+                        } else if valley
+                            .coast
+                            .as_ref()
+                            .and_then(|c| c.camera_target)
+                            .is_some()
+                        {
+                            "PlusD · Actor Vulkan · Flechas: orbitar · W/S: acercar o alejar"
+                        } else {
+                            "Game PlusD · Vulkan nativo · WASD: mover · ←/→: girar · ↑/↓: mirar"
+                        });
                     }
                     let [width, height] = present.extent();
                     eprintln!(
@@ -144,9 +150,13 @@ fn run() -> Result<(), Box<dyn Error>> {
                     }
                     #[cfg(feature = "vulkan-preview")]
                     let drawn = if let Some(valley) = &mut valley {
-                        current
-                            .present
-                            .draw_terrain([0.25, 0.43, 0.62, 1.0], valley.view())
+                        let view = valley.view();
+                        if valley.coast.as_ref().is_some_and(|c| c.world_walk) {
+                            current
+                                .present
+                                .set_actor_walk(valley.actor_delta, valley.walk_time);
+                        }
+                        current.present.draw_terrain([0.25, 0.43, 0.62, 1.0], view)
                     } else {
                         current.present.draw(COLOR)
                     };
@@ -209,6 +219,8 @@ struct Valley {
     yaw: f32,
     pitch: f32,
     orbit_distance: f32,
+    actor_delta: [f32; 4],
+    walk_time: f32,
     held: [bool; 8],
     tick: Option<Instant>,
 }
@@ -223,6 +235,8 @@ impl Valley {
             yaw: 0.0,
             pitch: 0.11,
             orbit_distance: 3.0,
+            actor_delta: [0.0; 4],
+            walk_time: 0.0,
             held: [false; 8],
             tick: None,
         }
@@ -240,6 +254,20 @@ impl Valley {
             Key::Down => 7,
             _ => return,
         };
+        if index < 4
+            && self.held[index]
+            && !pressed
+            && let Some(c) = &self.coast
+            && c.world_walk
+        {
+            eprintln!(
+                "Leonida · posición local [{:.2}, {:.2}, {:.2}] · marcha {:.2} s",
+                self.xz[0],
+                c.ground(self.xz),
+                self.xz[1],
+                self.walk_time
+            );
+        }
         self.held[index] = pressed;
     }
 
@@ -254,6 +282,39 @@ impl Valley {
         };
         self.yaw = (self.yaw + axis(4, 5) * dt * 1.6).rem_euclid(std::f32::consts::TAU);
         self.pitch = (self.pitch + axis(7, 6) * dt * 1.6).clamp(-1.52, 1.52);
+        if let Some(c) = &self.coast
+            && c.world_walk
+        {
+            let flat = View::from_eye([0.0; 3], self.yaw, 0.0);
+            let (side, front) = (axis(1, 0), axis(3, 2));
+            let norm = side.hypot(front).max(1.0);
+            let dx = (flat.right[0] * side + flat.forward[0] * front) / norm;
+            let dz = (flat.right[2] * side + flat.forward[2] * front) / norm;
+            let previous = self.xz;
+            self.xz[0] = (self.xz[0] + dx * dt * 1.8).clamp(-c.half_extent(0), c.half_extent(0));
+            self.xz[1] = (self.xz[1] + dz * dt * 1.8).clamp(-c.half_extent(1), c.half_extent(1));
+            let distance = (self.xz[0] - previous[0]).hypot(self.xz[1] - previous[1]);
+            if distance > 0.0 {
+                self.walk_time += distance / 1.8;
+                self.actor_delta[3] = (-dx).atan2(-dz);
+            }
+            let y = c.ground(self.xz);
+            self.actor_delta[..3].copy_from_slice(&[
+                self.xz[0] - c.actor_position[0],
+                y - c.actor_position[1],
+                self.xz[1] - c.actor_position[2],
+            ]);
+            let target = [self.xz[0], y + 1.15, self.xz[1]];
+            let mut view = View::from_eye([0.0; 3], self.yaw, self.pitch);
+            view.eye = core::array::from_fn(|i| target[i] - view.forward[i] * self.orbit_distance);
+            view.eye[1] = view.eye[1].max(c.ground([view.eye[0], view.eye[2]]) + 0.3);
+            return TerrainView {
+                basis: [view.eye, view.right, view.up, view.forward],
+                focal: 1.73,
+                near: 0.08,
+                far: 3000.0,
+            };
+        }
         if let Some(target) = self.coast.as_ref().and_then(|c| c.camera_target) {
             self.orbit_distance = (self.orbit_distance - axis(3, 2) * dt * 2.0).clamp(0.45, 12.0);
             let mut view = View::from_eye([0.0; 3], self.yaw, self.pitch);

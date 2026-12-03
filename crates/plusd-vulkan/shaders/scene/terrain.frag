@@ -79,7 +79,7 @@ void main() {
         float foam = (1.0-smoothstep(0.05,0.75,depth))
                    * smoothstep(0.57,0.82,noise2(local_xz*2.0+clock_data.seconds*0.21));
         color = mix(color,vec3(0.79,0.83,0.78),foam*0.77);
-    } else if (surface_type >= 3.0) {
+    } else if (surface_type >= 3.0 && surface_type < 7.0) {
         vec3 n = normalize(surface_normal);
         float diffuse = max(dot(n,sun),0.0);
         float highlight = pow(max(dot(reflect(-sun,n),-direction),0.0),48.0);
@@ -104,6 +104,7 @@ void main() {
         float rock = smoothstep(0.09,0.55,1.0-n.y+0.12*(patchiness-0.5));
         vec3 ground = mix(grass,sand*0.90,rock);
         vec3 ambient = mix(vec3(0.18,0.19,0.16),vec3(0.37,0.43,0.50),n.y*0.5+0.5);
+        if (surface_type==7.0) { ambient *= tint.r; direct *= tint.g; }
         color = ground*(ambient + direct*vec3(0.99,0.89,0.72)*max(dot(n,sun),0.0));
     }
     float haze = 1.0-exp(-length(ray)*0.00085);

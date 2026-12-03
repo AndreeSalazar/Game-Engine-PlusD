@@ -1,6 +1,6 @@
 # Estado del recorrido de costa en PlusD
 
-Entrada nativa: `tools/Costa.cmd` abre la muestra de agua y boyas. `tools/Mandy.cmd` abre el atuendo 0 de cs_mandy en un punto de exhibición de Costa12. Las flechas orbitan alrededor del personaje y W/S cambian la distancia. Ambos usan Vulkan directamente a través de ash.
+Entrada nativa: `tools/Costa.cmd` abre la muestra de agua y boyas. `tools/Mandy.cmd` abre el atuendo 0 de cs_mandy en un punto de exhibición de Costa12. Las flechas orbitan alrededor del personaje y W/S cambian la distancia. tools/Leonida.cmd abre el relieve general PAMH con Mandy. WASD desplaza al personaje sobre los triángulos del terreno y las flechas orbitan la cámara. Los tres visores usan Vulkan mediante ash.
 
 | Grupo | Dueño o código reutilizable | Estado en el visor nativo y prueba pendiente |
 | --- | --- | --- |
@@ -11,7 +11,7 @@ Entrada nativa: `tools/Costa.cmd` abre la muestra de agua y boyas. `tools/Mandy.
 | 5. Agua y reflejos | plusd-vulkan | Ondas, profundidad aproximada, espuma y reflejo del cielo. Validar refracción y reflejos de geometría al mover la cámara. |
 | 6. Lancha | HOST, plusd-assets, plusd-vulkan | Identificar un casco navegable, importar sus materiales y comprobar asientos, motores, volante y escala. La boya es un objeto de navegación estático. |
 | 7. Personajes y animación | plusd-assets, plusd-animation, examples/coast | Mandy reproduce la marcha con deformación por huesos en ash; el pelo sigue la cabeza con oscilación de puntas. El HOST conserva también el clip de reposo. Faltan transiciones jugables, expresiones, Jason y un segundo NPC. |
-| 8. Interacción y navegación | plusd-game, plusd-scene | Pendientes control del actor, peldaños, puerta, embarque, flotación, colisión y estela. Criterio: completar porche, muelle y giro en lancha con ocupantes anclados. |
+| 8. Interacción y navegación | plusd-game, plusd-scene | Control del actor sobre el relieve disponible en Leonida. Pendientes peldaños, puerta, embarque, flotación, colisión y estela. Criterio: completar porche, muelle y giro en lancha con ocupantes anclados. |
 | 9. Cámara | plusd-scene, plusd-window, examples/vulkan_demo | Vista libre y órbita alrededor del actor con acercamiento. Falta seguimiento de un actor móvil y evitar obstáculos. |
 | 10. Sectores | src/world_stream.rs, plusd-visibility, Kernel-GPU | Hay índices de colocaciones y otras rutas de terreno en el motor. El visor ash abre un sector fijo. Probar carga, descarga y reutilización de recursos al cruzar una celda. |
 | 11. Imagen final | plusd-vulkan, GLSL de escena | Hay bruma y filtrado de ondas. Medir coste por pase y revisar aliasing, exposición, sombras y parpadeo con un recorrido reproducible. |

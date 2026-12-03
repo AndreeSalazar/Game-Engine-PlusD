@@ -46,6 +46,8 @@ pub struct Present<W> {
     #[cfg(feature = "preview")]
     pipeline: Pipeline,
     #[cfg(feature = "preview")]
+    actor_walk: [f32; 5],
+    #[cfg(feature = "preview")]
     terrain: Option<Terrain>,
     _context: Context,
     _window: W,
@@ -105,6 +107,8 @@ impl<W> Present<W> {
             pipeline,
             #[cfg(feature = "preview")]
             terrain: None,
+            #[cfg(feature = "preview")]
+            actor_walk: [0.0, 0.0, 0.0, 0.0, -1.0],
             _context: context,
             _window: window,
         })
@@ -223,6 +227,19 @@ impl<W> Present<W> {
             memory,
         });
         Ok(())
+    }
+
+    #[cfg(feature = "preview")]
+    pub fn set_actor_walk(&mut self, transform: [f32; 4], seconds: f32) {
+        if transform.iter().all(|x| x.is_finite()) && seconds.is_finite() {
+            self.actor_walk = [
+                transform[0],
+                transform[1],
+                transform[2],
+                transform[3],
+                seconds,
+            ];
+        }
     }
 
     /// Presenta el terreno desde una cámara con el aspecto de la swapchain actual.
@@ -430,6 +447,7 @@ impl<W> Present<W> {
         self.pipeline.draw(
             command,
             self.swapchain.extent(),
+            &self.actor_walk,
             self.terrain
                 .as_ref()
                 .zip(_camera.as_ref())

@@ -3,7 +3,9 @@ use plusd_window::Window;
 use serde::Deserialize;
 use std::{error::Error, fs::File, io::Read, path::Path};
 
-const N: usize = 65;
+fn default_shape() -> [usize; 2] {
+    [65, 65]
+}
 
 #[derive(Deserialize)]
 pub struct Coast {
@@ -19,7 +21,13 @@ pub struct Coast {
     #[serde(skip)]
     motion: Vec<u32>,
     #[serde(default)]
-    actor_position: [f32; 3],
+    pub actor_position: [f32; 3],
+    #[serde(default)]
+    pub world_walk: bool,
+    #[serde(default = "default_shape")]
+    shape: [usize; 2],
+    #[serde(default)]
+    terrain_light: Vec<u16>,
     pub camera_target: Option<[f32; 3]>,
 }
 
@@ -128,7 +136,9 @@ impl Coast {
             return Err("objetivo de cámara inválido".into());
         }
         let [x, z, xx, zz, _] = coast.water;
-        if coast.heights.len() != N * N
+        if coast.shape.iter().any(|&n| !(2..=2048).contains(&n))
+            || coast.heights.len() != coast.shape[0] * coast.shape[1]
+            || (!coast.terrain_light.is_empty() && coast.terrain_light.len() != coast.heights.len())
             || coast.step.iter().any(|s| !(0.1..=64.0).contains(s))
             || coast
                 .heights
@@ -145,16 +155,23 @@ impl Coast {
     }
 
     pub fn ground(&self, [x, z]: [f32; 2]) -> f32 {
-        let coord = |v: f32, s: f32| (32.0 + v / s).clamp(0.0, 64.0);
-        let x = coord(x, self.step[0]);
-        let z = coord(z, self.step[1]);
-        let col = (x as usize).min(63);
-        let row = (z as usize).min(63);
-        let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
-        let i = row * N + col;
-        let top = mix(self.heights[i], self.heights[i + 1], x - col as f32);
-        let bottom = mix(self.heights[i + N], self.heights[i + N + 1], x - col as f32);
-        mix(top, bottom, z - row as f32)
+        let [width, height] = self.shape;
+        let coord = |v: f32, i: usize| {
+            (v / self.step[i] + (self.shape[i] - 1) as f32 * 0.5)
+                .clamp(0.0, (self.shape[i] - 1) as f32)
+        };
+        let x = coord(x, 0);
+        let z = coord(z, 1);
+        let col = (x as usize).min(width - 2);
+        let row = (z as usize).min(height - 2);
+        let (u, v) = (x - col as f32, z - row as f32);
+        let i = row * width + col;
+        let h = &self.heights;
+        if u + v <= 1.0 {
+            h[i] * (1.0 - u - v) + h[i + 1] * u + h[i + width] * v
+        } else {
+            h[i + width + 1] * (u + v - 1.0) + h[i + width] * (1.0 - u) + h[i + 1] * (1.0 - v)
+        }
     }
 
     pub fn eye_height(&self, xz: [f32; 2]) -> f32 {
@@ -168,27 +185,28 @@ impl Coast {
     }
 
     pub fn half_extent(&self, axis: usize) -> f32 {
-        32.0 * self.step[axis]
+        (self.shape[axis] - 1) as f32 * 0.5 * self.step[axis]
     }
 
     pub fn upload(&self, present: &mut Present<Window>) -> Result<(), Box<dyn Error>> {
-        let mut vertices = Vec::with_capacity(N * N + 4);
-        let mut indices = Vec::with_capacity(64 * 64 * 6 + 6);
-        for row in 0..N {
-            for col in 0..N {
-                let x = (col as f32 - 32.0) * self.step[0];
-                let z = (row as f32 - 32.0) * self.step[1];
-                let h = |r, c| self.heights[r * N + c];
+        let [width, height] = self.shape;
+        let mut vertices = Vec::with_capacity(width * height + 4);
+        let mut indices = Vec::with_capacity((width - 1) * (height - 1) * 6 + 6);
+        for row in 0..height {
+            for col in 0..width {
+                let x = (col as f32 - (width - 1) as f32 * 0.5) * self.step[0];
+                let z = (row as f32 - (height - 1) as f32 * 0.5) * self.step[1];
+                let h = |r, c| self.heights[r * width + c];
                 let l = col.saturating_sub(1);
-                let r = (col + 1).min(N - 1);
+                let r = (col + 1).min(width - 1);
                 let t = row.saturating_sub(1);
-                let b = (row + 1).min(N - 1);
+                let b = (row + 1).min(height - 1);
                 let nx = (h(row, l) - h(row, r)) / ((r - l) as f32 * self.step[0]);
                 let nz = (h(t, col) - h(b, col)) / ((b - t) as f32 * self.step[1]);
                 vertices.push([x, h(row, col), z, nx, 1.0, nz, 0.0]);
-                if row + 1 < N && col + 1 < N {
-                    let i = (row * N + col) as u32;
-                    let j = i + N as u32;
+                if row + 1 < height && col + 1 < width {
+                    let i = (row * width + col) as u32;
+                    let j = i + width as u32;
                     indices.extend([i, j, i + 1, i + 1, j, j + 1]);
                 }
             }
@@ -239,6 +257,11 @@ impl Coast {
                     .into_iter()
                     .map(|[x, y, z, nx, ny, nz, m]| [x, y, z, nx, ny, nz, m, 1.0, 1.0, 1.0]),
             );
+            for (vertex, light) in colored.iter_mut().zip(&self.terrain_light) {
+                vertex[6] = 7.0;
+                vertex[7] = f32::from(light & 255) / 255.0;
+                vertex[8] = f32::from(light >> 8) / 255.0;
+            }
             let actor_start = colored.len();
             for &[px, py, pz] in &props.placements {
                 let base = colored.len() as u32;
@@ -278,8 +301,9 @@ impl Coast {
             present.set_surface_mesh(&vertices, &indices)?;
         }
         eprintln!(
-            "Costa ash: origen {:?}, 8192 triángulos PAMH y {water_triangles} de agua a {y} m",
-            self.origin
+            "Costa ash: origen {:?}, {} triángulos PAMH y {water_triangles} de agua a {y} m",
+            self.origin,
+            2 * (width - 1) * (height - 1)
         );
         Ok(())
     }

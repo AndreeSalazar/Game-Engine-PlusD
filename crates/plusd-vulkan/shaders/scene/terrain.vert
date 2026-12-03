@@ -13,6 +13,8 @@ layout(push_constant) uniform Camera {
     vec4 up_near;
     vec4 forward_far;
     float seconds;
+    layout(offset=80) vec4 actor_transform;
+    float walk_time;
 } camera;
 
 layout(location=3) in vec3 base_color;
@@ -32,7 +34,7 @@ void main() {
     float kind=material;
     if(material==3.0 && motion.data[1]>0u && uint(gl_VertexIndex)>=motion.data[0]){
         uint vertex=uint(gl_VertexIndex)-motion.data[0];
-        float phase=fract(camera.seconds/uintBitsToFloat(motion.data[4]))*float(motion.data[3]-1u);
+        float phase=fract((camera.walk_time<0.0?camera.seconds:camera.walk_time)/uintBitsToFloat(motion.data[4]))*float(motion.data[3]-1u);
         uint a=uint(phase), b=min(a+1u,motion.data[3]-1u);
         vec3 pivot=uintBitsToFloat(uvec3(motion.data[5],motion.data[6],motion.data[7]));
         mat4 pose=mat4(0.0);
@@ -56,6 +58,14 @@ void main() {
         }
         point=pivot+(pose*vec4(point-pivot,1.0)).xyz;
         n=mat3(pose)*normal;
+        if(camera.walk_time>=0.0){
+            float c=cos(camera.actor_transform.w),s=sin(camera.actor_transform.w);
+            mat2 turn=mat2(c,-s,s,c);
+            vec3 anchor=pivot;
+            point.xz=turn*(point.xz-anchor.xz)+anchor.xz;
+            n.xz=turn*n.xz;
+            point+=camera.actor_transform.xyz;
+        }
     }
     vec3 delta = point - camera.eye_aspect.xyz;
     float depth = dot(delta, camera.forward_far.xyz);
