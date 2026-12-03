@@ -142,6 +142,24 @@ void main(){
  vec3 sun=normalize(vec3(settings.sunX,settings.sunY,settings.sunZ));
  bool effects=(settings.lightDir & 0x04000000u)==0u;
  if(effects) color=resolveEdges(pixel,size,color);
+ // Reproject only static opaque layers; animated surfaces have no motion vectors.
+ bool staticLayer=scene.a==0.0 || scene.a==7.0 || scene.a==8.0 || scene.a==9.0;
+ if(effects && staticLayer && center.w>0.0 && settings.historyValid>0.5){
+     vec4 point=vec4(position,1.0);
+     vec3 old=vec3(dot(settings.oldX,point),dot(settings.oldY,point),dot(settings.oldZ,point));
+     if(old.z>0.01){
+         vec2 xy=0.5*vec2(size)+old.xy/old.z*(0.5*size.y*settings.oldLens.x);
+         if(all(greaterThanEqual(xy,vec2(0))) && all(lessThan(xy,vec2(size)))){
+             ivec2 q=ivec2(xy);
+             vec4 prev=texelFetch(historyHDR,q,0);
+             float z=texelFetch(previousGeometry,q,0).w;
+             if(prev.a==scene.a && abs(z-old.z)<max(0.02,0.002*old.z)){
+                 vec3 band=abs(scene.rgb-color)+0.02;
+                 color=mix(color,clamp(prev.rgb,color-band,color+band),0.18);
+             }
+         }
+     }
+ }
  if(effects && center.w>0.0)color*=mix(0.55,1.0,shadowVisibility(position,center.xyz,sun));
  if(effects && center.w>0.0 && scene.a==1.0){
     vec3 reflected=reflect(normalize(position),center.xyz);

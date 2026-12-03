@@ -1,0 +1,984 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>Familias de render · PlusD</title>
+<style>body{font:16px/1.5 system-ui;max-width:900px;margin:auto;padding:24px}summary{cursor:pointer}section{margin:1em 0}table{border-collapse:collapse}td,th{text-align:left;padding:.25em .75em;border-bottom:1px solid #8884}</style>
+<h1>Familias de render del Paseo</h1><p>Agrupación funcional inferida del nombre de cada efecto. Las etapas proceden de los pases declarados. Las notas describen el alcance en PlusD.</p>
+<section><details><summary><b>Vehículos</b> · 43 efectos · 3525 técnicas · 3583 pases</summary>
+<p>Requiere carrocería, cristales, ruedas y estados de daño por instancia.</p><table><tr><th>Efecto</th><th>Técnicas</th><th>Pases</th><th>Etapas referenciadas</th></tr>
+<tr><td>standard_vehicle</td><td>72</td><td>74</td><td>vertex_or_mesh × 71, pixel × 59, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_vehicle_2lyr</td><td>108</td><td>110</td><td>pixel × 95, vertex_or_mesh × 107, compute × 3, geometry × 1</td></tr>
+<tr><td>standard_vehicle_2lyr_cutout</td><td>108</td><td>110</td><td>pixel × 95, vertex_or_mesh × 107, compute × 3, geometry × 1</td></tr>
+<tr><td>standard_vehicle_2lyr_clearcoat</td><td>108</td><td>110</td><td>pixel × 95, vertex_or_mesh × 107, compute × 3, geometry × 1</td></tr>
+<tr><td>standard_vehicle_2lyr_compute</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>standard_vehicle_2lyr_emissive_brakedisc_inst</td><td>106</td><td>108</td><td>pixel × 93, vertex_or_mesh × 105, compute × 3</td></tr>
+<tr><td>standard_vehicle_2lyr_lod</td><td>108</td><td>110</td><td>pixel × 95, vertex_or_mesh × 107, compute × 3, geometry × 1</td></tr>
+<tr><td>standard_vehicle_2lyr_prop</td><td>107</td><td>109</td><td>pixel × 94, vertex_or_mesh × 106, compute × 3, geometry × 1</td></tr>
+<tr><td>standard_vehicle_2lyr_prop_secmo</td><td>107</td><td>109</td><td>pixel × 94, vertex_or_mesh × 106, compute × 3, geometry × 1</td></tr>
+<tr><td>standard_vehicle_2lyr_secmo</td><td>108</td><td>110</td><td>pixel × 95, vertex_or_mesh × 107, compute × 3, geometry × 1</td></tr>
+<tr><td>standard_vehicle_2lyr_alpha</td><td>43</td><td>43</td><td>vertex_or_mesh × 43, pixel × 40, geometry × 1</td></tr>
+<tr><td>standard_vehicle_2lyr_decal</td><td>84</td><td>86</td><td>pixel × 77, vertex_or_mesh × 83, compute × 3, geometry × 1</td></tr>
+<tr><td>standard_vehicle_2lyr_decal_prop</td><td>83</td><td>85</td><td>pixel × 76, vertex_or_mesh × 82, compute × 3, geometry × 1</td></tr>
+<tr><td>standard_vehicle_2lyr_decal_secmo</td><td>84</td><td>86</td><td>pixel × 77, vertex_or_mesh × 83, compute × 3, geometry × 1</td></tr>
+<tr><td>standard_vehicle_2lyr_licenseplate</td><td>98</td><td>100</td><td>pixel × 85, vertex_or_mesh × 97, compute × 3, geometry × 1</td></tr>
+<tr><td>standard_vehicle_2lyr_reflector</td><td>108</td><td>110</td><td>pixel × 95, vertex_or_mesh × 107, compute × 3, geometry × 1</td></tr>
+<tr><td>standard_vehicle_2lyr_reflector_prop</td><td>108</td><td>110</td><td>pixel × 95, vertex_or_mesh × 107, compute × 3, geometry × 1</td></tr>
+<tr><td>standard_vehicle_2lyr_sheen</td><td>108</td><td>110</td><td>pixel × 95, vertex_or_mesh × 107, compute × 3, geometry × 1</td></tr>
+<tr><td>standard_vehicle_2lyr_signs</td><td>84</td><td>86</td><td>pixel × 77, vertex_or_mesh × 83, compute × 3, geometry × 1</td></tr>
+<tr><td>standard_vehicle_2lyr_tyre_inst</td><td>106</td><td>108</td><td>pixel × 93, vertex_or_mesh × 105, compute × 3</td></tr>
+<tr><td>standard_vehicle_2lyr_tyre_inst_lod</td><td>106</td><td>108</td><td>pixel × 93, vertex_or_mesh × 105, compute × 3</td></tr>
+<tr><td>standard_vehicle_2lyr_wheel_inst</td><td>106</td><td>108</td><td>pixel × 93, vertex_or_mesh × 105, compute × 3</td></tr>
+<tr><td>standard_vehicle_emissive_animated_bones</td><td>69</td><td>71</td><td>vertex_or_mesh × 68, pixel × 56, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_vehicle_adverts</td><td>69</td><td>71</td><td>vertex_or_mesh × 68, pixel × 56, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_vehicle_alpha</td><td>66</td><td>66</td><td>vertex_or_mesh × 66, pixel × 54, geometry × 1</td></tr>
+<tr><td>standard_vehicle_alpha_simple</td><td>66</td><td>66</td><td>vertex_or_mesh × 66, pixel × 54, geometry × 1</td></tr>
+<tr><td>standard_vehicle_alpha_secmo</td><td>66</td><td>66</td><td>vertex_or_mesh × 66, pixel × 54, geometry × 1</td></tr>
+<tr><td>standard_vehicle_decal</td><td>37</td><td>37</td><td>vertex_or_mesh × 37, pixel × 31</td></tr>
+<tr><td>standard_vehicle_decal_blend</td><td>37</td><td>37</td><td>vertex_or_mesh × 37, pixel × 31</td></tr>
+<tr><td>standard_vehicle_deform</td><td>72</td><td>74</td><td>vertex_or_mesh × 71, pixel × 59, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_vehicle_emissive_layer</td><td>72</td><td>74</td><td>vertex_or_mesh × 71, pixel × 59, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_vehicle_glass</td><td>102</td><td>102</td><td>vertex_or_mesh × 102, pixel × 90, geometry × 1</td></tr>
+<tr><td>standard_vehicle_glass_crack</td><td>168</td><td>168</td><td>vertex_or_mesh × 168, pixel × 148, geometry × 1</td></tr>
+<tr><td>standard_vehicle_iridescence_alpha</td><td>66</td><td>66</td><td>vertex_or_mesh × 66, pixel × 54, geometry × 1</td></tr>
+<tr><td>standard_vehicle_inst</td><td>69</td><td>71</td><td>vertex_or_mesh × 68, pixel × 56, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_vehicle_interior_2lyr</td><td>107</td><td>109</td><td>pixel × 94, vertex_or_mesh × 106, compute × 3, geometry × 1</td></tr>
+<tr><td>standard_vehicle_interior_2lyr_decal</td><td>83</td><td>85</td><td>pixel × 76, vertex_or_mesh × 82, compute × 3, geometry × 1</td></tr>
+<tr><td>standard_vehicle_tyre_2lyr</td><td>107</td><td>109</td><td>pixel × 94, vertex_or_mesh × 106, compute × 3, geometry × 1</td></tr>
+<tr><td>standard_vehicle_wheel_2lyr</td><td>107</td><td>109</td><td>pixel × 94, vertex_or_mesh × 106, compute × 3, geometry × 1</td></tr>
+<tr><td>standard_vehicle_glass_windshield</td><td>102</td><td>102</td><td>vertex_or_mesh × 102, pixel × 90, geometry × 1</td></tr>
+<tr><td>vehicle_deform</td><td>2</td><td>2</td><td>compute × 2</td></tr>
+<tr><td>vehicle_water_stencil</td><td>6</td><td>6</td><td>vertex_or_mesh × 6, pixel × 3</td></tr>
+<tr><td>windshield_wipermask</td><td>1</td><td>1</td><td>pixel × 1, vertex_or_mesh × 1</td></tr>
+</table></details></section>
+<section><details><summary><b>Armas y accesorios</b> · 14 efectos · 487 técnicas · 509 pases</summary>
+<p>Requiere los materiales y las variantes de accesorio del modelo.</p><table><tr><th>Efecto</th><th>Técnicas</th><th>Pases</th><th>Etapas referenciadas</th></tr>
+<tr><td>weapon</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 31, geometry × 1, compute × 3</td></tr>
+<tr><td>weapon_garment_2lyr</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 31, geometry × 1, compute × 3</td></tr>
+<tr><td>weapon_muv_alpha</td><td>27</td><td>27</td><td>vertex_or_mesh × 27, pixel × 23, geometry × 1</td></tr>
+<tr><td>weapon_muv_anisotropy_sheen</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 31, geometry × 1, compute × 3</td></tr>
+<tr><td>weapon_muv_clearcoat</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 31, geometry × 1, compute × 3</td></tr>
+<tr><td>weapon_muv_cutout</td><td>34</td><td>36</td><td>vertex_or_mesh × 33, pixel × 25, geometry × 1, compute × 3</td></tr>
+<tr><td>weapon_muv_emissive</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 31, geometry × 1, compute × 3</td></tr>
+<tr><td>weapon_muv_iridescence_alpha</td><td>27</td><td>27</td><td>vertex_or_mesh × 27, pixel × 23, geometry × 1</td></tr>
+<tr><td>weapon_muv_iridescence</td><td>22</td><td>24</td><td>vertex_or_mesh × 21, pixel × 17, geometry × 1, compute × 3</td></tr>
+<tr><td>weapon_slod_tint</td><td>8</td><td>10</td><td>vertex_or_mesh × 7, pixel × 6, geometry × 1, compute × 3</td></tr>
+<tr><td>weapon_standard</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>weapon_standard_alpha</td><td>45</td><td>45</td><td>vertex_or_mesh × 45, pixel × 37, geometry × 1</td></tr>
+<tr><td>weapon_standard_anisotropy</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>weapon_standard_dirt</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+</table></details></section>
+<section><details><summary><b>Cabello y pelo</b> · 110 efectos · 500 técnicas · 527 pases</summary>
+<p>Mandy usa cintas de cabello y brillo longitudinal. La simulación y resolución de SMH requieren validación propia.</p><table><tr><th>Efecto</th><th>Técnicas</th><th>Pases</th><th>Etapas referenciadas</th></tr>
+<tr><td>hair_resolve</td><td>18</td><td>25</td><td>pixel × 10, vertex_or_mesh × 10, compute × 15</td></tr>
+<tr><td>hair_bvh_resolve</td><td>1</td><td>2</td><td>compute × 2</td></tr>
+<tr><td>horse_standard_hair</td><td>39</td><td>41</td><td>pixel × 31, vertex_or_mesh × 38, compute × 3</td></tr>
+<tr><td>smh_sim_0</td><td>9</td><td>9</td><td>compute × 9</td></tr>
+<tr><td>smh_sim_1</td><td>9</td><td>9</td><td>compute × 9</td></tr>
+<tr><td>smh_sim_2</td><td>9</td><td>9</td><td>compute × 9</td></tr>
+<tr><td>smh_sim_3</td><td>9</td><td>9</td><td>compute × 9</td></tr>
+<tr><td>smh_sim_4</td><td>9</td><td>9</td><td>compute × 9</td></tr>
+<tr><td>smh_sim_5</td><td>9</td><td>9</td><td>compute × 9</td></tr>
+<tr><td>smh_sim_6</td><td>9</td><td>9</td><td>compute × 9</td></tr>
+<tr><td>smh_sim_7</td><td>9</td><td>9</td><td>compute × 9</td></tr>
+<tr><td>smh_pose_0</td><td>3</td><td>3</td><td>compute × 3</td></tr>
+<tr><td>smh_pose_1</td><td>3</td><td>3</td><td>compute × 3</td></tr>
+<tr><td>smh_pose_2</td><td>3</td><td>3</td><td>compute × 3</td></tr>
+<tr><td>smh_gen_1</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_2</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_4</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_8</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_16</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_33</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_34</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_36</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_40</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_48</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_65</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_66</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_68</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_72</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_80</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_97</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_98</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_100</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_104</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_112</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_129</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_130</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_132</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_136</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_144</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_161</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_162</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_164</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_168</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_176</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_193</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_194</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_196</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_200</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_208</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_225</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_226</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_228</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_232</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_240</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_257</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_258</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_260</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_264</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_272</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_289</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_290</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_292</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_296</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_304</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_321</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_322</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_324</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_328</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_336</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_353</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_354</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_356</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_360</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_368</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_385</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_386</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_388</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_392</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_400</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_417</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_418</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_420</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_424</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_432</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_449</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_450</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_452</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_456</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_464</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_481</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_482</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_484</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_488</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_gen_496</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>smh_draw_2</td><td>1</td><td>1</td><td>pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>smh_draw_3</td><td>1</td><td>1</td><td>pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>smh_draw_4</td><td>1</td><td>1</td><td>pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>smh_draw_8</td><td>1</td><td>1</td><td>pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>smh_draw_16</td><td>1</td><td>1</td><td>pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>smh_draw_32</td><td>0</td><td>0</td><td></td></tr>
+<tr><td>smh_draw_64</td><td>2</td><td>2</td><td>pixel × 1, vertex_or_mesh × 1, compute × 1</td></tr>
+<tr><td>smh_draw_128</td><td>2</td><td>2</td><td>pixel × 1, vertex_or_mesh × 1, compute × 1</td></tr>
+<tr><td>smh_modify</td><td>4</td><td>4</td><td>compute × 4</td></tr>
+<tr><td>smh_accessory</td><td>1</td><td>8</td><td>compute × 8</td></tr>
+<tr><td>standard_alpha_with_fur</td><td>33</td><td>33</td><td>vertex_or_mesh × 33, pixel × 29, geometry × 1</td></tr>
+<tr><td>standard_fur</td><td>45</td><td>47</td><td>vertex_or_mesh × 44, pixel × 38, compute × 3</td></tr>
+<tr><td>standard_fur_ground</td><td>45</td><td>47</td><td>vertex_or_mesh × 44, pixel × 38, compute × 3</td></tr>
+<tr><td>standard_hair_accessory</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_with_fur</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_with_fur_ground</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+</table></details></section>
+<section><details><summary><b>Personajes y tejidos</b> · 89 efectos · 4456 técnicas · 5169 pases</summary>
+<p>Hay rutas de piel, ojos y ropa en terrain.frag. Las variantes requieren atributos específicos del material.</p><table><tr><th>Efecto</th><th>Técnicas</th><th>Pases</th><th>Etapas referenciadas</th></tr>
+<tr><td>clothcompute</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>cloth_default</td><td>26</td><td>28</td><td>vertex_or_mesh × 25, pixel × 23, geometry × 1, compute × 3</td></tr>
+<tr><td>cloth_normal_spec</td><td>46</td><td>48</td><td>vertex_or_mesh × 45, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>ped_morphable_model_cs</td><td>3</td><td>3</td><td>compute × 3</td></tr>
+<tr><td>ped_skinning_cs</td><td>3</td><td>16</td><td>compute × 16</td></tr>
+<tr><td>ped_skin_processing</td><td>2</td><td>2</td><td>compute × 2</td></tr>
+<tr><td>ped_slod_constant_tint</td><td>17</td><td>19</td><td>vertex_or_mesh × 16, pixel × 14, geometry × 1, compute × 3</td></tr>
+<tr><td>ped_slod_tint</td><td>17</td><td>19</td><td>vertex_or_mesh × 16, pixel × 14, geometry × 1, compute × 3</td></tr>
+<tr><td>ped_slod_vertex_color</td><td>17</td><td>19</td><td>vertex_or_mesh × 16, pixel × 14, geometry × 1, compute × 3</td></tr>
+<tr><td>ped_standard</td><td>60</td><td>76</td><td>pixel × 63, vertex_or_mesh × 73, compute × 3</td></tr>
+<tr><td>ped_standard_secmo</td><td>60</td><td>76</td><td>pixel × 63, vertex_or_mesh × 73, compute × 3</td></tr>
+<tr><td>ped_standard_alpha</td><td>63</td><td>63</td><td>pixel × 53, vertex_or_mesh × 63</td></tr>
+<tr><td>ped_standard_alpha_secmo</td><td>63</td><td>63</td><td>pixel × 53, vertex_or_mesh × 63</td></tr>
+<tr><td>ped_standard_animal</td><td>79</td><td>95</td><td>pixel × 82, vertex_or_mesh × 92, compute × 3</td></tr>
+<tr><td>ped_standard_blendshape</td><td>60</td><td>76</td><td>pixel × 63, vertex_or_mesh × 73, compute × 3</td></tr>
+<tr><td>ped_standard_blendshape_cutout</td><td>69</td><td>71</td><td>pixel × 58, vertex_or_mesh × 68, compute × 3</td></tr>
+<tr><td>ped_standard_cloth</td><td>54</td><td>56</td><td>pixel × 43, vertex_or_mesh × 53, compute × 3</td></tr>
+<tr><td>ped_standard_cutout</td><td>69</td><td>71</td><td>pixel × 58, vertex_or_mesh × 68, compute × 3</td></tr>
+<tr><td>ped_standard_cutout_secmo</td><td>69</td><td>71</td><td>pixel × 58, vertex_or_mesh × 68, compute × 3</td></tr>
+<tr><td>ped_standard_emissive_layer</td><td>60</td><td>76</td><td>pixel × 63, vertex_or_mesh × 73, compute × 3</td></tr>
+<tr><td>ped_standard_emissive_layer_alpha</td><td>63</td><td>63</td><td>pixel × 53, vertex_or_mesh × 63</td></tr>
+<tr><td>ped_standard_emissive_layer_alpha_secmo</td><td>63</td><td>63</td><td>pixel × 53, vertex_or_mesh × 63</td></tr>
+<tr><td>ped_standard_emissive_layer_secmo</td><td>60</td><td>76</td><td>pixel × 63, vertex_or_mesh × 73, compute × 3</td></tr>
+<tr><td>ped_standard_eye</td><td>54</td><td>56</td><td>pixel × 43, vertex_or_mesh × 53, compute × 3</td></tr>
+<tr><td>ped_standard_eye_cap_decal</td><td>36</td><td>38</td><td>pixel × 32, vertex_or_mesh × 35, compute × 3</td></tr>
+<tr><td>ped_standard_eye_emissive</td><td>52</td><td>54</td><td>pixel × 41, vertex_or_mesh × 51, compute × 3</td></tr>
+<tr><td>ped_standard_eye_retroreflect</td><td>52</td><td>54</td><td>pixel × 41, vertex_or_mesh × 51, compute × 3</td></tr>
+<tr><td>ped_standard_face_mask</td><td>52</td><td>54</td><td>pixel × 41, vertex_or_mesh × 51, compute × 3</td></tr>
+<tr><td>ped_standard_garment_2lyr</td><td>54</td><td>70</td><td>pixel × 57, vertex_or_mesh × 67, compute × 3</td></tr>
+<tr><td>ped_standard_hat</td><td>60</td><td>76</td><td>pixel × 63, vertex_or_mesh × 73, compute × 3</td></tr>
+<tr><td>ped_standard_head</td><td>58</td><td>74</td><td>pixel × 61, vertex_or_mesh × 71, compute × 3</td></tr>
+<tr><td>ped_standard_head_cs</td><td>8</td><td>8</td><td>compute × 8</td></tr>
+<tr><td>ped_standard_iridescence</td><td>77</td><td>79</td><td>pixel × 66, vertex_or_mesh × 76, compute × 3</td></tr>
+<tr><td>ped_standard_lod</td><td>60</td><td>76</td><td>pixel × 63, vertex_or_mesh × 73, compute × 3</td></tr>
+<tr><td>ped_standard_lod_alpha</td><td>63</td><td>63</td><td>pixel × 53, vertex_or_mesh × 63</td></tr>
+<tr><td>ped_standard_lod_cloth</td><td>54</td><td>56</td><td>pixel × 43, vertex_or_mesh × 53, compute × 3</td></tr>
+<tr><td>ped_standard_lod_cutout</td><td>69</td><td>71</td><td>pixel × 58, vertex_or_mesh × 68, compute × 3</td></tr>
+<tr><td>ped_standard_lod_head</td><td>58</td><td>74</td><td>pixel × 61, vertex_or_mesh × 71, compute × 3</td></tr>
+<tr><td>ped_standard_lod_muv</td><td>56</td><td>72</td><td>pixel × 59, vertex_or_mesh × 69, compute × 3</td></tr>
+<tr><td>ped_standard_lod_muv_alpha</td><td>62</td><td>76</td><td>pixel × 66, vertex_or_mesh × 76</td></tr>
+<tr><td>ped_standard_lod_muv_cutout</td><td>68</td><td>84</td><td>pixel × 71, vertex_or_mesh × 81, compute × 3</td></tr>
+<tr><td>ped_standard_lod_muv_emissive</td><td>54</td><td>70</td><td>pixel × 57, vertex_or_mesh × 67, compute × 3</td></tr>
+<tr><td>ped_standard_lod_skin</td><td>58</td><td>74</td><td>pixel × 61, vertex_or_mesh × 71, compute × 3</td></tr>
+<tr><td>ped_standard_muv</td><td>56</td><td>72</td><td>pixel × 59, vertex_or_mesh × 69, compute × 3</td></tr>
+<tr><td>ped_standard_muv_alpha</td><td>62</td><td>76</td><td>pixel × 66, vertex_or_mesh × 76</td></tr>
+<tr><td>ped_standard_muv_alpha_blendshape</td><td>62</td><td>76</td><td>pixel × 66, vertex_or_mesh × 76</td></tr>
+<tr><td>ped_standard_muv_alpha_secmo</td><td>62</td><td>76</td><td>pixel × 66, vertex_or_mesh × 76</td></tr>
+<tr><td>ped_standard_muv_anisotropy_alpha</td><td>62</td><td>76</td><td>pixel × 66, vertex_or_mesh × 76</td></tr>
+<tr><td>ped_standard_muv_anisotropy_sheen</td><td>56</td><td>72</td><td>pixel × 59, vertex_or_mesh × 69, compute × 3</td></tr>
+<tr><td>ped_standard_muv_anisotropy_sheen_secmo</td><td>54</td><td>70</td><td>pixel × 57, vertex_or_mesh × 67, compute × 3</td></tr>
+<tr><td>ped_standard_muv_blendshape</td><td>56</td><td>72</td><td>pixel × 59, vertex_or_mesh × 69, compute × 3</td></tr>
+<tr><td>ped_standard_muv_blendshape_cutout</td><td>68</td><td>84</td><td>pixel × 71, vertex_or_mesh × 81, compute × 3</td></tr>
+<tr><td>ped_standard_muv_cutout</td><td>68</td><td>84</td><td>pixel × 71, vertex_or_mesh × 81, compute × 3</td></tr>
+<tr><td>ped_standard_muv_cutout_secmo</td><td>68</td><td>84</td><td>pixel × 71, vertex_or_mesh × 81, compute × 3</td></tr>
+<tr><td>ped_standard_muv_diffraction</td><td>54</td><td>70</td><td>pixel × 57, vertex_or_mesh × 67, compute × 3</td></tr>
+<tr><td>ped_standard_muv_diffraction_secmo</td><td>54</td><td>70</td><td>pixel × 57, vertex_or_mesh × 67, compute × 3</td></tr>
+<tr><td>ped_standard_muv_emissive</td><td>54</td><td>70</td><td>pixel × 57, vertex_or_mesh × 67, compute × 3</td></tr>
+<tr><td>ped_standard_muv_emissive_secmo</td><td>54</td><td>70</td><td>pixel × 57, vertex_or_mesh × 67, compute × 3</td></tr>
+<tr><td>ped_standard_muv_iridescence</td><td>54</td><td>70</td><td>pixel × 57, vertex_or_mesh × 67, compute × 3</td></tr>
+<tr><td>ped_standard_muv_iridescence_secmo</td><td>54</td><td>70</td><td>pixel × 57, vertex_or_mesh × 67, compute × 3</td></tr>
+<tr><td>ped_standard_muv_iridescence_alpha</td><td>62</td><td>76</td><td>pixel × 66, vertex_or_mesh × 76</td></tr>
+<tr><td>ped_standard_muv_iridescence_alpha_secmo</td><td>62</td><td>76</td><td>pixel × 66, vertex_or_mesh × 76</td></tr>
+<tr><td>ped_standard_muv_retroreflection</td><td>54</td><td>70</td><td>pixel × 57, vertex_or_mesh × 67, compute × 3</td></tr>
+<tr><td>ped_standard_muv_retroreflection_secmo</td><td>54</td><td>70</td><td>pixel × 57, vertex_or_mesh × 67, compute × 3</td></tr>
+<tr><td>ped_standard_muv_secmo</td><td>56</td><td>72</td><td>pixel × 59, vertex_or_mesh × 69, compute × 3</td></tr>
+<tr><td>ped_standard_retroreflection</td><td>0</td><td>0</td><td></td></tr>
+<tr><td>ped_standard_sheen_iridescence</td><td>77</td><td>79</td><td>pixel × 66, vertex_or_mesh × 76, compute × 3</td></tr>
+<tr><td>ped_standard_skin</td><td>58</td><td>74</td><td>pixel × 61, vertex_or_mesh × 71, compute × 3</td></tr>
+<tr><td>ped_standard_skin_tattoo_bake</td><td>21</td><td>37</td><td>pixel × 27, vertex_or_mesh × 34, compute × 3</td></tr>
+<tr><td>prop_batch_standard_fabric</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>prop_batch_standard_fabric_dirt</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_2lyr_fabric_anisotropy</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_2lyr_fabric_anisotropy_secmo</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_fabric_dirt</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_fabric_dirt_secmo</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_2lyr_fabric</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_2lyr_fabric_secmo</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_2lyr_fabric_pxm</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_cloth</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_cloth_secmo</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_fabric</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_fabric_alpha</td><td>33</td><td>33</td><td>vertex_or_mesh × 33, pixel × 29, geometry × 1</td></tr>
+<tr><td>standard_fabric_anisotropy</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_fabric_anisotropy_dirt</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_fabric_anisotropy_dirt_secmo</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_fabric_anisotropy_secmo</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_fabric_pxm</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_fabric_pxm_dirt</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_fabric_secmo</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+</table></details></section>
+<section><details><summary><b>Agua</b> · 54 efectos · 128 técnicas · 429 pases</summary>
+<p>La costa calcula refracción, espuma y reflexión. Simulación, estelas y máscaras tienen entradas propias.</p><table><tr><th>Efecto</th><th>Técnicas</th><th>Pases</th><th>Etapas referenciadas</th></tr>
+<tr><td>FoamTrails</td><td>2</td><td>2</td><td>pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>OceanWaveSim</td><td>1</td><td>6</td><td>compute × 6</td></tr>
+<tr><td>puddleDetectCS</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>ShallowWaterSim</td><td>1</td><td>47</td><td>compute × 41, pixel × 6, vertex_or_mesh × 6</td></tr>
+<tr><td>WaterSimMgr</td><td>1</td><td>14</td><td>compute × 13, pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>water</td><td>0</td><td>0</td><td></td></tr>
+<tr><td>waterTex</td><td>2</td><td>22</td><td>pixel × 17, vertex_or_mesh × 17, compute × 5</td></tr>
+<tr><td>water_fountain</td><td>14</td><td>14</td><td>pixel × 12, vertex_or_mesh × 14</td></tr>
+<tr><td>water_bath</td><td>14</td><td>14</td><td>pixel × 12, vertex_or_mesh × 14</td></tr>
+<tr><td>water_bucket</td><td>14</td><td>14</td><td>pixel × 12, vertex_or_mesh × 14</td></tr>
+<tr><td>water_hierarchical_transmittance_occluders</td><td>0</td><td>0</td><td></td></tr>
+<tr><td>water_micro_geom_renderer</td><td>14</td><td>46</td><td>compute × 11, pixel × 35, vertex_or_mesh × 35</td></tr>
+<tr><td>water_interaction_foam</td><td>1</td><td>2</td><td>pixel × 1, vertex_or_mesh × 1, compute × 1</td></tr>
+<tr><td>water_underwater_mask_mesh_helper</td><td>3</td><td>6</td><td>pixel × 4, vertex_or_mesh × 4, compute × 2</td></tr>
+<tr><td>water_underwater_mask</td><td>1</td><td>47</td><td>compute × 47</td></tr>
+<tr><td>water_poolenv</td><td>2</td><td>2</td><td>pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>water_river</td><td>2</td><td>2</td><td>pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>water_riverfoam</td><td>0</td><td>0</td><td></td></tr>
+<tr><td>water_river_lod</td><td>2</td><td>2</td><td>pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>water_riverocean</td><td>2</td><td>2</td><td>pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>water_riverwithfoam</td><td>2</td><td>2</td><td>pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>water_riverwithfoam_highlod</td><td>2</td><td>2</td><td>pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>water_riverwithfoam_lod</td><td>2</td><td>2</td><td>pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>water_river_oilfilm</td><td>2</td><td>2</td><td>pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>water_river_oilfilm_highlod</td><td>2</td><td>2</td><td>pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>water_river_oilfilm_lod</td><td>2</td><td>2</td><td>pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>water_riverwithpollenlayer</td><td>2</td><td>2</td><td>pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>water_riverwithpollenlayer_lod</td><td>2</td><td>2</td><td>pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>water_river_highlod</td><td>2</td><td>2</td><td>pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>water_river_slod1</td><td>1</td><td>1</td><td>pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>water_river_slod2</td><td>1</td><td>1</td><td>pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>water_river_slod3</td><td>1</td><td>1</td><td>pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>water_river_waterfall_cutout</td><td>2</td><td>2</td><td>pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>water_combined_reflections</td><td>1</td><td>6</td><td>compute × 6</td></tr>
+<tr><td>water_shading</td><td>1</td><td>29</td><td>compute × 20, pixel × 9, vertex_or_mesh × 9</td></tr>
+<tr><td>water_shading_surface_detail</td><td>1</td><td>1</td><td>pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>water_compressed_simulation_rendertarget</td><td>1</td><td>7</td><td>compute × 7</td></tr>
+<tr><td>water_tessellation</td><td>1</td><td>20</td><td>compute × 20</td></tr>
+<tr><td>water_tessellation_textures</td><td>1</td><td>26</td><td>compute × 26</td></tr>
+<tr><td>water_tessellation_surface_primitives</td><td>1</td><td>2</td><td>compute × 2</td></tr>
+<tr><td>water_pool</td><td>2</td><td>2</td><td>pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>water_pool_lod</td><td>1</td><td>1</td><td>pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>water_pool_slod1</td><td>1</td><td>1</td><td>pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>water_pool_slod2</td><td>1</td><td>1</td><td>pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>water_pool_slod3</td><td>1</td><td>1</td><td>pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>water_pool_delta</td><td>2</td><td>2</td><td>pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>water_clip_fx</td><td>1</td><td>8</td><td>pixel × 8, vertex_or_mesh × 8</td></tr>
+<tr><td>water_boat_wake</td><td>0</td><td>0</td><td></td></tr>
+<tr><td>water_cutscene_codec</td><td>1</td><td>4</td><td>compute × 4</td></tr>
+<tr><td>water_vehicle_related</td><td>2</td><td>3</td><td>vertex_or_mesh × 3</td></tr>
+<tr><td>RiverSimPacket</td><td>4</td><td>40</td><td>compute × 40</td></tr>
+<tr><td>water_micro_geom</td><td>2</td><td>2</td><td>pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>water_micro_geom_distance_texture</td><td>2</td><td>5</td><td>compute × 3, pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>water_river_flow_tile_cache</td><td>1</td><td>2</td><td>compute × 2</td></tr>
+</table></details></section>
+<section><details><summary><b>Vegetación</b> · 50 efectos · 1278 técnicas · 1327 pases</summary>
+<p>El Paseo usa viento y luz transmitida para las hojas.</p><table><tr><th>Efecto</th><th>Técnicas</th><th>Pases</th><th>Etapas referenciadas</th></tr>
+<tr><td>grass_batch</td><td>10</td><td>10</td><td>pixel × 7, vertex_or_mesh × 9, compute × 1</td></tr>
+<tr><td>grass_batch_camera_aligned</td><td>10</td><td>10</td><td>pixel × 7, vertex_or_mesh × 9, compute × 1</td></tr>
+<tr><td>grass_batch_camera_facing</td><td>10</td><td>10</td><td>pixel × 7, vertex_or_mesh × 9, compute × 1</td></tr>
+<tr><td>grass_batch_camera_facing_wind</td><td>10</td><td>10</td><td>pixel × 7, vertex_or_mesh × 9, compute × 1</td></tr>
+<tr><td>grass_batch_decal</td><td>10</td><td>10</td><td>pixel × 7, vertex_or_mesh × 9, compute × 1</td></tr>
+<tr><td>grass_batch_filler</td><td>10</td><td>10</td><td>pixel × 7, vertex_or_mesh × 9, compute × 1</td></tr>
+<tr><td>grass_batch_floating_veg</td><td>10</td><td>10</td><td>pixel × 7, vertex_or_mesh × 9, compute × 1</td></tr>
+<tr><td>grass_batch_floating_veg_lod</td><td>9</td><td>9</td><td>pixel × 7, vertex_or_mesh × 9</td></tr>
+<tr><td>grass_batch_floating_veg_no_bump</td><td>10</td><td>10</td><td>pixel × 7, vertex_or_mesh × 9, compute × 1</td></tr>
+<tr><td>grass_batch_floating_veg_tess</td><td>18</td><td>18</td><td>pixel × 9, vertex_or_mesh × 12, compute × 6</td></tr>
+<tr><td>grass_batch_floating_veg_wind</td><td>10</td><td>10</td><td>pixel × 7, vertex_or_mesh × 9, compute × 1</td></tr>
+<tr><td>grass_batch_lod</td><td>9</td><td>9</td><td>pixel × 7, vertex_or_mesh × 9</td></tr>
+<tr><td>grass_batch_lod_wind</td><td>9</td><td>9</td><td>pixel × 7, vertex_or_mesh × 9</td></tr>
+<tr><td>grass_batch_nobump</td><td>10</td><td>10</td><td>pixel × 7, vertex_or_mesh × 9, compute × 1</td></tr>
+<tr><td>grass_batch_underwater</td><td>10</td><td>10</td><td>pixel × 7, vertex_or_mesh × 9, compute × 1</td></tr>
+<tr><td>grass_batch_wind</td><td>10</td><td>10</td><td>pixel × 7, vertex_or_mesh × 9, compute × 1</td></tr>
+<tr><td>grass_imposter_slod</td><td>11</td><td>11</td><td>pixel × 11, vertex_or_mesh × 11</td></tr>
+<tr><td>standard_foliage</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>trees</td><td>29</td><td>31</td><td>pixel × 24, vertex_or_mesh × 28, compute × 3</td></tr>
+<tr><td>trees_camera_aligned</td><td>29</td><td>31</td><td>pixel × 24, vertex_or_mesh × 28, compute × 3</td></tr>
+<tr><td>trees_camera_aligned_wind</td><td>29</td><td>31</td><td>pixel × 24, vertex_or_mesh × 28, compute × 3</td></tr>
+<tr><td>trees_camera_facing</td><td>29</td><td>31</td><td>pixel × 24, vertex_or_mesh × 28, compute × 3</td></tr>
+<tr><td>trees_camera_facing_wind</td><td>29</td><td>31</td><td>pixel × 24, vertex_or_mesh × 28, compute × 3</td></tr>
+<tr><td>trees_lod</td><td>17</td><td>19</td><td>pixel × 14, vertex_or_mesh × 16, compute × 3</td></tr>
+<tr><td>trees_normal</td><td>29</td><td>31</td><td>pixel × 24, vertex_or_mesh × 28, compute × 3</td></tr>
+<tr><td>trees_normal_spec</td><td>29</td><td>31</td><td>pixel × 24, vertex_or_mesh × 28, compute × 3</td></tr>
+<tr><td>trees_standard</td><td>29</td><td>31</td><td>pixel × 24, vertex_or_mesh × 28, compute × 3</td></tr>
+<tr><td>trees_standard_frag</td><td>29</td><td>31</td><td>pixel × 24, vertex_or_mesh × 28, compute × 3</td></tr>
+<tr><td>trees_standard_underwater</td><td>29</td><td>31</td><td>pixel × 24, vertex_or_mesh × 28, compute × 3</td></tr>
+<tr><td>trees_standard_vehicle_clip_wind</td><td>29</td><td>31</td><td>pixel × 24, vertex_or_mesh × 28, compute × 3</td></tr>
+<tr><td>trees_standard_wind</td><td>29</td><td>31</td><td>pixel × 24, vertex_or_mesh × 28, compute × 3</td></tr>
+<tr><td>trees_tnt</td><td>29</td><td>31</td><td>pixel × 24, vertex_or_mesh × 28, compute × 3</td></tr>
+<tr><td>trunk</td><td>49</td><td>51</td><td>vertex_or_mesh × 48, pixel × 40, geometry × 1, compute × 3</td></tr>
+<tr><td>trunk_2lyr</td><td>38</td><td>40</td><td>vertex_or_mesh × 37, pixel × 29, geometry × 1, compute × 3</td></tr>
+<tr><td>trunk_decal_blend</td><td>27</td><td>27</td><td>vertex_or_mesh × 27, pixel × 23</td></tr>
+<tr><td>trunk_decal_blend_vehicle_clip</td><td>27</td><td>27</td><td>vertex_or_mesh × 27, pixel × 23</td></tr>
+<tr><td>trunk_decal_blend_vehicle_clip_wind</td><td>27</td><td>27</td><td>vertex_or_mesh × 27, pixel × 23</td></tr>
+<tr><td>trunk_decal_blend_wind</td><td>27</td><td>27</td><td>vertex_or_mesh × 27, pixel × 23</td></tr>
+<tr><td>trunk_nodpm</td><td>49</td><td>51</td><td>vertex_or_mesh × 48, pixel × 40, geometry × 1, compute × 3</td></tr>
+<tr><td>trunk_nodpm_2lyr_procedural</td><td>40</td><td>40</td><td>pixel × 32, vertex_or_mesh × 40</td></tr>
+<tr><td>trunk_nodpm_decal_blend</td><td>27</td><td>27</td><td>vertex_or_mesh × 27, pixel × 23</td></tr>
+<tr><td>trunk_nodpm_decal_blend_wind</td><td>27</td><td>27</td><td>vertex_or_mesh × 27, pixel × 23</td></tr>
+<tr><td>trunk_nodpm_decal_tnt</td><td>27</td><td>27</td><td>vertex_or_mesh × 27, pixel × 23</td></tr>
+<tr><td>trunk_nodpm_frag</td><td>49</td><td>51</td><td>vertex_or_mesh × 48, pixel × 40, geometry × 1, compute × 3</td></tr>
+<tr><td>trunk_um_wind</td><td>49</td><td>51</td><td>vertex_or_mesh × 48, pixel × 40, geometry × 1, compute × 3</td></tr>
+<tr><td>trunk_underwater</td><td>49</td><td>51</td><td>vertex_or_mesh × 48, pixel × 40, geometry × 1, compute × 3</td></tr>
+<tr><td>trunk_wind</td><td>49</td><td>51</td><td>vertex_or_mesh × 48, pixel × 40, geometry × 1, compute × 3</td></tr>
+<tr><td>trunk_vehicle_clip</td><td>49</td><td>51</td><td>vertex_or_mesh × 48, pixel × 40, geometry × 1, compute × 3</td></tr>
+<tr><td>trunk_vehicle_clip_wind</td><td>49</td><td>51</td><td>vertex_or_mesh × 48, pixel × 40, geometry × 1, compute × 3</td></tr>
+<tr><td>vfx_vegetation</td><td>1</td><td>2</td><td>compute × 2</td></tr>
+</table></details></section>
+<section><details><summary><b>Terreno</b> · 22 efectos · 257 técnicas · 433 pases</summary>
+<p>El suelo nativo mezcla capas. Texturas virtuales y huellas requieren páginas y campos persistentes.</p><table><tr><th>Efecto</th><th>Técnicas</th><th>Pases</th><th>Etapas referenciadas</th></tr>
+<tr><td>fallen_snow</td><td>7</td><td>9</td><td>pixel × 9, vertex_or_mesh × 9</td></tr>
+<tr><td>structure_lod_wetness</td><td>13</td><td>15</td><td>pixel × 8, vertex_or_mesh × 12, compute × 3, geometry × 1</td></tr>
+<tr><td>terrain_cb_w_4lyr_2tex_blend</td><td>14</td><td>14</td><td>pixel × 8, vertex_or_mesh × 11, compute × 3</td></tr>
+<tr><td>terrain_decal</td><td>26</td><td>26</td><td>vertex_or_mesh × 26, pixel × 22</td></tr>
+<tr><td>terrain_decal_ground</td><td>26</td><td>26</td><td>vertex_or_mesh × 26, pixel × 22</td></tr>
+<tr><td>terrain_lod_2lyr_grass_wetness</td><td>14</td><td>16</td><td>vertex_or_mesh × 13, pixel × 8, compute × 3, geometry × 1</td></tr>
+<tr><td>terrain_slod</td><td>6</td><td>8</td><td>vertex_or_mesh × 5, pixel × 4, compute × 3, geometry × 1</td></tr>
+<tr><td>terrain_lod_grass_wetness</td><td>14</td><td>16</td><td>vertex_or_mesh × 13, pixel × 8, compute × 3, geometry × 1</td></tr>
+<tr><td>terrain_uber_2lyr_pxm_hbb</td><td>13</td><td>13</td><td>pixel × 10, vertex_or_mesh × 13, geometry × 1</td></tr>
+<tr><td>terrain_uber_4lyr_dpm_dm_hbb</td><td>20</td><td>20</td><td>pixel × 12, vertex_or_mesh × 16, compute × 4</td></tr>
+<tr><td>terrain_uber_4lyr_mud_dm_hbb</td><td>13</td><td>13</td><td>pixel × 10, vertex_or_mesh × 13, geometry × 1</td></tr>
+<tr><td>terrain_uber_4lyr_pxm</td><td>13</td><td>13</td><td>pixel × 10, vertex_or_mesh × 13, geometry × 1</td></tr>
+<tr><td>terrain_uber_4lyr_quicksand_dm_hbb</td><td>21</td><td>21</td><td>pixel × 14, vertex_or_mesh × 17, geometry × 1, compute × 4</td></tr>
+<tr><td>terrain_uber_4lyr_snow_dm_hbb</td><td>20</td><td>20</td><td>pixel × 13, vertex_or_mesh × 16, compute × 4</td></tr>
+<tr><td>terrain_uber_4lyr_spx_dm_hbb</td><td>13</td><td>13</td><td>pixel × 10, vertex_or_mesh × 13, geometry × 1</td></tr>
+<tr><td>terrain_virtual_texture</td><td>2</td><td>5</td><td>pixel × 1, vertex_or_mesh × 1, compute × 4</td></tr>
+<tr><td>terrain_indirection_texture</td><td>1</td><td>4</td><td>compute × 4</td></tr>
+<tr><td>terrain_geometry</td><td>1</td><td>3</td><td>compute × 2, pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>trailmap</td><td>7</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>trailmapCompute</td><td>1</td><td>18</td><td>compute × 18</td></tr>
+<tr><td>trailmapRender</td><td>7</td><td>7</td><td>pixel × 7, vertex_or_mesh × 7</td></tr>
+<tr><td>weathering</td><td>5</td><td>137</td><td>compute × 6, pixel × 131, vertex_or_mesh × 131</td></tr>
+</table></details></section>
+<section><details><summary><b>Materiales de objetos</b> · 337 efectos · 11718 técnicas · 12451 pases</summary>
+<p>La escena usa mallas y materiales por superficie. Revisar por variante UV, capas, máscaras y parámetros.</p><table><tr><th>Efecto</th><th>Técnicas</th><th>Pases</th><th>Etapas referenciadas</th></tr>
+<tr><td>billboard_nobump</td><td>27</td><td>29</td><td>compute × 5, pixel × 24, vertex_or_mesh × 24</td></tr>
+<tr><td>cable</td><td>27</td><td>27</td><td>pixel × 18, vertex_or_mesh × 18, compute × 9</td></tr>
+<tr><td>cpv_only</td><td>20</td><td>22</td><td>vertex_or_mesh × 19, pixel × 17, geometry × 1, compute × 3</td></tr>
+<tr><td>cutout_fence</td><td>32</td><td>34</td><td>vertex_or_mesh × 31, pixel × 25, geometry × 1, compute × 3</td></tr>
+<tr><td>cutout_fence_inst</td><td>15</td><td>17</td><td>vertex_or_mesh × 14, pixel × 11, geometry × 1, compute × 3</td></tr>
+<tr><td>cutout_fence_normal</td><td>32</td><td>34</td><td>vertex_or_mesh × 31, pixel × 25, geometry × 1, compute × 3</td></tr>
+<tr><td>cutout_hard_inst</td><td>12</td><td>14</td><td>vertex_or_mesh × 11, pixel × 10, geometry × 1, compute × 3</td></tr>
+<tr><td>decal</td><td>20</td><td>20</td><td>vertex_or_mesh × 20, pixel × 18</td></tr>
+<tr><td>decal_glue</td><td>20</td><td>20</td><td>vertex_or_mesh × 20, pixel × 18</td></tr>
+<tr><td>decal_tnt</td><td>20</td><td>20</td><td>vertex_or_mesh × 20, pixel × 18</td></tr>
+<tr><td>decoration</td><td>1</td><td>1</td><td>pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>decoration_blend</td><td>3</td><td>18</td><td>pixel × 16, vertex_or_mesh × 16, compute × 2</td></tr>
+<tr><td>default_detail_inst</td><td>12</td><td>14</td><td>vertex_or_mesh × 11, pixel × 10, geometry × 1, compute × 3</td></tr>
+<tr><td>default_spec_inst</td><td>12</td><td>14</td><td>vertex_or_mesh × 11, pixel × 10, geometry × 1, compute × 3</td></tr>
+<tr><td>dirt_normal_tnt</td><td>28</td><td>30</td><td>vertex_or_mesh × 27, pixel × 21, geometry × 1, compute × 3</td></tr>
+<tr><td>emissive</td><td>42</td><td>44</td><td>vertex_or_mesh × 41, pixel × 35, geometry × 1, compute × 3</td></tr>
+<tr><td>emissivenight</td><td>42</td><td>44</td><td>vertex_or_mesh × 41, pixel × 35, geometry × 1, compute × 3</td></tr>
+<tr><td>emissivestrong</td><td>42</td><td>44</td><td>vertex_or_mesh × 41, pixel × 35, geometry × 1, compute × 3</td></tr>
+<tr><td>emissive_alpha</td><td>19</td><td>19</td><td>vertex_or_mesh × 19, pixel × 17, geometry × 1</td></tr>
+<tr><td>emissive_alpha_tnt</td><td>19</td><td>19</td><td>vertex_or_mesh × 19, pixel × 17, geometry × 1</td></tr>
+<tr><td>emissive_speclum</td><td>42</td><td>44</td><td>vertex_or_mesh × 41, pixel × 35, geometry × 1, compute × 3</td></tr>
+<tr><td>emissive_tnt</td><td>42</td><td>44</td><td>vertex_or_mesh × 41, pixel × 35, geometry × 1, compute × 3</td></tr>
+<tr><td>fm_decal</td><td>1</td><td>1</td><td>pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>normal</td><td>46</td><td>48</td><td>vertex_or_mesh × 45, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>normal_decal</td><td>20</td><td>20</td><td>vertex_or_mesh × 20, pixel × 18</td></tr>
+<tr><td>normal_decal_pxm</td><td>20</td><td>20</td><td>vertex_or_mesh × 20, pixel × 18</td></tr>
+<tr><td>normal_decal_tnt_pxm</td><td>20</td><td>20</td><td>vertex_or_mesh × 20, pixel × 18</td></tr>
+<tr><td>normal_detail</td><td>38</td><td>40</td><td>vertex_or_mesh × 37, pixel × 31, geometry × 1, compute × 3</td></tr>
+<tr><td>normal_detail_inst</td><td>18</td><td>20</td><td>vertex_or_mesh × 17, pixel × 14, geometry × 1, compute × 3</td></tr>
+<tr><td>normal_reflect_inst</td><td>22</td><td>24</td><td>vertex_or_mesh × 21, pixel × 18, geometry × 1, compute × 3</td></tr>
+<tr><td>normal_spec</td><td>46</td><td>48</td><td>vertex_or_mesh × 45, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>normal_spec_decal</td><td>20</td><td>20</td><td>vertex_or_mesh × 20, pixel × 18</td></tr>
+<tr><td>normal_spec_decal_tnt</td><td>20</td><td>20</td><td>vertex_or_mesh × 20, pixel × 18</td></tr>
+<tr><td>normal_spec_detail</td><td>46</td><td>48</td><td>vertex_or_mesh × 45, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>normal_spec_detail_inst</td><td>22</td><td>24</td><td>vertex_or_mesh × 21, pixel × 18, geometry × 1, compute × 3</td></tr>
+<tr><td>normal_spec_detail_tnt</td><td>46</td><td>48</td><td>vertex_or_mesh × 45, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>normal_spec_detail_tnt_inst</td><td>22</td><td>24</td><td>vertex_or_mesh × 21, pixel × 18, geometry × 1, compute × 3</td></tr>
+<tr><td>normal_spec_reflect</td><td>34</td><td>36</td><td>vertex_or_mesh × 33, pixel × 31, geometry × 1, compute × 3</td></tr>
+<tr><td>normal_spec_reflect_inst</td><td>16</td><td>18</td><td>vertex_or_mesh × 15, pixel × 14, geometry × 1, compute × 3</td></tr>
+<tr><td>normal_spec_tnt</td><td>46</td><td>48</td><td>vertex_or_mesh × 45, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>normal_spec_tnt_inst</td><td>22</td><td>24</td><td>vertex_or_mesh × 21, pixel × 18, geometry × 1, compute × 3</td></tr>
+<tr><td>normal_spec_um_inst</td><td>12</td><td>14</td><td>vertex_or_mesh × 11, pixel × 10, geometry × 1, compute × 3</td></tr>
+<tr><td>normal_tnt</td><td>46</td><td>48</td><td>vertex_or_mesh × 45, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>normal_tnt_inst</td><td>22</td><td>24</td><td>vertex_or_mesh × 21, pixel × 18, geometry × 1, compute × 3</td></tr>
+<tr><td>normal_um_inst</td><td>18</td><td>20</td><td>vertex_or_mesh × 17, pixel × 14, geometry × 1, compute × 3</td></tr>
+<tr><td>prop_2lyr_procedural_batch</td><td>42</td><td>44</td><td>vertex_or_mesh × 41, pixel × 33, geometry × 1, compute × 3</td></tr>
+<tr><td>prop_2lyr_batch</td><td>42</td><td>44</td><td>vertex_or_mesh × 41, pixel × 33, geometry × 1, compute × 3</td></tr>
+<tr><td>prop_batch</td><td>54</td><td>56</td><td>vertex_or_mesh × 53, pixel × 45, geometry × 1, compute × 3</td></tr>
+<tr><td>prop_batch_2lyr_cutout_hbb</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>prop_batch_2lyr_roadsign</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>prop_batch_3lyr</td><td>42</td><td>44</td><td>vertex_or_mesh × 41, pixel × 33, geometry × 1, compute × 3</td></tr>
+<tr><td>prop_batch_anisotropy</td><td>54</td><td>56</td><td>vertex_or_mesh × 53, pixel × 45, geometry × 1, compute × 3</td></tr>
+<tr><td>prop_batch_anisotropy_dirt</td><td>54</td><td>56</td><td>vertex_or_mesh × 53, pixel × 45, geometry × 1, compute × 3</td></tr>
+<tr><td>prop_batch_cutout_hbb</td><td>54</td><td>56</td><td>vertex_or_mesh × 53, pixel × 45, geometry × 1, compute × 3</td></tr>
+<tr><td>prop_batch_decal_blend_text</td><td>26</td><td>26</td><td>vertex_or_mesh × 26, pixel × 22</td></tr>
+<tr><td>prop_batch_decal_blend_um_wind</td><td>32</td><td>32</td><td>vertex_or_mesh × 32, pixel × 28</td></tr>
+<tr><td>prop_batch_decal_hbb</td><td>32</td><td>32</td><td>vertex_or_mesh × 32, pixel × 28</td></tr>
+<tr><td>prop_batch_decal_um_wind</td><td>32</td><td>32</td><td>vertex_or_mesh × 32, pixel × 28</td></tr>
+<tr><td>prop_batch_dirt</td><td>54</td><td>56</td><td>vertex_or_mesh × 53, pixel × 45, geometry × 1, compute × 3</td></tr>
+<tr><td>prop_batch_dirt_um_wind</td><td>54</td><td>56</td><td>vertex_or_mesh × 53, pixel × 45, geometry × 1, compute × 3</td></tr>
+<tr><td>prop_batch_decal_blend</td><td>32</td><td>32</td><td>vertex_or_mesh × 32, pixel × 28</td></tr>
+<tr><td>prop_batch_alpha_wind</td><td>51</td><td>51</td><td>vertex_or_mesh × 51, pixel × 43, geometry × 1</td></tr>
+<tr><td>prop_batch_decal</td><td>32</td><td>32</td><td>vertex_or_mesh × 32, pixel × 28</td></tr>
+<tr><td>prop_batch_dirt_cutout</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>prop_batch_dirt_decal</td><td>32</td><td>32</td><td>vertex_or_mesh × 32, pixel × 28</td></tr>
+<tr><td>prop_batch_dirt_plus_normal</td><td>54</td><td>56</td><td>vertex_or_mesh × 53, pixel × 45, geometry × 1, compute × 3</td></tr>
+<tr><td>prop_batch_dirt_pxm</td><td>54</td><td>56</td><td>vertex_or_mesh × 53, pixel × 45, geometry × 1, compute × 3</td></tr>
+<tr><td>prop_batch_lod</td><td>46</td><td>48</td><td>vertex_or_mesh × 45, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>prop_batch_pxm</td><td>54</td><td>56</td><td>vertex_or_mesh × 53, pixel × 45, geometry × 1, compute × 3</td></tr>
+<tr><td>prop_batch_retroreflection</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>prop_batch_retroreflection_dirt</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>prop_batch_slod</td><td>42</td><td>44</td><td>vertex_or_mesh × 41, pixel × 35, geometry × 1, compute × 3</td></tr>
+<tr><td>prop_batch_slod_regiontint</td><td>42</td><td>44</td><td>vertex_or_mesh × 41, pixel × 35, geometry × 1, compute × 3</td></tr>
+<tr><td>prop_batch_slod_regiontint_cpv</td><td>42</td><td>44</td><td>vertex_or_mesh × 41, pixel × 35, geometry × 1, compute × 3</td></tr>
+<tr><td>prop_batch_standard_2lyr_decal</td><td>19</td><td>19</td><td>vertex_or_mesh × 19, pixel × 15, geometry × 1</td></tr>
+<tr><td>prop_batch_standard_2lyr_pxm</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>prop_batch_standard_alpha</td><td>45</td><td>45</td><td>vertex_or_mesh × 45, pixel × 37, geometry × 1</td></tr>
+<tr><td>prop_batch_standard_dirt_alpha</td><td>45</td><td>45</td><td>vertex_or_mesh × 45, pixel × 37, geometry × 1</td></tr>
+<tr><td>prop_batch_standard_glass</td><td>45</td><td>67</td><td>vertex_or_mesh × 67, pixel × 59, geometry × 1</td></tr>
+<tr><td>prop_batch_um_wind</td><td>54</td><td>56</td><td>vertex_or_mesh × 53, pixel × 45, geometry × 1, compute × 3</td></tr>
+<tr><td>prop_batch_doublesided_um_wind</td><td>54</td><td>56</td><td>vertex_or_mesh × 53, pixel × 45, geometry × 1, compute × 3</td></tr>
+<tr><td>reflect_inst</td><td>14</td><td>16</td><td>vertex_or_mesh × 13, pixel × 12, geometry × 1, compute × 3</td></tr>
+<tr><td>rope_standard</td><td>89</td><td>89</td><td>vertex_or_mesh × 89, pixel × 73, geometry × 1</td></tr>
+<tr><td>spec</td><td>46</td><td>48</td><td>vertex_or_mesh × 45, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>spec_decal</td><td>20</td><td>20</td><td>vertex_or_mesh × 20, pixel × 18</td></tr>
+<tr><td>spec_reflect</td><td>46</td><td>48</td><td>vertex_or_mesh × 45, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>spec_tnt</td><td>46</td><td>48</td><td>vertex_or_mesh × 45, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard</td><td>54</td><td>56</td><td>vertex_or_mesh × 53, pixel × 45, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_2lyr_retroreflection_decal_hbb</td><td>19</td><td>19</td><td>vertex_or_mesh × 19, pixel × 15, geometry × 1</td></tr>
+<tr><td>standard_secmo</td><td>54</td><td>56</td><td>vertex_or_mesh × 53, pixel × 45, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_2lyr_anisotropy</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_2lyr_curved_interior</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_2lyr_decal_hbb</td><td>19</td><td>19</td><td>vertex_or_mesh × 19, pixel × 15, geometry × 1</td></tr>
+<tr><td>standard_2lyr_decal_hbb_ground</td><td>19</td><td>19</td><td>vertex_or_mesh × 19, pixel × 15, geometry × 1</td></tr>
+<tr><td>standard_2lyr_doublesided</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_2lyr_doublesided_secmo</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_doublesided_dirt</td><td>54</td><td>56</td><td>vertex_or_mesh × 53, pixel × 45, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_doublesided_dirt_secmo</td><td>54</td><td>56</td><td>vertex_or_mesh × 53, pixel × 45, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_wrinkle</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_lod</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_lod_ground</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_2lyr</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_2lyr_secmo</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_2lyr_cutout_hbb</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_2lyr_cutout_hbb_ground</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_2lyr_cutout_hbb_secmo</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_2lyr_decal</td><td>19</td><td>19</td><td>vertex_or_mesh × 19, pixel × 15, geometry × 1</td></tr>
+<tr><td>standard_2lyr_decal_blend</td><td>19</td><td>19</td><td>vertex_or_mesh × 19, pixel × 15, geometry × 1</td></tr>
+<tr><td>standard_2lyr_decal_blend_ground</td><td>19</td><td>19</td><td>vertex_or_mesh × 19, pixel × 15, geometry × 1</td></tr>
+<tr><td>standard_2lyr_decal_blend_text</td><td>19</td><td>19</td><td>vertex_or_mesh × 19, pixel × 15, geometry × 1</td></tr>
+<tr><td>standard_2lyr_decal_ground</td><td>19</td><td>19</td><td>vertex_or_mesh × 19, pixel × 15, geometry × 1</td></tr>
+<tr><td>standard_2lyr_dpm</td><td>39</td><td>39</td><td>pixel × 31, vertex_or_mesh × 39, geometry × 1</td></tr>
+<tr><td>standard_2lyr_ground</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_2lyr_hbo</td><td>39</td><td>39</td><td>pixel × 31, vertex_or_mesh × 39, geometry × 1</td></tr>
+<tr><td>standard_2lyr_inst</td><td>19</td><td>19</td><td>pixel × 15, vertex_or_mesh × 19</td></tr>
+<tr><td>standard_2lyr_interior</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_2lyr_iridescence</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_2lyr_procedural</td><td>39</td><td>39</td><td>pixel × 31, vertex_or_mesh × 39, geometry × 1</td></tr>
+<tr><td>standard_2lyr_procedural_ground</td><td>39</td><td>39</td><td>pixel × 31, vertex_or_mesh × 39, geometry × 1</td></tr>
+<tr><td>standard_2lyr_procedural_inst</td><td>19</td><td>19</td><td>pixel × 15, vertex_or_mesh × 19</td></tr>
+<tr><td>standard_2lyr_procedural_inst_ground</td><td>19</td><td>19</td><td>pixel × 15, vertex_or_mesh × 19</td></tr>
+<tr><td>standard_2lyr_pxm</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_2lyr_pxm_decal</td><td>19</td><td>19</td><td>vertex_or_mesh × 19, pixel × 15, geometry × 1</td></tr>
+<tr><td>standard_2lyr_pxm_decal_ground</td><td>19</td><td>19</td><td>vertex_or_mesh × 19, pixel × 15, geometry × 1</td></tr>
+<tr><td>standard_2lyr_pxm_decal_hbb</td><td>19</td><td>19</td><td>vertex_or_mesh × 19, pixel × 15, geometry × 1</td></tr>
+<tr><td>standard_2lyr_pxm_decal_hbb_ground</td><td>19</td><td>19</td><td>vertex_or_mesh × 19, pixel × 15, geometry × 1</td></tr>
+<tr><td>standard_2lyr_pxm_ground</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_2lyr_pxm_interior</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_2lyr_retroreflection_decal_blend</td><td>19</td><td>19</td><td>vertex_or_mesh × 19, pixel × 15, geometry × 1</td></tr>
+<tr><td>standard_2lyr_retroreflection_pxm_decal</td><td>19</td><td>19</td><td>vertex_or_mesh × 19, pixel × 15, geometry × 1</td></tr>
+<tr><td>standard_2lyr_roadsign</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_2lyr_terrain_decal</td><td>19</td><td>19</td><td>vertex_or_mesh × 19, pixel × 15, geometry × 1</td></tr>
+<tr><td>standard_2lyr_terrain_decal_ground</td><td>19</td><td>19</td><td>vertex_or_mesh × 19, pixel × 15, geometry × 1</td></tr>
+<tr><td>standard_2lyr_texmask</td><td>39</td><td>39</td><td>pixel × 31, vertex_or_mesh × 39, geometry × 1</td></tr>
+<tr><td>standard_2lyr_tnt</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_2lyr_tntvar</td><td>39</td><td>39</td><td>pixel × 31, vertex_or_mesh × 39, geometry × 1</td></tr>
+<tr><td>standard_3lyr</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_3lyr_ground</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_3lyr_pxm</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_3lyr_pxm_ground</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_3lyr_secmo</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_4lyr</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_4lyr_ground</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_4lyr_iridescence</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_4lyr_pxm</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_4lyr_pxm_ground</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_4lyr_secmo</td><td>36</td><td>38</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_albedo</td><td>26</td><td>28</td><td>vertex_or_mesh × 25, pixel × 23, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_alpha</td><td>45</td><td>45</td><td>vertex_or_mesh × 45, pixel × 37, geometry × 1</td></tr>
+<tr><td>standard_alpha_lod</td><td>45</td><td>45</td><td>vertex_or_mesh × 45, pixel × 37, geometry × 1</td></tr>
+<tr><td>standard_alpha_doublesided</td><td>45</td><td>45</td><td>vertex_or_mesh × 45, pixel × 37, geometry × 1</td></tr>
+<tr><td>standard_alpha_liquid</td><td>47</td><td>47</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1</td></tr>
+<tr><td>standard_alpha_liquid_opaque_liquid</td><td>47</td><td>47</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1</td></tr>
+<tr><td>standard_alpha_liquid_opaque_vessel</td><td>45</td><td>45</td><td>vertex_or_mesh × 45, pixel × 37, geometry × 1</td></tr>
+<tr><td>standard_alpha_liquid_open_vessel</td><td>47</td><td>47</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1</td></tr>
+<tr><td>standard_alpha_secmo</td><td>45</td><td>45</td><td>vertex_or_mesh × 45, pixel × 37, geometry × 1</td></tr>
+<tr><td>standard_alpha_inst</td><td>18</td><td>18</td><td>vertex_or_mesh × 18, pixel × 14, geometry × 1</td></tr>
+<tr><td>standard_alpha_liquid_open_vessel_opaque_liquid</td><td>47</td><td>47</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1</td></tr>
+<tr><td>standard_alpha_looking_glass</td><td>41</td><td>41</td><td>vertex_or_mesh × 41, pixel × 35, geometry × 1</td></tr>
+<tr><td>standard_alpha_taa_threshold</td><td>45</td><td>45</td><td>vertex_or_mesh × 45, pixel × 37, geometry × 1</td></tr>
+<tr><td>standard_alpha_wind_inst</td><td>18</td><td>18</td><td>vertex_or_mesh × 18, pixel × 14, geometry × 1</td></tr>
+<tr><td>standard_alpha_water</td><td>35</td><td>35</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1</td></tr>
+<tr><td>standard_alpha_waterfall</td><td>35</td><td>35</td><td>vertex_or_mesh × 35, pixel × 27, geometry × 1</td></tr>
+<tr><td>standard_anisotropy</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_anisotropy_alpha</td><td>45</td><td>45</td><td>vertex_or_mesh × 45, pixel × 37, geometry × 1</td></tr>
+<tr><td>standard_anisotropy_dirt</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_anisotropy_dirt_alpha</td><td>45</td><td>45</td><td>vertex_or_mesh × 45, pixel × 37, geometry × 1</td></tr>
+<tr><td>standard_anisotropy_dirt_plus_normal</td><td>54</td><td>56</td><td>vertex_or_mesh × 53, pixel × 45, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_anisotropy_pxm</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_anisotropy_secmo</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_batch</td><td>25</td><td>27</td><td>vertex_or_mesh × 24, pixel × 20, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_batch_ground</td><td>25</td><td>27</td><td>vertex_or_mesh × 24, pixel × 20, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_blur_transmission</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_bumpoffset</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_clearcoat</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_clearcoat_anisotropy</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_clearcoat_diffraction</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_clearcoat_dirt</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_clearcoat_flakes</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_clearcoat_flakes_specw</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_clearcoat_glints</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_clearcoat_glints_dirt</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_clearcoat_iridescence_flakes</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_clearcoat_specw</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_cutout_hbb</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_cutout_hbb_ground</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_cutout_hbb_secmo</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_damagemodel</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_decal</td><td>26</td><td>26</td><td>vertex_or_mesh × 26, pixel × 22</td></tr>
+<tr><td>standard_decal_secmo</td><td>26</td><td>26</td><td>vertex_or_mesh × 26, pixel × 22</td></tr>
+<tr><td>standard_decal_blend</td><td>26</td><td>26</td><td>vertex_or_mesh × 26, pixel × 22</td></tr>
+<tr><td>standard_decal_blend_secmo</td><td>26</td><td>26</td><td>vertex_or_mesh × 26, pixel × 22</td></tr>
+<tr><td>standard_decal_blend_ground</td><td>26</td><td>26</td><td>vertex_or_mesh × 26, pixel × 22</td></tr>
+<tr><td>standard_decal_blend_no_ss_write</td><td>26</td><td>26</td><td>vertex_or_mesh × 26, pixel × 22</td></tr>
+<tr><td>standard_decal_blend_text</td><td>26</td><td>26</td><td>vertex_or_mesh × 26, pixel × 22</td></tr>
+<tr><td>standard_decal_blend_tnt</td><td>20</td><td>20</td><td>vertex_or_mesh × 20, pixel × 18</td></tr>
+<tr><td>standard_decal_grass</td><td>26</td><td>26</td><td>vertex_or_mesh × 26, pixel × 22</td></tr>
+<tr><td>standard_decal_ground</td><td>26</td><td>26</td><td>vertex_or_mesh × 26, pixel × 22</td></tr>
+<tr><td>standard_decal_hbb</td><td>26</td><td>26</td><td>vertex_or_mesh × 26, pixel × 22</td></tr>
+<tr><td>standard_decal_hbb_ground</td><td>26</td><td>26</td><td>vertex_or_mesh × 26, pixel × 22</td></tr>
+<tr><td>standard_decal_hbb_secmo</td><td>26</td><td>26</td><td>vertex_or_mesh × 26, pixel × 22</td></tr>
+<tr><td>standard_decal_heightmap</td><td>29</td><td>29</td><td>vertex_or_mesh × 29, pixel × 25</td></tr>
+<tr><td>standard_decal_normal_only</td><td>26</td><td>26</td><td>vertex_or_mesh × 26, pixel × 22</td></tr>
+<tr><td>standard_decal_normal_only_ground</td><td>26</td><td>26</td><td>vertex_or_mesh × 26, pixel × 22</td></tr>
+<tr><td>standard_decal_tnt</td><td>20</td><td>20</td><td>vertex_or_mesh × 20, pixel × 18</td></tr>
+<tr><td>standard_diffraction</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_diffraction_alpha</td><td>45</td><td>45</td><td>vertex_or_mesh × 45, pixel × 37, geometry × 1</td></tr>
+<tr><td>standard_dirt</td><td>54</td><td>56</td><td>vertex_or_mesh × 53, pixel × 45, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_dirt_secmo</td><td>54</td><td>56</td><td>vertex_or_mesh × 53, pixel × 45, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_dirt_alpha</td><td>45</td><td>45</td><td>vertex_or_mesh × 45, pixel × 37, geometry × 1</td></tr>
+<tr><td>standard_dirt_alpha_secmo</td><td>45</td><td>45</td><td>vertex_or_mesh × 45, pixel × 37, geometry × 1</td></tr>
+<tr><td>standard_dirt_alpha_no_spec</td><td>45</td><td>45</td><td>vertex_or_mesh × 45, pixel × 37, geometry × 1</td></tr>
+<tr><td>standard_dirt_cutout</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_dirt_cutout_ground</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_dirt_cutout_secmo</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_dirt_decal</td><td>26</td><td>26</td><td>vertex_or_mesh × 26, pixel × 22</td></tr>
+<tr><td>standard_dirt_ground</td><td>54</td><td>56</td><td>vertex_or_mesh × 53, pixel × 45, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_dirt_plus_normal</td><td>54</td><td>56</td><td>vertex_or_mesh × 53, pixel × 45, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_dirt_pxm</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_dirt_pxm_ground</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_dirt_tntvar</td><td>54</td><td>56</td><td>vertex_or_mesh × 53, pixel × 45, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_dirt_tntvar_ground</td><td>54</td><td>56</td><td>vertex_or_mesh × 53, pixel × 45, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_doublesided</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_doublesided_cutout</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_doublesided_cutout_secmo</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_doublesided_secmo</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_dpm</td><td>64</td><td>66</td><td>vertex_or_mesh × 55, pixel × 45, compute × 11, geometry × 1</td></tr>
+<tr><td>standard_dynamictint</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_emissive</td><td>3</td><td>3</td><td>pixel × 3, vertex_or_mesh × 3</td></tr>
+<tr><td>standard_emissive_animated</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_emissive_animated_3lyr</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_emissive_animated_3lyr_inst</td><td>25</td><td>27</td><td>vertex_or_mesh × 24, pixel × 20, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_emissive_animated_bones</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_emissive_animated_bones_alpha</td><td>45</td><td>45</td><td>vertex_or_mesh × 45, pixel × 37, geometry × 1</td></tr>
+<tr><td>standard_emissive_animated_distortion</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_emissive_animated_inst</td><td>25</td><td>27</td><td>vertex_or_mesh × 24, pixel × 20, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_emissive_layer</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_emissive_layer_alpha</td><td>45</td><td>45</td><td>vertex_or_mesh × 45, pixel × 37, geometry × 1</td></tr>
+<tr><td>standard_emissive_layer_alpha_secmo</td><td>45</td><td>45</td><td>vertex_or_mesh × 45, pixel × 37, geometry × 1</td></tr>
+<tr><td>standard_emissive_layer_batch</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_emissive_layer_batch_underwater</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_emissive_layer_dirt</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_emissive_layer_inst</td><td>25</td><td>27</td><td>vertex_or_mesh × 24, pixel × 20, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_emissive_layer_pxm</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_emissive_layer_pxm_inst</td><td>25</td><td>27</td><td>vertex_or_mesh × 24, pixel × 20, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_emissive_layer_secmo</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_emissive_layer_wind</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_emissive_layer_wind_inst</td><td>25</td><td>27</td><td>vertex_or_mesh × 24, pixel × 20, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_emissive_layer_wind_batch</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_emissive_lightmap</td><td>1</td><td>1</td><td>pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>standard_emissive_lightmap_v2</td><td>1</td><td>1</td><td>pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>standard_emissive_studio</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_engraving</td><td>2</td><td>2</td><td>pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>standard_flakes</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_fluorescence_alpha</td><td>45</td><td>45</td><td>vertex_or_mesh × 45, pixel × 37, geometry × 1</td></tr>
+<tr><td>standard_flipbook</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_glass</td><td>45</td><td>67</td><td>vertex_or_mesh × 67, pixel × 59, geometry × 1</td></tr>
+<tr><td>standard_glass_inst</td><td>18</td><td>24</td><td>vertex_or_mesh × 24, pixel × 20, geometry × 1</td></tr>
+<tr><td>standard_glass_fp</td><td>45</td><td>67</td><td>vertex_or_mesh × 67, pixel × 59, geometry × 1</td></tr>
+<tr><td>standard_glass_breakable</td><td>28</td><td>28</td><td>pixel × 24, vertex_or_mesh × 28</td></tr>
+<tr><td>standard_glass_breakable_dirt</td><td>28</td><td>28</td><td>pixel × 24, vertex_or_mesh × 28</td></tr>
+<tr><td>standard_glass_breakable_crack</td><td>24</td><td>96</td><td>pixel × 96, vertex_or_mesh × 96</td></tr>
+<tr><td>standard_glass_breakable_crack_dirt</td><td>24</td><td>96</td><td>pixel × 96, vertex_or_mesh × 96</td></tr>
+<tr><td>standard_glass_breakable_crack_sticker</td><td>24</td><td>96</td><td>pixel × 96, vertex_or_mesh × 96</td></tr>
+<tr><td>standard_glass_breakable_sticker</td><td>28</td><td>28</td><td>pixel × 24, vertex_or_mesh × 28</td></tr>
+<tr><td>standard_glints</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_glints_dirt</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_ground</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_haze</td><td>54</td><td>56</td><td>vertex_or_mesh × 53, pixel × 45, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_inst</td><td>25</td><td>27</td><td>vertex_or_mesh × 24, pixel × 20, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_inst_ground</td><td>25</td><td>27</td><td>vertex_or_mesh × 24, pixel × 20, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_inst_dynamictint</td><td>25</td><td>27</td><td>vertex_or_mesh × 24, pixel × 20, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_interior</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_iridescence</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_iridescence_alpha</td><td>45</td><td>45</td><td>vertex_or_mesh × 45, pixel × 37, geometry × 1</td></tr>
+<tr><td>standard_iridescence_decal</td><td>26</td><td>26</td><td>vertex_or_mesh × 26, pixel × 22</td></tr>
+<tr><td>standard_iridescence_decal_blend</td><td>26</td><td>26</td><td>vertex_or_mesh × 26, pixel × 22</td></tr>
+<tr><td>standard_iridescence_decal_blend_ground</td><td>26</td><td>26</td><td>vertex_or_mesh × 26, pixel × 22</td></tr>
+<tr><td>standard_iridescence_decal_ground</td><td>26</td><td>26</td><td>vertex_or_mesh × 26, pixel × 22</td></tr>
+<tr><td>standard_iridescence_decal_hbb</td><td>26</td><td>26</td><td>vertex_or_mesh × 26, pixel × 22</td></tr>
+<tr><td>standard_iridescence_decal_hbb_ground</td><td>26</td><td>26</td><td>vertex_or_mesh × 26, pixel × 22</td></tr>
+<tr><td>standard_iridescence_dirt</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_iridescence_secmo</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_looking_glass_tube</td><td>45</td><td>45</td><td>vertex_or_mesh × 45, pixel × 39, geometry × 1</td></tr>
+<tr><td>standard_particle</td><td>25</td><td>27</td><td>vertex_or_mesh × 24, pixel × 20, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_particle_alpha</td><td>18</td><td>18</td><td>vertex_or_mesh × 18, pixel × 14, geometry × 1</td></tr>
+<tr><td>standard_plus_normal</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_pv</td><td>7</td><td>9</td><td>pixel × 6, vertex_or_mesh × 6, compute × 3</td></tr>
+<tr><td>standard_pv_v2</td><td>7</td><td>9</td><td>pixel × 6, vertex_or_mesh × 6, compute × 3</td></tr>
+<tr><td>standard_pxm</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_pxm_decal</td><td>32</td><td>32</td><td>vertex_or_mesh × 32, pixel × 28</td></tr>
+<tr><td>standard_pxm_decal_ground</td><td>32</td><td>32</td><td>vertex_or_mesh × 32, pixel × 28</td></tr>
+<tr><td>standard_pxm_ground</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_pxm_interior</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_pxm_secmo</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_rdp</td><td>11</td><td>13</td><td>pixel × 8, vertex_or_mesh × 10, compute × 3</td></tr>
+<tr><td>standard_rdp_base</td><td>11</td><td>13</td><td>pixel × 8, vertex_or_mesh × 10, compute × 3</td></tr>
+<tr><td>standard_retroreflection</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_retroreflection_batch</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_retroreflection_decal_blend</td><td>26</td><td>26</td><td>vertex_or_mesh × 26, pixel × 22</td></tr>
+<tr><td>standard_retroreflection_decal_hbb</td><td>26</td><td>26</td><td>vertex_or_mesh × 26, pixel × 22</td></tr>
+<tr><td>standard_retroreflection_dirt</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_specw</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_tnt</td><td>46</td><td>48</td><td>vertex_or_mesh × 45, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_tnt_pxm</td><td>46</td><td>48</td><td>vertex_or_mesh × 45, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_tntvar</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_translucency</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_uber_2lyr_pxm_hbb</td><td>15</td><td>17</td><td>vertex_or_mesh × 14, pixel × 10, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_uber_4lyr_dfm_dm_hbb</td><td>23</td><td>25</td><td>vertex_or_mesh × 18, pixel × 13, geometry × 1, compute × 7</td></tr>
+<tr><td>standard_uber_4lyr_dfm_dm_hbb_uv3</td><td>23</td><td>25</td><td>vertex_or_mesh × 18, pixel × 13, geometry × 1, compute × 7</td></tr>
+<tr><td>standard_uber_4lyr_dpm_dfm_dm_hbb</td><td>22</td><td>24</td><td>vertex_or_mesh × 17, pixel × 12, compute × 7</td></tr>
+<tr><td>standard_uber_4lyr_dpm_dfm_dm_hbb_uv3</td><td>22</td><td>24</td><td>vertex_or_mesh × 17, pixel × 12, compute × 7</td></tr>
+<tr><td>standard_uber_4lyr_dpm_dm_hbb_uv3</td><td>22</td><td>24</td><td>vertex_or_mesh × 17, pixel × 12, compute × 7</td></tr>
+<tr><td>standard_uber_4lyr_dpm_dm_hbb</td><td>22</td><td>24</td><td>vertex_or_mesh × 17, pixel × 12, compute × 7</td></tr>
+<tr><td>standard_uber_4lyr_hbo_dm_hbb</td><td>15</td><td>17</td><td>vertex_or_mesh × 14, pixel × 10, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_uber_4lyr_mud_dm_hbb_uv3</td><td>15</td><td>17</td><td>vertex_or_mesh × 14, pixel × 10, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_uber_4lyr_mud_dm_hbb</td><td>15</td><td>17</td><td>vertex_or_mesh × 14, pixel × 10, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_uber_4lyr_pxm_hbb_fixuv1</td><td>15</td><td>17</td><td>vertex_or_mesh × 14, pixel × 10, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_uber_4lyr_pxm_hbb_uv3</td><td>15</td><td>17</td><td>vertex_or_mesh × 14, pixel × 10, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_uber_4lyr_pxm_hbb</td><td>26</td><td>28</td><td>vertex_or_mesh × 25, pixel × 17, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_uber_4lyr_pxm_uv3</td><td>15</td><td>17</td><td>vertex_or_mesh × 14, pixel × 10, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_uber_4lyr_pxm</td><td>15</td><td>17</td><td>vertex_or_mesh × 14, pixel × 10, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_uber_4lyr_spx_dm_hbb_uv3</td><td>15</td><td>17</td><td>vertex_or_mesh × 14, pixel × 10, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_uber_4lyr_spx_dm_hbb</td><td>26</td><td>28</td><td>vertex_or_mesh × 25, pixel × 17, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_uber_4lyr_uv3</td><td>15</td><td>17</td><td>vertex_or_mesh × 14, pixel × 10, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_uber_4lyr</td><td>15</td><td>17</td><td>vertex_or_mesh × 14, pixel × 10, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_uber_vto</td><td>15</td><td>17</td><td>vertex_or_mesh × 14, pixel × 10, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_uber_vto_dpm</td><td>22</td><td>24</td><td>vertex_or_mesh × 17, pixel × 12, compute × 7</td></tr>
+<tr><td>standard_uber_vto_dfm</td><td>23</td><td>25</td><td>vertex_or_mesh × 18, pixel × 13, geometry × 1, compute × 7</td></tr>
+<tr><td>standard_uber_vto_dpm_dfm</td><td>22</td><td>24</td><td>vertex_or_mesh × 17, pixel × 12, compute × 7</td></tr>
+<tr><td>standard_uber_8lyr_pxm_hbb</td><td>15</td><td>17</td><td>vertex_or_mesh × 14, pixel × 10, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_um_wind</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_window</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>standard_window_ground</td><td>48</td><td>50</td><td>vertex_or_mesh × 47, pixel × 39, geometry × 1, compute × 3</td></tr>
+<tr><td>signs</td><td>8</td><td>10</td><td>compute × 3, pixel × 7, vertex_or_mesh × 7</td></tr>
+<tr><td>signs_emissive</td><td>8</td><td>10</td><td>compute × 3, pixel × 7, vertex_or_mesh × 7</td></tr>
+<tr><td>signs_emissive_inst</td><td>5</td><td>7</td><td>compute × 3, pixel × 4, vertex_or_mesh × 4</td></tr>
+</table></details></section>
+<section><details><summary><b>Vidrio y transparencia</b> · 9 efectos · 197 técnicas · 271 pases</summary>
+<p>Requiere ordenar o resolver capas de transparencia y disponer del fondo opaco.</p><table><tr><th>Efecto</th><th>Técnicas</th><th>Pases</th><th>Etapas referenciadas</th></tr>
+<tr><td>alphaResolve</td><td>11</td><td>13</td><td>pixel × 3, vertex_or_mesh × 3, compute × 10</td></tr>
+<tr><td>glass</td><td>29</td><td>29</td><td>vertex_or_mesh × 29, pixel × 27, geometry × 1</td></tr>
+<tr><td>glass_batch</td><td>29</td><td>29</td><td>vertex_or_mesh × 29, pixel × 27, geometry × 1</td></tr>
+<tr><td>glass_breakable</td><td>24</td><td>24</td><td>pixel × 20, vertex_or_mesh × 24</td></tr>
+<tr><td>glass_breakable_crack</td><td>24</td><td>96</td><td>pixel × 96, vertex_or_mesh × 96</td></tr>
+<tr><td>glass_env</td><td>41</td><td>41</td><td>vertex_or_mesh × 41, pixel × 35, geometry × 1</td></tr>
+<tr><td>glass_pv</td><td>5</td><td>5</td><td>pixel × 5, vertex_or_mesh × 5</td></tr>
+<tr><td>glass_pv_env</td><td>5</td><td>5</td><td>pixel × 5, vertex_or_mesh × 5</td></tr>
+<tr><td>glass_spec</td><td>29</td><td>29</td><td>vertex_or_mesh × 29, pixel × 27, geometry × 1</td></tr>
+</table></details></section>
+<section><details><summary><b>Partículas y efectos</b> · 71 efectos · 878 técnicas · 981 pases</summary>
+<p>Requiere emisores, estado de simulación y datos de colisión.</p><table><tr><th>Efecto</th><th>Técnicas</th><th>Pases</th><th>Etapas referenciadas</th></tr>
+<tr><td>firevbuffer</td><td>3</td><td>9</td><td>pixel × 1, vertex_or_mesh × 1, compute × 8</td></tr>
+<tr><td>firevbuffer_emissive</td><td>2</td><td>3</td><td>pixel × 1, vertex_or_mesh × 1, compute × 2</td></tr>
+<tr><td>firevolumes</td><td>3</td><td>3</td><td>vertex_or_mesh × 3</td></tr>
+<tr><td>golf_trail</td><td>1</td><td>4</td><td>pixel × 4, vertex_or_mesh × 4</td></tr>
+<tr><td>GpuParticleCollision</td><td>3</td><td>3</td><td>compute × 3</td></tr>
+<tr><td>GpuParticleCollision_bvh8</td><td>0</td><td>0</td><td></td></tr>
+<tr><td>GpuParticleEmit</td><td>21</td><td>21</td><td>compute × 21</td></tr>
+<tr><td>GpuParticleUpdate</td><td>8</td><td>8</td><td>compute × 8</td></tr>
+<tr><td>GpuParticleSort</td><td>2</td><td>2</td><td>compute × 2</td></tr>
+<tr><td>map_fires</td><td>2</td><td>2</td><td>pixel × 1, vertex_or_mesh × 2</td></tr>
+<tr><td>map_fires_accumulation</td><td>2</td><td>2</td><td>pixel × 1, vertex_or_mesh × 2</td></tr>
+<tr><td>map_fires_emissive_additive_alpha_flipbook</td><td>2</td><td>2</td><td>pixel × 1, vertex_or_mesh × 2</td></tr>
+<tr><td>PlaneTrails</td><td>1</td><td>1</td><td>pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>ptfx_model</td><td>29</td><td>29</td><td>vertex_or_mesh × 29, pixel × 27, geometry × 1</td></tr>
+<tr><td>ptfx_model_normal</td><td>29</td><td>29</td><td>vertex_or_mesh × 29, pixel × 27, geometry × 1</td></tr>
+<tr><td>ptxsprite_lightmap</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxsprite_lightmap_soft</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxsprite_litdiff</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxsprite_litdiff_proj</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxsprite_litdiff_refract</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxsprite_litdiff_refract_scr</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxsprite_litdiff_scr</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxsprite_litdiff_soft</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxsprite_litdiff_soft_refract</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxsprite_litnone</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxsprite_litnone_refract</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxsprite_litnone_scr</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxsprite_litnone_soft</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxsprite_litnone_soft_refract</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxsprite_litnorm</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxsprite_litnormspec</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxsprite_litnormspec_transmittance</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxsprite_litnormspec_proj</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxsprite_litnormspec_refract</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxsprite_litnormspec_transmittance_refract</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxsprite_litnormspec_refract_scr</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxsprite_litnormspec_soft</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxsprite_litnormspec_transmittance_soft</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxsprite_litnormspec_soft_refract</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxsprite_litnormspec_transmittance_soft_refract</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxsprite_litnorm_proj</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxsprite_litnorm_soft</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxsprite_litnorm_soft_refract</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxtrail_litdiff</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxtrail_litdiff_soft</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxtrail_litnone</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxtrail_litnone_refract</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxtrail_litnone_soft</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxtrail_litnormspec</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxtrail_litnormspec_transmittance</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxtrail_litnormspec_refract</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxtrail_litnormspec_transmittance_refract</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxtrail_litnormspec_soft</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxtrail_litnormspec_transmittance_soft</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxtrail_litnormspec_soft_refract</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxtrail_litnormspec_transmittance_soft_refract</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptxtrail_litnorm_soft</td><td>16</td><td>16</td><td>pixel × 16, vertex_or_mesh × 16</td></tr>
+<tr><td>ptx_prerender</td><td>18</td><td>18</td><td>compute × 18</td></tr>
+<tr><td>TrailIntersect</td><td>4</td><td>4</td><td>vertex_or_mesh × 4, pixel × 2</td></tr>
+<tr><td>TurbulentDisplace</td><td>28</td><td>28</td><td>pixel × 28, vertex_or_mesh × 28</td></tr>
+<tr><td>vfx_decal_standard_new</td><td>11</td><td>11</td><td>pixel × 11, vertex_or_mesh × 11</td></tr>
+<tr><td>vfx_lightningStrike</td><td>4</td><td>4</td><td>compute × 3, pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>vfx_noiseCompute</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>vfx_proj_decal_hit_detection</td><td>2</td><td>9</td><td>compute × 9</td></tr>
+<tr><td>vfx_proj_decal_trail</td><td>6</td><td>46</td><td>compute × 44, pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>vfx_proj_decal_vbuffer</td><td>3</td><td>9</td><td>pixel × 1, vertex_or_mesh × 1, compute × 8</td></tr>
+<tr><td>vfx_trail</td><td>3</td><td>6</td><td>pixel × 6, vertex_or_mesh × 6</td></tr>
+<tr><td>vfx_triangleClip</td><td>2</td><td>13</td><td>compute × 13</td></tr>
+<tr><td>vfx_volumeNodensity</td><td>1</td><td>1</td><td>pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>WindNew</td><td>2</td><td>24</td><td>compute × 24</td></tr>
+<tr><td>weatherParticle</td><td>13</td><td>17</td><td>pixel × 6, vertex_or_mesh × 6, compute × 11</td></tr>
+</table></details></section>
+<section><details><summary><b>Sombras</b> · 11 efectos · 53 técnicas · 244 pases</summary>
+<p>PlusD usa cascadas de profundidad y sombras de contacto. Las variantes BVH requieren estructuras de aceleración.</p><table><tr><th>Efecto</th><th>Técnicas</th><th>Pases</th><th>Etapas referenciadas</th></tr>
+<tr><td>cascadeshadows</td><td>12</td><td>12</td><td>vertex_or_mesh × 12, pixel × 3</td></tr>
+<tr><td>cascadeshadows_classify</td><td>3</td><td>11</td><td>compute × 11</td></tr>
+<tr><td>cascadeshadows_processing</td><td>7</td><td>7</td><td>pixel × 1, vertex_or_mesh × 1, compute × 6</td></tr>
+<tr><td>cascadeshadows_rendering</td><td>14</td><td>128</td><td>pixel × 108, vertex_or_mesh × 108, compute × 20</td></tr>
+<tr><td>rtdirectionalshadows</td><td>6</td><td>40</td><td>compute × 40</td></tr>
+<tr><td>rtdirectionalshadows_bvh8</td><td>0</td><td>0</td><td></td></tr>
+<tr><td>shadowSmartBlit</td><td>2</td><td>6</td><td>pixel × 1, vertex_or_mesh × 1, compute × 5</td></tr>
+<tr><td>shadowZCM</td><td>6</td><td>6</td><td>pixel × 6, vertex_or_mesh × 6</td></tr>
+<tr><td>shadowmask</td><td>1</td><td>32</td><td>compute × 32</td></tr>
+<tr><td>shadowmask_bvh8</td><td>0</td><td>0</td><td></td></tr>
+<tr><td>terrainshadows</td><td>2</td><td>2</td><td>pixel × 1, vertex_or_mesh × 1, compute × 1</td></tr>
+</table></details></section>
+<section><details><summary><b>Luz y atmósfera</b> · 27 efectos · 56 técnicas · 735 pases</summary>
+<p>Hay iluminación solar, cielo y rebote en pantalla. Sondas, vóxeles y luces locales tienen otros requisitos.</p><table><tr><th>Efecto</th><th>Técnicas</th><th>Pases</th><th>Etapas referenciadas</th></tr>
+<tr><td>ambient</td><td>2</td><td>2</td><td>pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>ambient_map</td><td>1</td><td>20</td><td>compute × 20</td></tr>
+<tr><td>deferred_cube</td><td>2</td><td>4</td><td>pixel × 2, vertex_or_mesh × 2, compute × 2</td></tr>
+<tr><td>deferred_mirror</td><td>4</td><td>40</td><td>pixel × 38, vertex_or_mesh × 38, compute × 2</td></tr>
+<tr><td>deferred_lighting</td><td>12</td><td>19</td><td>pixel × 13, vertex_or_mesh × 13, compute × 6</td></tr>
+<tr><td>deferred_studio_shot</td><td>3</td><td>36</td><td>pixel × 35, vertex_or_mesh × 35, compute × 1</td></tr>
+<tr><td>deferred_tiled</td><td>2</td><td>22</td><td>pixel × 9, vertex_or_mesh × 9, compute × 13</td></tr>
+<tr><td>deferred_to_gbuffer_fill</td><td>1</td><td>4</td><td>pixel × 2, vertex_or_mesh × 2, compute × 2</td></tr>
+<tr><td>deferred_volume</td><td>1</td><td>4</td><td>pixel × 4, vertex_or_mesh × 4</td></tr>
+<tr><td>EntityCoarseVoxelization</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>indirect_diffuse_lighting</td><td>2</td><td>77</td><td>compute × 77</td></tr>
+<tr><td>indirect_diffuse_lighting_bvh8</td><td>0</td><td>0</td><td></td></tr>
+<tr><td>indirect_light_probes</td><td>1</td><td>76</td><td>compute × 76</td></tr>
+<tr><td>indirect_light_probes_bvh8</td><td>0</td><td>0</td><td></td></tr>
+<tr><td>lod_lights</td><td>3</td><td>12</td><td>pixel × 12, vertex_or_mesh × 12</td></tr>
+<tr><td>scattering_transmittance_system</td><td>3</td><td>131</td><td>compute × 129, pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>sky_dome</td><td>2</td><td>11</td><td>pixel × 10, vertex_or_mesh × 10, compute × 1</td></tr>
+<tr><td>sky_scattering</td><td>1</td><td>4</td><td>compute × 4</td></tr>
+<tr><td>sky_system</td><td>1</td><td>4</td><td>compute × 4</td></tr>
+<tr><td>tiled_lighting</td><td>3</td><td>13</td><td>compute × 13</td></tr>
+<tr><td>tiled_lighting_global_glints</td><td>2</td><td>60</td><td>pixel × 60, vertex_or_mesh × 60</td></tr>
+<tr><td>tiled_lighting_standard</td><td>2</td><td>60</td><td>pixel × 60, vertex_or_mesh × 60</td></tr>
+<tr><td>tiled_lighting_underwater</td><td>2</td><td>60</td><td>pixel × 60, vertex_or_mesh × 60</td></tr>
+<tr><td>tiled_lighting_matdev</td><td>0</td><td>0</td><td></td></tr>
+<tr><td>tiled_lighting_wetness</td><td>2</td><td>60</td><td>pixel × 60, vertex_or_mesh × 60</td></tr>
+<tr><td>volume_atlas_utils</td><td>2</td><td>8</td><td>compute × 8</td></tr>
+<tr><td>voxelization</td><td>1</td><td>7</td><td>compute × 7</td></tr>
+</table></details></section>
+<section><details><summary><b>Reflexiones</b> · 5 efectos · 26 técnicas · 162 pases</summary>
+<p>El agua traza reflejos en pantalla y usa el cielo como respaldo.</p><table><tr><th>Efecto</th><th>Técnicas</th><th>Pases</th><th>Etapas referenciadas</th></tr>
+<tr><td>mirror_default</td><td>15</td><td>15</td><td>vertex_or_mesh × 15, pixel × 14, geometry × 1</td></tr>
+<tr><td>prefilter_env_map</td><td>8</td><td>68</td><td>pixel × 34, vertex_or_mesh × 34, compute × 34</td></tr>
+<tr><td>sr_tracing</td><td>1</td><td>44</td><td>compute × 44</td></tr>
+<tr><td>sr_tracing_bvh8</td><td>0</td><td>0</td><td></td></tr>
+<tr><td>sr_denoising</td><td>2</td><td>35</td><td>compute × 27, pixel × 8, vertex_or_mesh × 8</td></tr>
+</table></details></section>
+<section><details><summary><b>Cámara y posprocesado</b> · 28 efectos · 197 técnicas · 490 pases</summary>
+<p>Hay bloom HDR, difusión de piel, exposición y suavizado de bordes. TAA completo requiere movimiento y muestreo subpíxel.</p><table><tr><th>Efecto</th><th>Técnicas</th><th>Pases</th><th>Etapas referenciadas</th></tr>
+<tr><td>Autofocus</td><td>2</td><td>4</td><td>compute × 3, pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>avgLuminanceCompute</td><td>1</td><td>21</td><td>compute × 18, pixel × 3, vertex_or_mesh × 3</td></tr>
+<tr><td>BilateralGrid</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>Bloom</td><td>2</td><td>8</td><td>pixel × 4, vertex_or_mesh × 4, compute × 4</td></tr>
+<tr><td>BlurCS</td><td>1</td><td>1</td><td></td></tr>
+<tr><td>BlurFilters</td><td>49</td><td>49</td><td>pixel × 49, vertex_or_mesh × 49</td></tr>
+<tr><td>BlurredEdges</td><td>4</td><td>4</td><td>pixel × 4, vertex_or_mesh × 4</td></tr>
+<tr><td>Coronas</td><td>5</td><td>5</td><td>pixel × 5, vertex_or_mesh × 5</td></tr>
+<tr><td>DepthOfField</td><td>20</td><td>30</td><td>pixel × 13, vertex_or_mesh × 13, compute × 17</td></tr>
+<tr><td>DistortionWarp</td><td>1</td><td>2</td><td>pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>GameGlows</td><td>24</td><td>24</td><td>pixel × 24, vertex_or_mesh × 24</td></tr>
+<tr><td>HeatHaze</td><td>2</td><td>3</td><td>pixel × 3, vertex_or_mesh × 3</td></tr>
+<tr><td>lens_flares</td><td>13</td><td>35</td><td>pixel × 20, vertex_or_mesh × 20, compute × 15</td></tr>
+<tr><td>LocalExposure</td><td>1</td><td>1</td><td>pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>Mosaic</td><td>1</td><td>2</td><td>pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>MotionBlur</td><td>1</td><td>9</td><td>compute × 4, pixel × 5, vertex_or_mesh × 5</td></tr>
+<tr><td>postfx</td><td>1</td><td>33</td><td>pixel × 32, vertex_or_mesh × 32, compute × 1</td></tr>
+<tr><td>postfx_aces</td><td>2</td><td>10</td><td>compute × 10</td></tr>
+<tr><td>postfx_lut</td><td>25</td><td>30</td><td>pixel × 15, vertex_or_mesh × 15, compute × 15</td></tr>
+<tr><td>postfx_splines</td><td>3</td><td>6</td><td>compute × 6</td></tr>
+<tr><td>ScreenTrail</td><td>1</td><td>1</td><td>pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>subsurfacescatter</td><td>2</td><td>16</td><td>compute × 14, pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>TemporalAA</td><td>2</td><td>17</td><td>pixel × 13, vertex_or_mesh × 13, compute × 4</td></tr>
+<tr><td>TAA2</td><td>1</td><td>10</td><td>compute × 6, pixel × 4, vertex_or_mesh × 4</td></tr>
+<tr><td>TAA2U</td><td>1</td><td>10</td><td>compute × 6, pixel × 4, vertex_or_mesh × 4</td></tr>
+<tr><td>FSRCreateMasks</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>TAA_Utilities</td><td>1</td><td>12</td><td>compute × 12</td></tr>
+<tr><td>postfx_footage</td><td>29</td><td>145</td><td>pixel × 145, vertex_or_mesh × 145</td></tr>
+</table></details></section>
+<section><details><summary><b>Interfaz y presentación</b> · 37 efectos · 1153 técnicas · 1233 pases</summary>
+<p>Requiere un consumidor de interfaz, vídeo o superposición.</p><table><tr><th>Efecto</th><th>Técnicas</th><th>Pases</th><th>Etapas referenciadas</th></tr>
+<tr><td>ContourMode</td><td>1</td><td>1</td><td>pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>deadeyeTargets</td><td>1</td><td>1</td><td>pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>EntityOutline</td><td>6</td><td>6</td><td>pixel × 6, vertex_or_mesh × 6</td></tr>
+<tr><td>FocusModeTrail</td><td>2</td><td>2</td><td>pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>gimg_renderer</td><td>1</td><td>8</td><td>compute × 4, pixel × 4, vertex_or_mesh × 4</td></tr>
+<tr><td>imgui</td><td>3</td><td>3</td><td>pixel × 3, vertex_or_mesh × 3</td></tr>
+<tr><td>minimap</td><td>2</td><td>2</td><td>pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>minimap_interior</td><td>2</td><td>2</td><td>pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>minimap_hd_buildings</td><td>2</td><td>2</td><td>pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>radar</td><td>9</td><td>11</td><td>pixel × 10, vertex_or_mesh × 11</td></tr>
+<tr><td>Scopes</td><td>6</td><td>11</td><td>compute × 6, pixel × 5, vertex_or_mesh × 5</td></tr>
+<tr><td>ShotTrajectory</td><td>3</td><td>7</td><td>pixel × 7, vertex_or_mesh × 7</td></tr>
+<tr><td>silhouettelayer</td><td>2</td><td>2</td><td>pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>TelescopicSight</td><td>14</td><td>14</td><td>pixel × 13, vertex_or_mesh × 14</td></tr>
+<tr><td>ThreatIndicators</td><td>1</td><td>1</td><td>pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>uiMap</td><td>28</td><td>43</td><td>pixel × 42, vertex_or_mesh × 42, compute × 1</td></tr>
+<tr><td>AnimImgFilter</td><td>1</td><td>8</td><td>pixel × 8, vertex_or_mesh × 8</td></tr>
+<tr><td>im</td><td>117</td><td>154</td><td>pixel × 105, vertex_or_mesh × 112, compute × 42</td></tr>
+<tr><td>qr_code</td><td>1</td><td>1</td><td>pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>rage_bink</td><td>8</td><td>8</td><td>pixel × 8, vertex_or_mesh × 8</td></tr>
+<tr><td>bink_script_utils</td><td>1</td><td>4</td><td>pixel × 4, vertex_or_mesh × 4</td></tr>
+<tr><td>scaleform_shaders_base</td><td>100</td><td>100</td><td>pixel × 100, vertex_or_mesh × 100</td></tr>
+<tr><td>scaleform_shaders_base1</td><td>100</td><td>100</td><td>pixel × 100, vertex_or_mesh × 100</td></tr>
+<tr><td>scaleform_shaders_base2</td><td>100</td><td>100</td><td>pixel × 100, vertex_or_mesh × 100</td></tr>
+<tr><td>scaleform_shaders_base3</td><td>100</td><td>100</td><td>pixel × 100, vertex_or_mesh × 100</td></tr>
+<tr><td>scaleform_shaders_base4</td><td>100</td><td>100</td><td>pixel × 100, vertex_or_mesh × 100</td></tr>
+<tr><td>scaleform_shaders_base5</td><td>80</td><td>80</td><td>pixel × 80, vertex_or_mesh × 80</td></tr>
+<tr><td>scaleform_shaders_base_text</td><td>96</td><td>96</td><td>pixel × 96, vertex_or_mesh × 96</td></tr>
+<tr><td>scaleform_shaders_mask_clear</td><td>1</td><td>1</td><td>pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>scaleform_shaders_blurs</td><td>8</td><td>8</td><td>pixel × 8, vertex_or_mesh × 8</td></tr>
+<tr><td>scaleform_shaders_cmatrix</td><td>8</td><td>8</td><td>pixel × 8, vertex_or_mesh × 8</td></tr>
+<tr><td>scaleform_shaders_Blip</td><td>48</td><td>48</td><td>pixel × 48, vertex_or_mesh × 48</td></tr>
+<tr><td>scaleform_shaders_depth_based</td><td>96</td><td>96</td><td>pixel × 96, vertex_or_mesh × 96</td></tr>
+<tr><td>scaleform_shaders_DisplacementMap</td><td>6</td><td>6</td><td>pixel × 6, vertex_or_mesh × 6</td></tr>
+<tr><td>scaleform_shaders_shadows</td><td>96</td><td>96</td><td>pixel × 96, vertex_or_mesh × 96</td></tr>
+<tr><td>scaleform_shaders_swatch</td><td>2</td><td>2</td><td>pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>scaleform_shaders_liverenderer</td><td>1</td><td>1</td><td>pixel × 1, vertex_or_mesh × 1</td></tr>
+</table></details></section>
+<section><details><summary><b>Geometría, recursos y diagnóstico</b> · 25 efectos · 128 técnicas · 254 pases</summary>
+<p>Examinar las etapas y el consumidor de cada efecto antes de asignar una implementación.</p><table><tr><th>Efecto</th><th>Técnicas</th><th>Pases</th><th>Etapas referenciadas</th></tr>
+<tr><td>Blit</td><td>0</td><td>0</td><td></td></tr>
+<tr><td>bvh_skinning</td><td>2</td><td>41</td><td>compute × 41</td></tr>
+<tr><td>bvh_skinning_smh</td><td>1</td><td>2</td><td>compute × 2</td></tr>
+<tr><td>bvh_build_callbacks</td><td>0</td><td>0</td><td></td></tr>
+<tr><td>ColorPicker</td><td>1</td><td>2</td><td>compute × 2</td></tr>
+<tr><td>compute_graph_ops</td><td>65</td><td>65</td><td>compute × 65</td></tr>
+<tr><td>depth_pyramid</td><td>2</td><td>26</td><td>compute × 26</td></tr>
+<tr><td>distance_map</td><td>5</td><td>5</td><td>pixel × 5, vertex_or_mesh × 5</td></tr>
+<tr><td>DistantObjects</td><td>7</td><td>8</td><td>pixel × 5, vertex_or_mesh × 5, compute × 3</td></tr>
+<tr><td>EntityMask</td><td>13</td><td>19</td><td>pixel × 12, vertex_or_mesh × 12, compute × 7</td></tr>
+<tr><td>FrameCaptureTool</td><td>0</td><td>0</td><td></td></tr>
+<tr><td>FreezeFrame</td><td>2</td><td>2</td><td>pixel × 2, vertex_or_mesh × 2</td></tr>
+<tr><td>gizmo</td><td>0</td><td>0</td><td></td></tr>
+<tr><td>height_buffer_offset</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>instance_rotation_fixup</td><td>1</td><td>1</td><td>compute × 1</td></tr>
+<tr><td>InstanceCulling</td><td>5</td><td>30</td><td>compute × 30</td></tr>
+<tr><td>meshlet_culling</td><td>1</td><td>21</td><td>compute × 21</td></tr>
+<tr><td>meshlet_tessellation</td><td>1</td><td>3</td><td>compute × 3</td></tr>
+<tr><td>shader_binning_utils</td><td>2</td><td>8</td><td>compute × 8</td></tr>
+<tr><td>SwatchTextures</td><td>1</td><td>1</td><td>pixel × 1, vertex_or_mesh × 1</td></tr>
+<tr><td>texblend</td><td>12</td><td>12</td><td>pixel × 12, vertex_or_mesh × 12</td></tr>
+<tr><td>texturecompression</td><td>5</td><td>5</td><td>compute × 5</td></tr>
+<tr><td>visibility_buffer</td><td>0</td><td>0</td><td></td></tr>
+<tr><td>VRSImage</td><td>0</td><td>0</td><td></td></tr>
+<tr><td>RGBA8AsR32UInt</td><td>1</td><td>2</td><td>compute × 2</td></tr>
+</table></details></section>
+</html>

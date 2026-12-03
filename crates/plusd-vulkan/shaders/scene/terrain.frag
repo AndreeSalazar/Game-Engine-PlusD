@@ -130,6 +130,12 @@ void main() {
         vec3 albedo=tint*(0.85+0.3*grain);
         vec3 ambient=mix(vec3(0.21,0.17,0.11),vec3(0.46,0.52,0.61),0.5+0.5*n.y);
         color=albedo*(ambient*skyLight()+light*direct*keyLight());
+        if(surface_type==10.0){
+            // Forward scattering through a thin leaf when looking towards the sun.
+            float forwardScatter=pow(max(dot(direction,sun),0.0),4.0);
+            color+=albedo*vec3(0.75,1.0,0.45)*keyLight()*direct
+                   *forwardScatter*(0.08+0.20*abs(sunDot));
+        }
     } else if (surface_type >= 3.0 && surface_type < 7.0) {
         vec3 n = normalize(surface_normal);
         float diffuse = max(dot(n,sun),0.0);
