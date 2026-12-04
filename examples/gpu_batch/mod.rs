@@ -10,16 +10,41 @@ use std::{
 #[serde(deny_unknown_fields)]
 struct Batch {
     version: u32,
-    commands: [Command; 1],
+    commands: Vec<Command>,
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum Command {
     ClearColor { rgba: [f32; 4] },
+    Draw { pipeline: Pipeline },
 }
 
-pub fn load(path: &Path) -> Result<[f32; 4], Box<dyn Error>> {
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Pipeline {
+    PreviewTriangle,
+}
+
+#[derive(Clone, Copy)]
+pub enum Frame {
+    Clear([f32; 4]),
+    PreviewTriangle([f32; 4]),
+}
+
+impl Frame {
+    pub fn present<W>(
+        self,
+        target: &mut plusd_vulkan::Present<W>,
+    ) -> Result<(), plusd_vulkan::Error> {
+        match self {
+            Self::Clear(rgba) => target.clear_frame(rgba),
+            Self::PreviewTriangle(rgba) => target.draw(rgba),
+        }
+    }
+}
+
+pub fn load(path: &Path) -> Result<Frame, Box<dyn Error>> {
     const LIMIT: u64 = 4096;
     let mut bytes = Vec::new();
     File::open(path)?.take(LIMIT + 1).read_to_end(&mut bytes)?;
@@ -30,19 +55,29 @@ pub fn load(path: &Path) -> Result<[f32; 4], Box<dyn Error>> {
     if batch.version != 1 {
         return Err("versión de lote externo no admitida".into());
     }
-    let [Command::ClearColor { rgba }] = batch.commands;
+    let frame = match batch.commands.as_slice() {
+        [Command::ClearColor { rgba }] => Frame::Clear(*rgba),
+        [
+            Command::ClearColor { rgba },
+            Command::Draw {
+                pipeline: Pipeline::PreviewTriangle,
+            },
+        ] => Frame::PreviewTriangle(*rgba),
+        _ => return Err("se requiere clear_color seguido de un draw opcional".into()),
+    };
+    let (Frame::Clear(rgba) | Frame::PreviewTriangle(rgba)) = frame;
     if !rgba.iter().all(|value| (0.0..=1.0).contains(value)) {
         return Err("el color del lote debe estar en el intervalo 0 a 1".into());
     }
-    Ok(rgba)
+    Ok(frame)
 }
 
 /// Waits for a producer that publishes one batch, possibly in a separate process.
-pub fn await_batch(path: &Path, timeout: std::time::Duration) -> Result<[f32; 4], Box<dyn Error>> {
+pub fn await_batch(path: &Path, timeout: std::time::Duration) -> Result<Frame, Box<dyn Error>> {
     let start = std::time::Instant::now();
     loop {
         match load(path) {
-            Ok(rgba) => return Ok(rgba),
+            Ok(frame) => return Ok(frame),
             Err(error)
                 if error.downcast_ref::<io::Error>().is_some_and(|e| {
                     e.kind() == io::ErrorKind::NotFound

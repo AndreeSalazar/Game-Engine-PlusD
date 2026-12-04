@@ -39,3 +39,8 @@ La prueba inició el receptor antes de publicar el JSON de una orden real captur
 En la prueba conjunta se abrió primero el receptor y a continuación se inició Leonida con PLUSD_CLEAR_TRACE apuntando a un archivo nuevo. El juego emitió la limpieza RGBA [0,0,0,0] y PlusD presentó ocho cuadros a 720p en RTX 3060. Leonida mantuvo su destino original en Direct3D 12 y PlusD ejecutó la orden recibida sobre su propia ventana Vulkan. Queda por sustituir los lotes gráficos completos y presentar la intro.
 
 La preparación independiente de la caché D3D12 de esta copia de Leonida registró 25.687 shaders en caché y 202 que el traductor no pudo convertir. El precalentamiento informó cero pipelines usados disponibles para preparar. Estas cifras no miden el rendimiento de PlusD ni la mejora de FPS de Leonida.
+### Primer dibujo de un lote externo
+
+Lote-triangulo.json solicita una limpieza y un dibujo con el pipeline propio preview_triangle, compilado a SPIR-V. El receptor admite la limpieza sola de la captura de Leonida y el lote de dos órdenes del triángulo. El pipeline se elige por un nombre admitido y la geometría del triángulo vive en el shader de diagnóstico de PlusD.
+
+Pasó Clippy del ejemplo Vulkan y se presentaron ocho cuadros con validación en RTX 3060. La captura a 720p tiene las esquinas negras y el centro del triángulo coloreado. Este dibujo usa un productor sintético. Para reproducir un draw de Leonida se requieren geometría, texturas, descriptores y el pipeline correspondiente.
