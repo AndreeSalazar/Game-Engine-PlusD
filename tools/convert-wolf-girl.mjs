@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { writeGlb } from "./write-glb.mjs";
 import { skeletalClip } from "./unity-clip.mjs";
 
-const project = new URL("../Family time test/", import.meta.url);
+const project = new URL("../projects/Family time test/", import.meta.url);
 const source = new URL("Assets/Source/UnityRecovered/", project);
 const destination = new URL("Assets/Imported/Characters/", project);
 const container = "sharedassets0.assets";

@@ -39,7 +39,7 @@ pertenece a una sola.
 
 Los shaders viven junto a la categoría que los compila, en subcarpetas por uso,
 para que un pase nuevo no mezcle bindings con otro. El contrato de descriptores de
-cada carpeta ya está escrito en `crates/plusd-vulkan/shaders/`:
+cada carpeta ya está escrito en `GPU/VULKAN/plusd-vulkan/shaders/`:
 
 | Carpeta | Contenido |
 | --- | --- |
@@ -65,10 +65,10 @@ elección cambia dónde viven los archivos.
 ### Opción A · Un crate con módulos
 
 ```
-crates/plusd-vulkan/src/
+GPU/VULKAN/plusd-vulkan/src/
   core/  device/  memory/  swapchain/  command/
   shader/  pipeline/  frame/  scene/
-crates/plusd-vulkan/shaders/
+GPU/VULKAN/plusd-vulkan/shaders/
   common/  scene/  shadow/  water/  post/  ui/  compute/
 ```
 
@@ -101,7 +101,7 @@ demostrado (por ejemplo, si `plusd-vk-core` sirve a una herramienta fuera del
 juego). B da independencia real, pero cambia una regla del proyecto y multiplica
 la ceremonia antes de tener un solo píxel.
 
-**Decidido: opción A.** El crate `crates/plusd-vulkan` abrió con `core` y
+**Decidido: opción A.** El crate `GPU/VULKAN/plusd-vulkan` abrió con `core` y
 `device`; B02 añadió `swapchain`, `command` y el consumidor `present`.
 
 ## Orden de construcción

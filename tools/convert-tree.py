@@ -10,7 +10,7 @@ from PIL import Image
 from recovered_glb import material, obj_data, write_model
 
 
-ROOT = Path(__file__).resolve().parents[1] / "Family time test"
+ROOT = Path(__file__).resolve().parents[1] / "projects/Family time test"
 SOURCE = ROOT / "Assets/Source/UnityRecovered"
 DEST = ROOT / "Assets/Imported/Vegetation"
 CONTAINER = "sharedassets0.assets"

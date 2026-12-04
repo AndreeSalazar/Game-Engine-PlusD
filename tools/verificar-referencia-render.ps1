@@ -2,14 +2,14 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $root = Split-Path -Parent $PSScriptRoot
-$coast = Join-Path $root 'Costa PlusD'
+$coast = Join-Path $root 'projects/Costa PlusD'
 $index = Get-Content -LiteralPath (Join-Path $coast 'Reflexion-render-indice.json') -Raw | ConvertFrom-Json
 $manifest = Get-Content -LiteralPath (Join-Path $coast 'Referencia de render/Correspondencias-render.json') -Raw | ConvertFrom-Json
 if ($manifest.reflexion_sha256 -cne $index.sha256) {
     throw 'La referencia y el índice corresponden a distintas lecturas del paquete.'
 }
 
-$shaderRoot = Join-Path $root 'crates/plusd-vulkan/shaders'
+$shaderRoot = Join-Path $root 'GPU/VULKAN/plusd-vulkan/shaders'
 $entries = @('scene/terrain.frag', 'scene/compose.frag')
 $referenced = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 foreach ($entry in $entries) {

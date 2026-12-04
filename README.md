@@ -18,7 +18,7 @@ Con Rust para `x86_64-pc-windows-msvc`, las herramientas C++ de Visual Studio y 
 
 ```powershell
 .\tools\plusd.ps1 -Run
-.\tools\plusd.ps1 -Run -Backend vulkan -Seed 8942
+.\tools\plusd.ps1 -Run -Backend wgpu -Seed 8942
 ```
 
 La ventana abre el valle de 512 × 512 m con la semilla 8941, un tronco texturizado y un cachorro animado. Usa **WASD** para caminar. Haz **clic izquierdo** dentro de la ventana para mirar con el ratón. **Esc** libera el cursor y las **flechas** también permiten mirar. Acércate a la comida, apunta hasta que la mira se vuelva dorada y pulsa **E** para recogerla. Apunta al cachorro desde cerca y pulsa **E** para alimentarlo. **R** reinicia la prueba.
@@ -31,29 +31,34 @@ El script comprueba el máximo de 1000 líneas por archivo de código propio y e
 
 Cada crate puede construirse por separado. La verificación previa comprueba que el ejecutable sea quien conecte los paquetes. `TrialLayout` permite configurar la posición inicial, la comida y el cachorro al crear el juego.
 
-## Pistas de GPU
+## Carpetas
 
-El trabajo gráfico está separado en dos pistas aisladas que no se importan entre sí: [WGPU](GPU/WGPU/README.md) conserva la ruta raster que presenta todas las escenas y [VULKAN](GPU/VULKAN/README.md) es la pista nativa en curso. El [contrato de aislamiento](GPU/README.md) fija qué datos cruzan el límite y qué posee cada pista.
+| Carpeta | Qué contiene |
+| --- | --- |
+| [GPU](GPU/README.md) | WGPU, Vulkan nativo con ash y Direct3D 12 sobre WGPU. Código de render y shaders por pase. |
+| `crates/` | Ventana, escena, terreno, juego, animación, assets, audio, visibilidad, vegetación, UI, sombras y protocolo externo. |
+| `src/` | Composición del juego de escritorio `sandbox`. |
+| `projects/` | Proyectos editables, escenas de prueba y la plantilla New Scenes. Los archivos locales siguen junto a su proyecto. |
+| `assets/` | Recursos pequeños usados por la demo incluida en el motor. |
+| `tools/` y `examples/` | Herramientas de trabajo y visores de prueba. |
+| `docs/` | Guías de producción de contenido y documentación de trabajo. |
+| `target/` y `No incluye/` | Compilaciones locales y archivo de evidencias, excluidos de Git. |
+
+## Elegir ruta de render
 
 ```powershell
-cargo run -p plusd-vulkan --bin vulkan-probe
-.\tools\plusd.ps1 -Offline -Run -Backend vulkan-native
-.\tools\plusd.ps1 -Offline -Run -Backend wgpu-vulkan -Project 'Family time test'
+.\tools\plusd.ps1 -Offline -Run -Backend wgpu -Project 'projects/Family time test'
+.\tools\plusd.ps1 -Offline -Run -Backend d3d12 -Project 'projects/Family time test'
+.\tools\plusd.ps1 -Offline -Run -Backend ash -Sector 'projects/Costa PlusD/Assets/Paseo.scene.json'
 ```
 
-La vista nativa requiere Vulkan SDK y dibuja el valle con **WASD** y **flechas**. `PLUSD_VK_FRAMES` permite cerrarla tras un número de cuadros. Family Time completo se ejecuta con WGPU. Los comandos para Linux X11 están en [Vulkan nativo](GPU/VULKAN/README.md).
+El visor nativo requiere el SDK de Vulkan. `PLUSD_VK_FRAMES` permite cerrarlo
+tras un número de cuadros. Los selectores anteriores y las rutas antiguas de
+los seis proyectos siguen resolviéndose desde el lanzador.
 
-## Abrir el proyecto Family time test
-
-```powershell
-.\tools\plusd.ps1 -Run -Project ".\Family time test"
-```
-
-El [proyecto de contenido](Family%20time%20test/README.md) reúne la escena editable, sus ajustes y los recursos locales. `sandbox` carga el proyecto y compone los crates. La mira también selecciona la cama. Al anochecer, el título de la ventana muestra si el cachorro recibió comida y cama. **R** vuelve a la mañana.
-
-## Primer Juegos de Prueba Shooter
-
-[Estación de Inercia y la base del motor](Primer%20Juegos%20de%20Prueba%20Shooter/README.md) reúne los crates, contratos, hitos y pruebas para un mundo de varios kilómetros con portales y una herramienta gravitatoria.
+[Estación de Inercia](projects/Primer%20Juegos%20de%20Prueba%20Shooter/README.md)
+es un proyecto de prueba. [Family Time](projects/Family%20time%20test/README.md)
+reúne su escena editable, sus ajustes y los recursos locales.
 
 ## Probar otro GLB
 

@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 
 def main():
-    project = Path(__file__).resolve().parents[1] / "Family time test"
+    project = Path(__file__).resolve().parents[1] / "projects/Family time test"
     media = project / "Assets/Source/UnityRecovered/Media"
     destination = project / "Assets/Imported/UI"
     container = "sharedassets0.assets"

@@ -222,7 +222,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path, help="directory containing FamilyTime_Data")
     parser.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1]
-                        / "Family time test/Assets/Source/UnityRecovered")
+                        / "projects/Family time test/Assets/Source/UnityRecovered")
     args = parser.parse_args()
     build = args.build.resolve(strict=True)
     data = build / "FamilyTime_Data"

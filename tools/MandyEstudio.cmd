@@ -2,7 +2,7 @@
 setlocal
 set "PLUSD_VK_FRAMES="
 pushd "%~dp0.." || exit /b 1
-cargo run --offline --locked --no-default-features --features vulkan-preview --example vulkan_demo -- --costa "Costa PlusD\Assets\Mandy.estudio.json"
+cargo run --offline --locked --no-default-features --features vulkan-preview --example vulkan_demo -- --costa "projects\Costa PlusD\Assets\Mandy.estudio.json"
 set "result=%errorlevel%"
 popd
 if not "%result%"=="0" pause

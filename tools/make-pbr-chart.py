@@ -126,7 +126,7 @@ def main():
         label(x, name, lettering)
     path = (
         Path(__file__).resolve().parent.parent
-        / "Test 3D World/Labs/PBR/Assets/Materials/Surface chart.glb"
+        / "projects/Test 3D World/Labs/PBR/Assets/Materials/Surface chart.glb"
     )
     path.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=str(path), export_format="GLB")

@@ -159,7 +159,9 @@ fn run() -> Result<(), Box<dyn Error>> {
     };
     #[cfg(feature = "vulkan-preview")]
     let cycle: Vec<coast::daylight::Daylight> = if std::env::var_os("PLUSD_CICLO_LUZ").is_some() {
-        serde_json::from_str(include_str!("../Costa PlusD/Assets/Ciclo-luz.json"))?
+        serde_json::from_str(include_str!(
+            "../projects/Costa PlusD/Assets/Ciclo-luz.json"
+        ))?
     } else {
         Vec::new()
     };
@@ -669,7 +671,7 @@ impl Valley {
 #[test]
 fn coastal_walk_reaches_the_pier_and_stops_at_the_drop() {
     let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("Costa PlusD/Assets/Paseo.scene.json");
+        .join("projects/Costa PlusD/Assets/Paseo.scene.json");
     let coast = coast::Coast::load(&file).unwrap();
     assert!(coast.occupied([-17.0, -50.0], 0.18)); // Mirador
     let mut v = Valley::new(0);

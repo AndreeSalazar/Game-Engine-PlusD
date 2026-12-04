@@ -127,7 +127,7 @@ const primitives = batches.map(({ positions, normals, indices }, material) => {
     };
 });
 const destination = new URL(
-    "../Primer Juegos de Prueba Shooter/Estacion de Inercia/Assets/Environment/Station.glb",
+    "../projects/Primer Juegos de Prueba Shooter/Estacion de Inercia/Assets/Environment/Station.glb",
     import.meta.url,
 );
 writeGlb(destination, {

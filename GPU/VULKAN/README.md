@@ -7,7 +7,7 @@ sincronización. B03b dibuja el valle con la malla de `plusd-terrain` y la cáma
 
 La descomposición en categorías, el árbol de shaders y las dos formas de organizar
 los crates están en [ARQUITECTURA.md](ARQUITECTURA.md). El contrato de descriptores
-de cada carpeta de shaders vive en `crates/plusd-vulkan/shaders/`.
+de cada carpeta de shaders vive en `GPU/VULKAN/plusd-vulkan/shaders/`.
 
 ## Qué debe entregar
 
@@ -35,8 +35,8 @@ explícito de:
 | # | Decisión | Elegido | Coste aceptado |
 | --- | --- | --- | --- |
 | 1 | Base de la API | `ash 0.38.0`, la misma versión que ya resuelve wgpu | Control total con `unsafe` explícito en cada llamada. |
-| 2 | Excepción de `unsafe` | `crates/plusd-vulkan` declara `[lints.rust] unsafe_code = "allow"` y expone una API segura | Cargo no permite heredar `workspace = true` y sobrescribir; este paquete no hereda lints nuevos del workspace. |
-| 3 | Ubicación | `crates/plusd-vulkan`, con el binario `vulkan-probe` | La verificación previa solo acepta paquetes dentro del workspace; `GPU/` guarda plan y evidencia. |
+| 2 | Excepción de `unsafe` | `GPU/VULKAN/plusd-vulkan` declara `[lints.rust] unsafe_code = "allow"` y expone una API segura | Cargo no permite heredar `workspace = true` y sobrescribir; este paquete no hereda lints nuevos del workspace. |
+| 3 | Ubicación | `GPU/VULKAN/plusd-vulkan`, con el binario `vulkan-probe` | La verificación previa solo acepta paquetes dentro del workspace; El código y el contrato de Vulkan se encuentran bajo `GPU/VULKAN/`. |
 
 La organización en crates también está cerrada: un solo crate con módulos por
 categoría (decisión 10 de [ARQUITECTURA.md](ARQUITECTURA.md)).
@@ -64,7 +64,7 @@ categoría (decisión 10 de [ARQUITECTURA.md](ARQUITECTURA.md)).
 
 - **`unsafe`.** Resuelto en B01: un solo crate con la excepción declarada. La
   revisión sigue siendo manual, bloque a bloque, y cualquier `unsafe` nuevo fuera
-  de `crates/plusd-vulkan` rompe la compilación.
+  de `GPU/VULKAN/plusd-vulkan` rompe la compilación.
 - **Presentación en Windows.** Resuelto en B02 con `VK_KHR_win32_surface`: abrir,
   resize, minimizar/restaurar y cerrar presentan con validación limpia.
 - **Dos rutas que divergen.** Si la pista WGPU sigue recibiendo efectos y la Vulkan
@@ -102,7 +102,7 @@ misma superficie sin retirar la anterior devuelve `ERROR_NATIVE_WINDOW_IN_USE_KH
 retira; la anterior solo se destruye después de que la creación tenga éxito. La
 prueba automática de resize lo detectó antes de dar B02 por cerrado.
 
-El visor usa los shaders de [scene/](../../crates/plusd-vulkan/shaders/scene/README.md). Los vértices e índices viven en memoria visible al host y coherente. La profundidad D32 usa memoria local del dispositivo. La cámara se entrega en 64 bytes de push constants. Staging hacia VRAM y el [kernel nativo](../../crates/plusd-vulkan/shaders/compute/README.md) quedan para terreno paginado.
+El visor usa los shaders de [scene/](plusd-vulkan/shaders/scene/README.md). Los vértices e índices viven en memoria visible al host y coherente. La profundidad D32 usa memoria local del dispositivo. La cámara se entrega en 64 bytes de push constants. Staging hacia VRAM y el [kernel nativo](plusd-vulkan/shaders/compute/README.md) quedan para terreno paginado.
 
 ## Cómo se prueba
 

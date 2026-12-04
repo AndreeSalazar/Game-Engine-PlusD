@@ -1,10 +1,10 @@
 [workspace]
 members = [
     "crates/plusd-window",
-    "crates/plusd-render",
+    "GPU/WGPU/plusd-render",
     "crates/plusd-host-port",
-    "crates/plusd-vulkan",
-    "crates/Kernel-GPU",
+    "GPU/VULKAN/plusd-vulkan",
+    "GPU/WGPU/Kernel-GPU",
     "crates/plusd-scene",
     "crates/plusd-terrain",
     "crates/plusd-game",
@@ -57,6 +57,7 @@ required-features = ["wgpu-game"]
 
 [[example]]
 name = "host_port_dx12"
+path = "GPU/D3D12/host_port_dx12.rs"
 required-features = ["wgpu-game"]
 
 [dependencies]
@@ -66,10 +67,10 @@ plusd-assets = { path = "crates/plusd-assets", optional = true }
 plusd-audio = { path = "crates/plusd-audio", features = ["device"], optional = true }
 plusd-game = { path = "crates/plusd-game", optional = true }
 plusd-window = { path = "crates/plusd-window" }
-plusd-vulkan = { path = "crates/plusd-vulkan" }
-plusd-render = { path = "crates/plusd-render", optional = true }
+plusd-vulkan = { path = "GPU/VULKAN/plusd-vulkan" }
+plusd-render = { path = "GPU/WGPU/plusd-render", optional = true }
 plusd-host-port = { path = "crates/plusd-host-port", optional = true }
-plusd-kernel-gpu = { path = "crates/Kernel-GPU", optional = true }
+plusd-kernel-gpu = { path = "GPU/WGPU/Kernel-GPU", optional = true }
 plusd-scene = { path = "crates/plusd-scene" }
 plusd-terrain = { path = "crates/plusd-terrain" }
 plusd-visibility = { path = "crates/plusd-visibility", optional = true }

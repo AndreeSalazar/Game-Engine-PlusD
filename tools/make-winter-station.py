@@ -9,7 +9,7 @@ import bpy
 
 
 TOOLS = Path(__file__).resolve().parent
-OUT = TOOLS.parent / "Test 3D World/Labs/Nieves/Assets/Environment"
+OUT = TOOLS.parent / "projects/Test 3D World/Labs/Nieves/Assets/Environment"
 spec = importlib.util.spec_from_file_location("dock_tools", TOOLS / "make-dock.py")
 dock = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(dock)

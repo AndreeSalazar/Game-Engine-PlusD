@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { crc32, deflateSync } from "node:zlib";
 
 const size = 512;
-const directory = new URL("../Test 3D World/Labs/Nieves/Assets/Materials/", import.meta.url);
+const directory = new URL("../projects/Test 3D World/Labs/Nieves/Assets/Materials/", import.meta.url);
 mkdirSync(directory, { recursive: true });
 
 function chunk(name, data) {

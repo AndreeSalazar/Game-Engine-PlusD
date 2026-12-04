@@ -85,7 +85,7 @@ def export(name):
             uv.data[index].uv = (point[u] * .65, point[v] * .65)
     destination = (
         Path(__file__).resolve().parent.parent
-        / "Embarcadero PlusD/Assets/Environment" / f"{name}.glb"
+        / "projects/Embarcadero PlusD/Assets/Environment" / f"{name}.glb"
     )
     destination.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=str(destination), export_format="GLB")

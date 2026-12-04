@@ -2,8 +2,8 @@
 param(
     [switch]$Run,
     [switch]$Offline,
-    [ValidateSet('dx12', 'vulkan', 'wgpu-dx12', 'wgpu-vulkan', 'vulkan-native')]
-    [string]$Backend = 'dx12',
+    [ValidateSet('d3d12', 'wgpu', 'ash', 'dx12', 'vulkan', 'wgpu-dx12', 'wgpu-vulkan', 'vulkan-native')]
+    [string]$Backend = 'd3d12',
     [uint32]$Seed,
     [string]$Project,
     [string]$Sector,
@@ -19,6 +19,28 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = Split-Path -Parent $PSScriptRoot
 $limit = 1000
+$Backend = switch ($Backend) {
+    { $_ -in 'd3d12', 'dx12', 'wgpu-dx12' } { 'dx12' }
+    { $_ -in 'wgpu', 'vulkan', 'wgpu-vulkan' } { 'vulkan' }
+    { $_ -in 'ash', 'vulkan-native' } { 'vulkan-native' }
+}
+
+function Resolve-ProjectContent([string]$Path) {
+    if (Test-Path -LiteralPath $Path) {
+        return (Resolve-Path -LiteralPath $Path).Path
+    }
+    $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    $relative = [IO.Path]::GetRelativePath($root, $full)
+    $projectFolder = ($relative -split '[\\/]', 2)[0]
+    if ($projectFolder -in 'Costa PlusD', 'Embarcadero PlusD', 'Family time test',
+        'New Scenes', 'Primer Juegos de Prueba Shooter', 'Test 3D World') {
+        $moved = Join-Path (Join-Path $root 'projects') $relative
+        if (Test-Path -LiteralPath $moved) {
+            return (Resolve-Path -LiteralPath $moved).Path
+        }
+    }
+    return (Resolve-Path -LiteralPath $Path).Path
+}
 if ($Run -and $Backend -eq 'vulkan-native') {
     foreach ($option in 'Project','Model','Prop','TerrainCulling','TerrainLodPixels') {
         if ($PSBoundParameters.ContainsKey($option)) {
@@ -29,10 +51,10 @@ if ($Run -and $Backend -eq 'vulkan-native') {
 if ($Sector -and ($Backend -ne 'vulkan-native' -or !$Run -or $PSBoundParameters.ContainsKey('Seed'))) {
     throw '-Sector requiere -Run -Backend vulkan-native y selecciona la costa en lugar de la semilla.'
 }
-$sectorPath = if ($Sector) { (Resolve-Path -LiteralPath $Sector).Path }
-$projectPath = if ($Project) { (Resolve-Path -LiteralPath $Project).Path }
-$modelPath = if ($Model) { (Resolve-Path -LiteralPath $Model).Path }
-$propPath = if ($Prop) { (Resolve-Path -LiteralPath $Prop).Path }
+$sectorPath = if ($Sector) { Resolve-ProjectContent $Sector }
+$projectPath = if ($Project) { Resolve-ProjectContent $Project }
+$modelPath = if ($Model) { Resolve-ProjectContent $Model }
+$propPath = if ($Prop) { Resolve-ProjectContent $Prop }
 
 function Get-SourceFile([string]$Directory) {
     foreach ($item in Get-ChildItem -LiteralPath $Directory -Force) {
@@ -107,7 +129,7 @@ try {
             Invoke-Cargo (@('run') + $native + $mode + @('--', "$terrainSeed"))
             return
         }
-        $game = @('--backend', ($Backend -replace '^wgpu-', ''))
+        $game = @('--backend', $Backend)
         if ($PSBoundParameters.ContainsKey('Seed')) { $game += @('--seed', "$Seed") }
         if ($projectPath) { $game += @('--project', $projectPath) }
         if ($modelPath) { $game += @('--model', $modelPath) }

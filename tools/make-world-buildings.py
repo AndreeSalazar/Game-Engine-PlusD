@@ -8,7 +8,7 @@ from pathlib import Path
 import bpy
 
 
-OUT = Path(__file__).resolve().parent.parent / "Test 3D World/Assets/Environment"
+OUT = Path(__file__).resolve().parent.parent / "projects/Test 3D World/Assets/Environment"
 
 
 def material(name, rgb, pattern):

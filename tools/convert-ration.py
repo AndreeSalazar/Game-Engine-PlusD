@@ -7,7 +7,7 @@ from recovered_glb import material, obj_data, write_model
 
 
 def main():
-    project = Path(__file__).resolve().parents[1] / "Family time test"
+    project = Path(__file__).resolve().parents[1] / "projects/Family time test"
     source = project / "Assets/Source/UnityRecovered"
     destination = project / "Assets/Imported/Props"
     container = "sharedassets0.assets"
