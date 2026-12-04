@@ -180,14 +180,21 @@ void main() {
                                dot(delta,camera.forward_far.xyz),1.0);
         }
     }
-    if(material==10.0 && camera.up_near.w>=0.0){
+    if(material==10.0 || material==12.0){
+        bool grass=material==12.0;
+        float flexibility=grass?min(length(n),1.0):1.0;
+        if(grass) {
+            kind=10.0;
+            n=normalize(n);
+        }
         float phase=point.x*1.7+point.z*0.8;
-        float wind=0.025*sin(phase+camera.seconds*1.5);
-        float oldWind=0.025*sin(phase+camera.previous_seconds*1.5);
+        float amplitude=grass?0.073:0.025;
+        float wind=amplitude*flexibility*sin(phase+camera.seconds*1.5);
         point.x+=wind;
-        surfaceMotion=vec4((oldWind-wind)*vec3(camera.right_focal.x,-camera.up_near.x,camera.forward_far.x),1.0);
-    } else if(material==10.0) {
-        point.x+=0.025*sin(point.x*1.7+point.z*0.8+camera.seconds*1.5);
+        if(camera.up_near.w>=0.0){
+            float oldWind=amplitude*flexibility*sin(phase+camera.previous_seconds*1.5);
+            surfaceMotion=vec4((oldWind-wind)*vec3(camera.right_focal.x,-camera.up_near.x,camera.forward_far.x),1.0);
+        }
     }
     vec3 delta = point - camera.eye_aspect.xyz;
     float depth = dot(delta, camera.forward_far.xyz);

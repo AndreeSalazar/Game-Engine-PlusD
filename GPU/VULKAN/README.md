@@ -314,6 +314,26 @@ La composición e historial midieron 0.81–0.84 ms de GPU por cuadro,
 promediados en ventanas de 60 cuadros. El valle con semilla 8941
 pasó la comprobación de ventana con cero mensajes de validación.
 
+## Suelo y hierba de Costa
+
+El shader de suelo combina hierba, tierra y piedra por pendiente y
+manchas en metros. El mapa mineral reutilizado se mezcla a dos escalas y
+sus pendientes se proyectan sobre la superficie antes de añadir
+microrrelieve. La humedad oscurece el albedo y reduce la rugosidad.
+
+`grass_patches` es un conjunto opcional de rectángulos en metros
+locales. Se generan hojas deterministas ancladas en la malla del
+terreno, con menos densidad hacia los bordes. Se excluyen las zonas
+sumergidas, los obstáculos y las superficies transitables elevadas.
+La malla se carga como una capa Vulkan junto a las demás de la escena.
+El vértice de hoja se dobla desde la raíz y comparte iluminación,
+sombras y reproyección con el material de vegetación.
+
+Paseo generó 25 932 triángulos de hierba. En RTX 3060 se presentaron
+180 cuadros con validación de sincronización. La escena, con reflejo
+planar, midió 9.01–9.09 ms de GPU a 1280 × 720 en las ventanas de
+60 cuadros. El valle con semilla 8941 pasó el ciclo de ventana.
+
 ## Vegetación y sombras de contacto en Costa
 
 El material de hojas recibe la posición, la normal y el tinte de vértice.

@@ -87,6 +87,7 @@ float dielectricSpec(vec3 n, vec3 view, vec3 sun, float roughness) {
 }
 #include "materials/muelle.glsl"
 #include "materials/vegetacion.glsl"
+#include "materials/suelo.glsl"
 
 #include "atmosfera.glsl"
 #include "niebla.glsl"
@@ -119,8 +120,6 @@ void main() {
 #endif
     vec3 sun = lightDirection();
     float direct = cloudSunAtSurface(vec3(local_xz.x,altitude,local_xz.y),sun);
-    float patchiness = noise2(local_xz*0.085) * 0.65 + noise2(local_xz*0.37)*0.35;
-    vec3 sand = mix(vec3(0.23,0.18,0.105),vec3(0.40,0.33,0.21),patchiness);
     vec3 color;
     if (surface_type == 1.0) {
         vec3 waterNormal;
@@ -212,48 +211,10 @@ void main() {
         vec3 face=cross(dFdx(ray),dFdy(ray));
         face*=sign(dot(face,n));
         if(dot(face,face)>1e-14) geometry.xyz=worldToView*normalize(face);
-        mat2 rotate=mat2(0.8,-0.6,0.6,0.8);
-        vec2 metres=rotate*local_xz;
-        float variation=groundNoise(metres*0.48+vec2(12.1,6.7));
-        float clumps=groundNoise(rotate*metres*3.2);
-        float grains=groundNoise(metres*24.0);
-        float soil=smoothstep(0.47,0.70,0.40*patchiness+0.38*variation+0.22*clumps);
-        vec3 grass=mix(vec3(0.044,0.082,0.026),vec3(0.19,0.205,0.069),variation);
-        vec3 earth=mix(vec3(0.103,0.066,0.034),vec3(0.24,0.164,0.082),clumps);
-        vec3 ground=mix(grass,earth,soil)*(0.78+0.30*clumps+0.20*grains);
-        float rock=smoothstep(0.09,0.55,1.0-n.y+0.12*(patchiness-0.5));
-        ground=mix(ground,sand*(0.72+0.36*grains),rock);
-        // Surface gradient bump mapping in metres on the geometric surface.
-        float height=0.018*clumps+0.003*grains;
-        vec3 dx=dFdx(ray),dy=dFdy(ray);
-        vec3 tx=cross(dy,n),ty=cross(n,dx);
-        float det=dot(dx,tx);
-        if(abs(det)>1e-9)
-            n=normalize(n-(dFdx(height)*tx+dFdy(height)*ty)/det);
-        // Tiled mineral detail in world metres. Offset and rotate the second sample
-        // so a single repeated feature does not dominate broad slopes.
-        vec2 uv=local_xz/3.2;
-        vec2 uv2=rotate*uv*0.79+vec2(0.31,0.53);
-        vec3 mineral=mix(texture(groundColor,uv).rgb,texture(groundColor,uv2).rgb,variation);
-        vec4 m1=texture(groundSurface,uv), m2=texture(groundSurface,uv2);
-        vec2 relief=mix(m1.xy*2.0-1.0,transpose(rotate)*(m2.xy*2.0-1.0),variation);
-        float exposedSoil=clamp(0.18+soil*0.78+rock*0.55,0.0,1.0);
-        ground=mix(ground,mineral,exposedSoil);
-        n=normalize(n+vec3(relief.x,0.0,relief.y)*exposedSoil);
-        float roughness=clamp(mix(m1.a,m2.a,variation),0.5,1.0);
-        float wet=precipitation()*smoothstep(0.55,0.98,n.y);
-        ground*=mix(1.0,0.66,wet);
-        roughness=mix(roughness,0.28,wet);
-        vec3 halfDir=sun-direction;
-        float ndh=max(dot(n,halfDir/max(length(halfDir),0.001)),0.0);
-        float a2=pow(roughness,4.0);
-        float denom=ndh*ndh*(a2-1.0)+1.0;
-        float spec=a2/(3.141593*denom*denom)*0.04;
-        vec3 ambient = mix(vec3(0.18,0.19,0.16),vec3(0.37,0.43,0.50),n.y*0.5+0.5);
-        if (surface_type==7.0) { ambient *= tint.r; if (!hasCycle()) direct *= tint.g; }
-        sceneLight.rgb=ground*ambient*skyLight();
-        color=sceneLight.rgb + ground*direct*keyLight()*vec3(0.99,0.89,0.72)*max(dot(n,sun),0.0);
-        color+=direct*keyLight()*max(dot(n,sun),0.0)*spec*exposedSoil;
+        vec2 lightingScale=vec2(1.0);
+        if(surface_type==7.0) lightingScale=vec2(tint.r,hasCycle()?1.0:tint.g);
+        color=shadeGround(vec3(local_xz.x,altitude,local_xz.y),n,-direction,sun,direct,
+                          lightingScale,sceneLight.rgb);
     }
     float distance=length(ray);
     float origin=clock_data.eye.y;

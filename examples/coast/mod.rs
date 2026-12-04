@@ -1,4 +1,5 @@
 pub mod daylight;
+mod grass;
 use plusd_vulkan::Present;
 use plusd_window::Window;
 use serde::Deserialize;
@@ -38,6 +39,8 @@ pub struct Coast {
     decks: Vec<[f32; 5]>,
     #[serde(default)]
     obstacles: Vec<[f32; 4]>,
+    #[serde(default)]
+    grass_patches: Vec<[f32; 4]>,
 }
 #[derive(Deserialize)]
 struct Layer {
@@ -199,6 +202,7 @@ impl Coast {
                 .any(|n| !n.is_finite())
             || x >= xx
             || z >= zz
+            || !grass::valid(&coast.grass_patches)
         {
             return Err("sector inválido".into());
         }
@@ -408,6 +412,14 @@ impl Coast {
             );
         } else {
             present.set_surface_mesh(&vertices, &indices)?;
+        }
+        let (grass_vertices, grass_indices) = grass::mesh(self);
+        if !grass_indices.is_empty() {
+            present.load_world_layer(self.layers.len(), &grass_vertices, &grass_indices)?;
+            eprintln!(
+                "Costa ash: {} triángulos de hierba",
+                grass_indices.len() / 3
+            );
         }
         eprintln!(
             "Costa ash: origen {:?}, {} triángulos PAMH y {water_triangles} de agua a {y} m",
