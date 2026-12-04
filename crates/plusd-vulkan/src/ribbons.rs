@@ -14,6 +14,10 @@ pub(crate) fn prepare(vertices: &mut [[f32; 14]], start: usize, count: usize) {
             if segment <= 1e-8 || width <= 0.0 || !segment.is_finite() || !width.is_finite() {
                 continue;
             }
+            // Widen the base of each strand and taper back to the source width.
+            // Bound the added half-width so already thick strips stay close to the mesh.
+            const ROOT_PROFILE: [f32; 8] = [0.65, 0.45, 0.22, 0.08, 0.0, 0.0, 0.0, 0.0];
+            let width = width + (width * ROOT_PROFILE[i]).min(0.00065);
             for (side, vertex) in pair.iter_mut().enumerate() {
                 vertex[..3].copy_from_slice(&center[i]);
                 vertex[10..13].copy_from_slice(&tangent.map(|v| v / segment));
