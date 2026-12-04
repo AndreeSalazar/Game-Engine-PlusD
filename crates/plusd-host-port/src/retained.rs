@@ -5,7 +5,7 @@ pub struct RetainedFrame {
     pub clear: [f32; 4],
     pub changes: Vec<ResourceChange>,
     pub depth: bool,
-    pub draws: Vec<DrawRef>,
+    pub draws: Vec<PassDraw>,
 }
 
 pub enum ResourceChange {
@@ -20,6 +20,19 @@ pub enum ResourceChange {
     },
     DropMesh(u32),
     DropTexture(u32),
+}
+
+pub enum PassDraw {
+    Indexed(DrawRef),
+    Screen(ScreenRef),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScreenRef {
+    pub texture: u32,
+    pub tint: [f32; 4],
+    pub pipeline: PipelineState,
 }
 
 #[derive(Deserialize)]
@@ -74,16 +87,30 @@ impl RetainedFrame {
         let mut draws = Vec::new();
         let depth = version >= 4;
         let draw_limit = match version {
-            5 => 64,
+            5 | 6 => 64,
             4 => 16,
             _ => 1,
         };
         for command in commands {
+            let command = match command {
+                Command::DrawScreen(draw) if version == 6 => {
+                    if draws.len() == draw_limit
+                        || draw.texture == 0
+                        || draw.pipeline.color_mask > 15
+                        || !draw.tint.iter().all(|value| (0.0..=1.0).contains(value))
+                    {
+                        return Err("textura, constante o número de dibujos directos inválido");
+                    }
+                    draws.push(PassDraw::Screen(draw));
+                    continue;
+                }
+                command => command,
+            };
             if let Command::DrawRetained(draw) = command {
                 if draws.len() == draw_limit
                     || draw.mesh == 0
                     || draw.texture == 0
-                    || draw.pipeline.is_some() != (version == 5)
+                    || draw.pipeline.is_some() != (version >= 5)
                     || draw
                         .pipeline
                         .as_ref()
@@ -92,7 +119,7 @@ impl RetainedFrame {
                 {
                     return Err("referencia, desplazamiento o número de dibujos inválido");
                 }
-                draws.push(draw);
+                draws.push(PassDraw::Indexed(draw));
                 continue;
             }
             if !draws.is_empty() || changes.len() == 32 {
@@ -144,7 +171,7 @@ mod tests {
             panic!("retained frame was rejected");
         };
         assert!(frame.changes.is_empty());
-        assert_eq!(frame.draws[0].mesh, 1);
+        assert!(matches!(&frame.draws[0], super::PassDraw::Indexed(draw) if draw.mesh == 1));
         let invalid = format!(r#"{{"version":3,"commands":[{clear},{draw},{drop_mesh}]}}"#);
         assert!(parse_batch(invalid.as_bytes()).is_err());
         let multi = format!(r#"{{"version":4,"commands":[{clear},{draw},{draw}]}}"#);
@@ -173,5 +200,17 @@ mod tests {
             )
             .is_err()
         );
+    }
+    #[test]
+    fn screen_draw_requires_v6_and_a_normalized_tint() {
+        let clear = r#"{"op":"clear_color","rgba":[0,0,0,1]}"#;
+        let screen = r#"{"op":"draw_screen","texture":9,"tint":[1,0.5,0,1],"pipeline":{"depth":"disabled","cull":"none","front_ccw":true,"blend":"opaque","color_mask":15}}"#;
+        let batch = format!(r#"{{"version":6,"commands":[{clear},{screen}]}}"#);
+        let Ok(Frame::Retained(frame)) = parse_batch(batch.as_bytes()) else {
+            panic!("screen draw was rejected");
+        };
+        assert!(matches!(&frame.draws[0], super::PassDraw::Screen(draw) if draw.texture == 9));
+        assert!(parse_batch(batch.replace("\"version\":6", "\"version\":5").as_bytes()).is_err());
+        assert!(parse_batch(batch.replace("0.5", "1.5").as_bytes()).is_err());
     }
 }

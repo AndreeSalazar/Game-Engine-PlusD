@@ -1,11 +1,11 @@
 use std::{error::Error, process::ExitCode, sync::mpsc::TryRecvError};
 
 use plusd_host_port::{
-    self as host_port, Blend, Cull, Depth, Frame, LegacyFrame, ResourceChange, Texture,
+    self as host_port, Blend, Cull, Depth, Frame, LegacyFrame, PassDraw, ResourceChange, Texture,
 };
 use plusd_render::{
-    Backend, ExternalBlend, ExternalCull, ExternalDepth, ExternalDraw, ExternalMesh,
-    ExternalUpdate, Filter, PipelineState, Renderer, RetainedDraw, TextureData, Wrap,
+    Backend, ExternalBlend, ExternalCull, ExternalDepth, ExternalDraw, ExternalGeometry,
+    ExternalMesh, ExternalUpdate, Filter, PipelineState, Renderer, RetainedDraw, TextureData, Wrap,
 };
 use plusd_window::{Event, Window, WindowConfig};
 
@@ -100,19 +100,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                                 .iter()
                                 .map(external_update)
                                 .collect::<Vec<_>>();
-                            draws = frame
-                                .draws
-                                .iter()
-                                .map(|draw| RetainedDraw {
-                                    mesh: draw.mesh,
-                                    texture: draw.texture,
-                                    offset: draw.offset,
-                                    pipeline: draw
-                                        .pipeline
-                                        .as_ref()
-                                        .map_or_else(PipelineState::default, pipeline_state),
-                                })
-                                .collect::<Vec<_>>();
+                            draws = frame.draws.iter().map(external_draw).collect::<Vec<_>>();
                             (
                                 frame.clear,
                                 ExternalDraw::Retained {
@@ -194,5 +182,27 @@ fn pipeline_state(state: &host_port::PipelineState) -> PipelineState {
             Blend::Alpha => ExternalBlend::Alpha,
         },
         color_mask: state.color_mask,
+    }
+}
+
+fn external_draw(draw: &PassDraw) -> RetainedDraw {
+    match draw {
+        PassDraw::Indexed(draw) => RetainedDraw {
+            geometry: ExternalGeometry::Indexed(draw.mesh),
+            texture: draw.texture,
+            offset: draw.offset,
+            tint: [1.0; 4],
+            pipeline: draw
+                .pipeline
+                .as_ref()
+                .map_or_else(PipelineState::default, pipeline_state),
+        },
+        PassDraw::Screen(draw) => RetainedDraw {
+            geometry: ExternalGeometry::Screen,
+            texture: draw.texture,
+            offset: [0.0; 2],
+            tint: draw.tint,
+            pipeline: pipeline_state(&draw.pipeline),
+        },
     }
 }

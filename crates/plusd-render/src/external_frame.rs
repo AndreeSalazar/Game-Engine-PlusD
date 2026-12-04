@@ -41,10 +41,17 @@ pub enum ExternalUpdate<'a> {
 
 #[derive(Clone, Copy)]
 pub struct RetainedDraw {
-    pub mesh: u32,
+    pub geometry: ExternalGeometry,
     pub texture: u32,
     pub offset: [f32; 2],
+    pub tint: [f32; 4],
     pub pipeline: PipelineState,
+}
+
+#[derive(Clone, Copy)]
+pub enum ExternalGeometry {
+    Indexed(u32),
+    Screen,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
@@ -206,9 +213,9 @@ fn make_pipeline(
             attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2],
         }),
         Some(wgpu::VertexBufferLayout {
-            array_stride: size_of::<[f32; 2]>() as u64,
+            array_stride: size_of::<[f32; 6]>() as u64,
             step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &wgpu::vertex_attr_array![2 => Float32x2],
+            attributes: &wgpu::vertex_attr_array![2 => Float32x2, 3 => Float32x4],
         }),
     ];
     let (label, source, buffers) = if indexed_layout.is_some() {
