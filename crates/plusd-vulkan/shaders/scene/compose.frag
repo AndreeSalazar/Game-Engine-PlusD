@@ -64,33 +64,31 @@ float edgeLuma(vec3 c) {
     float y = dot(c,vec3(0.2126,0.7152,0.0722));
     return y/(1.0+y);
 }
+#include "materials/cabello-cobertura.glsl"
+
 vec3 resolveEdges(ivec2 p, ivec2 size, vec4 center, float depth) {
     vec3 taps[4];
     float l[4];
     const ivec2 dirs[4]=ivec2[](ivec2(-1,0),ivec2(1,0),ivec2(0,-1),ivec2(0,1));
     float mid=edgeLuma(center.rgb);
-    bool hair=center.a==6.0;
-    vec3 strandNeighbors=vec3(0.0);
     float coverage=0.0;
+    vec3 strandColor=vec3(0.0);
     for(int i=0;i<4;++i){
         ivec2 q=clamp(p+dirs[i],ivec2(0),size-1);
         vec4 neighbor=texelFetch(sceneHDR,q,0);
         taps[i]=neighbor.rgb;
         l[i]=edgeLuma(taps[i]);
-        if(hair!=(neighbor.a==6.0) && neighbor.a>=0.0){
-            float other=texelFetch(geometry,q,0).w;
-            float tolerance=0.002+max(depth,other)*0.001;
-            // Hair can contribute over a deeper surface. Reject foreground bleed.
-            bool ordered=hair ? (other<=0.0 || other>=depth-tolerance)
-                              : (depth<=0.0 || other<=depth+tolerance);
-            if(ordered){
-                float weight=hair?0.095:0.075;
-                strandNeighbors+=neighbor.rgb*weight;
-                coverage+=weight;
-            }
-        }
+        gatherHairEdge(q,center,neighbor,depth,1.0,strandColor,coverage);
     }
-    if(coverage>0.0) return center.rgb*(1.0-coverage)+strandNeighbors;
+    if(coverage>0.0){
+        // Diagonals round a detected boundary without extending isolated samples.
+        for(int i=0;i<4;++i){
+            ivec2 q=p+ivec2((i&1)==0?-1:1,(i&2)==0?-1:1);
+            if(any(lessThan(q,ivec2(0))) || any(greaterThanEqual(q,size))) continue;
+            gatherHairEdge(q,center,texelFetch(sceneHDR,q,0),depth,0.33,strandColor,coverage);
+        }
+        return mix(center.rgb,strandColor/coverage,min(coverage,0.42));
+    }
     float low=min(mid,min(min(l[0],l[1]),min(l[2],l[3])));
     float high=max(mid,max(max(l[0],l[1]),max(l[2],l[3])));
     float contrast=high-low;

@@ -83,3 +83,8 @@ El efecto subsurfacescatter declara dos técnicas y 16 pases. PlusD filtra su im
 
 Pasaron los controles de tools/plusd.ps1 y se presentaron 120 cuadros a 720p en RTX 3060. La composición promedió 0,78 ms durante 60 cuadros.
 Se capturó el cuadro 64 del mismo primer plano en dos ejecuciones de 74 cuadros a 720p. PLUSD_PIEL_SIN_DIFUSION=1 inicia la vista de diagnóstico que omite tanto la difusión en composición como el sombreado envolvente de la piel. La comparación cambió 26.841 píxeles RGB y permite comprobar ambas contribuciones juntas.
+### Máscara y profundidad del cabello
+
+SixNG registró 18 técnicas de hair_resolve, incluidas variantes de filtrado con máscara, clasificación por mosaicos y resolución de profundidad. La relectura focalizada está en Exportados/Estudio/Render/Hair-Resolve.json del HOST. La referencia Leonida/Mandy se consultó en el commit 30a8510.
+
+El módulo propio cabello-cobertura.glsl consume el color HDR, la etiqueta de material y la profundidad de la escena. La composición añade muestras diagonales de bajo peso cuando detecta un borde por sus vecinos cardinales. Pasaron los controles de tools/plusd.ps1 y se presentaron 120 cuadros a 720p en RTX 3060. Queda pendiente medir la estabilidad en movimiento.

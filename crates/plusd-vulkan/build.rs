@@ -22,6 +22,7 @@ fn main() {
     println!("cargo:rerun-if-changed=shaders/scene/materials/muelle.glsl");
     println!("cargo:rerun-if-changed=shaders/water/costa.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/materials/piel-difusion.glsl");
+    println!("cargo:rerun-if-changed=shaders/scene/materials/cabello-cobertura.glsl");
     for shader in [
         "compose.vert",
         "compose.frag",
