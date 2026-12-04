@@ -276,7 +276,7 @@ impl<W> Present<W> {
             #[cfg(feature = "preview")]
             replay: std::env::var_os("PLUSD_COMPARAR_PASEO").is_some(),
             #[cfg(feature = "preview")]
-            skip_static_history: std::env::var_os("PLUSD_SIN_HISTORIAL_ESTATICO").is_some(),
+            skip_static_history: std::env::var_os("PLUSD_HISTORIAL_ESTATICO").is_none(),
             #[cfg(feature = "preview")]
             daylight: [0; 5],
             #[cfg(feature = "preview")]

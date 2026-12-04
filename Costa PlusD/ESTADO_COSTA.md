@@ -45,6 +45,13 @@ PLUSD_GPU_TIMINGS activa consultas de timestamp en colas compatibles. Cada 60 cu
 
 El shader de vértices usa la pose actual y una muestra anterior del hueso de cabeza de Mandy. El retardo aumenta de raíz a punta hasta 75 ms, con un desplazamiento máximo de 2,8 cm. El GLB local declara 23.583 hebras de cabello y 924 de cejas, todas de ocho puntos. La deformación secundaria se aplica únicamente al cabello. Esta aproximación carece de autocolisión y colisión contra los hombros.
 
-El recorrido de comparación usa pasos de 1/60 s, marcha, frenado y giro de cámara. Para repetirlo, establecer PLUSD_COMPARAR_PASEO=1, PLUSD_CICLO_LUZ=1 y PLUSD_VK_FRAMES=120 y ejecutar tools/plusd.ps1 -Offline -Run -Backend vulkan-native -Sector "Costa PlusD/Assets/Paseo.scene.json". Una segunda ejecución con PLUSD_SIN_HISTORIAL_ESTATICO=1 desactiva únicamente la reproyección del color estático. El lanzador interactivo habitual usa el reloj real.
+El recorrido de comparación usa pasos de 1/60 s, marcha, frenado y giro de cámara. Para repetirlo, establecer PLUSD_COMPARAR_PASEO=1, PLUSD_CICLO_LUZ=1 y PLUSD_VK_FRAMES=120 y ejecutar tools/plusd.ps1 -Offline -Run -Backend vulkan-native -Sector "Costa PlusD/Assets/Paseo.scene.json". Una segunda ejecución con PLUSD_HISTORIAL_ESTATICO=1 activa la reproyección experimental del color estático. El lanzador interactivo habitual usa el reloj real.
 
 Prueba en RTX 3060, 1280 × 720. Las dos ejecuciones presentaron 120 cuadros. Con la capa de captura Vulkan se compararon los cuadros 40 a 47. El cambio absoluto medio RGB entre cuadros consecutivos en escala 0–255 fue 7,0656 sin filtrado y 7,0652 con filtrado. La diferencia absoluta media entre pares alineados fue 0,0346. La comparación incluye el movimiento de cámara y personaje. Para atribuir una mejora al antialiasing queda medir el error con una referencia sobremuestreada y regiones de bordes.
+### Relieve de superficies y referencia 1440p
+
+La madera y las superficies duras usan altura procedural filtrada por huella de píxel, microoclusión de cavidades y reflejo dieléctrico con rugosidad variable. La lluvia modifica el albedo y la rugosidad según la inclinación. El shader consume posiciones, normales y color de las mallas existentes. El relieve afecta la iluminación por píxel.
+
+En los ocho cuadros del recorrido a 720p, el error RGB medio sobre píxeles con gradiente de luminancia mayor que 12 fue 9,340 sin historial estático y 9,371 con historial estático. La referencia fue el mismo recorrido a 2560 × 1440 con PLUSD_REFERENCIA_2X=1, reducida con Lanczos. Esta medición precede al cambio de materiales. El modo de menor error queda por defecto.
+
+Prueba de salida en RTX 3060 con tools/plusd.ps1 -Offline -Run -Backend vulkan-native -Sector "Costa PlusD/Assets/Paseo.scene.json". Los controles pasaron y se presentaron 120 cuadros a 1280 × 720. Media de 60 cuadros de GPU de 5,91 ms en sombras, 3,21 ms en escena y 0,63 ms en composición e historial.

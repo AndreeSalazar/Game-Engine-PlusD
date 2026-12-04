@@ -101,7 +101,11 @@ fn run() -> Result<(), Box<dyn Error>> {
     plusd_window::run(
         WindowConfig {
             title: "Game PlusD · Vulkan",
-            logical_size: [1280, 720],
+            logical_size: if std::env::var_os("PLUSD_REFERENCIA_2X").is_some() {
+                [2560, 1440]
+            } else {
+                [1280, 720]
+            },
         },
         |window, event| {
             match event {

@@ -58,6 +58,26 @@ float groundNoise(vec2 p) {
     return mix(noise2(p),0.5,smoothstep(0.32,1.0,footprint));
 }
 
+// Convert a small surface-height field to a shading normal in world space.
+vec3 detailNormal(vec3 n, float height, vec3 dx, vec3 dy) {
+    vec3 tx=cross(dy,n), ty=cross(n,dx);
+    float det=dot(dx,tx);
+    if(abs(det)<1e-9) return n;
+    return normalize(n-(dFdx(height)*tx+dFdy(height)*ty)/det);
+}
+
+float dielectricSpec(vec3 n, vec3 view, vec3 sun, float roughness) {
+    vec3 halfDir=sun+view;
+    float nh=clamp(dot(n,halfDir/max(length(halfDir),0.001)),0.0,1.0);
+    float nv=max(dot(n,view),0.001), nl=max(dot(n,sun),0.001);
+    float alpha2=pow(roughness,4.0);
+    float denom=nh*nh*(alpha2-1.0)+1.0;
+    float distribution=alpha2/(3.141593*denom*denom);
+    float visibility=0.5/(nl*sqrt(nv*nv*(1.0-alpha2)+alpha2)
+                         +nv*sqrt(nl*nl*(1.0-alpha2)+alpha2));
+    float vh=clamp(dot(view,halfDir/max(length(halfDir),0.001)),0.0,1.0);
+    return distribution*visibility*(0.04+0.96*pow(1.0-vh,5.0));
+}
 float cloudDensity(vec2 p) {
     p += vec2(clock_data.seconds * 0.009, 0.0);
     return 0.50*noise2(p) + 0.28*noise2(p*2.07+9.2)
@@ -124,12 +144,24 @@ void main() {
         color = mix(color,vec3(0.79,0.83,0.78)*skyLight(),foam*0.77);
     } else if(surface_type>=8.0 && surface_type<=10.0) {
         vec3 n=normalize(surface_normal);
+        vec3 geometric=n;
+        bool wood=surface_type==8.0;
+        vec2 metres=vec2(local_xz.x+local_xz.y*0.37,local_xz.y-local_xz.x*0.21+altitude*0.79);
+        float grain=wood?groundNoise(metres*vec2(48.0,3.5)):groundNoise(metres*19.0);
+        float pores=groundNoise(metres*61.0);
+        float broad=groundNoise(metres*vec2(3.7,2.2));
+        float height=wood?0.0022*grain+0.0006*pores:0.0025*grain+0.0011*pores;
+        n=detailNormal(n,height,dFdx(ray),dFdy(ray));
         float sunDot=dot(n,sun);
         float light=surface_type==10.0?0.20+0.80*abs(sunDot):max(0.0,sunDot);
-        float grain=surface_type==8.0?groundNoise(vec2(local_xz.x*8.0,local_xz.y*0.8+altitude*5.0)):groundNoise(local_xz*12.0);
-        vec3 albedo=tint*(0.85+0.3*grain);
+        float wet=surface_type==10.0?0.0:precipitation()*smoothstep(0.35,0.8,geometric.y);
+        float cavity=mix(0.69,1.0,smoothstep(0.16,0.76,0.65*grain+0.35*pores));
+        vec3 albedo=tint*(0.67+0.28*grain+0.29*broad)*mix(1.0,0.68,wet);
         vec3 ambient=mix(vec3(0.21,0.17,0.11),vec3(0.46,0.52,0.61),0.5+0.5*n.y);
-        color=albedo*(ambient*skyLight()+light*direct*keyLight());
+        float roughness=mix((wood?0.54:0.75)+0.1*(grain-0.5),0.31,wet);
+        float spec=dielectricSpec(n,-direction,sun,roughness);
+        color=albedo*ambient*skyLight()*cavity
+            +(albedo+vec3(spec))*light*direct*keyLight();
         if(surface_type==10.0){
             // Forward scattering through a thin leaf when looking towards the sun.
             float forwardScatter=pow(max(dot(direction,sun),0.0),4.0);
