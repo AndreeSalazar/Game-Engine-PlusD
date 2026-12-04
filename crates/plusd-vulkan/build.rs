@@ -20,6 +20,7 @@ fn main() {
     };
     let suffix = env::consts::EXE_SUFFIX;
     println!("cargo:rerun-if-changed=shaders/scene/materials/muelle.glsl");
+    println!("cargo:rerun-if-changed=shaders/water/costa.glsl");
     for shader in [
         "compose.vert",
         "compose.frag",

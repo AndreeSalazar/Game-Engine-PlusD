@@ -99,10 +99,7 @@ vec3 sky(vec3 dir) {
     return mix(clear,mix(vec3(0.40,0.49,0.60),vec3(0.99,0.96,0.88),edgeLight)*skyLight(),cover);
 }
 
-float filteredWave(vec2 k, float omega, float warp) {
-    float phase = dot(local_xz,k) + clock_data.seconds*omega + warp;
-    return cos(phase)*(1.0-smoothstep(0.6,2.5,fwidth(phase)));
-}
+#include "../water/costa.glsl"
 
 void main() {
     geometry=vec4(normalize(viewNormal),1.0/gl_FragCoord.w);
@@ -120,30 +117,9 @@ void main() {
     vec3 sand = mix(vec3(0.23,0.18,0.105),vec3(0.40,0.33,0.21),patchiness);
     vec3 color;
     if (surface_type == 1.0) {
-        float depth = max(surface_normal.y,0.0);
-        float warp = 3.2*noise2(local_xz*0.073 + clock_data.seconds*0.025);
-        vec2 slope = vec2(0.045,0.019)*filteredWave(vec2(0.7,0.29),1.1,warp)
-                   + vec2(-0.027,0.052)*filteredWave(vec2(-1.25,2.15),-1.7,warp)
-                   + vec2(0.032,0.018)*filteredWave(vec2(3.7,1.8),2.6,-warp)
-                   + vec2(-0.015,0.023)*filteredWave(vec2(-5.3,6.2),-3.2,warp);
-        if(precipitation()>0.0) slope+=precipitation()*rainSlopes(local_xz);
-        vec3 n = normalize(vec3(-slope.x,1.0,-slope.y));
-        geometry.xyz=worldToView*n;
-        float ndv = clamp(dot(n,-direction),0.0,1.0);
-        float fresnel = 0.02 + 0.98*pow(1.0-ndv,5.0);
-        vec3 reflected = reflect(direction,n);
-        vec3 transmission = exp(-vec3(0.78,0.34,0.23)*depth/max(0.30,ndv));
-        vec3 refracted=refract(direction,n,1.0/1.333);
-        vec2 bed=local_xz+refracted.xz*min(depth,5.0)/max(0.3,-refracted.y);
-        vec3 bedColor=mix(sand,texture(groundColor,bed/3.2).rgb,0.62);
-        vec3 body = mix(vec3(0.018,0.124,0.106),bedColor,transmission);
-        // Broaden the reflected sky lobe to soften cloud edges over unresolved ripples.
-        vec3 env = mix(sky(reflected),vec3(0.44,0.59,0.67)*skyLight(),0.35);
-        color = mix(body*(0.64*skyLight()+0.36*direct*keyLight()),env,fresnel);
-        color += keyLight()*vec3(1.0,0.87,0.65)*direct*pow(max(dot(reflected,sun),0.0),180.0)*0.62;
-        float foam = (1.0-smoothstep(0.05,0.75,depth))
-                   * smoothstep(0.57,0.82,noise2(local_xz*2.0+clock_data.seconds*0.21));
-        color = mix(color,vec3(0.79,0.83,0.78)*skyLight(),foam*0.77);
+        vec3 waterNormal;
+        color=shadeCoastalWater(local_xz,max(surface_normal.y,0.0),direction,sun,direct,waterNormal);
+        geometry.xyz=worldToView*waterNormal;
     } else if(surface_type==11.0) {
         color=shadePier(vec3(local_xz.x,altitude,local_xz.y),normalize(surface_normal),tint,-direction,sun,direct);
     } else if(surface_type>=8.0 && surface_type<=10.0) {

@@ -60,3 +60,8 @@ Prueba de salida en RTX 3060 con tools/plusd.ps1 -Offline -Run -Backend vulkan-n
 El Paseo asigna el perfil 11 a la malla del muelle en Paseo.scene.json. El perfil consume posición, normal y tinte ASH1. El módulo materials/muelle.glsl proyecta los mapas en coordenadas del mundo y entrega iluminación HDR. El color se lee en sRGB y la otra textura es lineal, con pendientes de normales en RG, oclusión en B y rugosidad en A. Ambos mapas originales son de 512 × 512 con diez niveles y se generan con preparar_material_muelle.py del HOST. El cargador Vulkan reutiliza los descriptores de texturas del terreno y la clasificación de superficies opacas en composición incluye el perfil 11.
 
 En la RTX 3060 pasaron los controles de tools/plusd.ps1 -Offline -Run -Backend vulkan-native -Sector "Costa PlusD/Assets/Paseo.scene.json", la prueba de caminar hasta el extremo y 120 cuadros a 1280 × 720. Se inspeccionó una captura de Mandy caminando sobre el muelle a las 16:00. Queda pendiente una captura equivalente con lluvia.
+### Agua costera en Vulkan
+
+El módulo shaders/water/costa.glsl recibe la posición, la profundidad aproximada del fondo, el clima y la luz del Paseo. Entrega color HDR y normales para la composición de reflejos. Filtra las ondulaciones por huella de píxel, ilumina el lecho con cáusticas aproximadas y usa contornos de profundidad para el oleaje de espuma. La malla del agua sigue plana.
+
+Pasaron los controles de tools/plusd.ps1 -Offline -Run -Backend vulkan-native -Sector "Costa PlusD/Assets/Paseo.scene.json" y se presentaron 120 cuadros a 1280 × 720 en RTX 3060. Medias GPU de 60 cuadros: sombras 5,93 ms, escena 3,21 ms, composición e historial 0,63 ms. Se revisó una captura desde el muelle con sol a las 16:00.
