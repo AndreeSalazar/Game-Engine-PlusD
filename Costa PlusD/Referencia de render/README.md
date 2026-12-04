@@ -44,3 +44,6 @@ La preparación independiente de la caché D3D12 de esta copia de Leonida regist
 Lote-triangulo.json solicita una limpieza y un dibujo con el pipeline propio preview_triangle, compilado a SPIR-V. El receptor admite la limpieza sola de la captura de Leonida y el lote de dos órdenes del triángulo. El pipeline se elige por un nombre admitido y la geometría del triángulo vive en el shader de diagnóstico de PlusD.
 
 Pasó Clippy del ejemplo Vulkan y se presentaron ocho cuadros con validación en RTX 3060. La captura a 720p tiene las esquinas negras y el centro del triángulo coloreado. Este dibujo usa un productor sintético. Para reproducir un draw de Leonida se requieren geometría, texturas, descriptores y el pipeline correspondiente.
+### Tamaño de ventana desde una presentación real
+
+Con PLUSD_PRESENTACION_JSON, el visor de lotes lee los metadatos v1 del productor y usa el tamaño de la escena para pedir su ventana Vulkan. El productor de Leonida registró el primer Present con escena de 1920 × 1080 e interfaz separada de 3840 × 2160. La prueba abrió la swapchain de PlusD a 1920 × 1080 y presentó ocho cuadros en RTX 3060. El lote visual de la prueba contiene la limpieza capturada. El formato DXGI, el estado y el plano de interfaz se registran como metadatos para el futuro traspaso de recursos. Leonida todavía procesa su propia presentación.

@@ -119,15 +119,24 @@ fn run() -> Result<(), Box<dyn Error>> {
         .unwrap_or(0);
     #[cfg(feature = "vulkan-preview")]
     let replay = std::env::var_os("PLUSD_COMPARAR_PASEO").is_some();
+    let logical_size = if std::env::var_os("PLUSD_REFERENCIA_2X").is_some() {
+        [2560, 1440]
+    } else {
+        [1280, 720]
+    };
+    #[cfg(feature = "vulkan-preview")]
+    let logical_size = if batch.is_some()
+        && let Some(path) = std::env::var_os("PLUSD_PRESENTACION_JSON")
+    {
+        gpu_batch::presentation_size(std::path::Path::new(&path))?
+    } else {
+        logical_size
+    };
     let mut state: Option<State> = None;
     plusd_window::run(
         WindowConfig {
             title: "Game PlusD · Vulkan",
-            logical_size: if std::env::var_os("PLUSD_REFERENCIA_2X").is_some() {
-                [2560, 1440]
-            } else {
-                [1280, 720]
-            },
+            logical_size,
         },
         |window, event| {
             match event {

@@ -99,3 +99,59 @@ pub fn await_batch(path: &Path, timeout: std::time::Duration) -> Result<Frame, B
         }
     }
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Plane {
+    width: u32,
+    height: u32,
+    dxgi_format: u32,
+    state: u32,
+}
+
+impl Plane {
+    fn validate(&self) -> Result<(), Box<dyn Error>> {
+        if !(1..=8192).contains(&self.width)
+            || !(1..=8192).contains(&self.height)
+            || self.dxgi_format == 0
+        {
+            return Err("dimensiones o formato de presentación inválidos".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Presentation {
+    version: u32,
+    frame: u64,
+    scene: Plane,
+    overlay: Option<Plane>,
+}
+
+pub fn presentation_size(path: &Path) -> Result<[u32; 2], Box<dyn Error>> {
+    let mut bytes = Vec::new();
+    File::open(path)?.take(4097).read_to_end(&mut bytes)?;
+    if bytes.len() > 4096 {
+        return Err("los metadatos de presentación superan 4096 bytes".into());
+    }
+    let info: Presentation = serde_json::from_slice(&bytes)?;
+    if info.version != 1 {
+        return Err("versión de presentación no admitida".into());
+    }
+    info.scene.validate()?;
+    if let Some(plane) = &info.overlay {
+        plane.validate()?;
+    }
+    eprintln!(
+        "vulkan-demo: fotograma {}, escena {}x{}, DXGI {}, estado {}, interfaz separada: {}",
+        info.frame,
+        info.scene.width,
+        info.scene.height,
+        info.scene.dxgi_format,
+        info.scene.state,
+        info.overlay.is_some()
+    );
+    Ok([info.scene.width, info.scene.height])
+}
