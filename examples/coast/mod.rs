@@ -159,7 +159,7 @@ impl Coast {
             }
             for layer in &mut coast.layers {
                 let file = root.join(&layer.file).canonicalize()?;
-                if !file.starts_with(&root) || !(8..=10).contains(&layer.material) {
+                if !file.starts_with(&root) || !(8..=11).contains(&layer.material) {
                     return Err("capa inválida".into());
                 }
                 let [x, z, xx, zz] = layer.bounds;

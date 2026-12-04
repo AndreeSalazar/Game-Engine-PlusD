@@ -78,6 +78,8 @@ float dielectricSpec(vec3 n, vec3 view, vec3 sun, float roughness) {
     float vh=clamp(dot(view,halfDir/max(length(halfDir),0.001)),0.0,1.0);
     return distribution*visibility*(0.04+0.96*pow(1.0-vh,5.0));
 }
+#include "materials/muelle.glsl"
+
 float cloudDensity(vec2 p) {
     p += vec2(clock_data.seconds * 0.009, 0.0);
     return 0.50*noise2(p) + 0.28*noise2(p*2.07+9.2)
@@ -142,6 +144,8 @@ void main() {
         float foam = (1.0-smoothstep(0.05,0.75,depth))
                    * smoothstep(0.57,0.82,noise2(local_xz*2.0+clock_data.seconds*0.21));
         color = mix(color,vec3(0.79,0.83,0.78)*skyLight(),foam*0.77);
+    } else if(surface_type==11.0) {
+        color=shadePier(vec3(local_xz.x,altitude,local_xz.y),normalize(surface_normal),tint,-direction,sun,direct);
     } else if(surface_type>=8.0 && surface_type<=10.0) {
         vec3 n=normalize(surface_normal);
         vec3 geometric=n;

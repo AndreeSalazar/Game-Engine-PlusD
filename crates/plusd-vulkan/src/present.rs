@@ -27,7 +27,7 @@ struct Terrain {
     layers: std::collections::BTreeMap<usize, Mesh>,
     shadow_pipeline: Pipeline,
     _palette: crate::memory::Buffer,
-    _ground_maps: [FrameImage; 2],
+    _material_maps: [FrameImage; 4],
     mesh: Mesh,
     depth: FrameImage,
     frame: SceneFrame,
@@ -435,13 +435,17 @@ impl<W> Present<W> {
                 vk::Format::R8G8B8A8_UNORM,
                 include_bytes!("../shaders/scene/materials/suelo-superficie.rgba"),
             )?,
+            upload(
+                vk::Format::R8G8B8A8_SRGB,
+                include_bytes!("../shaders/scene/materials/muelle-color.rgba"),
+            )?,
+            upload(
+                vk::Format::R8G8B8A8_UNORM,
+                include_bytes!("../shaders/scene/materials/muelle-superficie.rgba"),
+            )?,
         ];
-        let pipeline = Pipeline::new(
-            &self.device,
-            HDR,
-            Some(&palette),
-            &[maps[0].view, maps[1].view],
-        )?;
+        let views = maps.each_ref().map(|image| image.view);
+        let pipeline = Pipeline::new(&self.device, HDR, Some(&palette), &views)?;
         let shadow_pipeline = Pipeline::new(&self.device, DEPTH_FORMAT, Some(&palette), &[])?;
         // SAFETY: se espera al dispositivo antes de reemplazar recursos de un cuadro previo.
         unsafe { self.device.device_wait_idle() }.map_err(Error::Vulkan)?;
@@ -450,7 +454,7 @@ impl<W> Present<W> {
             layers: Default::default(),
             shadow_pipeline,
             _palette: palette,
-            _ground_maps: maps,
+            _material_maps: maps,
             mesh,
             depth,
             frame,

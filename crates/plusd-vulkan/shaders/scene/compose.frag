@@ -143,7 +143,7 @@ void main(){
  bool effects=(settings.lightDir & 0x04000000u)==0u;
  if(effects) color=resolveEdges(pixel,size,color);
  // Reproject only static opaque layers; animated surfaces have no motion vectors.
- bool staticLayer=scene.a==0.0 || scene.a==7.0 || scene.a==8.0 || scene.a==9.0;
+ bool staticLayer=scene.a==0.0 || scene.a==7.0 || scene.a==8.0 || scene.a==9.0 || scene.a==11.0;
  if(effects && staticLayer && center.w>0.0 && settings.historyValid>0.5 && settings.oldLens.y<0.5){
      vec4 point=vec4(position,1.0);
      vec3 old=vec3(dot(settings.oldX,point),dot(settings.oldY,point),dot(settings.oldZ,point));
@@ -166,7 +166,7 @@ void main(){
     if(traceSurface(position+center.xyz*0.06,reflected,scale,size,0.38,hit)){
         vec4 sampleColor=texelFetch(sceneHDR,hit,0);
         if(sampleColor.a!=1.0 && sampleColor.a!=2.0){
-            if(settings.historyValid>0.5 && (sampleColor.a==0.0 || sampleColor.a==7.0 || sampleColor.a==8.0 || sampleColor.a==9.0)){
+            if(settings.historyValid>0.5 && (sampleColor.a==0.0 || sampleColor.a==7.0 || sampleColor.a==8.0 || sampleColor.a==9.0 || sampleColor.a==11.0)){
                 float hitDepth=texelFetch(geometry,hit,0).w;
                 vec4 point=vec4((vec2(hit)+0.5-vec2(size)*0.5)*hitDepth/scale,hitDepth,1.0);
                 vec3 old=vec3(dot(settings.oldX,point),dot(settings.oldY,point),dot(settings.oldZ,point));

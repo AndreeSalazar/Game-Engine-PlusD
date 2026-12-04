@@ -55,3 +55,8 @@ La madera y las superficies duras usan altura procedural filtrada por huella de 
 En los ocho cuadros del recorrido a 720p, el error RGB medio sobre píxeles con gradiente de luminancia mayor que 12 fue 9,340 sin historial estático y 9,371 con historial estático. La referencia fue el mismo recorrido a 2560 × 1440 con PLUSD_REFERENCIA_2X=1, reducida con Lanczos. Esta medición precede al cambio de materiales. El modo de menor error queda por defecto.
 
 Prueba de salida en RTX 3060 con tools/plusd.ps1 -Offline -Run -Backend vulkan-native -Sector "Costa PlusD/Assets/Paseo.scene.json". Los controles pasaron y se presentaron 120 cuadros a 1280 × 720. Media de 60 cuadros de GPU de 5,91 ms en sombras, 3,21 ms en escena y 0,63 ms en composición e historial.
+### Material del muelle
+
+El Paseo asigna el perfil 11 a la malla del muelle en Paseo.scene.json. El perfil consume posición, normal y tinte ASH1. El módulo materials/muelle.glsl proyecta los mapas en coordenadas del mundo y entrega iluminación HDR. El color se lee en sRGB y la otra textura es lineal, con pendientes de normales en RG, oclusión en B y rugosidad en A. Ambos mapas originales son de 512 × 512 con diez niveles y se generan con preparar_material_muelle.py del HOST. El cargador Vulkan reutiliza los descriptores de texturas del terreno y la clasificación de superficies opacas en composición incluye el perfil 11.
+
+En la RTX 3060 pasaron los controles de tools/plusd.ps1 -Offline -Run -Backend vulkan-native -Sector "Costa PlusD/Assets/Paseo.scene.json", la prueba de caminar hasta el extremo y 120 cuadros a 1280 × 720. Se inspeccionó una captura de Mandy caminando sobre el muelle a las 16:00. Queda pendiente una captura equivalente con lluvia.
