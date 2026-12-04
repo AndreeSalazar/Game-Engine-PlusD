@@ -54,7 +54,11 @@ impl<W> Present<W> {
                 -1.0
             };
             if let Some((old, light, mode)) = previous {
-                compose_params[1] = f32::from(light == self.daylight && mode == self.material_view);
+                compose_params[1] = f32::from(
+                    light == self.daylight
+                        && mode == self.material_view
+                        && continuous_view(cam, &old),
+                );
                 let offset: [f32; 3] = core::array::from_fn(|i| cam[0][i] - old[0][i]);
                 for axis in 0..3 {
                     let sign = if axis == 1 { -1.0 } else { 1.0 };
@@ -176,5 +180,42 @@ impl<W> Present<W> {
         {
             timer.mark(command, 3);
         }
+    }
+}
+
+fn continuous_view(current: &CameraData, previous: &CameraData) -> bool {
+    let travel_sq: f32 = (0..3)
+        .map(|axis| (current[0][axis] - previous[0][axis]).powi(2))
+        .sum();
+    let alignment: f32 = (0..3)
+        .map(|axis| current[3][axis] * previous[3][axis])
+        .sum();
+    let zoom_change = (current[1][3] - previous[1][3]).abs();
+    travel_sq <= 4.0 && alignment >= 0.866 && zoom_change <= 0.1 * previous[1][3]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_camera_teleport_turn_and_lens_cut() {
+        let original = [
+            [0.0, 0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0, 1.8],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ];
+        let mut moved = original;
+        moved[0][0] = 0.1;
+        assert!(continuous_view(&moved, &original));
+        moved[0][0] = 20.0;
+        assert!(!continuous_view(&moved, &original));
+        moved = original;
+        moved[3] = [1.0, 0.0, 0.0, 0.0];
+        assert!(!continuous_view(&moved, &original));
+        moved = original;
+        moved[1][3] = 3.0;
+        assert!(!continuous_view(&moved, &original));
     }
 }

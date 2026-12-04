@@ -45,7 +45,7 @@ PLUSD_GPU_TIMINGS activa consultas de timestamp en colas compatibles. Cada 60 cu
 
 El shader de vértices usa la pose actual y una muestra anterior del hueso de cabeza de Mandy. El retardo aumenta de raíz a punta hasta 75 ms, con un desplazamiento máximo de 2,8 cm. El GLB local declara 23.583 hebras de cabello y 924 de cejas, todas de ocho puntos. La deformación secundaria se aplica únicamente al cabello. Esta aproximación carece de autocolisión y colisión contra los hombros.
 
-El recorrido de comparación usa pasos de 1/60 s, marcha, frenado y giro de cámara. Para repetirlo, establecer PLUSD_COMPARAR_PASEO=1, PLUSD_CICLO_LUZ=1 y PLUSD_VK_FRAMES=120 y ejecutar tools/plusd.ps1 -Offline -Run -Backend vulkan-native -Sector "Costa PlusD/Assets/Paseo.scene.json". Una segunda ejecución con PLUSD_HISTORIAL_ESTATICO=1 activa la reproyección experimental del color estático. El lanzador interactivo habitual usa el reloj real.
+El recorrido de comparación usa pasos de 1/60 s, marcha, frenado y giro de cámara. Para repetirlo, establecer PLUSD_COMPARAR_PASEO=1, PLUSD_CICLO_LUZ=1 y PLUSD_VK_FRAMES=120 y ejecutar tools/plusd.ps1 -Offline -Run -Backend ash -Sector "projects/Costa PlusD/Assets/Paseo.scene.json". Una segunda ejecución con PLUSD_HISTORIAL_ESTATICO=1 activa el historial experimental de superficies estáticas. El lanzador interactivo habitual usa el reloj real.
 
 Prueba en RTX 3060, 1280 × 720. Las dos ejecuciones presentaron 120 cuadros. Con la capa de captura Vulkan se compararon los cuadros 40 a 47. El cambio absoluto medio RGB entre cuadros consecutivos en escala 0–255 fue 7,0656 sin filtrado y 7,0652 con filtrado. La diferencia absoluta media entre pares alineados fue 0,0346. La comparación incluye el movimiento de cámara y personaje. Para atribuir una mejora al antialiasing queda medir el error con una referencia sobremuestreada y regiones de bordes.
 ### Relieve de superficies y referencia 1440p
@@ -54,17 +54,17 @@ La madera y las superficies duras usan altura procedural filtrada por huella de 
 
 En los ocho cuadros del recorrido a 720p, el error RGB medio sobre píxeles con gradiente de luminancia mayor que 12 fue 9,340 sin historial estático y 9,371 con historial estático. La referencia fue el mismo recorrido a 2560 × 1440 con PLUSD_REFERENCIA_2X=1, reducida con Lanczos. Esta medición precede al cambio de materiales. El modo de menor error queda por defecto.
 
-Prueba de salida en RTX 3060 con tools/plusd.ps1 -Offline -Run -Backend vulkan-native -Sector "Costa PlusD/Assets/Paseo.scene.json". Los controles pasaron y se presentaron 120 cuadros a 1280 × 720. Media de 60 cuadros de GPU de 5,91 ms en sombras, 3,21 ms en escena y 0,63 ms en composición e historial.
+Prueba de salida en RTX 3060 con tools/plusd.ps1 -Offline -Run -Backend ash -Sector "projects/Costa PlusD/Assets/Paseo.scene.json". Los controles pasaron y se presentaron 120 cuadros a 1280 × 720. Media de 60 cuadros de GPU de 5,91 ms en sombras, 3,21 ms en escena y 0,63 ms en composición e historial.
 ### Material del muelle
 
 El Paseo asigna el perfil 11 a la malla del muelle en Paseo.scene.json. El perfil consume posición, normal y tinte ASH1. El módulo materials/muelle.glsl proyecta los mapas en coordenadas del mundo y entrega iluminación HDR. El color se lee en sRGB y la otra textura es lineal, con pendientes de normales en RG, oclusión en B y rugosidad en A. Ambos mapas originales son de 512 × 512 con diez niveles y se generan con preparar_material_muelle.py del HOST. El cargador Vulkan reutiliza los descriptores de texturas del terreno y la clasificación de superficies opacas en composición incluye el perfil 11.
 
-En la RTX 3060 pasaron los controles de tools/plusd.ps1 -Offline -Run -Backend vulkan-native -Sector "Costa PlusD/Assets/Paseo.scene.json", la prueba de caminar hasta el extremo y 120 cuadros a 1280 × 720. Se inspeccionó una captura de Mandy caminando sobre el muelle a las 16:00. Queda pendiente una captura equivalente con lluvia.
+En la RTX 3060 pasaron los controles de tools/plusd.ps1 -Offline -Run -Backend ash -Sector "projects/Costa PlusD/Assets/Paseo.scene.json", la prueba de caminar hasta el extremo y 120 cuadros a 1280 × 720. Se inspeccionó una captura de Mandy caminando sobre el muelle a las 16:00. Queda pendiente una captura equivalente con lluvia.
 ### Agua costera en Vulkan
 
 El módulo shaders/water/costa.glsl recibe la posición, la profundidad aproximada del fondo, el clima y la luz del Paseo. Entrega color HDR y normales para la composición de reflejos. Filtra las ondulaciones por huella de píxel, ilumina el lecho con cáusticas aproximadas y usa contornos de profundidad para el oleaje de espuma. La malla del agua sigue plana.
 
-Pasaron los controles de tools/plusd.ps1 -Offline -Run -Backend vulkan-native -Sector "Costa PlusD/Assets/Paseo.scene.json" y se presentaron 120 cuadros a 1280 × 720 en RTX 3060. Medias GPU de 60 cuadros: sombras 5,93 ms, escena 3,21 ms, composición e historial 0,63 ms. Se revisó una captura desde el muelle con sol a las 16:00.
+Pasaron los controles de tools/plusd.ps1 -Offline -Run -Backend ash -Sector "projects/Costa PlusD/Assets/Paseo.scene.json" y se presentaron 120 cuadros a 1280 × 720 en RTX 3060. Medias GPU de 60 cuadros: sombras 5,93 ms, escena 3,21 ms, composición e historial 0,63 ms. Se revisó una captura desde el muelle con sol a las 16:00.
 ### Cobertura de las hebras
 
 El módulo ribbons.rs deriva el centro, la tangente y el semiancho de cada pareja de vértices de las hebras animadas. terrain.vert orienta el ancho a la cámara y usa la dirección de la luz durante el pase de sombras. El archivo de escena y las mallas conservan sus formatos. El búfer de vértices de Vulkan pasa de 40 a 56 bytes por vértice.
@@ -96,3 +96,45 @@ ribbons.rs ensancha gradualmente los cuatro primeros pares de cada hebra animada
 El módulo present/passes.rs graba sombras, escena, composición y copia de historial. Recibe cámara, destino y estado del escenario de PlusD. Conserva las barreras que hacen legibles las cascadas y los destinos de escena antes de composición. El código de presentación controla la adquisición y entrega de la imagen a la ventana.
 
 Pasaron los controles de tools/plusd.ps1 y el Paseo presentó 120 cuadros a 720p con validación Vulkan en RTX 3060. El crate también compiló sin preview. La repetición del primer plano lateral produjo un cuadro 64 idéntico byte por byte al de la referencia antes de la separación. Los tiempos de GPU medidos en 60 cuadros fueron 8,30 ms en sombras, 4,40 ms en escena y 0,79 ms en composición e historial.
+
+## Recorrido de calidad visual
+
+Cada corte se compara con cámara, exposición, resolución y contenido fijos.
+Los módulos de la ruta nativa viven en `GPU/VULKAN/plusd-vulkan`.
+
+| Corte | Prueba de salida |
+| --- | --- |
+| Historial de superficies estáticas | Comparar una toma quieta y el recorrido; comprobar rechazo en cortes de cámara y al revelar superficies. |
+| Imagen temporal de objetos animados | Añadir vectores de movimiento de cámara y objetos; medir estelas y parpadeo en pelo, hojas y siluetas. |
+| Materiales, cielo y sombras | Comparar madera, metal, roca y piel bajo el mismo sol y cielo; revisar sombras de contacto y transiciones entre cascadas. |
+| Rebote e interiores | Medir luz en un interior con una abertura y comprobar el reflejo de un objeto que queda fuera de cámara. |
+| Agua y atmósfera | Revisar absorción, refracción y espuma en la orilla; medir niebla y nubes en un paneo con luz fija. |
+| Primeros planos | Ver piel, cabello, ojos y tela bajo iluminación frontal y contraluz en movimiento. |
+| Recorrido a escala | Repetir el trayecto con streaming, registrar memoria y tiempos por pase y revisar cambios de LOD. |
+
+### Historial con rechazo por superficie
+
+```powershell
+$env:PLUSD_COMPARAR_PASEO = '1'
+$env:PLUSD_CICLO_LUZ = '1'
+$env:PLUSD_VK_VALIDATION = '1'
+$env:PLUSD_GPU_TIMINGS = '1'
+$env:PLUSD_VK_FRAMES = '120'
+$env:PLUSD_HISTORIAL_ESTATICO = '1'
+.\tools\plusd.ps1 -Offline -Run -Backend ash -Sector 'projects/Costa PlusD/Assets/Paseo.scene.json'
+```
+
+Para la toma de control, usa el mismo comando con `$env:PLUSD_HISTORIAL_ESTATICO = $null`.
+La reproyección filtra subpíxeles e ignora muestras que discrepan en la capa,
+profundidad o normal. El color estático se limita al rango local del cuadro.
+La reproyección se reinicia ante cortes de cámara, cambios de lente o de
+iluminación y cuando el redimensionado reconstruye los destinos.
+El cabello y las superficies animadas aún dependen del filtro espacial.
+
+En la RTX 3060 a 1280 × 720, ambas tomas completaron 120 cuadros con validación
+Vulkan. Se compararon siete capturas. El primer cuadro fue idéntico y en el 56
+el historial modificó al menos tres niveles de 8 bits en 1449 píxeles. La media
+de composición e historial, sobre la muestra de 60 cuadros registrada por el
+visor, fue de 0,73 ms sin historial estático y 0,74 ms con él. Estas mediciones
+verifican uso y coste del filtro. La reducción del parpadeo queda por medir
+contra una referencia de mayor muestreo.

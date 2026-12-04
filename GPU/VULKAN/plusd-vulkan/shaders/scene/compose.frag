@@ -147,6 +147,63 @@ vec3 bloomHalo(ivec2 pixel,ivec2 size,float exposure){
 }
 #include "materials/piel-difusion.glsl"
 
+bool staticSurface(float layer) {
+    return layer == 0.0 || layer == 7.0 || layer == 8.0 || layer == 9.0 || layer == 11.0;
+}
+
+// Reproject to texel centres. Weight only historical samples of the same surface.
+vec4 reprojectOpaque(vec3 position, vec3 normal, float layer, ivec2 size) {
+    vec4 point = vec4(position, 1.0);
+    vec3 old = vec3(dot(settings.oldX, point), dot(settings.oldY, point), dot(settings.oldZ, point));
+    if (old.z <= 0.01) return vec4(0.0);
+    vec2 xy = 0.5 * vec2(size) + old.xy / old.z * (0.5 * size.y * settings.oldLens.x);
+    if (any(lessThan(xy, vec2(0.5))) || any(greaterThan(xy, vec2(size) - 0.5))) return vec4(0.0);
+
+    vec2 footprint = xy - 0.5;
+    ivec2 first = ivec2(floor(footprint));
+    vec2 fraction = fract(footprint);
+    vec3 oldNormal = vec3(dot(settings.oldX.xyz, normal),
+                          dot(settings.oldY.xyz, normal),
+                          dot(settings.oldZ.xyz, normal));
+    float tolerance = max(0.025, 0.003 * old.z);
+    vec3 sum = vec3(0.0);
+    float weights = 0.0;
+    for (int y = 0; y < 2; ++y) for (int x = 0; x < 2; ++x) {
+        ivec2 tap = min(first + ivec2(x, y), size - 1);
+        vec4 previous = texelFetch(historyHDR, tap, 0);
+        vec4 surface = texelFetch(previousGeometry, tap, 0);
+        if (previous.a != layer || surface.w <= 0.0 ||
+            abs(surface.w - old.z) > tolerance || dot(surface.xyz, oldNormal) < 0.85) continue;
+        float weight = (x == 0 ? 1.0 - fraction.x : fraction.x) *
+                       (y == 0 ? 1.0 - fraction.y : fraction.y);
+        sum += previous.rgb * weight;
+        weights += weight;
+    }
+    return vec4(sum / max(weights, 0.001), weights);
+}
+
+vec3 resolveHistory(ivec2 pixel, ivec2 size, vec4 scene, vec4 surface, vec3 position, vec3 resolved) {
+    vec4 previous = reprojectOpaque(position, surface.xyz, scene.a, size);
+    if (previous.a < 0.25) return resolved;
+
+    vec3 lower = min(scene.rgb, resolved);
+    vec3 upper = max(scene.rgb, resolved);
+    const ivec2 neighbours[4] = ivec2[](ivec2(-1, 0), ivec2(1, 0), ivec2(0, -1), ivec2(0, 1));
+    for (int i = 0; i < 4; ++i) {
+        ivec2 tap = clamp(pixel + neighbours[i], ivec2(0), size - 1);
+        vec4 colour = texelFetch(sceneHDR, tap, 0);
+        vec4 geometryTap = texelFetch(geometry, tap, 0);
+        if (colour.a == scene.a && geometryTap.w > 0.0 &&
+            abs(geometryTap.w - surface.w) < max(0.03, 0.004 * surface.w) &&
+            dot(geometryTap.xyz, surface.xyz) > 0.85) {
+            lower = min(lower, colour.rgb);
+            upper = max(upper, colour.rgb);
+        }
+    }
+    vec3 bounded = clamp(previous.rgb, lower - 0.01, upper + 0.01);
+    return mix(resolved, bounded, 0.24 * previous.a);
+}
+
 void main(){
  ivec2 pixel=ivec2(gl_FragCoord.xy), size=textureSize(sceneHDR,0);
  vec4 scene=texelFetch(sceneHDR,pixel,0);
@@ -160,23 +217,9 @@ void main(){
  vec3 sun=normalize(vec3(settings.sunX,settings.sunY,settings.sunZ));
  bool effects=(settings.lightDir & 0x04000000u)==0u;
  if(effects) color=resolveEdges(pixel,size,scene,center.w);
- // Reproject only static opaque layers; animated surfaces have no motion vectors.
- bool staticLayer=scene.a==0.0 || scene.a==7.0 || scene.a==8.0 || scene.a==9.0 || scene.a==11.0;
- if(effects && staticLayer && center.w>0.0 && settings.historyValid>0.5 && settings.oldLens.y<0.5){
-     vec4 point=vec4(position,1.0);
-     vec3 old=vec3(dot(settings.oldX,point),dot(settings.oldY,point),dot(settings.oldZ,point));
-     if(old.z>0.01){
-         vec2 xy=0.5*vec2(size)+old.xy/old.z*(0.5*size.y*settings.oldLens.x);
-         if(all(greaterThanEqual(xy,vec2(0))) && all(lessThan(xy,vec2(size)))){
-             ivec2 q=ivec2(xy);
-             vec4 prev=texelFetch(historyHDR,q,0);
-             float z=texelFetch(previousGeometry,q,0).w;
-             if(prev.a==scene.a && abs(z-old.z)<max(0.02,0.002*old.z)){
-                 vec3 band=abs(scene.rgb-color)+0.02;
-                 color=mix(color,clamp(prev.rgb,color-band,color+band),0.18);
-             }
-         }
-     }
+ // Animated surfaces use spatial AA until their motion vectors are available.
+ if(effects && staticSurface(scene.a) && center.w>0.0 && settings.historyValid>0.5 && settings.oldLens.y<0.5){
+     color=resolveHistory(pixel,size,scene,center,position,color);
  }
  if(effects && center.w>0.0)color*=mix(0.55,1.0,shadowVisibility(position,center.xyz,sun));
  if(effects && center.w>0.0 && scene.a==1.0){
@@ -184,20 +227,12 @@ void main(){
     if(traceSurface(position+center.xyz*0.06,reflected,scale,size,0.38,hit)){
         vec4 sampleColor=texelFetch(sceneHDR,hit,0);
         if(sampleColor.a!=1.0 && sampleColor.a!=2.0){
-            if(settings.historyValid>0.5 && (sampleColor.a==0.0 || sampleColor.a==7.0 || sampleColor.a==8.0 || sampleColor.a==9.0 || sampleColor.a==11.0)){
-                float hitDepth=texelFetch(geometry,hit,0).w;
-                vec4 point=vec4((vec2(hit)+0.5-vec2(size)*0.5)*hitDepth/scale,hitDepth,1.0);
-                vec3 old=vec3(dot(settings.oldX,point),dot(settings.oldY,point),dot(settings.oldZ,point));
-                if(old.z>0.01){
-                    vec2 uv=0.5*vec2(size)+old.xy/old.z*(0.5*size.y*settings.oldLens.x);
-                    if(all(greaterThanEqual(uv,vec2(0))) && all(lessThan(uv,vec2(size)))){
-                        ivec2 pixelOld=ivec2(uv);
-                        vec4 prev=texelFetch(historyHDR,pixelOld,0);
-                        float depthOld=texelFetch(previousGeometry,pixelOld,0).w;
-                        if(prev.a==sampleColor.a && abs(depthOld-old.z)<max(0.035,0.003*old.z))
-                            sampleColor.rgb=mix(sampleColor.rgb,clamp(prev.rgb,sampleColor.rgb-0.06,sampleColor.rgb+0.06),0.25);
-                    }
-                }
+            if(settings.historyValid>0.5 && staticSurface(sampleColor.a)){
+                vec4 surface=texelFetch(geometry,hit,0);
+                vec3 hitPosition=vec3((vec2(hit)+0.5-vec2(size)*0.5)/scale,1.0)*surface.w;
+                vec4 prev=reprojectOpaque(hitPosition,surface.xyz,sampleColor.a,size);
+                if(prev.a>=0.25)
+                    sampleColor.rgb=mix(sampleColor.rgb,clamp(prev.rgb,sampleColor.rgb-0.06,sampleColor.rgb+0.06),0.25*prev.a);
             }
             float fresnel=0.02+0.98*pow(1.0-clamp(dot(center.xyz,-normalize(position)),0.0,1.0),5.0);
             // Fade traces near the image boundary where reflection data ends.
