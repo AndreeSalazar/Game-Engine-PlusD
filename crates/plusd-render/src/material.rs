@@ -66,8 +66,8 @@ pub(crate) fn upload(
 }
 
 pub(crate) struct GpuTexture {
-    view: wgpu::TextureView,
-    sampler: wgpu::Sampler,
+    pub(crate) view: wgpu::TextureView,
+    pub(crate) sampler: wgpu::Sampler,
 }
 
 pub(crate) fn upload_texture(

@@ -1,10 +1,7 @@
-#[path = "support/host_port.rs"]
-mod host_port;
-
 use std::{error::Error, process::ExitCode, sync::mpsc::TryRecvError};
 
-use host_port::Frame;
-use plusd_render::{Backend, Renderer};
+use plusd_host_port::{self as host_port, Frame, LegacyFrame};
+use plusd_render::{Backend, ExternalDraw, ExternalMesh, Filter, Renderer, TextureData, Wrap};
 use plusd_window::{Event, Window, WindowConfig};
 
 #[derive(Debug)]
@@ -53,7 +50,8 @@ fn run() -> Result<(), Box<dyn Error>> {
                     let gpu = pollster::block_on(Renderer::new(window.clone(), Backend::Dx12))?;
                     eprintln!("HOST PORT D3D12: {}", gpu.adapter_summary());
                     renderer = Some(gpu);
-                    receiver = Some(host_port::command_pipe(window.clone()));
+                    let wake = window.clone();
+                    receiver = Some(host_port::command_pipe(move || wake.request_redraw()));
                     window.request_redraw();
                 }
                 Event::RedrawRequested => {
@@ -64,7 +62,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                     let (Some(gpu), Some(receiver)) = (renderer.as_mut(), &receiver) else {
                         return Ok(());
                     };
-                    let frame = match pending {
+                    let frame = match pending.take() {
                         Some(frame) => frame,
                         None => match receiver.try_recv() {
                             Ok(frame) => frame?,
@@ -72,14 +70,29 @@ fn run() -> Result<(), Box<dyn Error>> {
                             Err(TryRecvError::Disconnected) => return Err(Box::new(EndOfStream)),
                         },
                     };
-                    let (rgba, triangle) = match frame {
-                        Frame::Clear(rgba) => (rgba, false),
-                        Frame::PreviewTriangle(rgba) => (rgba, true),
+                    let (rgba, draw) = match &frame {
+                        Frame::Legacy(LegacyFrame::Clear(rgba)) => (*rgba, ExternalDraw::Clear),
+                        Frame::Legacy(LegacyFrame::PreviewTriangle(rgba)) => {
+                            (*rgba, ExternalDraw::Triangle)
+                        }
+                        Frame::Indexed { clear, mesh } => (
+                            *clear,
+                            ExternalDraw::Indexed(ExternalMesh {
+                                vertices: &mesh.vertices,
+                                indices: &mesh.indices,
+                                texture: TextureData {
+                                    size: mesh.texture.size,
+                                    rgba8: &mesh.texture.rgba8,
+                                    wrap: [Wrap::Clamp; 2],
+                                    min: Filter::Nearest,
+                                    mag: Filter::Nearest,
+                                },
+                            }),
+                        ),
                     };
-                    if gpu.present_external_frame(size, rgba, triangle, || {
-                        window.pre_present_notify()
-                    })? {
-                        pending = None;
+                    if gpu
+                        .present_external_frame(size, rgba, draw, || window.pre_present_notify())?
+                    {
                         frame_number += 1;
                         println!("host-port-presented {frame_number}");
                     } else {

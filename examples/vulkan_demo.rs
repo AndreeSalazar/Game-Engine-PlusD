@@ -14,8 +14,7 @@ mod coast;
 #[cfg(feature = "vulkan-preview")]
 mod gpu_batch;
 #[cfg(feature = "vulkan-preview")]
-#[path = "support/host_port.rs"]
-mod host_port;
+use plusd_host_port as host_port;
 
 use std::{error::Error, process::ExitCode};
 
@@ -261,7 +260,8 @@ fn run() -> Result<(), Box<dyn Error>> {
                         eprintln!("vulkan-demo: lote externo v1 aceptado");
                     } else if command_stream {
                         window.set_title("PlusD · HOST PORT · Vulkan");
-                        command_pipe = Some(host_port::command_pipe(window.clone()));
+                        let wake = window.clone();
+                        command_pipe = Some(host_port::command_pipe(move || wake.request_redraw()));
                     } else if valley.is_none() && feed.is_none() {
                         eprintln!("vulkan-demo: pipeline GLSL/SPIR-V, triángulo de diagnóstico");
                     }
@@ -302,16 +302,14 @@ fn run() -> Result<(), Box<dyn Error>> {
                     let drawn = if let Some(receiver) = &command_pipe {
                         if pending.is_none() {
                             match receiver.try_recv() {
-                                Ok(frame) => pending = Some(frame?),
+                                Ok(frame) => pending = Some(frame?.legacy()?),
                                 Err(std::sync::mpsc::TryRecvError::Empty) => return Ok(()),
                                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                                     return Err(Box::new(Done));
                                 }
                             }
                         }
-                        pending
-                            .expect("HOST PORT frame")
-                            .present(&mut current.present)
+                        gpu_batch::present(pending.expect("HOST PORT frame"), &mut current.present)
                     } else if let Some(feed) = &mut feed {
                         let Some((number, plane)) = feed.next()? else {
                             return Ok(());
@@ -327,7 +325,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                         }
                         result
                     } else if let Some(frame) = batch {
-                        frame.present(&mut current.present)
+                        gpu_batch::present(frame, &mut current.present)
                     } else if let Some(valley) = &mut valley {
                         let view = if replay {
                             valley.held[3] = current.frames < 72;

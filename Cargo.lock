@@ -523,6 +523,7 @@ dependencies = [
  "plusd-assets",
  "plusd-audio",
  "plusd-game",
+ "plusd-host-port",
  "plusd-kernel-gpu",
  "plusd-render",
  "plusd-scene",
@@ -1429,6 +1430,14 @@ name = "plusd-game"
 version = "0.1.0"
 dependencies = [
  "libm",
+]
+
+[[package]]
+name = "plusd-host-port"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

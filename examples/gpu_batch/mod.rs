@@ -6,32 +6,33 @@ use std::{
     path::Path,
 };
 
-use super::host_port::{Frame, MAX_BATCH_BYTES, parse_batch};
+use plusd_host_port::{LEGACY_BATCH_BYTES, LegacyFrame, parse_batch};
 
-impl Frame {
-    pub fn present<W>(
-        self,
-        target: &mut plusd_vulkan::Present<W>,
-    ) -> Result<(), plusd_vulkan::Error> {
-        match self {
-            Self::Clear(rgba) => target.clear_frame(rgba),
-            Self::PreviewTriangle(rgba) => target.draw(rgba),
-        }
+pub fn present<W>(
+    frame: LegacyFrame,
+    target: &mut plusd_vulkan::Present<W>,
+) -> Result<(), plusd_vulkan::Error> {
+    match frame {
+        LegacyFrame::Clear(rgba) => target.clear_frame(rgba),
+        LegacyFrame::PreviewTriangle(rgba) => target.draw(rgba),
     }
 }
 
-pub fn load(path: &Path) -> Result<Frame, Box<dyn Error>> {
-    const LIMIT: u64 = MAX_BATCH_BYTES;
+pub fn load(path: &Path) -> Result<LegacyFrame, Box<dyn Error>> {
+    const LIMIT: u64 = LEGACY_BATCH_BYTES;
     let mut bytes = Vec::new();
     File::open(path)?.take(LIMIT + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > LIMIT {
         return Err("el lote externo supera 4096 bytes".into());
     }
-    parse_batch(&bytes)
+    Ok(parse_batch(&bytes)?.legacy()?)
 }
 
 /// Waits for a producer that publishes one batch, possibly in a separate process.
-pub fn await_batch(path: &Path, timeout: std::time::Duration) -> Result<Frame, Box<dyn Error>> {
+pub fn await_batch(
+    path: &Path,
+    timeout: std::time::Duration,
+) -> Result<LegacyFrame, Box<dyn Error>> {
     let start = std::time::Instant::now();
     loop {
         match load(path) {
