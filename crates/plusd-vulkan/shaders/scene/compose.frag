@@ -200,7 +200,11 @@ void main(){
                 }
             }
             float fresnel=0.02+0.98*pow(1.0-clamp(dot(center.xyz,-normalize(position)),0.0,1.0),5.0);
-            color=mix(color,sampleColor.rgb,fresnel);
+            // Fade traces near the image boundary where reflection data ends.
+            vec2 uvHit=(vec2(hit)+0.5)/vec2(size);
+            vec2 edge=min(uvHit,1.0-uvHit);
+            float confidence=smoothstep(0.0,0.08,min(edge.x,edge.y));
+            color=mix(color,sampleColor.rgb,fresnel*confidence);
         }
     }
  }

@@ -1,0 +1,51 @@
+{
+  "reflexion_sha256": "16fda7712d23140ae113dd4da921c57dfcd0bcc2a80d75c14fe6e159be2447ef",
+  "referencia_leonida": "30a8510",
+  "correspondencias": [
+    {
+      "efecto": "hair_resolve",
+      "tecnicas_declaradas": 18,
+      "pases_declarados": 25,
+      "modulo_plusd": "scene/materials/cabello-cobertura.glsl",
+      "entradas": "Color HDR, máscara de material y profundidad",
+      "resultado": "Cobertura espacial del cabello",
+      "alcance": "Implementación propia aproximada"
+    },
+    {
+      "efecto": "subsurfacescatter",
+      "tecnicas_declaradas": 2,
+      "pases_declarados": 16,
+      "modulo_plusd": "scene/materials/piel-difusion.glsl",
+      "entradas": "Color HDR, máscara de piel, normales y profundidad",
+      "resultado": "Difusión de luz en piel",
+      "alcance": "Implementación propia aproximada"
+    },
+    {
+      "efecto": "water_shading",
+      "tecnicas_declaradas": 1,
+      "pases_declarados": 29,
+      "modulo_plusd": "water/costa.glsl",
+      "entradas": "Posición, profundidad del fondo, luz y precipitación",
+      "resultado": "Color HDR y normal del agua",
+      "alcance": "Implementación propia aproximada"
+    },
+    {
+      "efecto": "water_combined_reflections",
+      "tecnicas_declaradas": 1,
+      "pases_declarados": 6,
+      "modulo_plusd": "scene/compose.frag",
+      "entradas": "Color HDR y profundidad actual, normales, historial y cámara",
+      "resultado": "Reflejo de agua con confianza en pantalla",
+      "alcance": "Implementación propia aproximada"
+    },
+    {
+      "efecto": "Bloom",
+      "tecnicas_declaradas": 2,
+      "pases_declarados": 8,
+      "modulo_plusd": "scene/compose.frag",
+      "entradas": "Color HDR y exposición",
+      "resultado": "Halo de altas luces",
+      "alcance": "Implementación propia aproximada"
+    }
+  ]
+}
