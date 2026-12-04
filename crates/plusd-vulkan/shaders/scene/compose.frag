@@ -147,6 +147,8 @@ vec3 bloomHalo(ivec2 pixel,ivec2 size,float exposure){
     }
     return halo/max(total,0.001);
 }
+#include "materials/piel-difusion.glsl"
+
 void main(){
  ivec2 pixel=ivec2(gl_FragCoord.xy), size=textureSize(sceneHDR,0);
  vec4 scene=texelFetch(sceneHDR,pixel,0);
@@ -208,7 +210,6 @@ void main(){
  if(effects && center.w>0.0 && scene.a!=1.0){
     if(dot(center.xyz,sun)>0.0 && traceSurface(position+center.xyz*0.045,sun,scale,size,0.09,hit))
         color*=0.76;
-    vec3 skinGather=color; float skinWeight=1.0;
     float radius=clamp(0.65*scale/center.w,1.0,32.0);
 
     vec3 bounce=vec3(0.0);
@@ -216,15 +217,6 @@ void main(){
        ivec2 p=pixel+ivec2(round(ring[i]*radius*(i%2==0?1.0:0.55)));
        if(any(lessThan(p,ivec2(0)))||any(greaterThanEqual(p,size))) continue;
        float z=texelFetch(geometry,p,0).w;
-       if(scene.a==4.0 && settings.materialView!=5.0){
-           ivec2 skinPixel=clamp(pixel+ivec2(round(ring[i]*clamp(0.008*scale/center.w,1.0,6.0))),ivec2(0),size-1);
-           vec4 neighbor=texelFetch(sceneHDR,skinPixel,0);
-           vec4 g=texelFetch(geometry,skinPixel,0);
-           if(neighbor.a==4.0){
-               float w=exp(-abs(center.w-g.w)*120.0)*max(dot(g.xyz,center.xyz),0.0);
-               skinGather+=w*neighbor.rgb;skinWeight+=w;
-           }
-       }
        if(z<=0.0) continue;
        vec3 delta=vec3(vec2(p-pixel)*z/scale+slope*(z-center.w),z-center.w);
        float dist=length(delta);
@@ -235,7 +227,7 @@ void main(){
        }
 
     }
-    if(scene.a==4.0 && settings.materialView!=5.0) color=mix(color,skinGather/skinWeight,vec3(0.44,0.24,0.10));
+    if(scene.a==4.0 && settings.materialView!=5.0) color+=skinDiffusion(pixel,size,center,scene.rgb,scale);
     float visibility=ambientVisibility(pixel,size,position,center.xyz,scale);
     color*=mix(visibility,1.0,0.58*max(dot(center.xyz,sun),0.0));
     color+=0.18*bounce/8.0;

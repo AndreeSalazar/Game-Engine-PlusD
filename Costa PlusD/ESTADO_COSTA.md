@@ -75,3 +75,10 @@ Pasaron los controles de tools/plusd.ps1 y se presentaron 120 cuadros a 1280 × 
 La reflexión auditada registra HairStrandGBuffer en smh_draw_2, pases con máscara en hair_resolve y programas de cómputo de estado y velocidad en smh_sim_0. Los identificadores documentan las etapas declaradas. Su semántica exacta y el orden de ejecución necesitan evidencia adicional.
 
 La composición Vulkan de PlusD incorpora un filtro espacial propio de un píxel. Usa la etiqueta de material y la profundidad para limitar la contribución de las hebras sobre el fondo. El Paseo pasó los controles y presentó 120 cuadros a 720p en RTX 3060. En una repetición del primer plano lateral cambiaron 7.327 píxeles RGB. Queda pendiente medir estabilidad temporal en movimiento y resolver la densidad de las raíces.
+### Reflexión local y difusión de piel
+
+El índice del catálogo registra las etapas y tipos de recursos de los 932 efectos. El volcado íntegro vive en No incluye/Reflexion-render como JSON comprimido. Se comprobó que el contenido descomprimido reproduce el SHA-256 de la relectura del HOST.
+
+El efecto subsurfacescatter declara dos técnicas y 16 pases. PlusD filtra su imagen HDR de piel en radios de 6 y 18 mm, ponderados por canal. El tipo de material, la profundidad y las normales limitan la difusión. El módulo suma la corrección a la iluminación ya compuesta.
+
+Pasaron los controles de tools/plusd.ps1 y se presentaron 120 cuadros a 720p en RTX 3060. La composición promedió 0,78 ms durante 60 cuadros.
