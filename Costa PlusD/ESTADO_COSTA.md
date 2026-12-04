@@ -91,3 +91,8 @@ El módulo propio cabello-cobertura.glsl consume el color HDR, la etiqueta de ma
 ### Ancho de las raíces
 
 ribbons.rs ensancha gradualmente los cuatro primeros pares de cada hebra animada con un máximo de 0,65 mm adicionales de semiancho. Los cuatro pares finales conservan su ancho de origen. Pasaron los controles de PlusD y se presentó el mismo recorrido de 74 cuadros en RTX 3060 antes y después. En el cuadro 64, el recorte de comparación cambió 7.839 píxeles. El cuero cabelludo sigue visible entre raíces. La captura verifica el ajuste espacial. Quedan pendientes la acumulación de cobertura y la prueba de estabilidad temporal.
+### Separación de pases y presentación
+
+El módulo present/passes.rs graba sombras, escena, composición y copia de historial. Recibe cámara, destino y estado del escenario de PlusD. Conserva las barreras que hacen legibles las cascadas y los destinos de escena antes de composición. El código de presentación controla la adquisición y entrega de la imagen a la ventana.
+
+Pasaron los controles de tools/plusd.ps1 y el Paseo presentó 120 cuadros a 720p con validación Vulkan en RTX 3060. El crate también compiló sin preview. La repetición del primer plano lateral produjo un cuadro 64 idéntico byte por byte al de la referencia antes de la separación. Los tiempos de GPU medidos en 60 cuadros fueron 8,30 ms en sombras, 4,40 ms en escena y 0,79 ms en composición e historial.

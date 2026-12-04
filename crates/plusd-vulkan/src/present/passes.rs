@@ -1,0 +1,180 @@
+use super::{CameraData, Present};
+use ash::vk;
+
+impl<W> Present<W> {
+    pub(super) fn record_preview_passes(
+        &self,
+        command: vk::CommandBuffer,
+        camera: Option<&CameraData>,
+        attachment: vk::RenderingAttachmentInfo<'_>,
+        info: vk::RenderingInfo<'_>,
+    ) {
+        let mut compose_params = [0.0; 25];
+        if let (Some(t), Some(cam)) = (self.terrain.as_ref(), camera) {
+            if let Some(timer) = &self.timer {
+                timer.mark(command, 0);
+            }
+            // History inputs belong to the preceding frame.
+            let signature = (*cam, self.daylight, self.material_view);
+            if t.frame.previous.get().is_none() {
+                t.frame.history.prepare_history(command);
+                t.frame.previous_geometry.prepare_history(command);
+            }
+            let previous = t.frame.previous.replace(Some(signature));
+            let sun = if self.daylight[0] == 0 {
+                [-0.44, 0.29, -0.85]
+            } else {
+                let v = self.daylight[0].to_le_bytes();
+                [0, 1, 2].map(|i| f32::from(v[i]) / 127.5 - 1.0)
+            };
+            let normalize = |v: [f32; 3]| {
+                let len = v[0].hypot(v[1]).hypot(v[2]);
+                v.map(|x| x / len)
+            };
+            let sun = normalize(sun);
+            let right = if sun[0].hypot(sun[2]) > 0.001 {
+                normalize([sun[2], 0.0, -sun[0]])
+            } else {
+                [1.0, 0.0, 0.0]
+            };
+            let up = [
+                sun[1] * right[2] - sun[2] * right[1],
+                sun[2] * right[0] - sun[0] * right[2],
+                sun[0] * right[1] - sun[1] * right[0],
+            ];
+            let view_axis = |v: [f32; 3]| {
+                let dot = |r: usize| cam[r][0] * v[0] + cam[r][1] * v[1] + cam[r][2] * v[2];
+                [dot(1), -dot(2), dot(3)]
+            };
+            compose_params[0] = cam[1][3];
+            compose_params[22] = f32::from(self.skip_static_history);
+            compose_params[23] = if self.replay {
+                self.actor_walk[6]
+            } else {
+                -1.0
+            };
+            if let Some((old, light, mode)) = previous {
+                compose_params[1] = f32::from(light == self.daylight && mode == self.material_view);
+                let offset: [f32; 3] = core::array::from_fn(|i| cam[0][i] - old[0][i]);
+                for axis in 0..3 {
+                    let sign = if axis == 1 { -1.0 } else { 1.0 };
+                    let normal: [f32; 3] = core::array::from_fn(|i| old[axis + 1][i] * sign);
+                    let base = 9 + 4 * axis;
+                    compose_params[base..base + 3].copy_from_slice(&view_axis(normal));
+                    compose_params[base + 3] = normal.iter().zip(offset).map(|(n, x)| n * x).sum();
+                }
+                compose_params[21] = old[1][3];
+            }
+            compose_params[2..5].copy_from_slice(&view_axis(sun));
+            compose_params[5] = self.material_view as f32;
+            compose_params[6..9].copy_from_slice(&view_axis(right));
+            // Reconstruct up from right and sun in the composite.
+            let eye = std::array::from_fn::<_, 3, _>(|i| cam[0][i] + sun[i] * 400.0);
+            // Shadows write depth, then transition each cascade for sampling.
+            let shadow_size = vk::Extent2D {
+                width: 1024,
+                height: 1024,
+            };
+            for (shadow, radius) in t.frame.shadow.iter().zip([24.0, 128.0]) {
+                let light_cam = [
+                    [eye[0], eye[1], eye[2], 1.0],
+                    [right[0], right[1], right[2], radius],
+                    [up[0], up[1], up[2], -1.0],
+                    [-sun[0], -sun[1], -sun[2], 800.0],
+                ];
+                let attachment = shadow.attachment(command);
+                let shadow_info = vk::RenderingInfo::default()
+                    .layer_count(1)
+                    .render_area(vk::Rect2D {
+                        offset: vk::Offset2D::default(),
+                        extent: shadow_size,
+                    })
+                    .depth_attachment(&attachment);
+                unsafe {
+                    self.device.cmd_begin_rendering(command, &shadow_info);
+                }
+                t.shadow_pipeline.draw(
+                    command,
+                    shadow_size,
+                    &self.actor_walk,
+                    &compose_params,
+                    &self.daylight,
+                    Some((&t.mesh, &light_cam, &t.layers)),
+                );
+                unsafe {
+                    self.device.cmd_end_rendering(command);
+                }
+                shadow.sample_shadow(command);
+            }
+            if let Some(timer) = &self.timer {
+                timer.mark(command, 1);
+            }
+            // Scene writes HDR and normal/depth targets, then makes them sampleable.
+            let f = &t.frame;
+            f.hdr.color_transition(command, false);
+            f.geometry.color_transition(command, false);
+            let targets = [
+                attachment.image_view(f.hdr.view),
+                attachment
+                    .image_view(f.geometry.view)
+                    .clear_value(vk::ClearValue {
+                        color: vk::ClearColorValue { float32: [0.0; 4] },
+                    }),
+            ];
+            let depth = t.depth.attachment(command);
+            let scene_info = info.color_attachments(&targets).depth_attachment(&depth);
+            unsafe {
+                self.device.cmd_begin_rendering(command, &scene_info);
+            }
+            self.pipeline.draw(
+                command,
+                self.swapchain.extent(),
+                &self.actor_walk,
+                &compose_params,
+                &self.daylight,
+                camera.map(|camera| (&t.mesh, camera, &t.layers)),
+            );
+            unsafe {
+                self.device.cmd_end_rendering(command);
+            }
+            f.hdr.color_transition(command, true);
+            f.geometry.color_transition(command, true);
+            if let Some(timer) = &self.timer {
+                timer.mark(command, 2);
+            }
+        }
+        // Composition reads the scene, shadows and prior history, and writes the swapchain.
+        // SAFETY: el attachment apunta a la vista de la imagen adquirida y el área cabe en ella.
+        unsafe { self.device.cmd_begin_rendering(command, &info) };
+        self.terrain
+            .as_ref()
+            .map_or(&self.pipeline, |t| &t.frame.compose)
+            .draw(
+                command,
+                self.swapchain.extent(),
+                &self.actor_walk,
+                &compose_params,
+                &self.daylight,
+                None,
+            );
+        // SAFETY: el mismo command buffer tiene una instancia de rendering abierta.
+        unsafe { self.device.cmd_end_rendering(command) };
+
+        // Publish this frame as history after composition finishes reading it.
+        if let Some(t) = &self.terrain {
+            t.frame
+                .hdr
+                .save_history(command, &t.frame.history, self.swapchain.extent());
+            t.frame.geometry.save_history(
+                command,
+                &t.frame.previous_geometry,
+                self.swapchain.extent(),
+            );
+        }
+        if self.terrain.is_some()
+            && let Some(timer) = &self.timer
+        {
+            timer.mark(command, 3);
+        }
+    }
+}
