@@ -518,6 +518,7 @@ dependencies = [
 name = "game-plusd"
 version = "0.1.0"
 dependencies = [
+ "image",
  "plusd-animation",
  "plusd-assets",
  "plusd-audio",

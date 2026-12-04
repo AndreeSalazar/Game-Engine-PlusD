@@ -92,6 +92,18 @@ fn run() -> Result<(), Box<dyn Error>> {
                 };
                 (None, Some(frame), None)
             }
+            Some(flag) if flag == "--imagen-png" => {
+                let path = args.next().ok_or("--imagen-png requiere una ruta")?;
+                let scene = gpu_batch::read_png(std::path::Path::new(&path))?;
+                let overlay = args
+                    .next()
+                    .map(|path| gpu_batch::read_png(std::path::Path::new(&path)))
+                    .transpose()?;
+                if args.next().is_some() {
+                    return Err("--imagen-png admite una escena y una interfaz opcional".into());
+                }
+                (None, None, Some((scene, overlay)))
+            }
             Some(flag) if flag == "--imagen-rgba" => {
                 let scene = gpu_batch::read_plane(&mut args)?;
                 let overlay = if args.len() == 0 {

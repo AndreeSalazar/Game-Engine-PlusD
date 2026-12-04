@@ -57,3 +57,8 @@ Con validación Vulkan, los 921.600 píxeles RGB de la captura a 1280 × 720 coi
 La opción --imagen-rgba admite un segundo plano con su propio ancho, alto y archivo RGBA8 sRGB. PlusD usa el tamaño de la escena para la ventana y mezcla la interfaz con alfa recto en espacio lineal. La prueba en RTX 3060 compuso una escena de 640 × 360 y una interfaz de 1280 × 720. Los píxeles verificados fueron negro, rojo sRGB 188 al mezclar rojo al 50 % y verde opaco. Pasaron los controles del motor y el Paseo presentó 120 cuadros.
 
 La sonda vulkan-probe confirmó que el driver de la RTX 3060 anuncia importación D3D12Resource para RGBA8 UNORM muestreable con asignación dedicada y D3D12Fence como semáforo de línea de tiempo. La prueba de composición carga archivos de diagnóstico. Falta exportar ambos recursos desde Leonida, importar sus handles en el mismo adaptador y completar la sincronización en ambas direcciones.
+### Un fotograma de Leonida en la ventana de PlusD
+
+El visor Vulkan acepta --imagen-png seguido de la ruta de escena y, opcionalmente, otra ruta para la interfaz. Leonida publicó el fotograma 512 de la ejecución de diagnóstico usando sus opciones de captura. PlusD abrió el PNG en una ventana propia de 960 × 540 y presentó ocho cuadros con validación Vulkan en la RTX 3060. La comparación confirmó que los 518.400 píxeles RGB de la captura coinciden con el PNG. Pasaron los controles de PlusD y el Paseo presentó 120 cuadros.
+
+La prueba transfiere un solo fotograma guardado. La salida interactiva en una sola ventana requiere el canal de imágenes GPU y sincronización con el productor.

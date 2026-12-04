@@ -2,7 +2,7 @@ use serde::Deserialize;
 use std::{
     error::Error,
     fs::File,
-    io::{self, Read},
+    io::{self, BufReader, Read},
     path::Path,
 };
 
@@ -192,4 +192,22 @@ pub fn read_plane(
     let path = args.next().ok_or("la imagen requiere ancho, alto y ruta")?;
     let bytes = read_rgba(Path::new(&path), size)?;
     Ok(RgbaPlane { size, bytes })
+}
+
+pub fn read_png(path: &Path) -> Result<RgbaPlane, Box<dyn Error>> {
+    let file = File::open(path)?;
+    if file.metadata()?.len() > 64 * 1024 * 1024 {
+        return Err("la imagen PNG supera 64 MiB".into());
+    }
+    let mut reader = image::ImageReader::with_format(BufReader::new(file), image::ImageFormat::Png);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(320 * 1024 * 1024);
+    reader.limits(limits);
+    let rgba = reader.decode()?.into_rgba8();
+    Ok(RgbaPlane {
+        size: [rgba.width(), rgba.height()],
+        bytes: rgba.into_raw(),
+    })
 }
