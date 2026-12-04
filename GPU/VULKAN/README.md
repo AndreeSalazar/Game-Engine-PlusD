@@ -199,6 +199,28 @@ de validación. Las capturas quedan en `No incluye/Recorrido ash movimiento/`. D
 migrar la sincronización, la repetición de 180 cuadros y el ciclo de ventana
 pasaron con `VK_VALIDATION_VALIDATE_SYNC=true` y cero errores registrados.
 
+## Reflejos del agua en pantalla
+
+El agua usa RGB del destino de iluminación para guardar su reflejo de
+cielo y A para guardar el peso de Fresnel tras espuma y niebla. La
+composición recorre el segmento reflejado en píxeles e interpola la
+profundidad recíproca. Comprueba espesor, orientación y distancia al rayo
+antes de reemplazar una parte del reflejo de cielo. La transición cerca
+del borde de la pantalla y el límite de distancia preservan el cielo
+cuando faltan datos de escena. El recorrido está limitado a 48 pasos.
+
+La vista **Confianza de reflejos** está en **F6** o se puede abrir con
+`PLUSD_VK_MOSTRAR_REFLEJOS=1`. Cerca del muelle se verificaron los
+reflejos de los pilotes en RTX 3060. El recorrido de Paseo presentó
+180 cuadros sin errores con validación de sincronización. Composición
+e historial midieron 0.87–0.88 ms de GPU en las ventanas de 60 cuadros
+de esa prueba a 1280 × 720.
+
+El método solo refleja geometría presente en los destinos de la cámara.
+Un pase planar o una sonda local aportaría geometría fuera de pantalla.
+La interpolación proyectada se basa en el planteamiento descrito por
+[McGuire y Mara](https://jcgt.org/published/0003/04/04/).
+
 ## Oclusión ambiental y difusión de piel
 
 El pase de escena escribe un destino `RGBA16F` adicional. RGB conserva

@@ -124,7 +124,7 @@ void main() {
     vec3 color;
     if (surface_type == 1.0) {
         vec3 waterNormal;
-        color=shadeCoastalWater(local_xz,max(surface_normal.y,0.0),direction,sun,direct,waterNormal);
+        color=shadeCoastalWater(local_xz,max(surface_normal.y,0.0),direction,sun,direct,waterNormal,sceneLight);
         geometry.xyz=worldToView*waterNormal;
     } else if(surface_type==11.0) {
         color=shadePier(vec3(local_xz.x,altitude,local_xz.y),normalize(surface_normal),tint,-direction,sun,direct,sceneLight.rgb);
@@ -253,6 +253,7 @@ void main() {
         color+=direct*keyLight()*max(dot(n,sun),0.0)*spec*exposedSoil;
     }
     float haze = 1.0-exp(-length(ray)*0.00085);
-    sceneLight *= 1.0-haze;
+    if(surface_type==1.0) sceneLight.a*=1.0-haze;
+    else sceneLight*=1.0-haze;
     target = vec4(mix(color,vec3(0.59,0.71,0.79)*skyLight(),haze),surface_type);
 }

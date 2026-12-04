@@ -85,7 +85,9 @@ fn run() -> Result<(), Box<dyn Error>> {
                     }
                 }
                 view.pitch = 0.3;
-                if std::env::var_os("PLUSD_VK_MOSTRAR_AO").is_some() {
+                if std::env::var_os("PLUSD_VK_MOSTRAR_REFLEJOS").is_some() {
+                    view.material_view = 7;
+                } else if std::env::var_os("PLUSD_VK_MOSTRAR_AO").is_some() {
                     view.material_view = 6;
                 } else if std::env::var_os("PLUSD_PIEL_SIN_DIFUSION").is_some() {
                     view.material_view = 5;
@@ -429,7 +431,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                             && valley.coast.as_ref().is_some_and(|c| c.world_walk)
                             && let Some(current) = state.as_mut()
                         {
-                            const VIEWS: [&str; 7] = [
+                            const VIEWS: [&str; 8] = [
                                 "Compuesto",
                                 "Color base",
                                 "Normales",
@@ -437,6 +439,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                                 "Reflejo especular",
                                 "Piel sin difusión",
                                 "Oclusión ambiental",
+                                "Confianza de reflejos",
                             ];
                             valley.material_view = (valley.material_view + 1) % VIEWS.len();
                             current

@@ -19,7 +19,7 @@ float waterBedDistance(vec2 metres, float depth, vec3 refracted) {
 }
 
 vec3 shadeCoastalWater(vec2 metres, float depth, vec3 direction, vec3 sun,
-                       float direct, out vec3 normal) {
+                       float direct, out vec3 normal, out vec4 reflection) {
     float time=clock_data.seconds;
     float warp=5.0*(noise2(metres*0.12+vec2(time*0.028,0.0))-0.5);
     float crossWarp=4.0*(noise2(metres*0.23-vec2(0.0,time*0.044))-0.5);
@@ -79,5 +79,7 @@ vec3 shadeCoastalWater(vec2 metres, float depth, vec3 direction, vec3 sun,
     float edge=(1.0-smoothstep(0.06,0.54,tide));
     float breakup=groundNoise(metres*5.8+vec2(time*0.3,-time*0.17));
     float lace=smoothstep(0.35,0.73,breakup+0.17*sin(tide*29.0-time*2.1));
-    return mix(color,vec3(0.77,0.83,0.79)*skyLight(),clamp(edge*lace*0.77,0.0,1.0));
+    float foam=clamp(edge*lace*0.77,0.0,1.0);
+    reflection=vec4(env, fresnel*(1.0-foam));
+    return mix(color,vec3(0.77,0.83,0.79)*skyLight(),foam);
 }

@@ -11,6 +11,7 @@ layout(push_constant) uniform OutputSettings {vec4 oldX; vec4 oldY; vec4 oldZ; v
 layout(location=0) out vec4 result;
 const vec2 ring[8]=vec2[](vec2(1,0),vec2(0.707,0.707),vec2(0,1),vec2(-0.707,0.707),vec2(-1,0),vec2(-0.707,-0.707),vec2(0,-1),vec2(0.707,-0.707));
 #include "../shadow/cascades.glsl"
+#include "../water/reflejo-pantalla.glsl"
 
 bool traceSurface(vec3 origin,vec3 direction,float scale,ivec2 size,float stepSize,out ivec2 hit) {
     float previousGap=-1.0;
@@ -181,6 +182,21 @@ void main(){
  vec3 sun=normalize(vec3(settings.sunX,settings.sunY,settings.sunZ));
  bool effects=(settings.lightDir & 0x04000000u)==0u;
  bool opaque=center.w>0.0 && scene.a!=1.0;
+ bool water=center.w>0.0 && scene.a==1.0;
+ vec4 waterLight=vec4(0.0);
+ ivec2 reflectionPixel=ivec2(0);
+ vec3 reflectionPoint=vec3(0.0);
+ float reflectionConfidence=0.0;
+ if(water && (effects || settings.materialView==7.0)){
+    waterLight=texelFetch(sceneLight,pixel,0);
+    vec3 direction=reflect(normalize(position),center.xyz);
+    reflectionConfidence=waterReflectionHit(position+center.xyz*0.04,direction,scale,size,
+                                            reflectionPixel,reflectionPoint);
+ }
+ if(settings.materialView==7.0){
+    result=vec4(vec3(reflectionConfidence),1.0);
+    return;
+ }
  if(settings.materialView==6.0){
     float visibility=opaque?ambientVisibility(pixel,size,position,center.xyz,scale):1.0;
     result=vec4(vec3(visibility),1.0);
@@ -195,28 +211,25 @@ void main(){
  if(effects && center.w>0.0){
     vec3 lightRight=vec3(settings.rightX,settings.rightY,settings.rightZ);
     sunVisibility=shadowVisibility(position,center.xyz,sun,lightRight);
-    if(scene.a==1.0) color*=mix(0.55,1.0,sunVisibility);
- }
- if(effects && center.w>0.0 && scene.a==1.0){
-    vec3 reflected=reflect(normalize(position),center.xyz);
-    if(traceSurface(position+center.xyz*0.06,reflected,scale,size,0.38,hit)){
-        vec4 sampleColor=texelFetch(sceneHDR,hit,0);
-        if(sampleColor.a!=1.0 && sampleColor.a!=2.0){
-            if(settings.historyValid>0.5 && staticSurface(sampleColor.a)){
-                vec4 surface=texelFetch(geometry,hit,0);
-                vec3 hitPosition=vec3((vec2(hit)+0.5-vec2(size)*0.5)/scale,1.0)*surface.w;
-                vec4 prev=reprojectOpaque(hitPosition,surface.xyz,sampleColor.a,size);
-                if(prev.a>=0.25)
-                    sampleColor.rgb=mix(sampleColor.rgb,clamp(prev.rgb,sampleColor.rgb-0.06,sampleColor.rgb+0.06),0.25*prev.a);
-            }
-            float fresnel=0.02+0.98*pow(1.0-clamp(dot(center.xyz,-normalize(position)),0.0,1.0),5.0);
-            // Fade traces near the image boundary where reflection data ends.
-            vec2 uvHit=(vec2(hit)+0.5)/vec2(size);
-            vec2 edge=min(uvHit,1.0-uvHit);
-            float confidence=smoothstep(0.0,0.08,min(edge.x,edge.y));
-            color=mix(color,sampleColor.rgb,fresnel*confidence);
-        }
+    if(water){
+       vec3 skyReflection=waterLight.rgb*waterLight.a;
+       color-=max(color-skyReflection,vec3(0.0))*0.45*(1.0-sunVisibility);
     }
+ }
+ if(effects && reflectionConfidence>0.0){
+    vec4 sampleColor=texelFetch(sceneHDR,reflectionPixel,0);
+    vec4 surface=texelFetch(geometry,reflectionPixel,0);
+    if(settings.historyValid>0.5 && staticSurface(sampleColor.a)){
+        vec4 prev=reprojectOpaque(reflectionPoint,surface.xyz,sampleColor.a,size);
+        if(prev.a>=0.25)
+            sampleColor.rgb=mix(sampleColor.rgb,clamp(prev.rgb,sampleColor.rgb-0.06,sampleColor.rgb+0.06),0.25*prev.a);
+    }
+    vec3 lightRight=vec3(settings.rightX,settings.rightY,settings.rightZ);
+    float visible=shadowVisibility(reflectionPoint,surface.xyz,sun,lightRight);
+    vec3 ambient=texelFetch(sceneLight,reflectionPixel,0).rgb;
+    sampleColor.rgb-=max(sampleColor.rgb-ambient,vec3(0.0))*(1.0-visible);
+    // Replace the sky contribution alone, leaving refraction, glints and foam.
+    color+=(sampleColor.rgb-waterLight.rgb)*waterLight.a*reflectionConfidence;
  }
  // Apply short-range shadows and ambient visibility to opaque surfaces.
  if(effects && opaque){
