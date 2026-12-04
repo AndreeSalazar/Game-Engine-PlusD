@@ -301,7 +301,7 @@ impl<W> Present<W> {
     /// llamador puede hacerlo con `resize` y volver a intentar. Un tamaño cero
     /// (ventana minimizada) no dibuja y devuelve `Ok`.
     pub fn draw(&mut self, color: [f32; 4]) -> Result<(), Error> {
-        self.draw_frame(color, None)
+        self.draw_frame(color, None, false)
     }
 
     /// Sube terreno estático. Las posiciones y normales usan seis f32 por vértice.
@@ -549,15 +549,28 @@ impl<W> Present<W> {
     /// Presenta el terreno desde una cámara con el aspecto de la swapchain actual.
     #[cfg(feature = "preview")]
     pub fn draw_terrain(&mut self, color: [f32; 4], view: TerrainView) -> Result<(), Error> {
-        self.draw_frame(color, Some(view.pack(self.swapchain.extent())?))
+        self.draw_frame(color, Some(view.pack(self.swapchain.extent())?), false)
     }
 
-    fn draw_frame(&mut self, color: [f32; 4], camera: Option<CameraData>) -> Result<(), Error> {
+    /// Presenta el color lineal solicitado por un productor externo.
+    pub fn clear_frame(&mut self, rgba: [f32; 4]) -> Result<(), Error> {
+        if !rgba.iter().all(|value| (0.0..=1.0).contains(value)) {
+            return Err(Error::Unsupported("color RGBA fuera de rango"));
+        }
+        self.draw_frame(rgba, None, true)
+    }
+
+    fn draw_frame(
+        &mut self,
+        color: [f32; 4],
+        camera: Option<CameraData>,
+        clear_only: bool,
+    ) -> Result<(), Error> {
         if self.size.contains(&0) {
             return Ok(());
         }
         #[cfg(feature = "preview")]
-        if self.terrain.is_some() != camera.is_some() {
+        if !clear_only && self.terrain.is_some() != camera.is_some() {
             return Err(Error::Unsupported(
                 "dibujar terreno sin malla y cámara compatibles",
             ));
@@ -584,7 +597,7 @@ impl<W> Present<W> {
         };
 
         let command = self.pool.begin()?;
-        self.record(command, image, color, camera)?;
+        self.record(command, image, color, camera, clear_only)?;
         // SAFETY: el command buffer está grabando y pertenece al pool.
         unsafe { self.device.end_command_buffer(command) }.map_err(Error::Vulkan)?;
 
@@ -694,6 +707,7 @@ impl<W> Present<W> {
         image: u32,
         color: [f32; 4],
         _camera: Option<CameraData>,
+        _clear_only: bool,
     ) -> Result<(), Error> {
         let view = self.swapchain.view(image);
         let range = vk::ImageSubresourceRange::default()
@@ -744,7 +758,17 @@ impl<W> Present<W> {
             .layer_count(1)
             .color_attachments(&attachments);
         #[cfg(feature = "preview")]
-        self.record_preview_passes(command, _camera.as_ref(), attachment, info);
+        if !_clear_only {
+            self.record_preview_passes(command, _camera.as_ref(), attachment, info);
+        }
+        #[cfg(feature = "preview")]
+        if _clear_only {
+            // SAFETY: the acquired image is in attachment layout and the command is recording.
+            unsafe {
+                self.device.cmd_begin_rendering(command, &info);
+                self.device.cmd_end_rendering(command);
+            }
+        }
         #[cfg(not(feature = "preview"))]
         // SAFETY: la vista adquirida está en layout de attachment y el comando está grabando.
         unsafe {

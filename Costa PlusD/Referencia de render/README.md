@@ -26,3 +26,8 @@ El verificador comprueba el origen de la reflexión, los recuentos, la presencia
 3. Validar SPIR-V y el pipeline. Comparar dos capturas del mismo recorrido con la misma cámara y luz. Registrar estabilidad visual y tiempo GPU antes de extender el efecto a otros sectores.
 
 El primer caso es el cabello. La reflexión identifica etapas con máscara, profundidad y clasificación por mosaicos. PlusD ya compone los bordes usando su propia marca de material y profundidad. Para el siguiente paso de cobertura, hay que definir cómo se acumulan varias hebras por píxel y cómo se conserva su contribución al mover la cámara. Las pruebas de Leonida separan traducción, creación de pipeline y ejecución. Una traducción válida aún depende de los recursos, descriptores y estados del entorno para el cual se produjo.
+## Primer lote externo
+
+Lote-sintetico.json contiene una orden clear_color con RGBA lineal. El ejemplo vulkan_demo acepta el lote mediante --lote-gpu. PlusD valida la versión y el rango RGBA antes de abrir la ventana. Luego adquiere la imagen, graba una limpieza con ash y la entrega a la ventana. El ejemplo repite la orden hasta cerrar la ventana o alcanzar PLUSD_VK_FRAMES.
+
+La prueba en RTX 3060 presentó ocho cuadros. En la captura a 1280 × 720 todos los píxeles coincidieron con el verde solicitado. Un valor fuera de rango terminó con código 1. También pasó el recorrido habitual del Paseo durante 120 cuadros. El archivo de prueba tiene un productor sintético. La conexión de un productor Leonida en vivo todavía está pendiente.

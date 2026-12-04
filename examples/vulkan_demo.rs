@@ -11,6 +11,8 @@
 
 #[cfg(feature = "vulkan-preview")]
 mod coast;
+#[cfg(feature = "vulkan-preview")]
+mod gpu_batch;
 
 use std::{error::Error, process::ExitCode};
 
@@ -53,7 +55,7 @@ fn main() -> ExitCode {
 
 fn run() -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "vulkan-preview")]
-    let mut valley = {
+    let (mut valley, batch) = {
         let mut args = std::env::args_os().skip(1);
         match args.next() {
             Some(flag) if flag == "--costa" => {
@@ -74,12 +76,22 @@ fn run() -> Result<(), Box<dyn Error>> {
                 if std::env::var_os("PLUSD_PIEL_SIN_DIFUSION").is_some() {
                     view.material_view = 5;
                 }
-                Some(view)
+                (Some(view), None)
             }
-            Some(seed) => Some(Valley::new(
-                seed.to_str().ok_or("semilla inválida")?.parse()?,
-            )),
-            None => None,
+            Some(flag) if flag == "--lote-gpu" => {
+                let path = args.next().ok_or("--lote-gpu requiere un archivo JSON")?;
+                if args.next().is_some() {
+                    return Err("--lote-gpu solo admite un archivo".into());
+                }
+                (None, Some(gpu_batch::load(std::path::Path::new(&path))?))
+            }
+            Some(seed) => (
+                Some(Valley::new(
+                    seed.to_str().ok_or("semilla inválida")?.parse()?,
+                )),
+                None,
+            ),
+            None => (None, None),
         }
     };
     #[cfg(feature = "vulkan-preview")]
@@ -163,7 +175,10 @@ fn run() -> Result<(), Box<dyn Error>> {
                         present.format_name()
                     );
                     #[cfg(feature = "vulkan-preview")]
-                    if valley.is_none() {
+                    if batch.is_some() {
+                        window.set_title("PlusD · Lote externo sintético · clear_color");
+                        eprintln!("vulkan-demo: lote externo v1 aceptado");
+                    } else if valley.is_none() {
                         eprintln!("vulkan-demo: pipeline GLSL/SPIR-V, triángulo de diagnóstico");
                     }
                     state = Some(State {
@@ -181,7 +196,9 @@ fn run() -> Result<(), Box<dyn Error>> {
                         return Ok(());
                     }
                     #[cfg(feature = "vulkan-preview")]
-                    let drawn = if let Some(valley) = &mut valley {
+                    let drawn = if let Some(rgba) = batch {
+                        current.present.clear_frame(rgba)
+                    } else if let Some(valley) = &mut valley {
                         let view = if replay {
                             valley.held[3] = current.frames < 72;
                             valley.held[4] = (24..92).contains(&current.frames);
