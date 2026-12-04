@@ -13,6 +13,7 @@ layout(push_constant) uniform Camera {
     vec4 up_near;
     vec4 forward_far;
     float seconds;
+    layout(offset=72) float previous_seconds;
     layout(offset=80) vec4 actor_transform;
     float walk_time;
     float walk_weight;
@@ -49,6 +50,7 @@ mat4 sampleJointAt(uint joint,float phase,float idleSeconds) {
 layout(location=7) out vec3 viewNormal;
 layout(location=8) flat out mat3 worldToView;
 layout(location=6) out float ribbon_side;
+layout(location=11) out vec3 surfaceMotion;
 void main() {
     ribbon_side = 0.0;
     tint = base_color;
@@ -110,7 +112,16 @@ void main() {
             point+=side*(strandFrame.w*inversesqrt(max(dot(side,side),1e-8)));
         }
     }
-    if(material==10.0) point.x+=0.025*sin(point.x*1.7+point.z*0.8+camera.seconds*1.5);
+    surfaceMotion=vec3(0.0);
+    if(material==10.0 && camera.up_near.w>=0.0){
+        float phase=point.x*1.7+point.z*0.8;
+        float wind=0.025*sin(phase+camera.seconds*1.5);
+        float oldWind=0.025*sin(phase+camera.previous_seconds*1.5);
+        point.x+=wind;
+        surfaceMotion=(oldWind-wind)*vec3(camera.right_focal.x,-camera.up_near.x,camera.forward_far.x);
+    } else if(material==10.0) {
+        point.x+=0.025*sin(point.x*1.7+point.z*0.8+camera.seconds*1.5);
+    }
     vec3 delta = point - camera.eye_aspect.xyz;
     float depth = dot(delta, camera.forward_far.xyz);
     float near_plane = camera.up_near.w;

@@ -83,7 +83,7 @@ impl Device {
         };
 
         let mut extension_names: Vec<&std::ffi::CStr> = Vec::new();
-        let mut features = vk::PhysicalDeviceDynamicRenderingFeatures::default();
+        let mut features = vk::PhysicalDeviceVulkan13Features::default();
         if presentation {
             if info.api < vk::API_VERSION_1_3 {
                 return Err(Error::Unsupported("Vulkan 1.3 para dynamic rendering"));
@@ -107,8 +107,13 @@ impl Device {
             if features.dynamic_rendering != vk::TRUE {
                 return Err(Error::Unsupported("dynamic rendering"));
             }
+            if features.synchronization2 != vk::TRUE {
+                return Err(Error::Unsupported("synchronization2"));
+            }
             extension_names.push(vk::KHR_SWAPCHAIN_NAME);
-            features = features.dynamic_rendering(true);
+            features = vk::PhysicalDeviceVulkan13Features::default()
+                .dynamic_rendering(true)
+                .synchronization2(true);
         }
 
         let priorities = [1.0f32];

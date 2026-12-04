@@ -138,3 +138,64 @@ cargo run --locked --no-default-features --features vulkan-preview --example vul
 ```
 
 El argumento es la semilla. El ejemplo con la feature y sin semilla abre el triángulo de diagnóstico.
+
+## Contrato de cuadro nativo
+
+La ruta `-Backend ash` usa Vulkan 1.3 como mínimo para presentación y
+`dynamic rendering`. Los shaders se compilan con `glslc` y se validan
+con `spirv-val` para Vulkan 1.3. La prueba de escritorio usó el
+dispositivo Vulkan 1.4.341 de la RTX 3060. El lanzador ejecuta Clippy
+del visor nativo y las pruebas de `plusd-vulkan` para este selector.
+El grafo de dependencias del visor contiene `ash` y se compila con
+`--no-default-features --features vulkan-preview`.
+
+| Paso | Entradas | Salida y consumidor |
+| --- | --- | --- |
+| Cascadas | Cámara, sol y mallas | Dos mapas de profundidad que lee la composición. |
+| Escena | Mallas, materiales, reloj actual y reloj anterior | HDR lineal, normales y profundidad en vista, y desplazamiento de la vegetación hacia su posición anterior. |
+| Composición | Destinos de escena, cascadas e historial anterior | Color de salida de la swapchain. |
+| Historial y presentación | HDR y geometría del cuadro actual, imagen compuesta | Copias persistentes para el cuadro siguiente y presentación. |
+
+Los datos de movimiento están en un destino `RGBA16F`, con XYZ en el
+espacio de vista actual. El valor cero identifica ausencia de
+desplazamiento. La composición suma ese desplazamiento al punto
+actual antes de proyectarlo en la cámara anterior. El cuerpo, la ropa
+y el cabello requieren datos de la pose previa para incorporar sus
+deformaciones. Los cambios de tamaño reconstruyen los destinos.
+
+La adquisición y la presentación encadenan semáforos con `vkQueueSubmit2`.
+Las transiciones de swapchain, HDR, geometría, movimiento e historial usan
+`vkCmdPipelineBarrier2`. La transición de adquisición comparte la etapa
+`COLOR_ATTACHMENT_OUTPUT` con la espera del semáforo.
+
+El contrato de Vulkan exige que las imágenes estén en su layout antes
+de usarlas como adjuntos de dynamic rendering. PlusD realiza las
+transiciones fuera de los pases. Véase la
+[especificación de dynamic rendering de Khronos](https://docs.vulkan.org/features/latest/features/proposals/VK_KHR_dynamic_rendering.html).
+
+## Prueba de movimiento en Costa
+
+```powershell
+$env:PLUSD_VK_VALIDATION = '1'
+$env:PLUSD_COMPARAR_PASEO = '1'
+$env:PLUSD_CICLO_LUZ = '1'
+$env:PLUSD_HISTORIAL_ESTATICO = '1'
+$env:PLUSD_GPU_TIMINGS = '1'
+$env:PLUSD_VK_FRAMES = '120'
+.\tools\plusd.ps1 -Offline -Run -Backend ash -Sector 'projects/Costa PlusD/Assets/Paseo.scene.json'
+```
+
+Para inspeccionar el nuevo destino, repite con
+`$env:PLUSD_VK_MOSTRAR_MOVIMIENTO = '1'`. Los canales muestran la
+magnitud del desplazamiento XYZ amplificada para diagnóstico.
+Al volver al modo color, usa `$env:PLUSD_VK_MOSTRAR_MOVIMIENTO = $null`.
+
+Ambas vistas del Paseo presentaron 120 cuadros. El cuadro inicial del
+diagnóstico quedó negro, y el cuadro 56 presentó 13 115 píxeles con
+desplazamiento visible. La pasada de color registró medias GPU de
+8,32 ms en sombras, 4,40 ms en escena y 0,78 ms en composición e
+historial sobre 60 cuadros. También pasó el ciclo de cambio de tamaño,
+minimización, restauración y cierre con la semilla 8941, sin mensajes
+de validación. Las capturas quedan en `No incluye/Recorrido ash movimiento/`. Después de
+migrar la sincronización, la repetición de 180 cuadros y el ciclo de ventana
+pasaron con `VK_VALIDATION_VALIDATE_SYNC=true` y cero errores registrados.

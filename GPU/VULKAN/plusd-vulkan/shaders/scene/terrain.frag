@@ -7,6 +7,8 @@ layout(location=2) flat in float surface_type;
 layout(location=3) in vec2 local_xz;
 layout(location = 0) out vec4 target;
 layout(location = 1) out vec4 geometry;
+layout(location = 2) out vec4 motion;
+layout(location = 11) in vec3 surfaceMotion;
 layout(location=7) in vec3 viewNormal;
 layout(location=8) flat in mat3 worldToView;
 
@@ -103,6 +105,7 @@ vec3 sky(vec3 dir) {
 
 void main() {
     geometry=vec4(normalize(viewNormal),1.0/gl_FragCoord.w);
+    motion=vec4(surfaceMotion,0.0);
     vec3 direction = normalize(ray);
     if (surface_type == 2.0) {
         geometry=vec4(0);

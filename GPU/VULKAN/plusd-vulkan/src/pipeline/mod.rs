@@ -135,7 +135,7 @@ impl Pipeline {
         let samples = vk::PipelineMultisampleStateCreateInfo::default()
             .rasterization_samples(vk::SampleCountFlags::TYPE_1);
         let colors = [vk::PipelineColorBlendAttachmentState::default()
-            .color_write_mask(vk::ColorComponentFlags::RGBA); 2];
+            .color_write_mask(vk::ColorComponentFlags::RGBA); 3];
         let blend = vk::PipelineColorBlendStateCreateInfo::default().attachments(if shadows {
             &[]
         } else if terrain {
@@ -145,7 +145,7 @@ impl Pipeline {
         });
         let states = [vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR];
         let dynamic = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&states);
-        let formats = [format; 2];
+        let formats = [format; 3];
         let mut rendering =
             vk::PipelineRenderingCreateInfo::default().color_attachment_formats(if shadows {
                 &[]
@@ -204,6 +204,10 @@ impl Pipeline {
         })
     }
 
+    pub(crate) fn elapsed_seconds(&self) -> f32 {
+        self.start.elapsed().as_secs_f32()
+    }
+
     pub(crate) fn draw(
         &self,
         command: vk::CommandBuffer,
@@ -238,14 +242,7 @@ impl Pipeline {
                     self.layout,
                     vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
                     64,
-                    bytemuck::bytes_of(&[
-                        if compose_params[23] >= 0.0 {
-                            compose_params[23]
-                        } else {
-                            self.start.elapsed().as_secs_f32()
-                        },
-                        compose_params[5],
-                    ]),
+                    bytemuck::bytes_of(&[compose_params[23], compose_params[5]]),
                 );
                 self.device.cmd_push_constants(
                     command,
@@ -253,6 +250,13 @@ impl Pipeline {
                     vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
                     80,
                     bytemuck::bytes_of(walk),
+                );
+                self.device.cmd_push_constants(
+                    command,
+                    self.layout,
+                    vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
+                    72,
+                    bytemuck::bytes_of(&compose_params[24]),
                 );
                 self.device.cmd_push_constants(
                     command,

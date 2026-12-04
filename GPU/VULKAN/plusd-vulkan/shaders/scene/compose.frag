@@ -5,6 +5,7 @@ layout(binding=3) uniform sampler2D shadowNear;
 layout(binding=4) uniform sampler2D shadowFar;
 layout(binding=2) uniform sampler2D historyHDR;
 layout(binding=5) uniform sampler2D previousGeometry;
+layout(binding=6) uniform sampler2D sceneMotion;
 layout(push_constant) uniform OutputSettings {vec4 oldX; vec4 oldY; vec4 oldZ; vec4 oldLens; layout(offset=64) float focal; float historyValid; float sunX; float sunY; float sunZ; float materialView; float rightX; float rightY; float rightZ; layout(offset=108) uint lightDir; layout(offset=124) float exposure;} settings;
 layout(location=0) out vec4 result;
 const vec2 ring[8]=vec2[](vec2(1,0),vec2(0.707,0.707),vec2(0,1),vec2(-0.707,0.707),vec2(-1,0),vec2(-0.707,-0.707),vec2(0,-1),vec2(0.707,-0.707));
@@ -183,7 +184,8 @@ vec4 reprojectOpaque(vec3 position, vec3 normal, float layer, ivec2 size) {
 }
 
 vec3 resolveHistory(ivec2 pixel, ivec2 size, vec4 scene, vec4 surface, vec3 position, vec3 resolved) {
-    vec4 previous = reprojectOpaque(position, surface.xyz, scene.a, size);
+    vec3 displacement = scene.a == 10.0 ? texelFetch(sceneMotion, pixel, 0).xyz : vec3(0.0);
+    vec4 previous = reprojectOpaque(position + displacement, surface.xyz, scene.a, size);
     if (previous.a < 0.25) return resolved;
 
     vec3 lower = min(scene.rgb, resolved);
@@ -206,6 +208,11 @@ vec3 resolveHistory(ivec2 pixel, ivec2 size, vec4 scene, vec4 surface, vec3 posi
 
 void main(){
  ivec2 pixel=ivec2(gl_FragCoord.xy), size=textureSize(sceneHDR,0);
+ if(settings.oldLens.y>=2.0){
+     vec3 motion=texelFetch(sceneMotion,pixel,0).xyz;
+     result=vec4(clamp(abs(motion)*450.0,0.0,1.0),1.0);
+     return;
+ }
  vec4 scene=texelFetch(sceneHDR,pixel,0);
  vec3 color=scene.rgb;
  if(scene.a<0.0){result=vec4(color,1);return;}
@@ -217,8 +224,8 @@ void main(){
  vec3 sun=normalize(vec3(settings.sunX,settings.sunY,settings.sunZ));
  bool effects=(settings.lightDir & 0x04000000u)==0u;
  if(effects) color=resolveEdges(pixel,size,scene,center.w);
- // Animated surfaces use spatial AA until their motion vectors are available.
- if(effects && staticSurface(scene.a) && center.w>0.0 && settings.historyValid>0.5 && settings.oldLens.y<0.5){
+ // Skinned surfaces still use spatial AA. Wind-deformed leaves supply displacement.
+ if(effects && (staticSurface(scene.a) || scene.a==10.0) && center.w>0.0 && settings.historyValid>0.5 && settings.oldLens.y<0.5){
      color=resolveHistory(pixel,size,scene,center,position,color);
  }
  if(effects && center.w>0.0)color*=mix(0.55,1.0,shadowVisibility(position,center.xyz,sun));

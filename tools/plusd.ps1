@@ -115,20 +115,24 @@ try {
     Assert-CrateBoundaries $mode
     Invoke-Cargo @('fmt', '--all', '--check')
 
+    if ($Backend -eq 'vulkan-native') {
+        $features = @('--no-default-features', '--features', 'vulkan-preview')
+        $native = @('--example', 'vulkan_demo') + $features
+        Invoke-Cargo (@('clippy') + $native + $mode + @('--', '-D', 'warnings'))
+        Invoke-Cargo (@('test', '-p', 'plusd-vulkan', '--features', 'preview') + $mode)
+        if (!$Run) { return }
+        if ($sectorPath) {
+            Invoke-Cargo (@('run') + $native + $mode + @('--', '--costa', $sectorPath))
+            return
+        }
+        $terrainSeed = if ($PSBoundParameters.ContainsKey('Seed')) { $Seed } else { 8941 }
+        Invoke-Cargo (@('run') + $native + $mode + @('--', "$terrainSeed"))
+        return
+    }
+
     Invoke-Cargo (@('clippy', '--workspace', '--all-targets') + $mode + @('--', '-D', 'warnings'))
     Invoke-Cargo (@('test', '--workspace') + $mode)
     if ($Run) {
-        if ($Backend -eq 'vulkan-native') {
-            $native = @('--example', 'vulkan_demo', '--no-default-features', '--features', 'vulkan-preview')
-            Invoke-Cargo (@('clippy') + $native + $mode + @('--', '-D', 'warnings'))
-            if ($sectorPath) {
-                Invoke-Cargo (@('run') + $native + $mode + @('--', '--costa', $sectorPath))
-                return
-            }
-            $terrainSeed = if ($PSBoundParameters.ContainsKey('Seed')) { $Seed } else { 8941 }
-            Invoke-Cargo (@('run') + $native + $mode + @('--', "$terrainSeed"))
-            return
-        }
         $game = @('--backend', $Backend)
         if ($PSBoundParameters.ContainsKey('Seed')) { $game += @('--seed', "$Seed") }
         if ($projectPath) { $game += @('--project', $projectPath) }

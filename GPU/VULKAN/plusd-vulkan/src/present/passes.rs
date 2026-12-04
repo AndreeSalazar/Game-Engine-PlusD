@@ -1,6 +1,14 @@
 use super::{CameraData, Present};
 use ash::vk;
 
+#[derive(Clone, Copy)]
+pub(super) struct FrameHistory {
+    camera: CameraData,
+    daylight: [u32; 5],
+    material_view: u32,
+    seconds: f32,
+}
+
 impl<W> Present<W> {
     pub(super) fn record_preview_passes(
         &self,
@@ -15,7 +23,17 @@ impl<W> Present<W> {
                 timer.mark(command, 0);
             }
             // History inputs belong to the preceding frame.
-            let signature = (*cam, self.daylight, self.material_view);
+            let seconds = if self.replay {
+                self.actor_walk[6]
+            } else {
+                self.pipeline.elapsed_seconds()
+            };
+            let signature = FrameHistory {
+                camera: *cam,
+                daylight: self.daylight,
+                material_view: self.material_view,
+                seconds,
+            };
             if t.frame.previous.get().is_none() {
                 t.frame.history.prepare_history(command);
                 t.frame.previous_geometry.prepare_history(command);
@@ -47,18 +65,23 @@ impl<W> Present<W> {
                 [dot(1), -dot(2), dot(3)]
             };
             compose_params[0] = cam[1][3];
-            compose_params[22] = f32::from(self.skip_static_history);
-            compose_params[23] = if self.replay {
-                self.actor_walk[6]
-            } else {
-                -1.0
-            };
-            if let Some((old, light, mode)) = previous {
+            compose_params[22] =
+                f32::from(self.skip_static_history) + 2.0 * f32::from(self.show_scene_motion);
+            compose_params[23] = seconds;
+            compose_params[24] = seconds;
+            if let Some(previous) = previous {
+                let old = previous.camera;
                 compose_params[1] = f32::from(
-                    light == self.daylight
-                        && mode == self.material_view
+                    previous.daylight == self.daylight
+                        && previous.material_view == self.material_view
                         && continuous_view(cam, &old),
                 );
+                let interval = seconds - previous.seconds;
+                if (0.0..=0.1).contains(&interval) {
+                    compose_params[24] = previous.seconds;
+                } else {
+                    compose_params[1] = 0.0;
+                }
                 let offset: [f32; 3] = core::array::from_fn(|i| cam[0][i] - old[0][i]);
                 for axis in 0..3 {
                     let sign = if axis == 1 { -1.0 } else { 1.0 };
@@ -117,10 +140,16 @@ impl<W> Present<W> {
             let f = &t.frame;
             f.hdr.color_transition(command, false);
             f.geometry.color_transition(command, false);
+            f.motion.color_transition(command, false);
             let targets = [
                 attachment.image_view(f.hdr.view),
                 attachment
                     .image_view(f.geometry.view)
+                    .clear_value(vk::ClearValue {
+                        color: vk::ClearColorValue { float32: [0.0; 4] },
+                    }),
+                attachment
+                    .image_view(f.motion.view)
                     .clear_value(vk::ClearValue {
                         color: vk::ClearColorValue { float32: [0.0; 4] },
                     }),
@@ -143,6 +172,7 @@ impl<W> Present<W> {
             }
             f.hdr.color_transition(command, true);
             f.geometry.color_transition(command, true);
+            f.motion.color_transition(command, true);
             if let Some(timer) = &self.timer {
                 timer.mark(command, 2);
             }

@@ -295,10 +295,10 @@ impl FrameImage {
             command,
             vk::ImageLayout::UNDEFINED,
             vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-            vk::PipelineStageFlags::TOP_OF_PIPE,
-            vk::PipelineStageFlags::FRAGMENT_SHADER,
-            vk::AccessFlags::empty(),
-            vk::AccessFlags::SHADER_READ,
+            vk::PipelineStageFlags2::NONE,
+            vk::PipelineStageFlags2::FRAGMENT_SHADER,
+            vk::AccessFlags2::empty(),
+            vk::AccessFlags2::SHADER_SAMPLED_READ,
         );
     }
     pub(crate) fn save_history(
@@ -310,16 +310,16 @@ impl FrameImage {
         let read = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
         let src = vk::ImageLayout::TRANSFER_SRC_OPTIMAL;
         let dst = vk::ImageLayout::TRANSFER_DST_OPTIMAL;
-        let fragment = vk::PipelineStageFlags::FRAGMENT_SHADER;
-        let transfer = vk::PipelineStageFlags::TRANSFER;
+        let fragment = vk::PipelineStageFlags2::FRAGMENT_SHADER;
+        let transfer = vk::PipelineStageFlags2::TRANSFER;
         self.barrier(
             command,
             read,
             src,
-            fragment,
+            fragment | vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
             transfer,
-            vk::AccessFlags::SHADER_READ,
-            vk::AccessFlags::TRANSFER_READ,
+            vk::AccessFlags2::SHADER_SAMPLED_READ | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
+            vk::AccessFlags2::TRANSFER_READ,
         );
         history.barrier(
             command,
@@ -327,8 +327,8 @@ impl FrameImage {
             dst,
             fragment,
             transfer,
-            vk::AccessFlags::SHADER_READ,
-            vk::AccessFlags::TRANSFER_WRITE,
+            vk::AccessFlags2::SHADER_SAMPLED_READ,
+            vk::AccessFlags2::TRANSFER_WRITE,
         );
         let layer = vk::ImageSubresourceLayers::default()
             .aspect_mask(vk::ImageAspectFlags::COLOR)
@@ -352,8 +352,8 @@ impl FrameImage {
             read,
             transfer,
             fragment,
-            vk::AccessFlags::TRANSFER_WRITE,
-            vk::AccessFlags::SHADER_READ,
+            vk::AccessFlags2::TRANSFER_WRITE,
+            vk::AccessFlags2::SHADER_SAMPLED_READ,
         );
     }
     pub(crate) fn color_transition(&self, cmd: vk::CommandBuffer, sample: bool) {
@@ -361,19 +361,19 @@ impl FrameImage {
             (
                 vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
                 vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-                vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
-                vk::PipelineStageFlags::FRAGMENT_SHADER,
-                vk::AccessFlags::COLOR_ATTACHMENT_WRITE,
-                vk::AccessFlags::SHADER_READ,
+                vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
+                vk::PipelineStageFlags2::FRAGMENT_SHADER,
+                vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
+                vk::AccessFlags2::SHADER_SAMPLED_READ,
             )
         } else {
             (
                 vk::ImageLayout::UNDEFINED,
                 vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
-                vk::PipelineStageFlags::TOP_OF_PIPE,
-                vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
-                vk::AccessFlags::empty(),
-                vk::AccessFlags::COLOR_ATTACHMENT_WRITE,
+                vk::PipelineStageFlags2::NONE,
+                vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
+                vk::AccessFlags2::empty(),
+                vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
             )
         };
         self.barrier(cmd, old, new, src, dst, src_access, dst_access);
@@ -384,12 +384,14 @@ impl FrameImage {
         cmd: vk::CommandBuffer,
         old: vk::ImageLayout,
         new: vk::ImageLayout,
-        src: vk::PipelineStageFlags,
-        dst: vk::PipelineStageFlags,
-        src_access: vk::AccessFlags,
-        dst_access: vk::AccessFlags,
+        src: vk::PipelineStageFlags2,
+        dst: vk::PipelineStageFlags2,
+        src_access: vk::AccessFlags2,
+        dst_access: vk::AccessFlags2,
     ) {
-        let barrier = vk::ImageMemoryBarrier::default()
+        let barrier = vk::ImageMemoryBarrier2::default()
+            .src_stage_mask(src)
+            .dst_stage_mask(dst)
             .old_layout(old)
             .new_layout(new)
             .src_access_mask(src_access)
@@ -398,18 +400,10 @@ impl FrameImage {
             .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
             .image(self.image)
             .subresource_range(depth_range().aspect_mask(vk::ImageAspectFlags::COLOR));
-        // The frame fence protects reuse; geometry writes finish before the composite samples.
-        unsafe {
-            self.device.cmd_pipeline_barrier(
-                cmd,
-                src,
-                dst,
-                vk::DependencyFlags::empty(),
-                &[],
-                &[],
-                &[barrier],
-            );
-        }
+        let barriers = [barrier];
+        let dependency = vk::DependencyInfo::default().image_memory_barriers(&barriers);
+        // SAFETY: the image and command buffer are live, and this runs outside rendering.
+        unsafe { self.device.cmd_pipeline_barrier2(cmd, &dependency) };
     }
 
     pub(crate) fn sample_shadow(&self, command: vk::CommandBuffer) {

@@ -44,10 +44,11 @@ struct SceneFrame {
     compose: Pipeline,
     hdr: FrameImage,
     geometry: FrameImage,
+    motion: FrameImage,
     history: FrameImage,
     previous_geometry: FrameImage,
     shadow: [FrameImage; 2],
-    previous: std::cell::Cell<Option<(CameraData, [u32; 5], u32)>>,
+    previous: std::cell::Cell<Option<passes::FrameHistory>>,
 }
 #[cfg(feature = "preview")]
 impl SceneFrame {
@@ -59,6 +60,7 @@ impl SceneFrame {
     ) -> Result<Self, Error> {
         let hdr = FrameImage::new(device, memory, extent, HDR)?;
         let geometry = FrameImage::new(device, memory, extent, HDR)?;
+        let motion = FrameImage::new(device, memory, extent, HDR)?;
         let history = FrameImage::new(device, memory, extent, HDR)?;
         let previous_geometry = FrameImage::new(device, memory, extent, HDR)?;
         let shadow_extent = vk::Extent2D {
@@ -80,12 +82,14 @@ impl SceneFrame {
                 shadow[0].view,
                 shadow[1].view,
                 previous_geometry.view,
+                motion.view,
             ],
         )?;
         Ok(Self {
             compose,
             hdr,
             geometry,
+            motion,
             history,
             shadow,
             previous_geometry,
@@ -211,6 +215,8 @@ pub struct Present<W> {
     #[cfg(feature = "preview")]
     skip_static_history: bool,
     #[cfg(feature = "preview")]
+    show_scene_motion: bool,
+    #[cfg(feature = "preview")]
     material_view: u32,
     #[cfg(feature = "preview")]
     daylight: [u32; 5],
@@ -284,6 +290,8 @@ impl<W> Present<W> {
             replay: std::env::var_os("PLUSD_COMPARAR_PASEO").is_some(),
             #[cfg(feature = "preview")]
             skip_static_history: std::env::var_os("PLUSD_HISTORIAL_ESTATICO").is_none(),
+            #[cfg(feature = "preview")]
+            show_scene_motion: std::env::var_os("PLUSD_VK_MOSTRAR_MOVIMIENTO").is_some(),
             #[cfg(feature = "preview")]
             daylight: [0; 5],
             #[cfg(feature = "preview")]
@@ -663,21 +671,24 @@ impl<W> Present<W> {
         // SAFETY: el command buffer está grabando y pertenece al pool.
         unsafe { self.device.end_command_buffer(command) }.map_err(Error::Vulkan)?;
 
-        let wait = [self.sync.image_available()];
-        let stages = [vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT];
+        let wait = [vk::SemaphoreSubmitInfo::default()
+            .semaphore(self.sync.image_available())
+            .stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)];
         let signal = [self.sync.render_finished(image)];
-        let commands = [command];
-        let submit = vk::SubmitInfo::default()
-            .wait_semaphores(&wait)
-            .wait_dst_stage_mask(&stages)
-            .command_buffers(&commands)
-            .signal_semaphores(&signal);
+        let signal_info = [vk::SemaphoreSubmitInfo::default()
+            .semaphore(signal[0])
+            .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)];
+        let commands = [vk::CommandBufferSubmitInfo::default().command_buffer(command)];
+        let submit = vk::SubmitInfo2::default()
+            .wait_semaphore_infos(&wait)
+            .command_buffer_infos(&commands)
+            .signal_semaphore_infos(&signal_info);
         self.sync.reset()?;
         // SAFETY: el comando terminó de grabarse, los semáforos y el fence
         // pertenecen a este dispositivo y la cola es la de gráficos.
         unsafe {
             self.device
-                .queue_submit(self.queue, &[submit], self.sync.in_flight())
+                .queue_submit2(self.queue, &[submit], self.sync.in_flight())
         }
         .map_err(Error::Vulkan)?;
 
@@ -787,23 +798,20 @@ impl<W> Present<W> {
         // de la swapchain actual y el layout de partida es `UNDEFINED` porque la
         // imagen se adquirió en este cuadro.
         unsafe {
-            let to_color = vk::ImageMemoryBarrier::default()
+            let to_color = [vk::ImageMemoryBarrier2::default()
                 .old_layout(vk::ImageLayout::UNDEFINED)
                 .new_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
                 .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
                 .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
                 .image(self.swapchain.image(image))
                 .subresource_range(range)
-                .src_access_mask(vk::AccessFlags::empty())
-                .dst_access_mask(vk::AccessFlags::COLOR_ATTACHMENT_WRITE);
-            self.device.cmd_pipeline_barrier(
+                // Match the acquisition wait stage so the transition also follows the wait.
+                .src_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
+                .dst_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
+                .dst_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE)];
+            self.device.cmd_pipeline_barrier2(
                 command,
-                vk::PipelineStageFlags::TOP_OF_PIPE,
-                vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
-                vk::DependencyFlags::empty(),
-                &[],
-                &[],
-                &[to_color],
+                &vk::DependencyInfo::default().image_memory_barriers(&to_color),
             );
         }
 
@@ -846,23 +854,18 @@ impl<W> Present<W> {
         // SAFETY: la imagen ya se usó como attachment y se transfiere a
         // presentación; el command buffer sigue grabando.
         unsafe {
-            let to_present = vk::ImageMemoryBarrier::default()
+            let to_present = [vk::ImageMemoryBarrier2::default()
                 .old_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
                 .new_layout(vk::ImageLayout::PRESENT_SRC_KHR)
                 .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
                 .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
                 .image(self.swapchain.image(image))
                 .subresource_range(range)
-                .src_access_mask(vk::AccessFlags::COLOR_ATTACHMENT_WRITE)
-                .dst_access_mask(vk::AccessFlags::empty());
-            self.device.cmd_pipeline_barrier(
+                .src_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
+                .src_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE)];
+            self.device.cmd_pipeline_barrier2(
                 command,
-                vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
-                vk::PipelineStageFlags::BOTTOM_OF_PIPE,
-                vk::DependencyFlags::empty(),
-                &[],
-                &[],
-                &[to_present],
+                &vk::DependencyInfo::default().image_memory_barriers(&to_present),
             );
         }
         Ok(())
