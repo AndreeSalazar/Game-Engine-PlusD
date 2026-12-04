@@ -3,7 +3,9 @@ use core::{error::Error, sync::atomic::Ordering, time::Duration};
 
 use crate::{Renderer, TextureData};
 
+mod compute;
 mod indexed;
+pub use compute::ExternalCompute;
 pub(super) use indexed::IndexedResources;
 
 pub enum ExternalDraw<'a> {
@@ -12,6 +14,7 @@ pub enum ExternalDraw<'a> {
     Indexed(ExternalMesh<'a>),
     Retained {
         changes: &'a [ExternalUpdate<'a>],
+        compute: Option<ExternalCompute>,
         depth: bool,
         draws: &'a [RetainedDraw],
     },
@@ -34,6 +37,10 @@ pub enum ExternalUpdate<'a> {
     UploadTexture {
         id: u32,
         texture: TextureData<'a>,
+    },
+    CreateStorageTexture {
+        id: u32,
+        size: [u32; 2],
     },
     DropMesh(u32),
     DropTexture(u32),
@@ -141,6 +148,9 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("HOST PORT frame"),
             });
+        if let Some(compute) = indexed.as_ref().and_then(|pass| pass.compute.as_ref()) {
+            compute.encode(&mut encoder);
+        }
         {
             let [r, g, b, a] = rgba.map(f64::from);
             let depth = indexed

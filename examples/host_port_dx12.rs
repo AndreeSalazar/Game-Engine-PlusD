@@ -4,8 +4,9 @@ use plusd_host_port::{
     self as host_port, Blend, Cull, Depth, Frame, LegacyFrame, PassDraw, ResourceChange, Texture,
 };
 use plusd_render::{
-    Backend, ExternalBlend, ExternalCull, ExternalDepth, ExternalDraw, ExternalGeometry,
-    ExternalMesh, ExternalUpdate, Filter, PipelineState, Renderer, RetainedDraw, TextureData, Wrap,
+    Backend, ExternalBlend, ExternalCompute, ExternalCull, ExternalDepth, ExternalDraw,
+    ExternalGeometry, ExternalMesh, ExternalUpdate, Filter, PipelineState, Renderer, RetainedDraw,
+    TextureData, Wrap,
 };
 use plusd_window::{Event, Window, WindowConfig};
 
@@ -105,6 +106,11 @@ fn run() -> Result<(), Box<dyn Error>> {
                                 frame.clear,
                                 ExternalDraw::Retained {
                                     changes: &changes,
+                                    compute: frame.compute.as_ref().map(|fill| ExternalCompute {
+                                        texture: fill.texture,
+                                        even: fill.even,
+                                        odd: fill.odd,
+                                    }),
                                     depth: frame.depth,
                                     draws: &draws,
                                 },
@@ -158,6 +164,10 @@ fn external_update(update: &ResourceChange) -> ExternalUpdate<'_> {
         ResourceChange::UploadTexture { id, texture } => ExternalUpdate::UploadTexture {
             id: *id,
             texture: texture_data(texture),
+        },
+        ResourceChange::CreateStorageTexture { id, size } => ExternalUpdate::CreateStorageTexture {
+            id: *id,
+            size: *size,
         },
         ResourceChange::DropMesh(id) => ExternalUpdate::DropMesh(*id),
         ResourceChange::DropTexture(id) => ExternalUpdate::DropTexture(*id),

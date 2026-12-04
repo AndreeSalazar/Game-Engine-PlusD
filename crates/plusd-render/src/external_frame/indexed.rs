@@ -3,9 +3,10 @@ use alloc::{
     vec::Vec,
 };
 
+use super::compute::{self, ComputeWork, StorageTarget};
 use super::{
-    DEPTH_FORMAT, ExternalDraw, ExternalGeometry, ExternalUpdate, PipelineState, RetainedDraw,
-    make_pipeline,
+    DEPTH_FORMAT, ExternalCompute, ExternalDraw, ExternalGeometry, ExternalUpdate, PipelineState,
+    RetainedDraw, make_pipeline,
 };
 use crate::{TextureData, material};
 use wgpu::util::DeviceExt;
@@ -23,6 +24,7 @@ struct GpuMesh {
 enum GpuUpdate {
     Mesh(u32, GpuMesh),
     Texture(u32, wgpu::BindGroup),
+    Storage(u32, wgpu::BindGroup, StorageTarget),
     DropMesh(u32),
     DropTexture(u32),
 }
@@ -30,6 +32,8 @@ enum GpuUpdate {
 pub(crate) struct IndexedResources {
     meshes: BTreeMap<u32, GpuMesh>,
     textures: BTreeMap<u32, wgpu::BindGroup>,
+    storage: BTreeMap<u32, StorageTarget>,
+    compute_pipeline: Option<wgpu::ComputePipeline>,
     layout: wgpu::BindGroupLayout,
     pipeline_layout: wgpu::PipelineLayout,
     pipeline: wgpu::RenderPipeline,
@@ -78,6 +82,8 @@ impl IndexedResources {
         Self {
             meshes: BTreeMap::new(),
             textures: BTreeMap::new(),
+            storage: BTreeMap::new(),
+            compute_pipeline: None,
             layout,
             pipeline_layout,
             pipeline,
@@ -103,6 +109,7 @@ impl IndexedResources {
             self.format = format;
         }
         let mut constants = [[0.0f32, 0.0, 1.0, 1.0, 1.0, 1.0]; MAX_DRAWS];
+        let mut compute_work = None;
         let (draws, use_depth) = match draw {
             ExternalDraw::Indexed(mesh) => {
                 let mesh_gpu = GpuMesh::upload(device, mesh.vertices, mesh.indices)?;
@@ -118,6 +125,7 @@ impl IndexedResources {
             }
             ExternalDraw::Retained {
                 changes,
+                compute,
                 depth,
                 draws,
             } => {
@@ -127,7 +135,17 @@ impl IndexedResources {
                 if draws.iter().any(|draw| draw.pipeline.color_mask > 15) {
                     return Err("invalid HOST PORT color mask");
                 }
-                self.apply(device, queue, changes, draws)?;
+                self.apply(device, queue, changes, *compute, draws)?;
+                if let Some(fill) = compute {
+                    let target = self
+                        .storage
+                        .get(&fill.texture)
+                        .ok_or("HOST PORT compute target is not writable")?;
+                    let pipeline = self
+                        .compute_pipeline
+                        .get_or_insert_with(|| compute::pipeline(device));
+                    compute_work = Some(ComputeWork::prepare(device, pipeline, target, *fill));
+                }
                 let bound: Vec<_> = draws
                     .iter()
                     .zip(&mut constants)
@@ -183,15 +201,17 @@ impl IndexedResources {
             }
             _ => return Err("HOST PORT indexed draw expected"),
         };
-        if draws.is_empty() {
+        if draws.is_empty() && compute_work.is_none() {
             return Ok(None);
         }
-        queue.write_buffer(
-            &self.offset,
-            0,
-            bytemuck::cast_slice(&constants[..draws.len()]),
-        );
-        let depth = if use_depth {
+        if !draws.is_empty() {
+            queue.write_buffer(
+                &self.offset,
+                0,
+                bytemuck::cast_slice(&constants[..draws.len()]),
+            );
+        }
+        let depth = if use_depth && !draws.is_empty() {
             if self
                 .depth_target
                 .as_ref()
@@ -204,6 +224,7 @@ impl IndexedResources {
             None
         };
         Ok(Some(IndexedPass {
+            compute: compute_work,
             draws,
             offset: self.offset.clone(),
             depth,
@@ -215,6 +236,7 @@ impl IndexedResources {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         changes: &[ExternalUpdate<'_>],
+        compute: Option<ExternalCompute>,
         draws: &[RetainedDraw],
     ) -> Result<(), &'static str> {
         if draws
@@ -229,19 +251,38 @@ impl IndexedResources {
         {
             return Err("invalid HOST PORT tint");
         }
+        if compute.is_some_and(|fill| {
+            !fill
+                .even
+                .iter()
+                .chain(&fill.odd)
+                .all(|value| (0.0..=1.0).contains(value))
+        }) {
+            return Err("invalid HOST PORT compute colors");
+        }
         if changes.is_empty() {
             return Ok(());
         }
         let mut meshes: BTreeSet<_> = self.meshes.keys().copied().collect();
         let mut textures: BTreeSet<_> = self.textures.keys().copied().collect();
+        let mut writable: BTreeSet<_> = self.storage.keys().copied().collect();
         for change in changes {
             match change {
                 ExternalUpdate::UploadMesh { id, .. } => reserve_id(&mut meshes, *id)?,
                 ExternalUpdate::UploadTexture { id, .. } => reserve_id(&mut textures, *id)?,
                 ExternalUpdate::DropMesh(id) if meshes.remove(id) => (),
-                ExternalUpdate::DropTexture(id) if textures.remove(id) => (),
+                ExternalUpdate::CreateStorageTexture { id, .. } => {
+                    reserve_id(&mut textures, *id)?;
+                    writable.insert(*id);
+                }
+                ExternalUpdate::DropTexture(id) if textures.remove(id) => {
+                    writable.remove(id);
+                }
                 _ => return Err("cannot drop an unknown HOST PORT resource"),
             }
+        }
+        if compute.is_some_and(|fill| !writable.contains(&fill.texture)) {
+            return Err("HOST PORT compute target is not writable");
         }
         if draws.iter().any(|draw| {
             !textures.contains(&draw.texture)
@@ -264,6 +305,12 @@ impl IndexedResources {
                     ExternalUpdate::UploadTexture { id, texture } => {
                         GpuUpdate::Texture(*id, self.upload_texture(device, queue, texture)?)
                     }
+                    ExternalUpdate::CreateStorageTexture { id, size } => {
+                        let storage = StorageTarget::new(device, *size)?;
+                        let sampler = device.create_sampler(&wgpu::SamplerDescriptor::default());
+                        let sampled = self.sampled_texture(device, &storage.view, &sampler);
+                        GpuUpdate::Storage(*id, sampled, storage)
+                    }
                     ExternalUpdate::DropMesh(id) => GpuUpdate::DropMesh(*id),
                     ExternalUpdate::DropTexture(id) => GpuUpdate::DropTexture(*id),
                 })
@@ -277,11 +324,16 @@ impl IndexedResources {
                 GpuUpdate::Texture(id, texture) => {
                     self.textures.insert(id, texture);
                 }
+                GpuUpdate::Storage(id, sampled, storage) => {
+                    self.textures.insert(id, sampled);
+                    self.storage.insert(id, storage);
+                }
                 GpuUpdate::DropMesh(id) => {
                     self.meshes.remove(&id);
                 }
                 GpuUpdate::DropTexture(id) => {
                     self.textures.remove(&id);
+                    self.storage.remove(&id);
                 }
             }
         }
@@ -295,20 +347,29 @@ impl IndexedResources {
         data: &TextureData<'_>,
     ) -> Result<wgpu::BindGroup, &'static str> {
         let color = material::upload_texture(device, queue, data, true, false)?;
-        Ok(device.create_bind_group(&wgpu::BindGroupDescriptor {
+        Ok(self.sampled_texture(device, &color.view, &color.sampler))
+    }
+
+    fn sampled_texture(
+        &self,
+        device: &wgpu::Device,
+        view: &wgpu::TextureView,
+        sampler: &wgpu::Sampler,
+    ) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("HOST PORT texture"),
             layout: &self.layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&color.view),
+                    resource: wgpu::BindingResource::TextureView(view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&color.sampler),
+                    resource: wgpu::BindingResource::Sampler(sampler),
                 },
             ],
-        }))
+        })
     }
 }
 
@@ -397,6 +458,7 @@ struct BoundDraw {
 }
 
 pub(super) struct IndexedPass {
+    pub(super) compute: Option<ComputeWork>,
     draws: Vec<BoundDraw>,
     offset: wgpu::Buffer,
     pub(super) depth: Option<wgpu::TextureView>,

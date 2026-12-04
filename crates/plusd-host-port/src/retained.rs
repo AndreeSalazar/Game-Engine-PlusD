@@ -4,6 +4,7 @@ use serde::Deserialize;
 pub struct RetainedFrame {
     pub clear: [f32; 4],
     pub changes: Vec<ResourceChange>,
+    pub compute: Option<DispatchFill>,
     pub depth: bool,
     pub draws: Vec<PassDraw>,
 }
@@ -18,8 +19,20 @@ pub enum ResourceChange {
         id: u32,
         texture: Texture,
     },
+    CreateStorageTexture {
+        id: u32,
+        size: [u32; 2],
+    },
     DropMesh(u32),
     DropTexture(u32),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DispatchFill {
+    pub texture: u32,
+    pub even: [f32; 4],
+    pub odd: [f32; 4],
 }
 
 pub enum PassDraw {
@@ -85,15 +98,33 @@ impl RetainedFrame {
     ) -> Result<Self, &'static str> {
         let mut changes = Vec::new();
         let mut draws = Vec::new();
+        let mut compute = None;
         let depth = version >= 4;
         let draw_limit = match version {
-            5 | 6 => 64,
+            5..=7 => 64,
             4 => 16,
             _ => 1,
         };
         for command in commands {
             let command = match command {
-                Command::DrawScreen(draw) if version == 6 => {
+                Command::DispatchFill(fill) if version == 7 => {
+                    if !draws.is_empty()
+                        || compute.is_some()
+                        || fill.texture == 0
+                        || !fill
+                            .even
+                            .iter()
+                            .chain(&fill.odd)
+                            .all(|value| (0.0..=1.0).contains(value))
+                    {
+                        return Err(
+                            "el despacho debe preceder los dibujos y usar colores normalizados",
+                        );
+                    }
+                    compute = Some(fill);
+                    continue;
+                }
+                Command::DrawScreen(draw) if version >= 6 => {
                     if draws.len() == draw_limit
                         || draw.texture == 0
                         || draw.pipeline.color_mask > 15
@@ -122,7 +153,7 @@ impl RetainedFrame {
                 draws.push(PassDraw::Indexed(draw));
                 continue;
             }
-            if !draws.is_empty() || changes.len() == 32 {
+            if compute.is_some() || !draws.is_empty() || changes.len() == 32 {
                 return Err("el lote admite hasta 32 cambios de recursos antes de dibujar");
             }
             let change = match command {
@@ -142,6 +173,11 @@ impl RetainedFrame {
                     texture.validate()?;
                     ResourceChange::UploadTexture { id, texture }
                 }
+                Command::CreateStorageTexture { id, size }
+                    if version == 7 && id != 0 && size.iter().all(|n| (1..=512).contains(n)) =>
+                {
+                    ResourceChange::CreateStorageTexture { id, size }
+                }
                 Command::DropMesh { id } if id != 0 => ResourceChange::DropMesh(id),
                 Command::DropTexture { id } if id != 0 => ResourceChange::DropTexture(id),
                 _ => return Err("comando o identificador inválido para HOST PORT"),
@@ -151,6 +187,7 @@ impl RetainedFrame {
         Ok(Self {
             clear,
             changes,
+            compute,
             depth,
             draws,
         })
@@ -212,5 +249,19 @@ mod tests {
         assert!(matches!(&frame.draws[0], super::PassDraw::Screen(draw) if draw.texture == 9));
         assert!(parse_batch(batch.replace("\"version\":6", "\"version\":5").as_bytes()).is_err());
         assert!(parse_batch(batch.replace("0.5", "1.5").as_bytes()).is_err());
+    }
+    #[test]
+    fn compute_requires_v7_and_precedes_draws() {
+        let clear = r#"{"op":"clear_color","rgba":[0,0,0,1]}"#;
+        let fill = r#"{"op":"dispatch_fill","texture":2,"even":[1,0,0,1],"odd":[0,0,1,1]}"#;
+        let screen = r#"{"op":"draw_screen","texture":2,"tint":[1,1,1,1],"pipeline":{"depth":"disabled","cull":"none","front_ccw":true,"blend":"opaque","color_mask":15}}"#;
+        let valid = format!(r#"{{"version":7,"commands":[{clear},{fill},{screen}]}}"#);
+        let Ok(Frame::Retained(frame)) = parse_batch(valid.as_bytes()) else {
+            panic!("compute-to-draw batch was rejected");
+        };
+        assert_eq!(frame.compute.unwrap().texture, 2);
+        let late = format!(r#"{{"version":7,"commands":[{clear},{screen},{fill}]}}"#);
+        assert!(parse_batch(late.as_bytes()).is_err());
+        assert!(parse_batch(valid.replace("\"version\":7", "\"version\":6").as_bytes()).is_err());
     }
 }

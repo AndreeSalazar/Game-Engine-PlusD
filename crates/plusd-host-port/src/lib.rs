@@ -3,7 +3,8 @@
 mod retained;
 
 pub use retained::{
-    Blend, Cull, Depth, DrawRef, PassDraw, PipelineState, ResourceChange, RetainedFrame,
+    Blend, Cull, Depth, DispatchFill, DrawRef, PassDraw, PipelineState, ResourceChange,
+    RetainedFrame,
 };
 
 use serde::Deserialize;
@@ -53,6 +54,11 @@ enum Command {
     },
     DrawRetained(DrawRef),
     DrawScreen(retained::ScreenRef),
+    CreateStorageTexture {
+        id: u32,
+        size: [u32; 2],
+    },
+    DispatchFill(DispatchFill),
 }
 
 #[derive(Deserialize)]
@@ -141,7 +147,7 @@ pub fn parse_batch(bytes: &[u8]) -> Result<Frame, Box<dyn Error>> {
     if !rgba.iter().all(|value| (0.0..=1.0).contains(value)) {
         return Err("el color del lote debe estar en el intervalo 0 a 1".into());
     }
-    if matches!(version, 3..=6) {
+    if matches!(version, 3..=7) {
         return Ok(Frame::Retained(RetainedFrame::parse(
             rgba, version, commands,
         )?));
