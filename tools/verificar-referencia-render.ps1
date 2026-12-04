@@ -17,7 +17,12 @@ foreach ($entry in $entries) {
     foreach ($line in Get-Content -LiteralPath (Join-Path $shaderRoot $entry)) {
         if ($line -match '^\s*#include\s+"([^"]+)"') {
             $include = Join-Path (Split-Path -Parent (Join-Path $shaderRoot $entry)) $Matches[1]
-            $relative = [IO.Path]::GetRelativePath($shaderRoot, $include).Replace('\', '/')
+            $absolute = [IO.Path]::GetFullPath($include)
+            $prefix = $shaderRoot + [IO.Path]::DirectorySeparatorChar
+            if (!$absolute.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+                throw "Include fuera del directorio de shaders: $include"
+            }
+            $relative = $absolute.Substring($prefix.Length).Replace('\', '/')
             [void]$referenced.Add($relative)
         }
     }
