@@ -184,7 +184,10 @@ vec4 reprojectOpaque(vec3 position, vec3 normal, float layer, ivec2 size) {
 }
 
 vec3 resolveHistory(ivec2 pixel, ivec2 size, vec4 scene, vec4 surface, vec3 position, vec3 resolved) {
-    vec3 displacement = scene.a == 10.0 ? texelFetch(sceneMotion, pixel, 0).xyz : vec3(0.0);
+    bool animated = scene.a == 10.0 || (scene.a >= 3.0 && scene.a <= 6.0);
+    vec4 motion = animated ? texelFetch(sceneMotion, pixel, 0) : vec4(0.0);
+    if (animated && motion.w < 0.5) return resolved;
+    vec3 displacement = motion.xyz;
     vec4 previous = reprojectOpaque(position + displacement, surface.xyz, scene.a, size);
     if (previous.a < 0.25) return resolved;
 
@@ -203,13 +206,19 @@ vec3 resolveHistory(ivec2 pixel, ivec2 size, vec4 scene, vec4 surface, vec3 posi
         }
     }
     vec3 bounded = clamp(previous.rgb, lower - 0.01, upper + 0.01);
-    return mix(resolved, bounded, 0.24 * previous.a);
+    return mix(resolved, bounded, (scene.a == 6.0 ? 0.13 : 0.24) * previous.a);
 }
 
 void main(){
  ivec2 pixel=ivec2(gl_FragCoord.xy), size=textureSize(sceneHDR,0);
  if(settings.oldLens.y>=2.0){
      vec3 motion=texelFetch(sceneMotion,pixel,0).xyz;
+     float layer=texelFetch(sceneHDR,pixel,0).a;
+     if(settings.oldLens.y>=6.0) {
+         if(layer!=6.0) motion=vec3(0.0);
+     } else if(settings.oldLens.y>=4.0 && !(layer>=3.0 && layer<=6.0)) {
+         motion=vec3(0.0);
+     }
      result=vec4(clamp(abs(motion)*450.0,0.0,1.0),1.0);
      return;
  }
@@ -224,8 +233,8 @@ void main(){
  vec3 sun=normalize(vec3(settings.sunX,settings.sunY,settings.sunZ));
  bool effects=(settings.lightDir & 0x04000000u)==0u;
  if(effects) color=resolveEdges(pixel,size,scene,center.w);
- // Skinned surfaces still use spatial AA. Wind-deformed leaves supply displacement.
- if(effects && (staticSurface(scene.a) || scene.a==10.0) && center.w>0.0 && settings.historyValid>0.5 && settings.oldLens.y<0.5){
+ // Dynamic inputs come from the previous wind or skinned pose.
+ if(effects && (staticSurface(scene.a) || scene.a==10.0 || (scene.a>=3.0 && scene.a<=6.0)) && center.w>0.0 && settings.historyValid>0.5 && settings.oldLens.y<0.5){
      color=resolveHistory(pixel,size,scene,center,position,color);
  }
  if(effects && center.w>0.0)color*=mix(0.55,1.0,shadowVisibility(position,center.xyz,sun));

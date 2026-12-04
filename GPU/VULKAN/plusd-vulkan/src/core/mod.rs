@@ -80,9 +80,16 @@ pub(crate) struct Instance {
     extensions: Vec<String>,
 }
 
+pub(crate) fn presentation_api_minimum() -> u32 {
+    match option_env!("PLUSD_COMPILED_VK_SHADER_TARGET") {
+        Some("vulkan1.4") => vk::make_api_version(0, 1, 4, 0),
+        _ => vk::API_VERSION_1_3,
+    }
+}
+
 impl Instance {
     /// Carga el cargador, comprueba extensiones y crea la instancia.
-    pub(crate) fn create(validation: bool) -> Result<Self, Error> {
+    pub(crate) fn create(validation: bool, presentation: bool) -> Result<Self, Error> {
         // SAFETY: cargar el cargador solo resuelve símbolos; no crea objetos ni
         // asume estado global. La versión se consulta antes de crear nada.
         let entry = unsafe { ash::Entry::load() }.map_err(Error::Loader)?;
@@ -91,6 +98,11 @@ impl Instance {
             Ok(None) => vk::API_VERSION_1_0,
             Err(result) => return Err(Error::Vulkan(result)),
         };
+        if presentation && api < presentation_api_minimum() {
+            return Err(Error::Unsupported(
+                "versión Vulkan del cargador para el perfil de shaders",
+            ));
+        }
         // SAFETY: `None` significa sin capa; el cargador devuelve una lista propia.
         let available = unsafe { entry.enumerate_instance_extension_properties(None) }
             .map_err(Error::Vulkan)?;

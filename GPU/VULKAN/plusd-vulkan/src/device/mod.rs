@@ -57,10 +57,14 @@ impl Device {
         // SAFETY: la instancia está viva y no se destruye mientras exista `Self`.
         let physical_devices =
             unsafe { raw_instance.enumerate_physical_devices() }.map_err(Error::Vulkan)?;
+        let minimum = crate::core::presentation_api_minimum();
         let mut best: Option<(vk::PhysicalDevice, Info, u32, u8)> = None;
         for physical in physical_devices {
             // SAFETY: `physical` salió de esta instancia y sigue siendo válido.
             let properties = unsafe { raw_instance.get_physical_device_properties(physical) };
+            if presentation && properties.api_version < minimum {
+                continue;
+            }
             // SAFETY: misma instancia y mismo dispositivo físico.
             let families =
                 unsafe { raw_instance.get_physical_device_queue_family_properties(physical) };
@@ -79,15 +83,16 @@ impl Device {
             }
         }
         let Some((physical, info, graphics, _)) = best else {
-            return Err(Error::NoDevice);
+            return Err(if presentation {
+                Error::Unsupported("dispositivo compatible con el perfil Vulkan de presentación")
+            } else {
+                Error::NoDevice
+            });
         };
 
         let mut extension_names: Vec<&std::ffi::CStr> = Vec::new();
         let mut features = vk::PhysicalDeviceVulkan13Features::default();
         if presentation {
-            if info.api < vk::API_VERSION_1_3 {
-                return Err(Error::Unsupported("Vulkan 1.3 para dynamic rendering"));
-            }
             let available = unsafe { raw_instance.enumerate_device_extension_properties(physical) }
                 .map_err(Error::Vulkan)?;
             let has_swapchain = available.iter().any(|extension| {

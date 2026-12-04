@@ -30,6 +30,7 @@ struct Terrain {
     layers: std::collections::BTreeMap<usize, Mesh>,
     shadow_pipeline: Pipeline,
     _palette: crate::memory::Buffer,
+    previous_pose: crate::memory::Buffer,
     _material_maps: [FrameImage; 4],
     mesh: Mesh,
     depth: FrameImage,
@@ -84,6 +85,7 @@ impl SceneFrame {
                 previous_geometry.view,
                 motion.view,
             ],
+            None,
         )?;
         Ok(Self {
             compose,
@@ -215,7 +217,7 @@ pub struct Present<W> {
     #[cfg(feature = "preview")]
     skip_static_history: bool,
     #[cfg(feature = "preview")]
-    show_scene_motion: bool,
+    show_scene_motion: u8,
     #[cfg(feature = "preview")]
     material_view: u32,
     #[cfg(feature = "preview")]
@@ -269,7 +271,7 @@ impl<W> Present<W> {
         let pool = Pool::create(device, context.graphics_queue())?;
         let sync = Sync::create(device, swapchain.image_count())?;
         #[cfg(feature = "preview")]
-        let pipeline = Pipeline::new(device, swapchain.format(), None, &[])?;
+        let pipeline = Pipeline::new(device, swapchain.format(), None, &[], None)?;
         Ok(Self {
             device: device.clone(),
             instance: instance.clone(),
@@ -291,7 +293,12 @@ impl<W> Present<W> {
             #[cfg(feature = "preview")]
             skip_static_history: std::env::var_os("PLUSD_HISTORIAL_ESTATICO").is_none(),
             #[cfg(feature = "preview")]
-            show_scene_motion: std::env::var_os("PLUSD_VK_MOSTRAR_MOVIMIENTO").is_some(),
+            show_scene_motion: match std::env::var("PLUSD_VK_MOSTRAR_MOVIMIENTO").as_deref() {
+                Ok("actor") => 2,
+                Ok("hair") => 3,
+                Ok(_) => 1,
+                Err(_) => 0,
+            },
             #[cfg(feature = "preview")]
             daylight: [0; 5],
             #[cfg(feature = "preview")]
@@ -475,8 +482,26 @@ impl<W> Present<W> {
             )?,
         ];
         let views = maps.each_ref().map(|image| image.view);
-        let pipeline = Pipeline::new(&self.device, HDR, Some(&palette), &views)?;
-        let shadow_pipeline = Pipeline::new(&self.device, DEPTH_FORMAT, Some(&palette), &[])?;
+        let previous_pose = crate::memory::Buffer::upload(
+            &self.device,
+            memory,
+            &[0; 48],
+            vk::BufferUsageFlags::UNIFORM_BUFFER | vk::BufferUsageFlags::TRANSFER_DST,
+        )?;
+        let pipeline = Pipeline::new(
+            &self.device,
+            HDR,
+            Some(&palette),
+            &views,
+            Some(&previous_pose),
+        )?;
+        let shadow_pipeline = Pipeline::new(
+            &self.device,
+            DEPTH_FORMAT,
+            Some(&palette),
+            &[],
+            Some(&previous_pose),
+        )?;
         // SAFETY: se espera al dispositivo antes de reemplazar recursos de un cuadro previo.
         unsafe { self.device.device_wait_idle() }.map_err(Error::Vulkan)?;
         self.pipeline = pipeline;
@@ -485,6 +510,7 @@ impl<W> Present<W> {
             layers: Default::default(),
             shadow_pipeline,
             _palette: palette,
+            previous_pose,
             _material_maps: maps,
             mesh,
             depth,
@@ -616,7 +642,7 @@ impl<W> Present<W> {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let views: Vec<_> = images.iter().map(|image| image.view).collect();
-        let pipeline = Pipeline::new(&self.device, self.swapchain.format(), None, &views)?;
+        let pipeline = Pipeline::new(&self.device, self.swapchain.format(), None, &views, None)?;
         self.pipeline = pipeline;
         self.external_images = images;
         Ok(())
@@ -757,7 +783,7 @@ impl<W> Present<W> {
                 .iter()
                 .map(|image| image.view)
                 .collect();
-            self.pipeline = Pipeline::new(&self.device, next.format(), None, &views)?;
+            self.pipeline = Pipeline::new(&self.device, next.format(), None, &views, None)?;
         }
         // La swapchain anterior queda retirada cuando `next` se crea. Asignarla
         // aquí la destruye junto con sus vistas, ya sin trabajo en vuelo.

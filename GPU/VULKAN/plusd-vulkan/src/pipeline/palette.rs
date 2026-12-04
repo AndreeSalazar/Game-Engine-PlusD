@@ -14,6 +14,7 @@ impl PaletteSet {
         device: &ash::Device,
         buffer: Option<&Buffer>,
         images: &[vk::ImageView],
+        previous_pose: Option<&Buffer>,
     ) -> Result<Self, Error> {
         let first_image = u32::from(buffer.is_some());
         let mut binding = Vec::new();
@@ -28,6 +29,19 @@ impl PaletteSet {
             );
             sizes.push(vk::DescriptorPoolSize {
                 ty: vk::DescriptorType::STORAGE_BUFFER,
+                descriptor_count: 1,
+            });
+        }
+        if previous_pose.is_some() {
+            binding.push(
+                vk::DescriptorSetLayoutBinding::default()
+                    .binding(5)
+                    .descriptor_type(vk::DescriptorType::UNIFORM_BUFFER)
+                    .descriptor_count(1)
+                    .stage_flags(vk::ShaderStageFlags::VERTEX),
+            );
+            sizes.push(vk::DescriptorPoolSize {
+                ty: vk::DescriptorType::UNIFORM_BUFFER,
                 descriptor_count: 1,
             });
         }
@@ -88,6 +102,19 @@ impl PaletteSet {
                         .dst_set(result.set)
                         .dst_binding(0)
                         .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+                        .buffer_info(&info)],
+                    &[],
+                );
+            }
+            if let Some(previous_pose) = previous_pose {
+                let info = [vk::DescriptorBufferInfo::default()
+                    .buffer(previous_pose.raw)
+                    .range(48)];
+                device.update_descriptor_sets(
+                    &[vk::WriteDescriptorSet::default()
+                        .dst_set(result.set)
+                        .dst_binding(5)
+                        .descriptor_type(vk::DescriptorType::UNIFORM_BUFFER)
                         .buffer_info(&info)],
                     &[],
                 );

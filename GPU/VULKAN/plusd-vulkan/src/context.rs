@@ -29,7 +29,7 @@ pub struct Context {
 impl Context {
     /// Crea la instancia, elige el mejor dispositivo físico y abre el lógico.
     pub fn new(options: ContextOptions) -> Result<Self, Error> {
-        let instance = Instance::create(options.validation)?;
+        let instance = Instance::create(options.validation, options.presentation)?;
         let device = Device::create(&instance, options.presentation)?;
         Ok(Self { device, instance })
     }

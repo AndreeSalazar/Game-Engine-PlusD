@@ -152,16 +152,16 @@ El grafo de dependencias del visor contiene `ash` y se compila con
 | Paso | Entradas | Salida y consumidor |
 | --- | --- | --- |
 | Cascadas | Cámara, sol y mallas | Dos mapas de profundidad que lee la composición. |
-| Escena | Mallas, materiales, reloj actual y reloj anterior | HDR lineal, normales y profundidad en vista, y desplazamiento de la vegetación hacia su posición anterior. |
+| Escena | Mallas, materiales, reloj actual y reloj anterior | HDR lineal, normales y profundidad en vista, y desplazamientos previos de vegetación y personaje. |
 | Composición | Destinos de escena, cascadas e historial anterior | Color de salida de la swapchain. |
 | Historial y presentación | HDR y geometría del cuadro actual, imagen compuesta | Copias persistentes para el cuadro siguiente y presentación. |
 
 Los datos de movimiento están en un destino `RGBA16F`, con XYZ en el
-espacio de vista actual. El valor cero identifica ausencia de
-desplazamiento. La composición suma ese desplazamiento al punto
-actual antes de proyectarlo en la cámara anterior. El cuerpo, la ropa
-y el cabello requieren datos de la pose previa para incorporar sus
-deformaciones. Los cambios de tamaño reconstruyen los destinos.
+espacio de vista actual. El canal W indica si el desplazamiento de una superficie animada es válido.
+La composición suma el desplazamiento antes de proyectar en la cámara
+anterior. El cuerpo, la ropa y el cabello evalúan la pose anterior. Las cintas de
+pelo también usan la vista anterior para reconstruir su orientación.
+Los cambios de tamaño reconstruyen los destinos.
 
 La adquisición y la presentación encadenan semáforos con `vkQueueSubmit2`.
 Las transiciones de swapchain, HDR, geometría, movimiento e historial usan
@@ -199,3 +199,36 @@ minimización, restauración y cierre con la semilla 8941, sin mensajes
 de validación. Las capturas quedan en `No incluye/Recorrido ash movimiento/`. Después de
 migrar la sincronización, la repetición de 180 cuadros y el ciclo de ventana
 pasaron con `VK_VALIDATION_VALIDATE_SYNC=true` y cero errores registrados.
+
+## Perfil de shaders Vulkan 1.4
+
+El shader se compila y valida con destino 1.3 de forma predeterminada.
+Para compilar y ejecutar el mismo recorrido con destino 1.4, usa:
+
+```powershell
+$env:PLUSD_VK_SHADER_TARGET = 'vulkan1.4'
+$env:PLUSD_VK_VALIDATION = '1'
+$env:VK_VALIDATION_VALIDATE_SYNC = 'true'
+$env:PLUSD_COMPARAR_PASEO = '1'
+$env:PLUSD_CICLO_LUZ = '1'
+$env:PLUSD_HISTORIAL_ESTATICO = '1'
+$env:PLUSD_VK_FRAMES = '180'
+.\tools\plusd.ps1 -Offline -Run -Backend ash -Sector 'projects/Costa PlusD/Assets/Paseo.scene.json'
+```
+
+El cargador y el adaptador deben admitir la versión del perfil. Para
+volver a 1.3, establece `PLUSD_VK_SHADER_TARGET` en `vulkan1.3` o
+retira la variable. Las pruebas usaron el SDK 1.4.350.0 y un
+cargador y dispositivo Vulkan 1.4.341 en la RTX 3060.
+
+La escena envía por un uniform de 48 bytes la transformación, los
+tiempos de pose y el ojo de la cámara anterior. El shader evalúa las
+dos poses con las mismas influencias óseas y escribe las diferencias
+en el destino de movimiento. El cabello usa una mezcla temporal más
+conservadora que las superficies opacas. La vista de diagnóstico
+acepta `PLUSD_VK_MOSTRAR_MOVIMIENTO=actor` para todo el personaje y
+`PLUSD_VK_MOSTRAR_MOVIMIENTO=hair` para el cabello. En la captura
+Vulkan 1.4, el cuadro cero quedó negro y el 56 mostró 1791 píxeles
+con desplazamiento en el cabello. La captura verifica los vectores;
+queda pendiente medir la reducción de parpadeo con una referencia
+de mayor muestreo.

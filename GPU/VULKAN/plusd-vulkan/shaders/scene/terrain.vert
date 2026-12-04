@@ -24,6 +24,12 @@ layout(location=3) in vec3 base_color;
 layout(location=4) in vec4 strandFrame;
 layout(location=5) out vec3 tint;
 layout(set=0,binding=0,std430) readonly buffer Motion { uint data[]; } motion;
+layout(set=0,binding=5,std140) uniform PreviousPose {
+    vec4 transform;
+    vec4 animation;
+    vec4 eye;
+} previousPose;
+
 mat4 jointPose(uint base,uint joint,uint frame) {
     uint offset=base+12u*(frame*motion.data[2]+joint);
     mat4 m=mat4(1.0);
@@ -31,35 +37,86 @@ mat4 jointPose(uint base,uint joint,uint frame) {
         m[col][row]=uintBitsToFloat(motion.data[offset+row*4u+col]);
     return m;
 }
-mat4 sampleJointAt(uint joint,float phase,float idleSeconds) {
+mat4 sampleJointAt(uint joint,float phase,vec3 animation) {
     uint base=9u+5u*motion.data[1];
     uint frames=motion.data[3];
     uint a=uint(phase);
-    float weight=camera.walk_weight;
+    float weight=animation.y;
     uint extra=base+12u*frames*motion.data[2];
-    bool blend=camera.walk_time>=0.0 && extra<uint(motion.data.length()) && weight<1.0;
+    bool blend=animation.x>=0.0 && extra<uint(motion.data.length()) && weight<1.0;
     mat4 walking=mat4(0.0);
     if (!blend || weight>0.0)
         walking=(1.0-fract(phase))*jointPose(base,joint,a)+fract(phase)*jointPose(base,joint,min(a+1u,frames-1u));
     if (!blend) return walking;
     uint count=motion.data[extra];
-    float t=fract(idleSeconds/uintBitsToFloat(motion.data[extra+1u]))*float(count-1u);
+    float t=fract(animation.z/uintBitsToFloat(motion.data[extra+1u]))*float(count-1u);
     mat4 idle=(1.0-fract(t))*jointPose(extra+2u,joint,uint(t))+fract(t)*jointPose(extra+2u,joint,min(uint(t)+1u,count-1u));
     return idle*(1.0-weight)+walking*weight;
 }
+mat4 sampleBodyPose(uvec4 joints, vec4 weights, float phase, vec3 animation) {
+    mat4 pose=mat4(0.0);
+    for(int j=0;j<4;j++) if(weights[j]>0.0)
+        pose+=weights[j]*sampleJointAt(joints[j],phase,animation);
+    return pose;
+}
+
+float walkPhase(float walkTime, float seconds) {
+    float time=walkTime<0.0?seconds:walkTime;
+    return fract(time/uintBitsToFloat(motion.data[4]))*float(motion.data[3]-1u);
+}
+
+mat2 actorRotation(float yaw) {
+    float c=cos(yaw),s=sin(yaw);
+    return mat2(c,-s,s,c);
+}
+
+vec3 actorPosition(vec3 point, vec3 pivot, vec4 transform, float walkTime) {
+    if(walkTime<0.0) return point;
+    point.xz=actorRotation(transform.w)*(point.xz-pivot.xz)+pivot.xz;
+    return point+transform.xyz;
+}
+
+mat4 sampleRibbonPose(uint vertex, vec3 point, vec3 pivot, float phase, vec3 animation, float seconds) {
+    uint head=motion.data[8]&2047u;
+    mat4 pose=sampleJointAt(head,phase,animation);
+    // Each strand is stored as pairs of eight vertices running from root to tip.
+    uint ribbonVertex=vertex-motion.data[1];
+    float tip=float((ribbonVertex/2u)%8u)/7.0;
+    if(tip>0.0 && ribbonVertex/16u < (motion.data[8]>>11)){
+        float lag=0.075*tip*tip;
+        float duration=uintBitsToFloat(motion.data[4]);
+        float walkSeconds=animation.x<0.0?seconds:animation.x;
+        float delayed=fract(max(0.0,walkSeconds-lag)/duration)*float(motion.data[3]-1u);
+        mat4 past=sampleJointAt(head,delayed,vec3(animation.xy,max(0.0,animation.z-lag)));
+        vec3 delta=((past-pose)*vec4(point-pivot,1.0)).xyz;
+        pose[3].xyz+=delta*min(1.0,0.028/max(length(delta),0.0001));
+    }
+    return pose;
+}
+
+vec3 ribbonOffset(vec3 axis, vec3 n, vec3 facing, float width) {
+    vec3 side=cross(axis,normalize(facing));
+    if(dot(side,side)<1e-8) side=cross(axis,n);
+    return side*(width*inversesqrt(max(dot(side,side),1e-8)));
+}
+
 layout(location=7) out vec3 viewNormal;
 layout(location=8) flat out mat3 worldToView;
 layout(location=6) out float ribbon_side;
-layout(location=11) out vec3 surfaceMotion;
+layout(location=11) out vec4 surfaceMotion;
 void main() {
     ribbon_side = 0.0;
+    surfaceMotion=vec4(0.0);
     tint = base_color;
     vec3 point=position;
     vec3 n=normal;
     float kind=material;
     if(material==3.0 && motion.data[1]>0u && uint(gl_VertexIndex)>=motion.data[0]){
         uint vertex=uint(gl_VertexIndex)-motion.data[0];
-        float phase=fract((camera.walk_time<0.0?camera.seconds:camera.walk_time)/uintBitsToFloat(motion.data[4]))*float(motion.data[3]-1u);
+        vec3 animation=vec3(camera.walk_time,camera.walk_weight,camera.idle_time);
+        float phase=walkPhase(animation.x,camera.seconds);
+        vec3 previousPoint=point;
+        bool trackSurface=false;
 
         vec3 pivot=uintBitsToFloat(uvec3(motion.data[5],motion.data[6],motion.data[7]));
         mat4 pose=mat4(0.0);
@@ -69,56 +126,66 @@ void main() {
             uvec4 ids=uvec4(packed.x&65535u,packed.x>>16,packed.y&65535u,packed.y>>16);
             vec4 weights=vec4(unpackUnorm2x16(motion.data[k+2u]),unpackUnorm2x16(motion.data[k+3u]));
             weights/=max(dot(weights,vec4(1.0)),0.00001);
-            for(int j=0;j<4;j++) if(weights[j]>0){
-                pose+=weights[j]*sampleJointAt(ids[j],phase,camera.idle_time);
-            }
+            pose=sampleBodyPose(ids,weights,phase,animation);
             kind=float(motion.data[k+4u]);
-        } else {
-            uint head=motion.data[8]&2047u;
-            pose=sampleJointAt(head,phase,camera.idle_time);
-            // The exported strips have eight pairs of vertices from root to tip.
-            float tip=float(((vertex-motion.data[1])/2u)%8u)/7.0;
-            if (tip>0.0 && (vertex-motion.data[1])/16u < (motion.data[8]>>11)) {
-                // Sample head movement behind the current pose. A common delay per
-                // segment preserves ribbon width and leaves roots and eyebrows attached.
-                float lag=0.075*tip*tip;
-                float duration=uintBitsToFloat(motion.data[4]);
-                float walkSeconds=camera.walk_time<0.0?camera.seconds:camera.walk_time;
-                float delayed=fract(max(0.0,walkSeconds-lag)/duration)*float(motion.data[3]-1u);
-                mat4 past=sampleJointAt(head,delayed,max(0.0,camera.idle_time-lag));
-                vec3 delta=((past-pose)*vec4(point-pivot,1.0)).xyz;
-
-                pose[3].xyz+=delta*min(1.0,0.028/max(length(delta),0.0001));
+            trackSurface=camera.up_near.w>=0.0 && previousPose.animation.w>0.5 &&
+                      (kind==3.0 || kind==4.0 || kind==5.0) && strandFrame.w==0.0;
+            if(trackSurface){
+                vec3 oldAnimation=previousPose.animation.xyz;
+                float oldPhase=walkPhase(oldAnimation.x,camera.previous_seconds);
+                mat4 oldPose=sampleBodyPose(ids,weights,oldPhase,oldAnimation);
+                previousPoint=actorPosition(pivot+(oldPose*vec4(point-pivot,1.0)).xyz,
+                                            pivot,previousPose.transform,oldAnimation.x);
             }
+        } else {
+            pose=sampleRibbonPose(vertex,point,pivot,phase,animation,camera.seconds);
             ribbon_side=float((vertex-motion.data[1])%2u);
+            trackSurface=camera.up_near.w>=0.0 && previousPose.animation.w>0.5;
+            if(trackSurface){
+                vec3 oldAnimation=previousPose.animation.xyz;
+                float oldPhase=walkPhase(oldAnimation.x,camera.previous_seconds);
+                mat4 oldPose=sampleRibbonPose(vertex,point,pivot,oldPhase,oldAnimation,camera.previous_seconds);
+                previousPoint=actorPosition(pivot+(oldPose*vec4(point-pivot,1.0)).xyz,
+                                            pivot,previousPose.transform,oldAnimation.x);
+                if(strandFrame.w!=0.0){
+                    vec3 oldNormal=mat3(oldPose)*normal;
+                    vec3 oldAxis=mat3(oldPose)*strandFrame.xyz;
+                    if(oldAnimation.x>=0.0){
+                        mat2 oldTurn=actorRotation(previousPose.transform.w);
+                        oldNormal.xz=oldTurn*oldNormal.xz;
+                        oldAxis.xz=oldTurn*oldAxis.xz;
+                    }
+                    previousPoint+=ribbonOffset(oldAxis,oldNormal,previousPose.eye.xyz-previousPoint,strandFrame.w);
+                }
+            }
             kind=6.0;
         }
         point=pivot+(pose*vec4(point-pivot,1.0)).xyz;
         n=mat3(pose)*normal;
         vec3 strandAxis=mat3(pose)*strandFrame.xyz;
-        if(camera.walk_time>=0.0){
-            float c=cos(camera.actor_transform.w),s=sin(camera.actor_transform.w);
-            mat2 turn=mat2(c,-s,s,c);
-            vec3 anchor=pivot;
-            point.xz=turn*(point.xz-anchor.xz)+anchor.xz;
+        point=actorPosition(point,pivot,camera.actor_transform,animation.x);
+        if(animation.x>=0.0){
+            mat2 turn=actorRotation(camera.actor_transform.w);
             n.xz=turn*n.xz;
             strandAxis.xz=turn*strandAxis.xz;
-            point+=camera.actor_transform.xyz;
         }
         if(strandFrame.w!=0.0) {
             vec3 facing=camera.up_near.w<0.0 ? -camera.forward_far.xyz : camera.eye_aspect.xyz-point;
-            vec3 side=cross(strandAxis,normalize(facing));
-            if(dot(side,side)<1e-8) side=cross(strandAxis,n);
-            point+=side*(strandFrame.w*inversesqrt(max(dot(side,side),1e-8)));
+            point+=ribbonOffset(strandAxis,n,facing,strandFrame.w);
+        }
+        if(trackSurface){
+            vec3 delta=previousPoint-point;
+            surfaceMotion=vec4(dot(delta,camera.right_focal.xyz),
+                               -dot(delta,camera.up_near.xyz),
+                               dot(delta,camera.forward_far.xyz),1.0);
         }
     }
-    surfaceMotion=vec3(0.0);
     if(material==10.0 && camera.up_near.w>=0.0){
         float phase=point.x*1.7+point.z*0.8;
         float wind=0.025*sin(phase+camera.seconds*1.5);
         float oldWind=0.025*sin(phase+camera.previous_seconds*1.5);
         point.x+=wind;
-        surfaceMotion=(oldWind-wind)*vec3(camera.right_focal.x,-camera.up_near.x,camera.forward_far.x);
+        surfaceMotion=vec4((oldWind-wind)*vec3(camera.right_focal.x,-camera.up_near.x,camera.forward_far.x),1.0);
     } else if(material==10.0) {
         point.x+=0.025*sin(point.x*1.7+point.z*0.8+camera.seconds*1.5);
     }

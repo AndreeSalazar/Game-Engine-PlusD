@@ -32,13 +32,14 @@ impl Pipeline {
         format: vk::Format,
         buffer: Option<&crate::memory::Buffer>,
         images: &[vk::ImageView],
+        previous_pose: Option<&crate::memory::Buffer>,
     ) -> Result<Self, Error> {
         let terrain = buffer.is_some();
         let shadows = format == DEPTH_FORMAT && terrain;
         let post = !terrain && !images.is_empty();
         let external_image = post && matches!(images.len(), 1 | 2);
         let palette = if terrain || post {
-            Some(PaletteSet::new(device, buffer, images)?)
+            Some(PaletteSet::new(device, buffer, images, previous_pose)?)
         } else {
             None
         };

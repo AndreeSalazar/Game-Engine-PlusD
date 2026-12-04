@@ -6,6 +6,14 @@ fn main() {
     }
     let out = env::var_os("OUT_DIR").expect("Cargo supplies OUT_DIR");
     println!("cargo:rerun-if-env-changed=VULKAN_SDK");
+    println!("cargo:rerun-if-env-changed=PLUSD_VK_SHADER_TARGET");
+    let target = env::var("PLUSD_VK_SHADER_TARGET").unwrap_or_else(|_| "vulkan1.3".into());
+    assert!(
+        matches!(target.as_str(), "vulkan1.3" | "vulkan1.4"),
+        "PLUSD_VK_SHADER_TARGET admite vulkan1.3 o vulkan1.4"
+    );
+    println!("cargo:rustc-env=PLUSD_COMPILED_VK_SHADER_TARGET={target}");
+    let glsl_target = format!("--target-env={target}");
     let sdk = env::var_os("VULKAN_SDK");
     let tool = |name: &str| {
         sdk.as_ref().map_or_else(
@@ -38,10 +46,10 @@ fn main() {
         let output = Path::new(&out).join(format!("{shader}.spv"));
         println!("cargo:rerun-if-changed={source}");
         run(Command::new(tool(&format!("glslc{suffix}")))
-            .args(["--target-env=vulkan1.3", &source, "-o"])
+            .args([&glsl_target, &source, "-o"])
             .arg(&output));
         run(Command::new(tool(&format!("spirv-val{suffix}")))
-            .args(["--target-env", "vulkan1.3"])
+            .args(["--target-env", &target])
             .arg(&output));
     }
 }

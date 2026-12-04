@@ -7,6 +7,7 @@ pub(super) struct FrameHistory {
     daylight: [u32; 5],
     material_view: u32,
     seconds: f32,
+    actor: [f32; 7],
 }
 
 impl<W> Present<W> {
@@ -33,6 +34,7 @@ impl<W> Present<W> {
                 daylight: self.daylight,
                 material_view: self.material_view,
                 seconds,
+                actor: self.actor_walk,
             };
             if t.frame.previous.get().is_none() {
                 t.frame.history.prepare_history(command);
@@ -69,6 +71,8 @@ impl<W> Present<W> {
                 f32::from(self.skip_static_history) + 2.0 * f32::from(self.show_scene_motion);
             compose_params[23] = seconds;
             compose_params[24] = seconds;
+            let mut prior_actor = self.actor_walk;
+            let mut prior_eye = cam[0];
             if let Some(previous) = previous {
                 let old = previous.camera;
                 compose_params[1] = f32::from(
@@ -77,8 +81,15 @@ impl<W> Present<W> {
                         && continuous_view(cam, &old),
                 );
                 let interval = seconds - previous.seconds;
-                if (0.0..=0.1).contains(&interval) {
+                let continuous_clock = (0.0..=0.1).contains(&interval);
+                if continuous_clock {
                     compose_params[24] = previous.seconds;
+                    if compose_params[1] > 0.5
+                        && (previous.actor[4] < 0.0) == (self.actor_walk[4] < 0.0)
+                    {
+                        prior_actor = previous.actor;
+                        prior_eye = old[0];
+                    }
                 } else {
                     compose_params[1] = 0.0;
                 }
@@ -95,6 +106,45 @@ impl<W> Present<W> {
             compose_params[2..5].copy_from_slice(&view_axis(sun));
             compose_params[5] = self.material_view as f32;
             compose_params[6..9].copy_from_slice(&view_axis(right));
+            let valid_pose = f32::from(
+                compose_params[1] > 0.5
+                    && previous
+                        .is_some_and(|frame| (frame.actor[4] < 0.0) == (self.actor_walk[4] < 0.0)),
+            );
+            let pose = [
+                prior_actor[0],
+                prior_actor[1],
+                prior_actor[2],
+                prior_actor[3],
+                prior_actor[4],
+                prior_actor[5],
+                prior_actor[6],
+                valid_pose,
+                prior_eye[0],
+                prior_eye[1],
+                prior_eye[2],
+                0.0,
+            ];
+            let buffer = t.previous_pose.raw;
+            let dependency = [vk::BufferMemoryBarrier2::default()
+                .src_stage_mask(vk::PipelineStageFlags2::COPY)
+                .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
+                .dst_stage_mask(vk::PipelineStageFlags2::VERTEX_SHADER)
+                .dst_access_mask(vk::AccessFlags2::UNIFORM_READ)
+                .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                .buffer(buffer)
+                .size(48)];
+            // SAFETY: the frame fence has completed the last use; the buffer is live and
+            // has TRANSFER_DST usage. Both commands are outside rendering.
+            unsafe {
+                self.device
+                    .cmd_update_buffer(command, buffer, 0, bytemuck::bytes_of(&pose));
+                self.device.cmd_pipeline_barrier2(
+                    command,
+                    &vk::DependencyInfo::default().buffer_memory_barriers(&dependency),
+                );
+            }
             // Reconstruct up from right and sun in the composite.
             let eye = std::array::from_fn::<_, 3, _>(|i| cam[0][i] + sun[i] * 400.0);
             // Shadows write depth, then transition each cascade for sampling.
