@@ -199,6 +199,26 @@ de validación. Las capturas quedan en `No incluye/Recorrido ash movimiento/`. D
 migrar la sincronización, la repetición de 180 cuadros y el ciclo de ventana
 pasaron con `VK_VALIDATION_VALIDATE_SYNC=true` y cero errores registrados.
 
+## Vegetación y sombras de contacto en Costa
+
+El material de hojas recibe la posición, la normal y el tinte de vértice.
+Separa la luz reflejada del lado iluminado de la que atraviesa el lado
+en contraluz. La selección de hojas en el ASH1 actual usa el tinte verde
+del vértice porque la capa de vegetación comparte un ID con la corteza.
+
+La cascada cercana estima la distancia entre el bloqueador y el receptor
+a partir de la profundidad. Su filtro aumenta la penumbra cuando ambos
+se separan. La cascada lejana usa el radio fijo. El shader de composición
+consume ambas sin cambiar los destinos de Vulkan. La idea de ajustar el
+filtro según la separación se describe en las
+[notas de Percentage-Closer Soft Shadows](https://developer.download.nvidia.com/shaderlibrary/docs/shadow_PCSS.pdf).
+
+Prueba con el recorrido de Costa de la sección anterior. En RTX 3060 a
+1280 × 720 se presentaron 180 cuadros con validación de sincronización
+activa. La composición con historial tardó 0.75–0.76 ms de GPU de media
+en las ventanas de 60 cuadros del recorrido. El ciclo de ventana del valle
+con semilla 8941 pasó con cero mensajes de validación.
+
 ## Perfil de shaders Vulkan 1.4
 
 Para comprobar el perfil predeterminado Vulkan 1.4 en Costa:

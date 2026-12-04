@@ -9,40 +9,8 @@ layout(binding=6) uniform sampler2D sceneMotion;
 layout(push_constant) uniform OutputSettings {vec4 oldX; vec4 oldY; vec4 oldZ; vec4 oldLens; layout(offset=64) float focal; float historyValid; float sunX; float sunY; float sunZ; float materialView; float rightX; float rightY; float rightZ; layout(offset=108) uint lightDir; layout(offset=124) float exposure;} settings;
 layout(location=0) out vec4 result;
 const vec2 ring[8]=vec2[](vec2(1,0),vec2(0.707,0.707),vec2(0,1),vec2(-0.707,0.707),vec2(-1,0),vec2(-0.707,-0.707),vec2(0,-1),vec2(0.707,-0.707));
-// Compare each stored depth at its texel centre on the receiver's plane.
-float filterShadow(sampler2D map, vec2 lightXY, float span, float depth,
-                   vec2 depthSlope, float bias) {
-    ivec2 size = textureSize(map, 0);
-    vec2 pixel = (0.5 + lightXY / span) * vec2(size) - 0.5;
-    ivec2 nearest = ivec2(floor(pixel + 0.5));
-    float lit = 0.0, weights = 0.0;
-    for (int y=-2; y<=2; ++y) for (int x=-2; x<=2; ++x) {
-        ivec2 tap = clamp(nearest + ivec2(x,y), ivec2(0), size-1);
-        vec2 offset = vec2(tap) - pixel;
-        vec2 tent = max(vec2(0.0), 2.0-abs(offset));
-        float w = tent.x * tent.y;
-        float receiver = depth + dot(depthSlope, offset * span / vec2(size));
-        lit += w * step(receiver-bias, texelFetch(map,tap,0).r);
-        weights += w;
-    }
-    return lit / max(weights,0.001);
-}
-float shadowVisibility(vec3 position,vec3 normal,vec3 sun){
-    vec3 right=vec3(settings.rightX,settings.rightY,settings.rightZ);
-    vec3 up=cross(sun,right);
-    vec2 lightXY=vec2(dot(position,right),-dot(position,up));
-    float edge=max(abs(lightXY.x),abs(lightXY.y));
-    float depth=(400.0-dot(position,sun))/800.0;
-    if(edge>127.5 || depth<0.0 || depth>1.0)return 1.0;
-    float ndl=dot(normal,sun);
-    vec2 slope=vec2(dot(normal,right),-dot(normal,up))
-               / (800.0*(ndl<0.0?-1.0:1.0)*max(abs(ndl),0.05));
-    float bias=(0.008+0.0009*length(position))/800.0;
-    if(edge<=20.0) return filterShadow(shadowNear,lightXY,48.0,depth,slope,bias);
-    float farValue=filterShadow(shadowFar,lightXY,256.0,depth,slope,bias*2.0);
-    if(edge>=23.8)return mix(farValue,1.0,smoothstep(122.0,127.5,edge));
-    return mix(filterShadow(shadowNear,lightXY,48.0,depth,slope,bias),farValue,smoothstep(20.0,23.8,edge));
-}
+#include "../shadow/cascades.glsl"
+
 bool traceSurface(vec3 origin,vec3 direction,float scale,ivec2 size,float stepSize,out ivec2 hit) {
     float previousGap=-1.0;
     for(int i=1;i<=18;i++){
@@ -237,7 +205,10 @@ void main(){
  if(effects && (staticSurface(scene.a) || scene.a==10.0 || (scene.a>=3.0 && scene.a<=6.0)) && center.w>0.0 && settings.historyValid>0.5 && settings.oldLens.y<0.5){
      color=resolveHistory(pixel,size,scene,center,position,color);
  }
- if(effects && center.w>0.0)color*=mix(0.55,1.0,shadowVisibility(position,center.xyz,sun));
+ if(effects && center.w>0.0){
+    vec3 lightRight=vec3(settings.rightX,settings.rightY,settings.rightZ);
+    color*=mix(0.55,1.0,shadowVisibility(position,center.xyz,sun,lightRight));
+ }
  if(effects && center.w>0.0 && scene.a==1.0){
     vec3 reflected=reflect(normalize(position),center.xyz);
     if(traceSurface(position+center.xyz*0.06,reflected,scale,size,0.38,hit)){

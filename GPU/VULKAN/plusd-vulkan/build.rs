@@ -28,6 +28,8 @@ fn main() {
     };
     let suffix = env::consts::EXE_SUFFIX;
     println!("cargo:rerun-if-changed=shaders/scene/materials/muelle.glsl");
+    println!("cargo:rerun-if-changed=shaders/scene/materials/vegetacion.glsl");
+    println!("cargo:rerun-if-changed=shaders/shadow/cascades.glsl");
     println!("cargo:rerun-if-changed=shaders/water/costa.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/materials/piel-difusion.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/materials/cabello-cobertura.glsl");

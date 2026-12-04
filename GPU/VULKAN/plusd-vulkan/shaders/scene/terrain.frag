@@ -81,6 +81,7 @@ float dielectricSpec(vec3 n, vec3 view, vec3 sun, float roughness) {
     return distribution*visibility*(0.04+0.96*pow(1.0-vh,5.0));
 }
 #include "materials/muelle.glsl"
+#include "materials/vegetacion.glsl"
 
 float cloudDensity(vec2 p) {
     p += vec2(clock_data.seconds * 0.009, 0.0);
@@ -125,10 +126,14 @@ void main() {
         geometry.xyz=worldToView*waterNormal;
     } else if(surface_type==11.0) {
         color=shadePier(vec3(local_xz.x,altitude,local_xz.y),normalize(surface_normal),tint,-direction,sun,direct);
+    } else if(surface_type==10.0 && tint.g>1.15*tint.r) {
+        vec3 n=normalize(surface_normal);
+        geometry.xyz=worldToView*(dot(n,direction)>0.0?-n:n);
+        color=shadeFoliage(vec3(local_xz.x,altitude,local_xz.y),n,tint,-direction,sun,direct);
     } else if(surface_type>=8.0 && surface_type<=10.0) {
         vec3 n=normalize(surface_normal);
         vec3 geometric=n;
-        bool wood=surface_type==8.0;
+        bool wood=surface_type!=9.0;
         vec2 metres=vec2(local_xz.x+local_xz.y*0.37,local_xz.y-local_xz.x*0.21+altitude*0.79);
         float grain=wood?groundNoise(metres*vec2(48.0,3.5)):groundNoise(metres*19.0);
         float pores=groundNoise(metres*61.0);
@@ -136,8 +141,8 @@ void main() {
         float height=wood?0.0022*grain+0.0006*pores:0.0025*grain+0.0011*pores;
         n=detailNormal(n,height,dFdx(ray),dFdy(ray));
         float sunDot=dot(n,sun);
-        float light=surface_type==10.0?0.20+0.80*abs(sunDot):max(0.0,sunDot);
-        float wet=surface_type==10.0?0.0:precipitation()*smoothstep(0.35,0.8,geometric.y);
+        float light=max(0.0,sunDot);
+        float wet=precipitation()*smoothstep(0.35,0.8,geometric.y);
         float cavity=mix(0.69,1.0,smoothstep(0.16,0.76,0.65*grain+0.35*pores));
         vec3 albedo=tint*(0.67+0.28*grain+0.29*broad)*mix(1.0,0.68,wet);
         vec3 ambient=mix(vec3(0.21,0.17,0.11),vec3(0.46,0.52,0.61),0.5+0.5*n.y);
@@ -145,12 +150,6 @@ void main() {
         float spec=dielectricSpec(n,-direction,sun,roughness);
         color=albedo*ambient*skyLight()*cavity
             +(albedo+vec3(spec))*light*direct*keyLight();
-        if(surface_type==10.0){
-            // Forward scattering through a thin leaf when looking towards the sun.
-            float forwardScatter=pow(max(dot(direction,sun),0.0),4.0);
-            color+=albedo*vec3(0.75,1.0,0.45)*keyLight()*direct
-                   *forwardScatter*(0.08+0.20*abs(sunDot));
-        }
     } else if (surface_type >= 3.0 && surface_type < 7.0) {
         vec3 n = normalize(surface_normal);
         float diffuse = max(dot(n,sun),0.0);
