@@ -71,6 +71,9 @@ fn run() -> Result<(), Box<dyn Error>> {
                     }
                 }
                 view.pitch = 0.3;
+                if std::env::var_os("PLUSD_PIEL_SIN_DIFUSION").is_some() {
+                    view.material_view = 5;
+                }
                 Some(view)
             }
             Some(seed) => Some(Valley::new(
@@ -119,6 +122,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                         Present::new(context, window.clone(), window.drawable_size())?;
                     #[cfg(feature = "vulkan-preview")]
                     if let Some(valley) = &valley {
+                        present.set_material_view(valley.material_view as u32);
                         if let Some(coast) = &valley.coast {
                             coast.upload(&mut present)?;
                         } else {

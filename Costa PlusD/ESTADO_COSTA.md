@@ -82,3 +82,4 @@ El índice del catálogo registra las etapas y tipos de recursos de los 932 efec
 El efecto subsurfacescatter declara dos técnicas y 16 pases. PlusD filtra su imagen HDR de piel en radios de 6 y 18 mm, ponderados por canal. El tipo de material, la profundidad y las normales limitan la difusión. El módulo suma la corrección a la iluminación ya compuesta.
 
 Pasaron los controles de tools/plusd.ps1 y se presentaron 120 cuadros a 720p en RTX 3060. La composición promedió 0,78 ms durante 60 cuadros.
+Se capturó el cuadro 64 del mismo primer plano en dos ejecuciones de 74 cuadros a 720p. PLUSD_PIEL_SIN_DIFUSION=1 inicia la vista de diagnóstico que omite tanto la difusión en composición como el sombreado envolvente de la piel. La comparación cambió 26.841 píxeles RGB y permite comprobar ambas contribuciones juntas.
