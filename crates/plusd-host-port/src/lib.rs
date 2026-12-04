@@ -138,8 +138,12 @@ pub fn parse_batch(bytes: &[u8]) -> Result<Frame, Box<dyn Error>> {
     if !rgba.iter().all(|value| (0.0..=1.0).contains(value)) {
         return Err("el color del lote debe estar en el intervalo 0 a 1".into());
     }
-    if version == 3 {
-        return Ok(Frame::Retained(RetainedFrame::parse(rgba, commands)?));
+    if matches!(version, 3 | 4) {
+        return Ok(Frame::Retained(RetainedFrame::parse(
+            rgba,
+            version == 4,
+            commands,
+        )?));
     }
     let draw = commands.next();
     if commands.next().is_some() {

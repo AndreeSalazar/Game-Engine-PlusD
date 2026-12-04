@@ -28,7 +28,9 @@ mod timing;
 mod water;
 
 pub use atmosphere::Atmosphere;
-pub use external_frame::{ExternalDraw, ExternalMesh, ExternalUpdate, RetainedDraw};
+pub use external_frame::{
+    ExternalDraw, ExternalMesh, ExternalSubmission, ExternalUpdate, RetainedDraw,
+};
 pub use local_light::{ContactShadow, LightBlocker, PointLight};
 pub use material::{Filter, TextureData, Wrap};
 pub use reticle::Reticle;

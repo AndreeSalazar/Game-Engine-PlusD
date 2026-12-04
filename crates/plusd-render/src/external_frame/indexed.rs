@@ -3,11 +3,12 @@ use alloc::{
     vec::Vec,
 };
 
-use super::{ExternalDraw, ExternalUpdate, RetainedDraw, make_pipeline};
+use super::{DEPTH_FORMAT, ExternalDraw, ExternalUpdate, RetainedDraw, make_pipeline};
 use crate::{TextureData, material};
 use wgpu::util::DeviceExt;
 
 const MAX_RESOURCES_PER_KIND: usize = 64;
+const MAX_DRAWS: usize = 16;
 
 #[derive(Clone)]
 struct GpuMesh {
@@ -29,6 +30,8 @@ pub(crate) struct IndexedResources {
     layout: wgpu::BindGroupLayout,
     pipeline_layout: wgpu::PipelineLayout,
     pipeline: wgpu::RenderPipeline,
+    depth_pipeline: Option<wgpu::RenderPipeline>,
+    depth_target: Option<([u32; 2], wgpu::TextureView)>,
     format: wgpu::TextureFormat,
     offset: wgpu::Buffer,
 }
@@ -61,10 +64,10 @@ impl IndexedResources {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = make_pipeline(device, format, Some(&pipeline_layout));
+        let pipeline = make_pipeline(device, format, Some(&pipeline_layout), false);
         let offset = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("HOST PORT per-frame offset"),
-            size: size_of::<[f32; 2]>() as u64,
+            size: size_of::<[[f32; 2]; MAX_DRAWS]>() as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -74,6 +77,8 @@ impl IndexedResources {
             layout,
             pipeline_layout,
             pipeline,
+            depth_pipeline: None,
+            depth_target: None,
             format,
             offset,
         }
@@ -84,41 +89,90 @@ impl IndexedResources {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         format: wgpu::TextureFormat,
+        size: [u32; 2],
         draw: &ExternalDraw<'_>,
-    ) -> Result<Option<IndexedDraw>, &'static str> {
+    ) -> Result<Option<IndexedPass>, &'static str> {
         if self.format != format {
-            self.pipeline = make_pipeline(device, format, Some(&self.pipeline_layout));
+            self.pipeline = make_pipeline(device, format, Some(&self.pipeline_layout), false);
+            self.depth_pipeline = None;
             self.format = format;
         }
-        let (mesh, texture, offset) = match draw {
-            ExternalDraw::Indexed(mesh) => (
-                GpuMesh::upload(device, mesh.vertices, mesh.indices)?,
-                self.upload_texture(device, queue, &mesh.texture)?,
-                [0.0; 2],
-            ),
-            ExternalDraw::Retained { changes, draw } => {
-                self.apply(device, queue, changes, *draw)?;
-                let Some(draw) = draw else {
-                    return Ok(None);
-                };
-                let mesh = self
-                    .meshes
-                    .get(&draw.mesh)
-                    .ok_or("unknown HOST PORT mesh")?;
-                let texture = self
-                    .textures
-                    .get(&draw.texture)
-                    .ok_or("unknown HOST PORT texture")?;
-                (mesh.clone(), texture.clone(), draw.offset)
+        let mut offsets = [[0.0f32; 2]; MAX_DRAWS];
+        let (draws, use_depth) = match draw {
+            ExternalDraw::Indexed(mesh) => {
+                let mesh_gpu = GpuMesh::upload(device, mesh.vertices, mesh.indices)?;
+                let texture = self.upload_texture(device, queue, &mesh.texture)?;
+                (
+                    alloc::vec![BoundDraw {
+                        mesh: mesh_gpu,
+                        texture
+                    }],
+                    false,
+                )
+            }
+            ExternalDraw::Retained {
+                changes,
+                depth,
+                draws,
+            } => {
+                if draws.len() > MAX_DRAWS {
+                    return Err("too many HOST PORT draws");
+                }
+                self.apply(device, queue, changes, draws)?;
+                let bound: Vec<_> = draws
+                    .iter()
+                    .zip(&mut offsets)
+                    .map(|(draw, offset)| {
+                        *offset = draw.offset;
+                        let mesh = self
+                            .meshes
+                            .get(&draw.mesh)
+                            .ok_or("unknown HOST PORT mesh")?;
+                        let texture = self
+                            .textures
+                            .get(&draw.texture)
+                            .ok_or("unknown HOST PORT texture")?;
+                        Ok(BoundDraw {
+                            mesh: mesh.clone(),
+                            texture: texture.clone(),
+                        })
+                    })
+                    .collect::<Result<_, &'static str>>()?;
+                (bound, *depth)
             }
             _ => return Err("HOST PORT indexed draw expected"),
         };
-        queue.write_buffer(&self.offset, 0, bytemuck::bytes_of(&offset));
-        Ok(Some(IndexedDraw {
-            pipeline: self.pipeline.clone(),
-            mesh,
-            texture,
+        if draws.is_empty() {
+            return Ok(None);
+        }
+        queue.write_buffer(
+            &self.offset,
+            0,
+            bytemuck::cast_slice(&offsets[..draws.len()]),
+        );
+        let (pipeline, depth) = if use_depth {
+            if self
+                .depth_target
+                .as_ref()
+                .is_none_or(|(current, _)| *current != size)
+            {
+                self.depth_target = Some((size, create_depth_target(device, size)));
+            }
+            let pipeline = self.depth_pipeline.get_or_insert_with(|| {
+                make_pipeline(device, format, Some(&self.pipeline_layout), true)
+            });
+            (
+                pipeline.clone(),
+                self.depth_target.as_ref().map(|(_, view)| view.clone()),
+            )
+        } else {
+            (self.pipeline.clone(), None)
+        };
+        Ok(Some(IndexedPass {
+            pipeline,
+            draws,
             offset: self.offset.clone(),
+            depth,
         }))
     }
 
@@ -127,10 +181,11 @@ impl IndexedResources {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         changes: &[ExternalUpdate<'_>],
-        draw: Option<RetainedDraw>,
+        draws: &[RetainedDraw],
     ) -> Result<(), &'static str> {
-        if let Some(draw) = draw
-            && !draw.offset.iter().all(|value| (-2.0..=2.0).contains(value))
+        if draws
+            .iter()
+            .any(|draw| !draw.offset.iter().all(|value| (-2.0..=2.0).contains(value)))
         {
             return Err("invalid HOST PORT offset");
         }
@@ -148,8 +203,9 @@ impl IndexedResources {
                 _ => return Err("cannot drop an unknown HOST PORT resource"),
             }
         }
-        if let Some(draw) = draw
-            && !(meshes.contains(&draw.mesh) && textures.contains(&draw.texture))
+        if draws
+            .iter()
+            .any(|draw| !(meshes.contains(&draw.mesh) && textures.contains(&draw.texture)))
         {
             return Err("unknown HOST PORT mesh or texture");
         }
@@ -254,20 +310,47 @@ impl GpuMesh {
     }
 }
 
-pub(super) struct IndexedDraw {
-    pipeline: wgpu::RenderPipeline,
-    mesh: GpuMesh,
-    texture: wgpu::BindGroup,
-    offset: wgpu::Buffer,
+fn create_depth_target(device: &wgpu::Device, [width, height]: [u32; 2]) -> wgpu::TextureView {
+    device
+        .create_texture(&wgpu::TextureDescriptor {
+            label: Some("HOST PORT depth"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: DEPTH_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        })
+        .create_view(&Default::default())
 }
 
-impl IndexedDraw {
+struct BoundDraw {
+    mesh: GpuMesh,
+    texture: wgpu::BindGroup,
+}
+
+pub(super) struct IndexedPass {
+    pipeline: wgpu::RenderPipeline,
+    draws: Vec<BoundDraw>,
+    offset: wgpu::Buffer,
+    pub(super) depth: Option<wgpu::TextureView>,
+}
+
+impl IndexedPass {
     pub(super) fn encode(&self, pass: &mut wgpu::RenderPass<'_>) {
         pass.set_pipeline(&self.pipeline);
-        pass.set_vertex_buffer(0, self.mesh.vertices.slice(..));
         pass.set_vertex_buffer(1, self.offset.slice(..));
-        pass.set_index_buffer(self.mesh.indices.slice(..), wgpu::IndexFormat::Uint16);
-        pass.set_bind_group(0, &self.texture, &[]);
-        pass.draw_indexed(0..self.mesh.count, 0, 0..1);
+        for (index, draw) in self.draws.iter().enumerate() {
+            pass.set_vertex_buffer(0, draw.mesh.vertices.slice(..));
+            pass.set_index_buffer(draw.mesh.indices.slice(..), wgpu::IndexFormat::Uint16);
+            pass.set_bind_group(0, &draw.texture, &[]);
+            let instance = index as u32;
+            pass.draw_indexed(0..draw.mesh.count, 0, instance..instance + 1);
+        }
     }
 }

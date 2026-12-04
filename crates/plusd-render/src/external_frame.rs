@@ -1,5 +1,5 @@
 use alloc::boxed::Box;
-use core::{error::Error, sync::atomic::Ordering};
+use core::{error::Error, sync::atomic::Ordering, time::Duration};
 
 use crate::{Renderer, TextureData};
 
@@ -12,9 +12,12 @@ pub enum ExternalDraw<'a> {
     Indexed(ExternalMesh<'a>),
     Retained {
         changes: &'a [ExternalUpdate<'a>],
-        draw: Option<RetainedDraw>,
+        depth: bool,
+        draws: &'a [RetainedDraw],
     },
 }
+
+pub struct ExternalSubmission(wgpu::SubmissionIndex);
 
 pub struct ExternalMesh<'a> {
     pub vertices: &'a [[f32; 5]],
@@ -51,7 +54,7 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
         rgba: [f32; 4],
         draw: ExternalDraw<'_>,
         before_present: impl FnOnce(),
-    ) -> Result<bool, Box<dyn Error>> {
+    ) -> Result<Option<ExternalSubmission>, Box<dyn Error>> {
         if self.device_lost.load(Ordering::Acquire) {
             return Err("wgpu device was lost".into());
         }
@@ -59,23 +62,30 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
             return Err("invalid external clear color".into());
         }
         if size.contains(&0) {
-            return Ok(false);
+            return Ok(None);
         }
         let Some((frame, suboptimal)) = self.acquire_frame(size)? else {
-            return Ok(false);
+            return Ok(None);
         };
         let format = frame.texture.format();
         let indexed = match draw {
             ExternalDraw::Clear => None,
             ExternalDraw::Triangle => {
-                prepare_pipeline(&mut self.external_triangle, &self.device, format, None);
+                if self
+                    .external_triangle
+                    .as_ref()
+                    .is_none_or(|(current, _)| *current != format)
+                {
+                    self.external_triangle =
+                        Some((format, make_pipeline(&self.device, format, None, false)));
+                }
                 None
             }
             ExternalDraw::Indexed(_) | ExternalDraw::Retained { .. } => {
                 let resources = self
                     .external_indexed
                     .get_or_insert_with(|| IndexedResources::new(&self.device, format));
-                resources.prepare(&self.device, &self.queue, format, &draw)?
+                resources.prepare(&self.device, &self.queue, format, size, &draw)?
             }
         };
         let view = frame.texture.create_view(&Default::default());
@@ -86,6 +96,17 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
             });
         {
             let [r, g, b, a] = rgba.map(f64::from);
+            let depth = indexed
+                .as_ref()
+                .and_then(|pass| pass.depth.as_ref())
+                .map(|view| wgpu::RenderPassDepthStencilAttachment {
+                    view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Discard,
+                    }),
+                    stencil_ops: None,
+                });
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("HOST PORT external pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -97,6 +118,7 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
                         store: wgpu::StoreOp::Store,
                     },
                 })],
+                depth_stencil_attachment: depth,
                 ..Default::default()
             });
             if let Some(indexed) = indexed {
@@ -108,31 +130,34 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
                 pass.draw(0..3, 0..1);
             }
         }
-        self.queue.submit([encoder.finish()]);
+        let submission = self.queue.submit([encoder.finish()]);
         before_present();
         self.queue.present(frame);
         if suboptimal {
             self.config = None;
         }
-        Ok(true)
+        Ok(Some(ExternalSubmission(submission)))
+    }
+
+    pub fn wait_external_gpu(&self, submission: ExternalSubmission) -> Result<(), Box<dyn Error>> {
+        self.device.poll(wgpu::PollType::Wait {
+            submission_index: Some(submission.0),
+            timeout: Some(Duration::from_secs(5)),
+        })?;
+        if self.device_lost.load(Ordering::Acquire) {
+            return Err("wgpu device was lost".into());
+        }
+        Ok(())
     }
 }
 
-fn prepare_pipeline(
-    slot: &mut Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
-    device: &wgpu::Device,
-    format: wgpu::TextureFormat,
-    indexed_layout: Option<&wgpu::PipelineLayout>,
-) {
-    if slot.as_ref().is_none_or(|(current, _)| *current != format) {
-        *slot = Some((format, make_pipeline(device, format, indexed_layout)));
-    }
-}
+const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 fn make_pipeline(
     device: &wgpu::Device,
     format: wgpu::TextureFormat,
     indexed_layout: Option<&wgpu::PipelineLayout>,
+    depth: bool,
 ) -> wgpu::RenderPipeline {
     let layouts = [
         Some(wgpu::VertexBufferLayout {
@@ -173,7 +198,13 @@ fn make_pipeline(
             buffers,
         },
         primitive: Default::default(),
-        depth_stencil: None,
+        depth_stencil: depth.then_some(wgpu::DepthStencilState {
+            format: DEPTH_FORMAT,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Less),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
         multisample: Default::default(),
         fragment: Some(wgpu::FragmentState {
             module: &shader,

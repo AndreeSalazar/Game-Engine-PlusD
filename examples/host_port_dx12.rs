@@ -34,10 +34,14 @@ fn run() -> Result<(), Box<dyn Error>> {
     if args
         .next()
         .is_none_or(|argument| argument != "--flujo-lotes")
-        || args.next().is_some()
     {
         return Err("uso: host_port_dx12 --flujo-lotes (NDJSON por stdin)".into());
     }
+    let confirm_gpu = match args.next() {
+        None => false,
+        Some(flag) if flag == "--confirmar-gpu" && args.next().is_none() => true,
+        _ => return Err("opción HOST PORT desconocida".into()),
+    };
     let mut renderer: Option<Renderer<Window>> = None;
     let mut receiver = None;
     let mut pending = None;
@@ -74,6 +78,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                         },
                     };
                     let changes;
+                    let draws;
                     let (rgba, draw) = match &frame {
                         Frame::Legacy(LegacyFrame::Clear(rgba)) => (*rgba, ExternalDraw::Clear),
                         Frame::Legacy(LegacyFrame::PreviewTriangle(rgba)) => {
@@ -93,23 +98,35 @@ fn run() -> Result<(), Box<dyn Error>> {
                                 .iter()
                                 .map(external_update)
                                 .collect::<Vec<_>>();
+                            draws = frame
+                                .draws
+                                .iter()
+                                .map(|draw| RetainedDraw {
+                                    mesh: draw.mesh,
+                                    texture: draw.texture,
+                                    offset: draw.offset,
+                                })
+                                .collect::<Vec<_>>();
                             (
                                 frame.clear,
                                 ExternalDraw::Retained {
                                     changes: &changes,
-                                    draw: frame.draw.as_ref().map(|draw| RetainedDraw {
-                                        mesh: draw.mesh,
-                                        texture: draw.texture,
-                                        offset: draw.offset,
-                                    }),
+                                    depth: frame.depth,
+                                    draws: &draws,
                                 },
                             )
                         }
                     };
-                    if gpu
-                        .present_external_frame(size, rgba, draw, || window.pre_present_notify())?
+                    if let Some(submission) =
+                        gpu.present_external_frame(size, rgba, draw, || {
+                            window.pre_present_notify()
+                        })?
                     {
                         frame_number += 1;
+                        if confirm_gpu {
+                            gpu.wait_external_gpu(submission)?;
+                            println!("host-port-gpu-completed {frame_number}");
+                        }
                         println!("host-port-presented {frame_number}");
                     } else {
                         pending = Some(frame);

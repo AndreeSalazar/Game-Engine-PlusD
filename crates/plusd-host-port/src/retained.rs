@@ -4,7 +4,8 @@ use serde::Deserialize;
 pub struct RetainedFrame {
     pub clear: [f32; 4],
     pub changes: Vec<ResourceChange>,
-    pub draw: Option<DrawRef>,
+    pub depth: bool,
+    pub draws: Vec<DrawRef>,
 }
 
 pub enum ResourceChange {
@@ -32,13 +33,26 @@ pub struct DrawRef {
 impl RetainedFrame {
     pub(super) fn parse(
         clear: [f32; 4],
-        mut commands: impl Iterator<Item = Command>,
+        depth: bool,
+        commands: impl Iterator<Item = Command>,
     ) -> Result<Self, &'static str> {
         let mut changes = Vec::new();
-        let mut draw = None;
-        while let Some(command) = commands.next() {
-            if changes.len() >= 32 && !matches!(command, Command::DrawRetained(_)) {
-                return Err("el lote v3 admite hasta 32 cambios de recursos");
+        let mut draws = Vec::new();
+        let draw_limit = if depth { 16 } else { 1 };
+        for command in commands {
+            if let Command::DrawRetained(draw) = command {
+                if draws.len() == draw_limit
+                    || draw.mesh == 0
+                    || draw.texture == 0
+                    || !draw.offset.iter().all(|value| (-2.0..=2.0).contains(value))
+                {
+                    return Err("referencia, desplazamiento o número de dibujos inválido");
+                }
+                draws.push(draw);
+                continue;
+            }
+            if !draws.is_empty() || changes.len() == 32 {
+                return Err("el lote admite hasta 32 cambios de recursos antes de dibujar");
             }
             let change = match command {
                 Command::UploadMesh {
@@ -59,32 +73,15 @@ impl RetainedFrame {
                 }
                 Command::DropMesh { id } if id != 0 => ResourceChange::DropMesh(id),
                 Command::DropTexture { id } if id != 0 => ResourceChange::DropTexture(id),
-                Command::DrawRetained(reference)
-                    if reference.mesh != 0
-                        && reference.texture != 0
-                        && reference
-                            .offset
-                            .iter()
-                            .all(|value| (-2.0..=2.0).contains(value)) =>
-                {
-                    if commands.next().is_some() {
-                        return Err("draw_retained debe ser el último comando del lote");
-                    }
-                    draw = Some(reference);
-                    break;
-                }
-                _ => {
-                    return Err(
-                        "comando, identificador o desplazamiento inválido para HOST PORT v3",
-                    );
-                }
+                _ => return Err("comando o identificador inválido para HOST PORT"),
             };
             changes.push(change);
         }
         Ok(Self {
             clear,
             changes,
-            draw,
+            depth,
+            draws,
         })
     }
 }
@@ -103,8 +100,15 @@ mod tests {
             panic!("retained frame was rejected");
         };
         assert!(frame.changes.is_empty());
-        assert_eq!(frame.draw.unwrap().mesh, 1);
+        assert_eq!(frame.draws[0].mesh, 1);
         let invalid = format!(r#"{{"version":3,"commands":[{clear},{draw},{drop_mesh}]}}"#);
         assert!(parse_batch(invalid.as_bytes()).is_err());
+        let multi = format!(r#"{{"version":4,"commands":[{clear},{draw},{draw}]}}"#);
+        let Ok(Frame::Retained(frame)) = parse_batch(multi.as_bytes()) else {
+            panic!("depth pass was rejected");
+        };
+        assert!(frame.depth);
+        assert_eq!(frame.draws.len(), 2);
+        assert!(parse_batch(multi.replace("\"version\":4", "\"version\":3").as_bytes()).is_err());
     }
 }
