@@ -2,7 +2,7 @@ use serde::Deserialize;
 use std::{
     error::Error,
     fs::File,
-    io::{self, BufReader, Read},
+    io::{self, BufRead, BufReader, Read},
     path::Path,
 };
 
@@ -45,13 +45,51 @@ impl Frame {
 }
 
 pub fn load(path: &Path) -> Result<Frame, Box<dyn Error>> {
-    const LIMIT: u64 = 4096;
+    const LIMIT: u64 = MAX_BATCH_BYTES;
     let mut bytes = Vec::new();
     File::open(path)?.take(LIMIT + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > LIMIT {
         return Err("el lote externo supera 4096 bytes".into());
     }
-    let batch: Batch = serde_json::from_slice(&bytes)?;
+    parse_batch(&bytes)
+}
+
+const MAX_BATCH_BYTES: u64 = 4096;
+
+pub fn command_pipe(
+    window: plusd_window::Window,
+) -> std::sync::mpsc::Receiver<Result<Frame, String>> {
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    std::thread::spawn(move || {
+        let mut input = io::stdin().lock();
+        loop {
+            let mut line = Vec::new();
+            let result = match Read::by_ref(&mut input)
+                .take(MAX_BATCH_BYTES + 1)
+                .read_until(b'\n', &mut line)
+            {
+                Ok(0) => break,
+                Ok(_) if line.pop() == Some(b'\n') => parse_batch(&line).map_err(|e| e.to_string()),
+                Ok(_) => Err("línea de HOST PORT incompleta o mayor de 4096 bytes".into()),
+                Err(error) => Err(error.to_string()),
+            };
+            let failed = result.is_err();
+            if sender.send(result).is_err() {
+                return;
+            }
+            window.request_redraw();
+            if failed {
+                break;
+            }
+        }
+        drop(sender);
+        window.request_redraw();
+    });
+    receiver
+}
+
+fn parse_batch(bytes: &[u8]) -> Result<Frame, Box<dyn Error>> {
+    let batch: Batch = serde_json::from_slice(bytes)?;
     if batch.version != 1 {
         return Err("versión de lote externo no admitida".into());
     }

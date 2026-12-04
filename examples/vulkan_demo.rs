@@ -57,6 +57,14 @@ fn main() -> ExitCode {
 
 fn run() -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "vulkan-preview")]
+    let command_stream = std::env::args_os()
+        .nth(1)
+        .is_some_and(|flag| flag == "--flujo-lotes");
+    #[cfg(feature = "vulkan-preview")]
+    let mut command_pipe = None;
+    #[cfg(feature = "vulkan-preview")]
+    let mut pending = None;
+    #[cfg(feature = "vulkan-preview")]
     let (mut valley, batch, image, mut feed) = {
         let mut args = std::env::args_os().skip(1);
         match args.next() {
@@ -117,6 +125,12 @@ fn run() -> Result<(), Box<dyn Error>> {
                     return Err("--imagen-rgba admite una escena y una interfaz opcional".into());
                 }
                 (None, None, Some((scene, overlay)), None)
+            }
+            Some(_) if command_stream => {
+                if args.next().is_some() {
+                    return Err("--flujo-lotes recibe JSON por la entrada estándar".into());
+                }
+                (None, None, None, None)
             }
             Some(flag) if flag == "--flujo-png" => {
                 let directory = args.next().ok_or("--flujo-png requiere un directorio")?;
@@ -242,6 +256,9 @@ fn run() -> Result<(), Box<dyn Error>> {
                     } else if batch.is_some() {
                         window.set_title("PlusD · Lote externo · Vulkan");
                         eprintln!("vulkan-demo: lote externo v1 aceptado");
+                    } else if command_stream {
+                        window.set_title("PlusD · HOST PORT · Vulkan");
+                        command_pipe = Some(gpu_batch::command_pipe(window.clone()));
                     } else if valley.is_none() && feed.is_none() {
                         eprintln!("vulkan-demo: pipeline GLSL/SPIR-V, triángulo de diagnóstico");
                     }
@@ -279,7 +296,20 @@ fn run() -> Result<(), Box<dyn Error>> {
                         return Ok(());
                     }
                     #[cfg(feature = "vulkan-preview")]
-                    let drawn = if let Some(feed) = &mut feed {
+                    let drawn = if let Some(receiver) = &command_pipe {
+                        if pending.is_none() {
+                            match receiver.try_recv() {
+                                Ok(frame) => pending = Some(frame?),
+                                Err(std::sync::mpsc::TryRecvError::Empty) => return Ok(()),
+                                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                                    return Err(Box::new(Done));
+                                }
+                            }
+                        }
+                        pending
+                            .expect("HOST PORT frame")
+                            .present(&mut current.present)
+                    } else if let Some(feed) = &mut feed {
                         let Some((number, plane)) = feed.next()? else {
                             return Ok(());
                         };
@@ -328,6 +358,10 @@ fn run() -> Result<(), Box<dyn Error>> {
                             return Ok(());
                         }
                         Err(error) => return Err(error.into()),
+                    }
+                    #[cfg(feature = "vulkan-preview")]
+                    if pending.take().is_some() {
+                        println!("host-port-presented {}", current.frames);
                     }
                     if current.limit != 0 && current.frames >= current.limit {
                         let frames = current.frames;
