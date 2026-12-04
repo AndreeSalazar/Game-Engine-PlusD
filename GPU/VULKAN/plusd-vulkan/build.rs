@@ -7,7 +7,7 @@ fn main() {
     let out = env::var_os("OUT_DIR").expect("Cargo supplies OUT_DIR");
     println!("cargo:rerun-if-env-changed=VULKAN_SDK");
     println!("cargo:rerun-if-env-changed=PLUSD_VK_SHADER_TARGET");
-    let target = env::var("PLUSD_VK_SHADER_TARGET").unwrap_or_else(|_| "vulkan1.3".into());
+    let target = env::var("PLUSD_VK_SHADER_TARGET").unwrap_or_else(|_| "vulkan1.4".into());
     assert!(
         matches!(target.as_str(), "vulkan1.3" | "vulkan1.4"),
         "PLUSD_VK_SHADER_TARGET admite vulkan1.3 o vulkan1.4"

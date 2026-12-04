@@ -3,6 +3,21 @@ float waveSlope(float phase) {
     return cos(phase)*(1.0-smoothstep(0.55,2.2,fwidth(phase)));
 }
 
+// Intersect the refracted ray with a local plane derived from mesh depths.
+float waterBedDistance(vec2 metres, float depth, vec3 refracted) {
+    vec2 dx=dFdx(metres), dy=dFdy(metres);
+    float determinant=dx.x*dy.y-dx.y*dy.x;
+    vec2 depthSlope=vec2(dFdx(depth),dFdy(depth));
+    float flatRate=max(0.32,-refracted.y);
+    float depthRate=flatRate;
+    if(abs(determinant)>1e-5*length(dx)*length(dy)) {
+        vec2 gradient=(depthSlope.x*vec2(dy.y,-dy.x)+depthSlope.y*vec2(-dx.y,dx.x))
+                      /determinant;
+        depthRate=clamp(flatRate-dot(gradient,refracted.xz),flatRate*0.65,flatRate*1.65);
+    }
+    return depth/depthRate;
+}
+
 vec3 shadeCoastalWater(vec2 metres, float depth, vec3 direction, vec3 sun,
                        float direct, out vec3 normal) {
     float time=clock_data.seconds;
@@ -10,7 +25,9 @@ vec3 shadeCoastalWater(vec2 metres, float depth, vec3 direction, vec3 sun,
     float crossWarp=4.0*(noise2(metres*0.23-vec2(0.0,time*0.044))-0.5);
     float swell=dot(metres,vec2(0.54,0.73))-time*1.08+warp;
     float crossed=dot(metres,vec2(-1.43,1.11))-time*1.64+crossWarp;
-    vec2 slope=vec2(0.032,0.043)*waveSlope(swell)
+    float oblique=dot(metres,vec2(0.88,-0.46))-time*1.19-crossWarp;
+    vec2 slope=vec2(0.022,0.030)*waveSlope(swell)
+              +vec2(0.028,-0.015)*waveSlope(oblique)
               +vec2(-0.041,0.032)*waveSlope(crossed);
     slope+=vec2(0.039,0.016)*waveSlope(dot(metres,vec2(4.8,1.9))-time*2.1+warp*1.6);
     slope+=vec2(-0.014,0.035)*waveSlope(dot(metres,vec2(-5.5,13.0))-time*3.4-crossWarp*1.8);
@@ -24,18 +41,32 @@ vec3 shadeCoastalWater(vec2 metres, float depth, vec3 direction, vec3 sun,
     vec3 refracted=refract(direction,normal,1.0/1.333);
     float ndv=clamp(dot(normal,-direction),0.0,1.0);
     float fresnel=0.02+0.98*pow(1.0-ndv,5.0);
-    float path=depth/max(0.32,-refracted.y);
+    float path=waterBedDistance(metres,depth,refracted);
     vec2 bed=metres+refracted.xz*min(path,8.0);
-    vec3 transmission=exp(-vec3(0.66,0.29,0.19)*path);
-    vec3 bottom=texture(groundColor,bed/3.2).rgb;
-    bottom=mix(vec3(0.31,0.25,0.15),bottom,0.68);
-    float causticPhase=dot(bed,vec2(4.8,3.6))-time*1.7+warp*1.4;
-    float crossPhase=dot(bed,vec2(-4.1,5.7))+time*1.3+crossWarp;
-    float folds=abs(waveSlope(causticPhase)+waveSlope(crossPhase));
-    float caustics=smoothstep(1.0,1.86,folds)*smoothstep(0.02,0.18,depth)*exp(-depth*0.86);
-    bottom*=0.72+0.23*direct+0.48*caustics*direct*(1.0-rain);
+    vec3 extinction=vec3(0.66,0.29,0.19);
+    vec3 transmission=exp(-extinction*path);
+    mat2 rotation=mat2(0.8,0.6,-0.6,0.8);
+    vec2 uv=bed/3.2;
+    vec3 sediment=mix(texture(groundColor,uv).rgb,
+                      texture(groundColor,rotation*uv*0.71+0.37).rgb,0.45);
+    vec3 bottom=mix(vec3(0.31,0.25,0.15),sediment,0.68);
+
+    // Direct sunlight is absorbed on its way to the bed and again to the eye.
+    vec3 sunInWater=refract(-sun,vec3(0.0,1.0,0.0),1.0/1.333);
+    float sunPath=depth/max(0.32,-sunInWater.y);
+    vec2 litSurface=bed-sunInWater.xz*min(sunPath,8.0);
+    float bend=noise2(litSurface*0.85+vec2(time*0.19,-time*0.11))-0.5;
+    float phaseA=dot(litSurface,vec2(4.8,3.6))-time*1.7+bend*3.1;
+    float phaseB=dot(litSurface,vec2(-4.1,5.7))+time*1.3-bend*2.2;
+    float folds=waveSlope(phaseA)+0.79*waveSlope(phaseB+0.7*sin(phaseA));
+    float footprint=max(fwidth(phaseA),fwidth(phaseB));
+    float focus=(1.0-smoothstep(0.04,0.24,abs(folds)))
+               *(1.0-smoothstep(0.32,1.4,footprint));
+    float caustics=focus*smoothstep(0.04,0.23,depth)*(1.0-rain);
+    vec3 solar=(0.36+0.36*caustics)*direct*max(sun.y,0.0)*keyLight()
+              *exp(-extinction*sunPath);
     vec3 body=vec3(0.019,0.112,0.096)*(1.0-transmission)*skyLight()
-             +bottom*transmission*(0.64*skyLight()+0.36*direct*keyLight());
+             +bottom*transmission*(0.64*skyLight()+solar);
     vec3 env=mix(sky(reflected),vec3(0.43,0.58,0.66)*skyLight(),0.19+rain*0.22);
     vec3 color=mix(body,env,fresnel);
 

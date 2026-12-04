@@ -30,6 +30,6 @@ recepción la compilan `scene/` y `water/`.
 - Un binding nuevo se añade al contrato y al `pipeline layout` a la vez. No se
   inventan bindings sobre la marcha.
 - Con la feature `preview`, `build.rs` compila `scene/preview.*` y
-  `scene/terrain.*` con `glslc` y valida SPIR-V para Vulkan 1.3 con `spirv-val`.
+  `scene/terrain.*` con `glslc` y valida SPIR-V con `spirv-val` para el perfil seleccionado (1.4 por defecto).
   Cargo deja los binarios en su directorio de salida y el pipeline los embebe.
 - Los demás directorios documentan los contratos para los próximos pases.

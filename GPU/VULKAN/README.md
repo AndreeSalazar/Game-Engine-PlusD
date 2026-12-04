@@ -131,7 +131,7 @@ error o si la validación emite un mensaje.
 
 En Windows, `tools/plusd.ps1 -Offline -Run -Backend vulkan-native -Seed 8941` abre el valle. Usa **WASD** para moverte y las **flechas** para mirar. Con el binario recién compilado por el lanzador, `tools/vulkan_resize_test.ps1 -TerrainSeed 8941` prueba el redimensionado del terreno y su profundidad.
 
-En Linux se requiere sesión X11, driver Vulkan 1.3, Rust y las herramientas de shaders en PATH o en VULKAN_SDK. La ruta queda pendiente de prueba gráfica.
+En Linux se requiere sesión X11, driver Vulkan 1.4 para el perfil predeterminado, Rust y las herramientas de shaders en PATH o en VULKAN_SDK. La ruta queda pendiente de prueba gráfica.
 
 ```bash
 cargo run --locked --no-default-features --features vulkan-preview --example vulkan_demo -- 8941
@@ -141,9 +141,8 @@ El argumento es la semilla. El ejemplo con la feature y sin semilla abre el tri�
 
 ## Contrato de cuadro nativo
 
-La ruta `-Backend ash` usa Vulkan 1.3 como mínimo para presentación y
-`dynamic rendering`. Los shaders se compilan con `glslc` y se validan
-con `spirv-val` para Vulkan 1.3. La prueba de escritorio usó el
+La ruta `-Backend ash` arranca con el perfil Vulkan 1.4 por defecto.
+Los shaders se compilan con `glslc` y se validan con `spirv-val` para el perfil seleccionado. La prueba de escritorio usó el
 dispositivo Vulkan 1.4.341 de la RTX 3060. El lanzador ejecuta Clippy
 del visor nativo y las pruebas de `plusd-vulkan` para este selector.
 El grafo de dependencias del visor contiene `ash` y se compila con
@@ -202,11 +201,10 @@ pasaron con `VK_VALIDATION_VALIDATE_SYNC=true` y cero errores registrados.
 
 ## Perfil de shaders Vulkan 1.4
 
-El shader se compila y valida con destino 1.3 de forma predeterminada.
-Para compilar y ejecutar el mismo recorrido con destino 1.4, usa:
+Para comprobar el perfil predeterminado Vulkan 1.4 en Costa:
 
 ```powershell
-$env:PLUSD_VK_SHADER_TARGET = 'vulkan1.4'
+Remove-Item Env:PLUSD_VK_SHADER_TARGET -ErrorAction SilentlyContinue
 $env:PLUSD_VK_VALIDATION = '1'
 $env:VK_VALIDATION_VALIDATE_SYNC = 'true'
 $env:PLUSD_COMPARAR_PASEO = '1'
@@ -217,8 +215,8 @@ $env:PLUSD_VK_FRAMES = '180'
 ```
 
 El cargador y el adaptador deben admitir la versión del perfil. Para
-volver a 1.3, establece `PLUSD_VK_SHADER_TARGET` en `vulkan1.3` o
-retira la variable. Las pruebas usaron el SDK 1.4.350.0 y un
+compilar y ejecutar con 1.3, establece `PLUSD_VK_SHADER_TARGET` en
+`vulkan1.3`. Retira la variable para volver al perfil 1.4. Las pruebas usaron el SDK 1.4.350.0 y un
 cargador y dispositivo Vulkan 1.4.341 en la RTX 3060.
 
 La escena envía por un uniform de 48 bytes la transformación, los

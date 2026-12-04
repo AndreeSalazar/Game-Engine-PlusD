@@ -49,7 +49,7 @@ pub(crate) struct Device {
 impl Device {
     /// Crea el dispositivo lógico sobre el mejor dispositivo físico disponible.
     ///
-    /// Con `presentation` habilitado exige Vulkan 1.3, `VK_KHR_swapchain` y
+    /// Con `presentation` habilitado exige el perfil Vulkan elegido, `VK_KHR_swapchain` y
     /// *dynamic rendering*. Si falta algo devuelve `Error::Unsupported` en lugar
     /// de crear un dispositivo que después no podría presentar.
     pub(crate) fn create(instance: &Instance, presentation: bool) -> Result<Self, Error> {
