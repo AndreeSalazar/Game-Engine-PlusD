@@ -203,6 +203,8 @@ pub struct Present<W> {
     #[cfg(feature = "preview")]
     pipeline: Pipeline,
     #[cfg(feature = "preview")]
+    external_image: Option<FrameImage>,
+    #[cfg(feature = "preview")]
     actor_walk: [f32; 7],
     #[cfg(feature = "preview")]
     replay: bool,
@@ -274,6 +276,8 @@ impl<W> Present<W> {
             size,
             #[cfg(feature = "preview")]
             pipeline,
+            #[cfg(feature = "preview")]
+            external_image: None,
             #[cfg(feature = "preview")]
             material_view: 0,
             #[cfg(feature = "preview")]
@@ -468,6 +472,7 @@ impl<W> Present<W> {
         // SAFETY: se espera al dispositivo antes de reemplazar recursos de un cuadro previo.
         unsafe { self.device.device_wait_idle() }.map_err(Error::Vulkan)?;
         self.pipeline = pipeline;
+        self.external_image = None;
         self.terrain = Some(Terrain {
             layers: Default::default(),
             shadow_pipeline,
@@ -550,6 +555,42 @@ impl<W> Present<W> {
     #[cfg(feature = "preview")]
     pub fn draw_terrain(&mut self, color: [f32; 4], view: TerrainView) -> Result<(), Error> {
         self.draw_frame(color, Some(view.pack(self.swapchain.extent())?), false)
+    }
+
+    /// Instala una imagen RGBA8 sRGB externa para presentarla con draw.
+    #[cfg(feature = "preview")]
+    pub fn set_external_rgba(&mut self, size: [u32; 2], bytes: &[u8]) -> Result<(), Error> {
+        if self.terrain.is_some() || size.iter().any(|&n| !(1..=8192).contains(&n)) {
+            return Err(Error::Unsupported(
+                "imagen externa incompatible con este destino",
+            ));
+        }
+        // SAFETY: the physical device belongs to this instance. The upload
+        // reuses the frame command pool, so previously submitted work must finish.
+        let memory = unsafe {
+            self.device.device_wait_idle().map_err(Error::Vulkan)?;
+            MemoryInfo(
+                self.instance
+                    .get_physical_device_memory_properties(self.physical),
+            )
+        };
+        let extent = vk::Extent2D {
+            width: size[0],
+            height: size[1],
+        };
+        let image = FrameImage::upload_rgba(
+            &self.device,
+            memory,
+            &self.pool,
+            self.queue,
+            (extent, 1),
+            vk::Format::R8G8B8A8_SRGB,
+            bytes,
+        )?;
+        let pipeline = Pipeline::new(&self.device, self.swapchain.format(), None, &[image.view])?;
+        self.pipeline = pipeline;
+        self.external_image = Some(image);
+        Ok(())
     }
 
     /// Presenta el color lineal solicitado por un productor externo.
@@ -679,7 +720,13 @@ impl<W> Present<W> {
             terrain.depth = depth;
             terrain.frame = frame;
         } else if self.pipeline.format != next.format() {
-            self.pipeline = Pipeline::new(&self.device, next.format(), None, &[])?;
+            let images = self.external_image.as_ref().map(|image| [image.view]);
+            self.pipeline = Pipeline::new(
+                &self.device,
+                next.format(),
+                None,
+                images.as_ref().map_or(&[], |v| &v[..]),
+            )?;
         }
         // La swapchain anterior queda retirada cuando `next` se crea. Asignarla
         // aquí la destruye junto con sus vistas, ya sin trabajo en vuelo.

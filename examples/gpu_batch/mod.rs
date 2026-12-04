@@ -155,3 +155,16 @@ pub fn presentation_size(path: &Path) -> Result<[u32; 2], Box<dyn Error>> {
     );
     Ok([info.scene.width, info.scene.height])
 }
+
+pub fn read_rgba(path: &Path, size: [u32; 2]) -> Result<Vec<u8>, Box<dyn Error>> {
+    if !size.iter().all(|n| (1..=8192).contains(n)) {
+        return Err("dimensiones RGBA fuera de rango".into());
+    }
+    let length = u64::from(size[0]) * u64::from(size[1]) * 4;
+    let mut bytes = Vec::new();
+    File::open(path)?.take(length + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 != length {
+        return Err("el tamaño del archivo no coincide con el ancho y el alto RGBA".into());
+    }
+    Ok(bytes)
+}

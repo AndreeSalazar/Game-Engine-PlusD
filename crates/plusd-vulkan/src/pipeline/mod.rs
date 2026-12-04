@@ -36,6 +36,7 @@ impl Pipeline {
         let terrain = buffer.is_some();
         let shadows = format == DEPTH_FORMAT && terrain;
         let post = !terrain && !images.is_empty();
+        let external_image = post && images.len() == 1;
         let palette = if terrain || post {
             Some(PaletteSet::new(device, buffer, images)?)
         } else {
@@ -43,7 +44,9 @@ impl Pipeline {
         };
         let vertex = Shader::new(
             device,
-            if post {
+            if external_image {
+                include_bytes!(concat!(env!("OUT_DIR"), "/external.vert.spv"))
+            } else if post {
                 include_bytes!(concat!(env!("OUT_DIR"), "/compose.vert.spv"))
             } else if terrain {
                 TERRAIN_VERTEX
@@ -53,7 +56,9 @@ impl Pipeline {
         )?;
         let fragment = Shader::new(
             device,
-            if post {
+            if external_image {
+                include_bytes!(concat!(env!("OUT_DIR"), "/external.frag.spv"))
+            } else if post {
                 include_bytes!(concat!(env!("OUT_DIR"), "/compose.frag.spv"))
             } else if terrain {
                 TERRAIN_FRAGMENT

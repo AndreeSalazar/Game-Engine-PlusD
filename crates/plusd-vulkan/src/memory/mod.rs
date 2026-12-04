@@ -182,11 +182,27 @@ impl FrameImage {
         format: vk::Format,
         bytes: &[u8],
     ) -> Result<Self, Error> {
-        const LEVELS: u32 = 10;
+        let extent = vk::Extent2D {
+            width: 512,
+            height: 512,
+        };
+        Self::upload_rgba(device, memory, pool, queue, (extent, 10), format, bytes)
+    }
+
+    pub(crate) fn upload_rgba(
+        device: &ash::Device,
+        memory: MemoryInfo,
+        pool: &crate::command::Pool,
+        queue: vk::Queue,
+        (extent, levels): (vk::Extent2D, u32),
+        format: vk::Format,
+        bytes: &[u8],
+    ) -> Result<Self, Error> {
         let mut regions = Vec::new();
         let mut offset = 0;
-        for mip in 0..LEVELS {
-            let size = 512 >> mip;
+        for mip in 0..levels {
+            let width = (extent.width >> mip).max(1);
+            let height = (extent.height >> mip).max(1);
             regions.push(
                 vk::BufferImageCopy::default()
                     .buffer_offset(offset)
@@ -197,33 +213,30 @@ impl FrameImage {
                             .layer_count(1),
                     )
                     .image_extent(vk::Extent3D {
-                        width: size,
-                        height: size,
+                        width,
+                        height,
                         depth: 1,
                     }),
             );
-            offset += u64::from(size * size * 4);
+            offset += u64::from(width) * u64::from(height) * 4;
         }
         if offset != bytes.len() as u64 {
-            return Err(Error::Unsupported("cadena mip de terreno inválida"));
+            return Err(Error::Unsupported("tamaño de textura RGBA inválido"));
         }
         let image = Self::allocate_image(
             device,
             memory,
-            vk::Extent2D {
-                width: 512,
-                height: 512,
-            },
+            extent,
             format,
             vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST,
             vk::ImageAspectFlags::COLOR,
-            LEVELS,
+            levels,
         )?;
         let staging = Buffer::upload(device, memory, bytes, vk::BufferUsageFlags::TRANSFER_SRC)?;
         let cmd = pool.begin()?;
         let range = depth_range()
             .aspect_mask(vk::ImageAspectFlags::COLOR)
-            .level_count(LEVELS);
+            .level_count(levels);
         let barrier = vk::ImageMemoryBarrier::default()
             .image(image.image)
             .subresource_range(range)

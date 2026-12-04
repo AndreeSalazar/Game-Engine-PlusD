@@ -47,3 +47,8 @@ Pasó Clippy del ejemplo Vulkan y se presentaron ocho cuadros con validación en
 ### Tamaño de ventana desde una presentación real
 
 Con PLUSD_PRESENTACION_JSON, el visor de lotes lee los metadatos v1 del productor y usa el tamaño de la escena para pedir su ventana Vulkan. El productor de Leonida registró el primer Present con escena de 1920 × 1080 e interfaz separada de 3840 × 2160. La prueba abrió la swapchain de PlusD a 1920 × 1080 y presentó ocho cuadros en RTX 3060. El lote visual de la prueba contiene la limpieza capturada. El formato DXGI, el estado y el plano de interfaz se registran como metadatos para el futuro traspaso de recursos. Leonida todavía procesa su propia presentación.
+### Presentación de una imagen externa
+
+La opción --imagen-rgba recibe ancho, alto y un archivo de píxeles RGBA8 sRGB consecutivos sin cabecera. PlusD comprueba la longitud, crea una imagen Vulkan, sube sus datos una vez y usa un pipeline SPIR-V de pantalla completa para presentarla. La salida presenta color opaco. El cargador comparte la transferencia y las barreras con las texturas del Paseo.
+
+Con validación Vulkan, los 921.600 píxeles RGB de la captura a 1280 × 720 coincidieron con el patrón externo de cuatro colores en RTX 3060. Pasaron los controles de PlusD y el Paseo presentó 120 cuadros. La prueba usa un archivo RGBA de diagnóstico. Quedan pendientes el recurso GPU compartido de Leonida, su señal de sincronización y la composición de la interfaz.

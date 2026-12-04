@@ -25,6 +25,8 @@ fn main() {
     println!("cargo:rerun-if-changed=shaders/scene/materials/cabello-cobertura.glsl");
     for shader in [
         "compose.vert",
+        "external.vert",
+        "external.frag",
         "compose.frag",
         "preview.vert",
         "preview.frag",

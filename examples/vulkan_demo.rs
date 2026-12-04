@@ -55,7 +55,7 @@ fn main() -> ExitCode {
 
 fn run() -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "vulkan-preview")]
-    let (mut valley, batch) = {
+    let (mut valley, batch, image) = {
         let mut args = std::env::args_os().skip(1);
         match args.next() {
             Some(flag) if flag == "--costa" => {
@@ -76,7 +76,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                 if std::env::var_os("PLUSD_PIEL_SIN_DIFUSION").is_some() {
                     view.material_view = 5;
                 }
-                (Some(view), None)
+                (Some(view), None, None)
             }
             Some(flag) if flag == "--lote-gpu" || flag == "--esperar-lote-gpu" => {
                 let path = args.next().ok_or("el lote GPU requiere un archivo JSON")?;
@@ -90,15 +90,34 @@ fn run() -> Result<(), Box<dyn Error>> {
                 } else {
                     gpu_batch::load(path)?
                 };
-                (None, Some(frame))
+                (None, Some(frame), None)
+            }
+            Some(flag) if flag == "--imagen-rgba" => {
+                let width: u32 = args
+                    .next()
+                    .and_then(|v| v.to_str()?.parse().ok())
+                    .ok_or("--imagen-rgba requiere ancho, alto y ruta")?;
+                let height: u32 = args
+                    .next()
+                    .and_then(|v| v.to_str()?.parse().ok())
+                    .ok_or("--imagen-rgba requiere ancho, alto y ruta")?;
+                let path = args
+                    .next()
+                    .ok_or("--imagen-rgba requiere ancho, alto y ruta")?;
+                if args.next().is_some() {
+                    return Err("--imagen-rgba solo admite ancho, alto y ruta".into());
+                }
+                let data = gpu_batch::read_rgba(std::path::Path::new(&path), [width, height])?;
+                (None, None, Some(([width, height], data)))
             }
             Some(seed) => (
                 Some(Valley::new(
                     seed.to_str().ok_or("semilla inválida")?.parse()?,
                 )),
                 None,
+                None,
             ),
-            None => (None, None),
+            None => (None, None, None),
         }
     };
     #[cfg(feature = "vulkan-preview")]
@@ -132,6 +151,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     } else {
         logical_size
     };
+    #[cfg(feature = "vulkan-preview")]
+    let logical_size = image.as_ref().map_or(logical_size, |(size, _)| *size);
     let mut state: Option<State> = None;
     plusd_window::run(
         WindowConfig {
@@ -191,7 +212,10 @@ fn run() -> Result<(), Box<dyn Error>> {
                         present.format_name()
                     );
                     #[cfg(feature = "vulkan-preview")]
-                    if batch.is_some() {
+                    if let Some((size, bytes)) = &image {
+                        present.set_external_rgba(*size, bytes)?;
+                        window.set_title("PlusD · Imagen externa · Vulkan");
+                    } else if batch.is_some() {
                         window.set_title("PlusD · Lote externo · Vulkan");
                         eprintln!("vulkan-demo: lote externo v1 aceptado");
                     } else if valley.is_none() {
