@@ -7,7 +7,8 @@ layout(binding=2) uniform sampler2D historyHDR;
 layout(binding=5) uniform sampler2D previousGeometry;
 layout(binding=6) uniform sampler2D sceneMotion;
 layout(binding=7) uniform sampler2D sceneLight;
-layout(push_constant) uniform OutputSettings {vec4 oldX; vec4 oldY; vec4 oldZ; vec4 oldLens; layout(offset=64) float focal; float historyValid; float sunX; float sunY; float sunZ; float materialView; float rightX; float rightY; float rightZ; layout(offset=108) uint lightDir; uint keyCloud; uint skyAmbient; float strength; float exposure;} settings;
+layout(binding=8) uniform sampler2D planarColor;
+layout(push_constant) uniform OutputSettings {vec4 oldX; vec4 oldY; vec4 oldZ; vec4 oldLens; layout(offset=64) float focal; float historyValid; float sunX; float sunY; float sunZ; float materialView; float rightX; float rightY; float rightZ; float planarEnabled; layout(offset=108) uint lightDir; uint keyCloud; uint skyAmbient; float strength; float exposure;} settings;
 layout(location=0) out vec4 result;
 const vec2 ring[8]=vec2[](vec2(1,0),vec2(0.707,0.707),vec2(0,1),vec2(-0.707,0.707),vec2(-1,0),vec2(-0.707,-0.707),vec2(0,-1),vec2(0.707,-0.707));
 #include "../shadow/cascades.glsl"
@@ -163,6 +164,7 @@ void main(){
  if(settings.oldLens.y>=2.0){
      vec3 motion=texelFetch(sceneMotion,pixel,0).xyz;
      float layer=texelFetch(sceneHDR,pixel,0).a;
+     if(layer==1.0) motion=vec3(0.0);
      if(settings.oldLens.y>=6.0) {
          if(layer!=6.0) motion=vec3(0.0);
      } else if(settings.oldLens.y>=4.0 && !(layer>=3.0 && layer<=6.0)) {
@@ -216,6 +218,15 @@ void main(){
        color-=max(color-skyReflection,vec3(0.0))*0.45*(1.0-sunVisibility);
     }
  }
+ vec3 reflectionEnvironment=waterLight.rgb;
+ if(water && effects && settings.planarEnabled>0.5){
+    vec2 ripples=texelFetch(sceneMotion,pixel,0).xy;
+    vec2 uv=gl_FragCoord.xy/vec2(size)+ripples*min(0.12,0.03+center.w*0.004);
+    vec2 border=min(uv,1.0-uv);
+    float weight=smoothstep(0.0,0.06,min(border.x,border.y));
+    vec3 reflected=texture(planarColor,clamp(uv,0.0,1.0)).rgb;
+    reflectionEnvironment=mix(reflectionEnvironment,reflected,weight);
+ }
  if(effects && reflectionConfidence>0.0){
     vec4 sampleColor=texelFetch(sceneHDR,reflectionPixel,0);
     vec4 surface=texelFetch(geometry,reflectionPixel,0);
@@ -228,9 +239,10 @@ void main(){
     float visible=shadowVisibility(reflectionPoint,surface.xyz,sun,lightRight);
     vec3 ambient=texelFetch(sceneLight,reflectionPixel,0).rgb;
     sampleColor.rgb-=max(sampleColor.rgb-ambient,vec3(0.0))*(1.0-visible);
-    // Replace the sky contribution alone, leaving refraction, glints and foam.
-    color+=(sampleColor.rgb-waterLight.rgb)*waterLight.a*reflectionConfidence;
+    reflectionEnvironment=mix(reflectionEnvironment,sampleColor.rgb,reflectionConfidence);
  }
+ // Replace only reflected radiance, preserving transmission, glints and foam.
+ if(water && effects) color+=(reflectionEnvironment-waterLight.rgb)*waterLight.a;
  // Apply short-range shadows and ambient visibility to opaque surfaces.
  if(effects && opaque){
     if(dot(center.xyz,sun)>0.0 && traceSurface(position+center.xyz*0.045,sun,scale,size,0.09,hit))

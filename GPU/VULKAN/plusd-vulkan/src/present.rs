@@ -29,6 +29,8 @@ use crate::{
 struct Terrain {
     layers: std::collections::BTreeMap<usize, Mesh>,
     shadow_pipeline: Pipeline,
+    planar_pipeline: Option<Pipeline>,
+    water_level: Option<f32>,
     _palette: crate::memory::Buffer,
     previous_pose: crate::memory::Buffer,
     _material_maps: [FrameImage; 4],
@@ -40,6 +42,28 @@ struct Terrain {
 
 #[cfg(feature = "preview")]
 const HDR: vk::Format = vk::Format::R16G16B16A16_SFLOAT;
+
+#[cfg(feature = "preview")]
+struct PlanarTarget {
+    color: FrameImage,
+    depth: FrameImage,
+    extent: vk::Extent2D,
+}
+
+#[cfg(feature = "preview")]
+impl PlanarTarget {
+    fn new(device: &ash::Device, memory: MemoryInfo, extent: vk::Extent2D) -> Result<Self, Error> {
+        let extent = vk::Extent2D {
+            width: extent.width.div_ceil(2),
+            height: extent.height.div_ceil(2),
+        };
+        Ok(Self {
+            color: FrameImage::new(device, memory, extent, HDR)?,
+            depth: FrameImage::new(device, memory, extent, DEPTH_FORMAT)?,
+            extent,
+        })
+    }
+}
 #[cfg(feature = "preview")]
 struct SceneFrame {
     compose: Pipeline,
@@ -47,6 +71,7 @@ struct SceneFrame {
     geometry: FrameImage,
     motion: FrameImage,
     light: FrameImage,
+    planar: Option<PlanarTarget>,
     history: FrameImage,
     previous_geometry: FrameImage,
     shadow: [FrameImage; 2],
@@ -59,7 +84,11 @@ impl SceneFrame {
         memory: MemoryInfo,
         extent: vk::Extent2D,
         format: vk::Format,
+        planar_enabled: bool,
     ) -> Result<Self, Error> {
+        let planar = planar_enabled
+            .then(|| PlanarTarget::new(device, memory, extent))
+            .transpose()?;
         let hdr = FrameImage::new(device, memory, extent, HDR)?;
         let geometry = FrameImage::new(device, memory, extent, HDR)?;
         let motion = FrameImage::new(device, memory, extent, HDR)?;
@@ -87,6 +116,7 @@ impl SceneFrame {
                 previous_geometry.view,
                 motion.view,
                 light.view,
+                planar.as_ref().map_or(hdr.view, |target| target.color.view),
             ],
             None,
         )?;
@@ -96,6 +126,7 @@ impl SceneFrame {
             geometry,
             motion,
             light,
+            planar,
             history,
             shadow,
             previous_geometry,
@@ -227,7 +258,7 @@ pub struct Present<W> {
     #[cfg(feature = "preview")]
     daylight: [u32; 5],
     #[cfg(feature = "preview")]
-    terrain: Option<Terrain>,
+    terrain: Option<Box<Terrain>>,
     #[cfg(feature = "preview")]
     timer: Option<GpuTimer>,
     #[cfg(feature = "preview")]
@@ -449,7 +480,19 @@ impl<W> Present<W> {
         }
         let extent = self.swapchain.extent();
         let depth = FrameImage::new(&self.device, memory, extent, DEPTH_FORMAT)?;
-        let frame = SceneFrame::new(&self.device, memory, extent, self.swapchain.format())?;
+        let mut levels = vertices.iter().filter(|v| v[6] == 1.0).map(|v| v[1]);
+        let water_level = levels
+            .next()
+            .filter(|&level| levels.all(|y| (y - level).abs() < 0.002));
+        let planar_enabled =
+            water_level.is_some() && std::env::var_os("PLUSD_VK_SIN_REFLEJO_PLANAR").is_none();
+        let frame = SceneFrame::new(
+            &self.device,
+            memory,
+            extent,
+            self.swapchain.format(),
+            planar_enabled,
+        )?;
         let palette = crate::memory::Buffer::upload(
             &self.device,
             memory,
@@ -506,13 +549,18 @@ impl<W> Present<W> {
             &[],
             Some(&previous_pose),
         )?;
+        let planar_pipeline = planar_enabled
+            .then(|| Pipeline::new_planar(&self.device, HDR, &palette, &views, &previous_pose))
+            .transpose()?;
         // SAFETY: se espera al dispositivo antes de reemplazar recursos de un cuadro previo.
         unsafe { self.device.device_wait_idle() }.map_err(Error::Vulkan)?;
         self.pipeline = pipeline;
         self.external_images.clear();
-        self.terrain = Some(Terrain {
+        self.terrain = Some(Box::new(Terrain {
             layers: Default::default(),
             shadow_pipeline,
+            planar_pipeline,
+            water_level,
             _palette: palette,
             previous_pose,
             _material_maps: maps,
@@ -520,7 +568,7 @@ impl<W> Present<W> {
             depth,
             frame,
             memory,
-        });
+        }));
         Ok(())
     }
 
@@ -777,8 +825,13 @@ impl<W> Present<W> {
         #[cfg(feature = "preview")]
         if let Some(terrain) = &mut self.terrain {
             let depth = FrameImage::new(&self.device, terrain.memory, next.extent(), DEPTH_FORMAT)?;
-            let frame =
-                SceneFrame::new(&self.device, terrain.memory, next.extent(), next.format())?;
+            let frame = SceneFrame::new(
+                &self.device,
+                terrain.memory,
+                next.extent(),
+                next.format(),
+                terrain.planar_pipeline.is_some(),
+            )?;
             terrain.depth = depth;
             terrain.frame = frame;
         } else if self.pipeline.format != next.format() {

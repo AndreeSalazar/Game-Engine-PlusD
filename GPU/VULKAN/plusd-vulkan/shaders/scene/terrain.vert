@@ -209,7 +209,7 @@ void main() {
         if(material==1.0 || material==2.0) gl_Position=vec4(2,2,2,1);
     }
     surface_normal = n;
-    altitude = position.y;
+    altitude = point.y;
     surface_type = kind;
     local_xz = point.xz;
     ray = delta;

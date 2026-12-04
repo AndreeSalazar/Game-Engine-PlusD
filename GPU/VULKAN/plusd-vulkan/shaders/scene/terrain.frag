@@ -6,9 +6,14 @@ layout(location = 1) in float altitude;
 layout(location=2) flat in float surface_type;
 layout(location=3) in vec2 local_xz;
 layout(location = 0) out vec4 target;
+#ifdef PLUSD_PLANAR
+layout(depth_greater) out float gl_FragDepth;
+vec4 geometry, motion, sceneLight;
+#else
 layout(location = 1) out vec4 geometry;
 layout(location = 2) out vec4 motion;
 layout(location = 3) out vec4 sceneLight;
+#endif
 layout(location = 11) in vec4 surfaceMotion;
 layout(location=7) in vec3 viewNormal;
 layout(location=8) flat in mat3 worldToView;
@@ -16,7 +21,7 @@ layout(location=8) flat in mat3 worldToView;
 layout(location=4) in vec3 ray;
 layout(location=5) in vec3 tint;
 layout(location=6) in float ribbon_side;
-layout(push_constant) uniform Clock { layout(offset=64) float seconds; float material_view; layout(offset=108) uint lightDir; uint keyCloud; uint skyAmbient; float strength; float ev; } clock_data;
+layout(push_constant) uniform Clock { layout(offset=64) float seconds; float material_view; layout(offset=76) float waterLevel; layout(offset=108) uint lightDir; uint keyCloud; uint skyAmbient; float strength; float ev; } clock_data;
 bool hasCycle() { return clock_data.lightDir!=0u; }
 vec3 lightDirection() { return hasCycle()?normalize(unpackUnorm4x8(clock_data.lightDir).xyz*2.0-1.0):normalize(vec3(-0.44,0.29,-0.85)); }
 vec3 keyLight() { return hasCycle()?unpackUnorm4x8(clock_data.keyCloud).rgb*clock_data.strength:vec3(1.0); }
@@ -106,6 +111,9 @@ vec3 sky(vec3 dir) {
 #include "../water/costa.glsl"
 
 void main() {
+#ifdef PLUSD_PLANAR
+    gl_FragDepth=gl_FragCoord.z;
+#endif
     geometry=vec4(normalize(viewNormal),1.0/gl_FragCoord.w);
     motion=surfaceMotion;
     sceneLight=vec4(0.0);
@@ -115,6 +123,14 @@ void main() {
         target = vec4(sky(direction),2.0);
         return;
     }
+#ifdef PLUSD_PLANAR
+    if(surface_type==1.0 || altitude<clock_data.waterLevel) {
+        // A depth of one fails LESS against the cleared reflection target.
+        gl_FragDepth=1.0;
+        target=vec4(0.0);
+        return;
+    }
+#endif
     vec3 sun = lightDirection();
     // Project the same translating cloud field onto a nominal 700 m sky layer.
     vec2 cloudUV = (local_xz/700.0 + sun.xz/sun.y)*1.4;
@@ -126,6 +142,7 @@ void main() {
         vec3 waterNormal;
         color=shadeCoastalWater(local_xz,max(surface_normal.y,0.0),direction,sun,direct,waterNormal,sceneLight);
         geometry.xyz=worldToView*waterNormal;
+        motion.xy=(worldToView*(waterNormal-vec3(0.0,1.0,0.0))).xy;
     } else if(surface_type==11.0) {
         color=shadePier(vec3(local_xz.x,altitude,local_xz.y),normalize(surface_normal),tint,-direction,sun,direct,sceneLight.rgb);
     } else if(surface_type==10.0 && tint.g>1.15*tint.r) {
@@ -195,6 +212,7 @@ void main() {
         sceneLight.rgb=tint*hemi*skyLight();
         if(surface_type==4.0) sceneLight.a=direct*highlight;
         color=tint*lighting+specular;
+#ifndef PLUSD_PLANAR
         int mode=int(clock_data.material_view);
         if(mode>=1 && mode<=4) {
             if(mode==1) target=vec4(tint,1.0);
@@ -204,6 +222,7 @@ void main() {
             target.a=-1.0;
             return;
         }
+#endif
     } else {
         vec3 n = normalize(surface_normal);
         vec3 face=cross(dFdx(ray),dFdy(ray));

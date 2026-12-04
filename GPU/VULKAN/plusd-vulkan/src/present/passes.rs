@@ -18,7 +18,7 @@ impl<W> Present<W> {
         attachment: vk::RenderingAttachmentInfo<'_>,
         info: vk::RenderingInfo<'_>,
     ) {
-        let mut compose_params = [0.0; 25];
+        let mut compose_params = [0.0; 26];
         if let (Some(t), Some(cam)) = (self.terrain.as_ref(), camera) {
             if let Some(timer) = &self.timer {
                 timer.mark(command, 0);
@@ -176,7 +176,7 @@ impl<W> Present<W> {
                     &self.actor_walk,
                     &compose_params,
                     &self.daylight,
-                    Some((&t.mesh, &light_cam, &t.layers)),
+                    Some((&t.mesh, &light_cam, &t.layers, f32::NEG_INFINITY)),
                 );
                 unsafe {
                     self.device.cmd_end_rendering(command);
@@ -185,6 +185,43 @@ impl<W> Present<W> {
             }
             if let Some(timer) = &self.timer {
                 timer.mark(command, 1);
+            }
+            let level = t.water_level.unwrap_or(f32::NEG_INFINITY);
+            if let (Some(target), Some(pipeline)) = (&t.frame.planar, &t.planar_pipeline)
+                && cam[0][1] > level + 0.02
+                && self.daylight[0] & 0x0400_0000 == 0
+            {
+                let mut reflected = *cam;
+                reflected[0][1] = 2.0 * level - reflected[0][1];
+                for basis in &mut reflected[1..] {
+                    basis[1] = -basis[1];
+                }
+                target.color.color_transition(command, false);
+                let color = [attachment.image_view(target.color.view)];
+                let depth = target.depth.attachment(command);
+                let planar_info = info
+                    .render_area(vk::Rect2D::default().extent(target.extent))
+                    .color_attachments(&color)
+                    .depth_attachment(&depth);
+                // SAFETY: the reflected pass has one compatible HDR image and a matching depth image.
+                unsafe {
+                    self.device.cmd_begin_rendering(command, &planar_info);
+                }
+                pipeline.draw(
+                    command,
+                    target.extent,
+                    &self.actor_walk,
+                    &compose_params,
+                    &self.daylight,
+                    Some((&t.mesh, &reflected, &t.layers, level)),
+                );
+                unsafe {
+                    self.device.cmd_end_rendering(command);
+                }
+                target.color.color_transition(command, true);
+                compose_params[25] = 1.0;
+            } else if let Some(target) = &t.frame.planar {
+                target.color.prepare_history(command);
             }
             // Write scene color, geometry, motion and split lighting for composition.
             let f = &t.frame;
@@ -221,7 +258,7 @@ impl<W> Present<W> {
                 &self.actor_walk,
                 &compose_params,
                 &self.daylight,
-                camera.map(|camera| (&t.mesh, camera, &t.layers)),
+                Some((&t.mesh, cam, &t.layers, level)),
             );
             unsafe {
                 self.device.cmd_end_rendering(command);

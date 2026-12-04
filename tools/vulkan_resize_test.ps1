@@ -8,7 +8,11 @@
 # PLUSD_VK_VALIDATION=1. Falla si el proceso termina con error o si la capa de
 # validación emite cualquier mensaje o reporta objetos filtrados.
 
-param([uint32]$TerrainSeed)
+[CmdletBinding(DefaultParameterSetName = 'Preview')]
+param(
+    [Parameter(ParameterSetName = 'Preview')][uint32]$TerrainSeed,
+    [Parameter(Mandatory, ParameterSetName = 'Sector')][string]$Sector
+)
 
 Add-Type @"
 using System;
@@ -41,6 +45,9 @@ $psi.RedirectStandardOutput = $true
 $psi.RedirectStandardError = $true
 if ($PSBoundParameters.ContainsKey('TerrainSeed')) {
     $psi.Arguments = "$TerrainSeed"
+} elseif ($PSBoundParameters.ContainsKey('Sector')) {
+    $sectorPath = (Resolve-Path -LiteralPath $Sector -ErrorAction Stop).ProviderPath
+    $psi.Arguments = '--costa "' + $sectorPath + '"'
 }
 $p = [System.Diagnostics.Process]::Start($psi)
 
@@ -89,4 +96,5 @@ $messages = ($err -split "`n" | Select-String -Pattern 'VUID|Vulkan validation|l
 $err -split "`n" | Where-Object { $_ -match 'vulkan-demo:' } | Select-Object -First 8
 if ($out.Trim()) { $out.Trim() }
 if ($PSBoundParameters.ContainsKey('TerrainSeed') -and $err -notlike "*terreno indexado*") { exit 1 }
+if ($PSBoundParameters.ContainsKey('Sector') -and $err -notlike "*triángulos PAMH*") { exit 1 }
 if ($p.ExitCode -ne 0 -or $messages -ne 0) { exit 1 }

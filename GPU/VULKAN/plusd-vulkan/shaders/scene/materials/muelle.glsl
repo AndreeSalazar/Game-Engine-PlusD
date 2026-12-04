@@ -20,6 +20,13 @@ vec3 shadePier(vec3 point, vec3 normal, vec3 baseTint, vec3 view, vec3 sun, floa
     float light = max(dot(sun,bent),0.0);
     float specular = dielectricSpec(bent,view,sun,roughness);
     indirect=albedo*ambient*skyLight()*packed.b;
+    // Diffuse fill from the water plane is strongest on the underside nearby.
+    float height = point.y-clock_data.waterLevel;
+    if (height>=0.0 && height<8.0) {
+        float lowerHemisphere = clamp(0.28-0.72*bent.y,0.0,1.0);
+        vec3 waterTint = vec3(0.10,0.29,0.25);
+        indirect += albedo*skyLight()*waterTint*packed.b*lowerHemisphere*exp(-0.42*height);
+    }
     return indirect
          +(albedo+vec3(specular))*light*direct*keyLight();
 }

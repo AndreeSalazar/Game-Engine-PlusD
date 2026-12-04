@@ -199,6 +199,33 @@ de validación. Las capturas quedan en `No incluye/Recorrido ash movimiento/`. D
 migrar la sincronización, la repetición de 180 cuadros y el ciclo de ventana
 pasaron con `VK_VALIDATION_VALIDATE_SYNC=true` y cero errores registrados.
 
+## Reflejo planar y luz bajo el muelle
+
+Para una superficie de agua a una sola altura, Vulkan dibuja una cámara
+espejada a media resolución por eje. Descarta las superficies bajo el
+agua mediante profundidad conservadora y reutiliza las mallas y
+materiales de Costa. La composición mezcla el reflejo planar con los
+impactos del trazado en pantalla según su confianza. La transmisión,
+la espuma y los brillos solares se componen por separado.
+
+La madera del muelle recibe un relleno difuso verdiazul aproximado de la
+superficie del agua. Depende de la orientación y distancia al agua, y
+se suma al canal ambiental. El pase planar refleja el sombreado de escena
+antes de las sombras y la oclusión de la composición principal.
+
+Con `PLUSD_VK_SIN_REFLEJO_PLANAR=1` se puede comparar con el trazado en
+pantalla. Para comprobar el cambio de tamaño con el pase activo:
+
+```powershell
+$env:VK_VALIDATION_VALIDATE_SYNC = 'true'
+.\tools\vulkan_resize_test.ps1 -Sector 'projects/Costa PlusD/Assets/Paseo.scene.json'
+```
+
+RTX 3060, 1280 × 720. Pasaron diez pruebas, el ciclo de ventana en
+Paseo y 180 cuadros sin errores de validación. La etapa de escena,
+incluyendo el reflejo planar, midió 8.09–8.24 ms de GPU en las
+ventanas de 60 cuadros del recorrido.
+
 ## Reflejos del agua en pantalla
 
 El agua usa RGB del destino de iluminación para guardar su reflejo de
@@ -216,9 +243,10 @@ reflejos de los pilotes en RTX 3060. El recorrido de Paseo presentó
 e historial midieron 0.87–0.88 ms de GPU en las ventanas de 60 cuadros
 de esa prueba a 1280 × 720.
 
-El método solo refleja geometría presente en los destinos de la cámara.
-Un pase planar o una sonda local aportaría geometría fuera de pantalla.
-La interpolación proyectada se basa en el planteamiento descrito por
+El trazado en pantalla solo refleja geometría visible desde la cámara
+principal. La cámara espejada del pase planar cubre parte de lo que
+queda fuera de esa vista. La interpolación proyectada se basa en el
+planteamiento descrito por
 [McGuire y Mara](https://jcgt.org/published/0003/04/04/).
 
 ## Oclusión ambiental y difusión de piel

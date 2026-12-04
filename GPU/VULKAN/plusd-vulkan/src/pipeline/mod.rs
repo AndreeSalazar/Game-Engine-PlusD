@@ -24,6 +24,7 @@ type SceneDraw<'a> = (
     &'a Mesh,
     &'a [[f32; 4]; 4],
     &'a std::collections::BTreeMap<usize, Mesh>,
+    f32,
 );
 
 impl Pipeline {
@@ -33,6 +34,34 @@ impl Pipeline {
         buffer: Option<&crate::memory::Buffer>,
         images: &[vk::ImageView],
         previous_pose: Option<&crate::memory::Buffer>,
+    ) -> Result<Self, Error> {
+        Self::create(device, format, buffer, images, previous_pose, false)
+    }
+
+    pub(crate) fn new_planar(
+        device: &ash::Device,
+        format: vk::Format,
+        buffer: &crate::memory::Buffer,
+        images: &[vk::ImageView],
+        previous_pose: &crate::memory::Buffer,
+    ) -> Result<Self, Error> {
+        Self::create(
+            device,
+            format,
+            Some(buffer),
+            images,
+            Some(previous_pose),
+            true,
+        )
+    }
+
+    fn create(
+        device: &ash::Device,
+        format: vk::Format,
+        buffer: Option<&crate::memory::Buffer>,
+        images: &[vk::ImageView],
+        previous_pose: Option<&crate::memory::Buffer>,
+        planar: bool,
     ) -> Result<Self, Error> {
         let terrain = buffer.is_some();
         let shadows = format == DEPTH_FORMAT && terrain;
@@ -63,6 +92,8 @@ impl Pipeline {
                 include_bytes!(concat!(env!("OUT_DIR"), "/external.frag.spv"))
             } else if post {
                 include_bytes!(concat!(env!("OUT_DIR"), "/compose.frag.spv"))
+            } else if planar {
+                include_bytes!(concat!(env!("OUT_DIR"), "/planar.frag.spv"))
             } else if terrain {
                 TERRAIN_FRAGMENT
             } else {
@@ -139,7 +170,7 @@ impl Pipeline {
             .color_write_mask(vk::ColorComponentFlags::RGBA); 4];
         let blend = vk::PipelineColorBlendStateCreateInfo::default().attachments(if shadows {
             &[]
-        } else if terrain {
+        } else if terrain && !planar {
             &colors
         } else {
             &colors[..1]
@@ -150,7 +181,7 @@ impl Pipeline {
         let mut rendering =
             vk::PipelineRenderingCreateInfo::default().color_attachment_formats(if shadows {
                 &[]
-            } else if terrain {
+            } else if terrain && !planar {
                 &formats
             } else {
                 &formats[..1]
@@ -214,7 +245,7 @@ impl Pipeline {
         command: vk::CommandBuffer,
         extent: vk::Extent2D,
         walk: &[f32; 7],
-        compose_params: &[f32; 25],
+        compose_params: &[f32; 26],
         daylight: &[u32; 5],
         terrain: Option<SceneDraw<'_>>,
     ) {
@@ -230,7 +261,7 @@ impl Pipeline {
                 .cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, self.pipeline);
             self.device.cmd_set_viewport(command, 0, &[viewport]);
             self.device.cmd_set_scissor(command, 0, &[scissor]);
-            if let Some((mesh, camera, layers)) = terrain {
+            if let Some((mesh, camera, layers, water_level)) = terrain {
                 self.device.cmd_push_constants(
                     command,
                     self.layout,
@@ -257,7 +288,7 @@ impl Pipeline {
                     self.layout,
                     vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
                     72,
-                    bytemuck::bytes_of(&compose_params[24]),
+                    bytemuck::bytes_of(&[compose_params[24], water_level]),
                 );
                 self.device.cmd_push_constants(
                     command,
@@ -295,7 +326,7 @@ impl Pipeline {
                         self.layout,
                         vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
                         0,
-                        bytemuck::cast_slice(&compose_params[9..]),
+                        bytemuck::cast_slice(&compose_params[9..25]),
                     );
                     self.device.cmd_push_constants(
                         command,
@@ -309,7 +340,7 @@ impl Pipeline {
                         self.layout,
                         vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
                         96,
-                        bytemuck::cast_slice(&compose_params[8..9]),
+                        bytemuck::bytes_of(&[compose_params[8], compose_params[25]]),
                     );
                     self.device.cmd_bind_descriptor_sets(
                         command,

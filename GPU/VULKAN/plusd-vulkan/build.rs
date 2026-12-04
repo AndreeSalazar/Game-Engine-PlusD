@@ -56,6 +56,18 @@ fn main() {
             .args(["--target-env", &target])
             .arg(&output));
     }
+    let reflection = Path::new(&out).join("planar.frag.spv");
+    run(Command::new(tool(&format!("glslc{suffix}")))
+        .args([
+            &glsl_target,
+            "-DPLUSD_PLANAR=1",
+            "shaders/scene/terrain.frag",
+            "-o",
+        ])
+        .arg(&reflection));
+    run(Command::new(tool(&format!("spirv-val{suffix}")))
+        .args(["--target-env", &target])
+        .arg(&reflection));
 }
 
 fn run(command: &mut Command) {
