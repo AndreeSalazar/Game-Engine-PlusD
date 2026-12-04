@@ -93,22 +93,16 @@ fn run() -> Result<(), Box<dyn Error>> {
                 (None, Some(frame), None)
             }
             Some(flag) if flag == "--imagen-rgba" => {
-                let width: u32 = args
-                    .next()
-                    .and_then(|v| v.to_str()?.parse().ok())
-                    .ok_or("--imagen-rgba requiere ancho, alto y ruta")?;
-                let height: u32 = args
-                    .next()
-                    .and_then(|v| v.to_str()?.parse().ok())
-                    .ok_or("--imagen-rgba requiere ancho, alto y ruta")?;
-                let path = args
-                    .next()
-                    .ok_or("--imagen-rgba requiere ancho, alto y ruta")?;
+                let scene = gpu_batch::read_plane(&mut args)?;
+                let overlay = if args.len() == 0 {
+                    None
+                } else {
+                    Some(gpu_batch::read_plane(&mut args)?)
+                };
                 if args.next().is_some() {
-                    return Err("--imagen-rgba solo admite ancho, alto y ruta".into());
+                    return Err("--imagen-rgba admite una escena y una interfaz opcional".into());
                 }
-                let data = gpu_batch::read_rgba(std::path::Path::new(&path), [width, height])?;
-                (None, None, Some(([width, height], data)))
+                (None, None, Some((scene, overlay)))
             }
             Some(seed) => (
                 Some(Valley::new(
@@ -152,7 +146,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         logical_size
     };
     #[cfg(feature = "vulkan-preview")]
-    let logical_size = image.as_ref().map_or(logical_size, |(size, _)| *size);
+    let logical_size = image.as_ref().map_or(logical_size, |(scene, _)| scene.size);
     let mut state: Option<State> = None;
     plusd_window::run(
         WindowConfig {
@@ -212,8 +206,11 @@ fn run() -> Result<(), Box<dyn Error>> {
                         present.format_name()
                     );
                     #[cfg(feature = "vulkan-preview")]
-                    if let Some((size, bytes)) = &image {
-                        present.set_external_rgba(*size, bytes)?;
+                    if let Some((scene, overlay)) = &image {
+                        present.set_external_planes(
+                            scene.input(),
+                            overlay.as_ref().map(gpu_batch::RgbaPlane::input),
+                        )?;
                         window.set_title("PlusD · Imagen externa · Vulkan");
                     } else if batch.is_some() {
                         window.set_title("PlusD · Lote externo · Vulkan");

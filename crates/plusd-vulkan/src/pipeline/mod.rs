@@ -36,7 +36,7 @@ impl Pipeline {
         let terrain = buffer.is_some();
         let shadows = format == DEPTH_FORMAT && terrain;
         let post = !terrain && !images.is_empty();
-        let external_image = post && images.len() == 1;
+        let external_image = post && matches!(images.len(), 1 | 2);
         let palette = if terrain || post {
             Some(PaletteSet::new(device, buffer, images)?)
         } else {
@@ -56,7 +56,9 @@ impl Pipeline {
         )?;
         let fragment = Shader::new(
             device,
-            if external_image {
+            if external_image && images.len() == 2 {
+                include_bytes!(concat!(env!("OUT_DIR"), "/external-overlay.frag.spv"))
+            } else if external_image {
                 include_bytes!(concat!(env!("OUT_DIR"), "/external.frag.spv"))
             } else if post {
                 include_bytes!(concat!(env!("OUT_DIR"), "/compose.frag.spv"))

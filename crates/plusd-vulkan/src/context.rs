@@ -85,3 +85,46 @@ pub fn validation_from_env() -> ContextOptions {
         presentation: false,
     }
 }
+
+#[cfg(windows)]
+impl Context {
+    /// Capacidades anunciadas para muestrear RGBA8 de D3D12 y esperar un fence.
+    pub fn d3d12_import_support(&self) -> (bool, bool, bool) {
+        use ash::vk;
+        let instance = self.instance.raw();
+        let physical = self.device.physical();
+        let mut fence = vk::ExternalSemaphoreProperties::default();
+        let mut timeline =
+            vk::SemaphoreTypeCreateInfo::default().semaphore_type(vk::SemaphoreType::TIMELINE);
+        let semaphore = vk::PhysicalDeviceExternalSemaphoreInfo::default()
+            .handle_type(vk::ExternalSemaphoreHandleTypeFlags::D3D12_FENCE)
+            .push_next(&mut timeline);
+        let mut external = vk::PhysicalDeviceExternalImageFormatInfo::default()
+            .handle_type(vk::ExternalMemoryHandleTypeFlags::D3D12_RESOURCE);
+        let image = vk::PhysicalDeviceImageFormatInfo2::default()
+            .format(vk::Format::R8G8B8A8_UNORM)
+            .ty(vk::ImageType::TYPE_2D)
+            .tiling(vk::ImageTiling::OPTIMAL)
+            .usage(vk::ImageUsageFlags::SAMPLED)
+            .push_next(&mut external);
+        let mut props = vk::ExternalImageFormatProperties::default();
+        let mut image_props = vk::ImageFormatProperties2::default().push_next(&mut props);
+        // SAFETY: physical belongs to this instance and all query chains are live.
+        let compatible = unsafe {
+            instance.get_physical_device_external_semaphore_properties(
+                physical, &semaphore, &mut fence,
+            );
+            instance
+                .get_physical_device_image_format_properties2(physical, &image, &mut image_props)
+                .is_ok()
+        };
+        let features = props.external_memory_properties.external_memory_features;
+        (
+            compatible && features.contains(vk::ExternalMemoryFeatureFlags::IMPORTABLE),
+            compatible && features.contains(vk::ExternalMemoryFeatureFlags::DEDICATED_ONLY),
+            fence
+                .external_semaphore_features
+                .contains(vk::ExternalSemaphoreFeatureFlags::IMPORTABLE),
+        )
+    }
+}

@@ -27,6 +27,7 @@ fn main() {
         "compose.vert",
         "external.vert",
         "external.frag",
+        "external-overlay.frag",
         "compose.frag",
         "preview.vert",
         "preview.frag",

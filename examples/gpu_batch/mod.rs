@@ -168,3 +168,28 @@ pub fn read_rgba(path: &Path, size: [u32; 2]) -> Result<Vec<u8>, Box<dyn Error>>
     }
     Ok(bytes)
 }
+
+pub struct RgbaPlane {
+    pub size: [u32; 2],
+    bytes: Vec<u8>,
+}
+
+impl RgbaPlane {
+    pub fn input(&self) -> ([u32; 2], &[u8]) {
+        (self.size, &self.bytes)
+    }
+}
+
+pub fn read_plane(
+    args: &mut impl Iterator<Item = std::ffi::OsString>,
+) -> Result<RgbaPlane, Box<dyn Error>> {
+    let dimension = |value: Option<std::ffi::OsString>| {
+        value
+            .and_then(|v| v.to_str()?.parse::<u32>().ok())
+            .ok_or("la imagen requiere ancho, alto y ruta")
+    };
+    let size = [dimension(args.next())?, dimension(args.next())?];
+    let path = args.next().ok_or("la imagen requiere ancho, alto y ruta")?;
+    let bytes = read_rgba(Path::new(&path), size)?;
+    Ok(RgbaPlane { size, bytes })
+}

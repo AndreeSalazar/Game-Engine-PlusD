@@ -203,7 +203,7 @@ pub struct Present<W> {
     #[cfg(feature = "preview")]
     pipeline: Pipeline,
     #[cfg(feature = "preview")]
-    external_image: Option<FrameImage>,
+    external_images: Vec<FrameImage>,
     #[cfg(feature = "preview")]
     actor_walk: [f32; 7],
     #[cfg(feature = "preview")]
@@ -277,7 +277,7 @@ impl<W> Present<W> {
             #[cfg(feature = "preview")]
             pipeline,
             #[cfg(feature = "preview")]
-            external_image: None,
+            external_images: Vec::new(),
             #[cfg(feature = "preview")]
             material_view: 0,
             #[cfg(feature = "preview")]
@@ -472,7 +472,7 @@ impl<W> Present<W> {
         // SAFETY: se espera al dispositivo antes de reemplazar recursos de un cuadro previo.
         unsafe { self.device.device_wait_idle() }.map_err(Error::Vulkan)?;
         self.pipeline = pipeline;
-        self.external_image = None;
+        self.external_images.clear();
         self.terrain = Some(Terrain {
             layers: Default::default(),
             shadow_pipeline,
@@ -560,7 +560,23 @@ impl<W> Present<W> {
     /// Instala una imagen RGBA8 sRGB externa para presentarla con draw.
     #[cfg(feature = "preview")]
     pub fn set_external_rgba(&mut self, size: [u32; 2], bytes: &[u8]) -> Result<(), Error> {
-        if self.terrain.is_some() || size.iter().any(|&n| !(1..=8192).contains(&n)) {
+        self.set_external_planes((size, bytes), None)
+    }
+
+    /// Instala una escena y una interfaz RGBA8 sRGB con alfa recto.
+    #[cfg(feature = "preview")]
+    pub fn set_external_planes(
+        &mut self,
+        scene: ([u32; 2], &[u8]),
+        overlay: Option<([u32; 2], &[u8])>,
+    ) -> Result<(), Error> {
+        let sources = std::iter::once(scene).chain(overlay);
+        if self.terrain.is_some()
+            || sources
+                .clone()
+                .flat_map(|(size, _)| size)
+                .any(|n| !(1..=8192).contains(&n))
+        {
             return Err(Error::Unsupported(
                 "imagen externa incompatible con este destino",
             ));
@@ -574,22 +590,27 @@ impl<W> Present<W> {
                     .get_physical_device_memory_properties(self.physical),
             )
         };
-        let extent = vk::Extent2D {
-            width: size[0],
-            height: size[1],
-        };
-        let image = FrameImage::upload_rgba(
-            &self.device,
-            memory,
-            &self.pool,
-            self.queue,
-            (extent, 1),
-            vk::Format::R8G8B8A8_SRGB,
-            bytes,
-        )?;
-        let pipeline = Pipeline::new(&self.device, self.swapchain.format(), None, &[image.view])?;
+        let images = sources
+            .map(|(size, bytes)| {
+                let extent = vk::Extent2D {
+                    width: size[0],
+                    height: size[1],
+                };
+                FrameImage::upload_rgba(
+                    &self.device,
+                    memory,
+                    &self.pool,
+                    self.queue,
+                    (extent, 1),
+                    vk::Format::R8G8B8A8_SRGB,
+                    bytes,
+                )
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let views: Vec<_> = images.iter().map(|image| image.view).collect();
+        let pipeline = Pipeline::new(&self.device, self.swapchain.format(), None, &views)?;
         self.pipeline = pipeline;
-        self.external_image = Some(image);
+        self.external_images = images;
         Ok(())
     }
 
@@ -720,13 +741,12 @@ impl<W> Present<W> {
             terrain.depth = depth;
             terrain.frame = frame;
         } else if self.pipeline.format != next.format() {
-            let images = self.external_image.as_ref().map(|image| [image.view]);
-            self.pipeline = Pipeline::new(
-                &self.device,
-                next.format(),
-                None,
-                images.as_ref().map_or(&[], |v| &v[..]),
-            )?;
+            let views: Vec<_> = self
+                .external_images
+                .iter()
+                .map(|image| image.view)
+                .collect();
+            self.pipeline = Pipeline::new(&self.device, next.format(), None, &views)?;
         }
         // La swapchain anterior queda retirada cuando `next` se crea. Asignarla
         // aquí la destruye junto con sus vistas, ya sin trabajo en vuelo.

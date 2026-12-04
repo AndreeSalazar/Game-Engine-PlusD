@@ -27,5 +27,12 @@ fn run() -> Result<(), plusd_vulkan::Error> {
         println!("Device: {info}");
     }
     println!("Selected: {}", context.summary());
+    #[cfg(windows)]
+    {
+        let (image, dedicated, fence) = context.d3d12_import_support();
+        println!(
+            "D3D12 import RGBA8 sampled: {image} · dedicated: {dedicated} · timeline fence: {fence}"
+        );
+    }
     Ok(())
 }
