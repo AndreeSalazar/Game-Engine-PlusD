@@ -245,7 +245,7 @@ impl Pipeline {
         command: vk::CommandBuffer,
         extent: vk::Extent2D,
         walk: &[f32; 7],
-        compose_params: &[f32; 26],
+        compose_params: &[f32; 27],
         daylight: &[u32; 5],
         terrain: Option<SceneDraw<'_>>,
     ) {
@@ -340,7 +340,11 @@ impl Pipeline {
                         self.layout,
                         vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
                         96,
-                        bytemuck::bytes_of(&[compose_params[8], compose_params[25]]),
+                        bytemuck::bytes_of(&[
+                            compose_params[8],
+                            compose_params[25],
+                            compose_params[26],
+                        ]),
                     );
                     self.device.cmd_bind_descriptor_sets(
                         command,

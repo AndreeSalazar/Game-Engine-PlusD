@@ -35,6 +35,7 @@ fn main() {
     println!("cargo:rerun-if-changed=shaders/scene/materials/piel-difusion.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/oclusion.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/atmosfera.glsl");
+    println!("cargo:rerun-if-changed=shaders/scene/niebla.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/materials/cabello-cobertura.glsl");
     for shader in [
         "compose.vert",

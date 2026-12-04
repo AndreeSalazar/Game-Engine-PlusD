@@ -199,6 +199,27 @@ de validación. Las capturas quedan en `No incluye/Recorrido ash movimiento/`. D
 migrar la sincronización, la repetición de 180 cuadros y el ciclo de ventana
 pasaron con `VK_VALIDATION_VALIDATE_SYNC=true` y cero errores registrados.
 
+## Niebla de altura en Costa
+
+La bruma costera integra la densidad en el trayecto visual. La capa
+es más densa cerca de la cota de agua y pierde densidad con la altura.
+La lluvia aumenta el espesor y el sol bajo aporta un tinte cálido
+en su dirección. Las escenas sin un plano de agua conservan su
+bruma anterior por distancia.
+
+En el reflejo planar se evalúa el trayecto entre la superficie
+reflejada y el plano de agua. El tramo del agua a la cámara se añade
+al componer la vista principal. El cielo de respaldo usa el mismo
+modelo al reflejarse. La composición separa la luz dispersada en el
+aire de las contribuciones de sol y ambiente antes de aplicar
+sombras u oclusión.
+
+Pulsa **F6** hasta **Transmitancia de niebla** o arranca con
+`PLUSD_VK_MOSTRAR_NIEBLA=1`. En la RTX 3060 pasaron diez pruebas y
+180 cuadros de Paseo con validación de sincronización. La composición
+e historial midieron 0.95–0.96 ms de GPU a 1280 × 720. El valle seco
+con semilla 8941 completó el ciclo de ventana sin errores.
+
 ## Atmósfera de Costa
 
 El cielo integra densidad y dispersión aproximadas en una capa entre

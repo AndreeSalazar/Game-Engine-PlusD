@@ -8,7 +8,7 @@ layout(binding=5) uniform sampler2D previousGeometry;
 layout(binding=6) uniform sampler2D sceneMotion;
 layout(binding=7) uniform sampler2D sceneLight;
 layout(binding=8) uniform sampler2D planarColor;
-layout(push_constant) uniform OutputSettings {vec4 oldX; vec4 oldY; vec4 oldZ; vec4 oldLens; layout(offset=64) float focal; float historyValid; float sunX; float sunY; float sunZ; float materialView; float rightX; float rightY; float rightZ; float planarEnabled; layout(offset=108) uint lightDir; uint keyCloud; uint skyAmbient; float strength; float exposure;} settings;
+layout(push_constant) uniform OutputSettings {vec4 oldX; vec4 oldY; vec4 oldZ; vec4 oldLens; layout(offset=64) float focal; float historyValid; float sunX; float sunY; float sunZ; float materialView; float rightX; float rightY; float rightZ; float planarEnabled; uint fogUp; layout(offset=108) uint lightDir; uint keyCloud; uint skyAmbient; float strength; float exposure;} settings;
 layout(location=0) out vec4 result;
 const vec2 ring[8]=vec2[](vec2(1,0),vec2(0.707,0.707),vec2(0,1),vec2(-0.707,0.707),vec2(-1,0),vec2(-0.707,-0.707),vec2(0,-1),vec2(0.707,-0.707));
 #include "../shadow/cascades.glsl"
@@ -74,6 +74,7 @@ vec3 resolveEdges(ivec2 p, ivec2 size, vec4 center, float depth) {
 }
 
 #include "oclusion.glsl"
+#include "niebla.glsl"
 
 // Compact HDR bloom for the native preview. Suppress isolated hot samples
 // with luminance weighting and gather at two screen-space scales.
@@ -182,6 +183,16 @@ void main(){
  vec3 position=vec3(slope,1.0)*center.w;
  ivec2 hit;
  vec3 sun=normalize(vec3(settings.sunX,settings.sunY,settings.sunZ));
+ vec3 worldUp=fogWorldUp(settings.fogUp);
+ float eyeHeight=settings.oldLens.z;
+ float sea=settings.oldLens.w;
+ vec3 direction=position/max(length(position),0.001);
+ float altitude=eyeHeight+dot(position,worldUp);
+ float haze=coastalFog(eyeHeight,altitude,length(position),sea,settings.lightDir);
+ if(settings.materialView==8.0){
+    result=vec4(vec3(1.0-haze),1.0);
+    return;
+ }
  bool effects=(settings.lightDir & 0x04000000u)==0u;
  bool opaque=center.w>0.0 && scene.a!=1.0;
  bool water=center.w>0.0 && scene.a==1.0;
@@ -191,8 +202,8 @@ void main(){
  float reflectionConfidence=0.0;
  if(water && (effects || settings.materialView==7.0)){
     waterLight=texelFetch(sceneLight,pixel,0);
-    vec3 direction=reflect(normalize(position),center.xyz);
-    reflectionConfidence=waterReflectionHit(position+center.xyz*0.04,direction,scale,size,
+    vec3 reflectionRay=reflect(direction,center.xyz);
+    reflectionConfidence=waterReflectionHit(position+center.xyz*0.04,reflectionRay,scale,size,
                                             reflectionPixel,reflectionPoint);
  }
  if(settings.materialView==7.0){
@@ -215,7 +226,11 @@ void main(){
     sunVisibility=shadowVisibility(position,center.xyz,sun,lightRight);
     if(water){
        vec3 skyReflection=waterLight.rgb*waterLight.a;
-       color-=max(color-skyReflection,vec3(0.0))*0.45*(1.0-sunVisibility);
+       vec4 ambient=unpackUnorm4x8(settings.skyAmbient);
+       vec3 skyTint=settings.lightDir!=0u?ambient.rgb*(5.0*ambient.a):vec3(1.0);
+       vec3 solar=settings.lightDir!=0u?unpackUnorm4x8(settings.keyCloud).rgb*settings.strength:vec3(1.0);
+       vec3 airlight=coastalAirlight(skyTint,solar,dot(direction,sun),dot(worldUp,sun),sea)*haze;
+       color-=max(color-skyReflection-airlight,vec3(0.0))*0.45*(1.0-sunVisibility);
     }
  }
  vec3 reflectionEnvironment=waterLight.rgb;
@@ -250,8 +265,8 @@ void main(){
     vec4 light=texelFetch(sceneLight,pixel,0);
     vec4 ambient=unpackUnorm4x8(settings.skyAmbient);
     vec3 skyTint=settings.lightDir!=0u?ambient.rgb*(5.0*ambient.a):vec3(1.0);
-    float haze=1.0-exp(-length(position)*0.00085);
-    vec3 airlight=min(color,vec3(0.59,0.71,0.79)*skyTint*haze);
+    vec3 solar=settings.lightDir!=0u?unpackUnorm4x8(settings.keyCloud).rgb*settings.strength:vec3(1.0);
+    vec3 airlight=min(color,coastalAirlight(skyTint,solar,dot(direction,sun),dot(worldUp,sun),sea)*haze);
     vec3 indirect=min(light.rgb,color-airlight);
     vec3 direct=max(color-airlight-indirect,vec3(0.0));
     float visibility=ambientVisibility(pixel,size,position,center.xyz,scale);

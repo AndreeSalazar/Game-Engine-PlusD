@@ -18,7 +18,7 @@ impl<W> Present<W> {
         attachment: vk::RenderingAttachmentInfo<'_>,
         info: vk::RenderingInfo<'_>,
     ) {
-        let mut compose_params = [0.0; 26];
+        let mut compose_params = [0.0; 27];
         if let (Some(t), Some(cam)) = (self.terrain.as_ref(), camera) {
             if let Some(timer) = &self.timer {
                 timer.mark(command, 0);
@@ -270,6 +270,11 @@ impl<W> Present<W> {
             if let Some(timer) = &self.timer {
                 timer.mark(command, 2);
             }
+            // Slots 23 and 24 provided the scene clocks. Composition reads eye height
+            // and the reference plane at these same push-constant offsets.
+            compose_params[23] = cam[0][1];
+            compose_params[24] = level;
+            compose_params[26] = f32::from_bits(pack_direction(view_axis([0.0, 1.0, 0.0])));
         }
         // Composition reads the scene, shadows and prior history, and writes the swapchain.
         // SAFETY: el attachment apunta a la vista de la imagen adquirida y el área cabe en ella.
@@ -305,6 +310,17 @@ impl<W> Present<W> {
             timer.mark(command, 3);
         }
     }
+}
+
+fn pack_direction([x, y, z]: [f32; 3]) -> u32 {
+    let inverse = (x.abs() + y.abs() + z.abs()).recip();
+    let [mut u, mut v] = [x * inverse, y * inverse];
+    if z < 0.0 {
+        let sign = |value: f32| if value < 0.0 { -1.0 } else { 1.0 };
+        (u, v) = ((1.0 - v.abs()) * sign(u), (1.0 - u.abs()) * sign(v));
+    }
+    let words = [u, v].map(|value| (value.clamp(-1.0, 1.0) * 32767.0).round() as i16 as u16);
+    u32::from(words[0]) | (u32::from(words[1]) << 16)
 }
 
 fn continuous_view(current: &CameraData, previous: &CameraData) -> bool {

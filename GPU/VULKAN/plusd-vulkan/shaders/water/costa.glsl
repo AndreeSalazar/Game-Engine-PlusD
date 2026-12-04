@@ -68,7 +68,9 @@ vec3 shadeCoastalWater(vec3 point, float depth, vec3 direction, vec3 sun,
               *exp(-extinction*sunPath);
     vec3 body=vec3(0.019,0.112,0.096)*(1.0-transmission)*skyLight()
              +bottom*transmission*(0.64*skyLight()+solar);
-    vec3 env=mix(sky(point,reflected,4),vec3(0.43,0.58,0.66)*skyLight(),0.19+rain*0.22);
+    vec3 reflectedSky=hazeSky(sky(point,reflected,4),reflected,point.y,clock_data.waterLevel,
+                              clock_data.lightDir,skyLight(),keyLight(),sun);
+    vec3 env=mix(reflectedSky,vec3(0.43,0.58,0.66)*skyLight(),0.19+rain*0.22);
     vec3 color=mix(body,env,fresnel);
 
     float gloss=clamp(0.11+0.15*rain+0.10*fwidth(swell),0.11,0.36);

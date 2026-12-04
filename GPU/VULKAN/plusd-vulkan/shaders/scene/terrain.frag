@@ -89,6 +89,7 @@ float dielectricSpec(vec3 n, vec3 view, vec3 sun, float roughness) {
 #include "materials/vegetacion.glsl"
 
 #include "atmosfera.glsl"
+#include "niebla.glsl"
 
 #include "../water/costa.glsl"
 
@@ -102,7 +103,10 @@ void main() {
     vec3 direction = normalize(ray);
     if (surface_type == 2.0) {
         geometry=vec4(0);
-        target = vec4(sky(clock_data.eye.xyz,direction,14),2.0);
+        vec3 skyColor=sky(clock_data.eye.xyz,direction,14);
+        skyColor=hazeSky(skyColor,direction,clock_data.eye.y,clock_data.waterLevel,
+                         clock_data.lightDir,skyLight(),keyLight(),lightDirection());
+        target=vec4(skyColor,2.0);
         return;
     }
 #ifdef PLUSD_PLANAR
@@ -251,8 +255,16 @@ void main() {
         color=sceneLight.rgb + ground*direct*keyLight()*vec3(0.99,0.89,0.72)*max(dot(n,sun),0.0);
         color+=direct*keyLight()*max(dot(n,sun),0.0)*spec*exposedSoil;
     }
-    float haze = 1.0-exp(-length(ray)*0.00085);
+    float distance=length(ray);
+    float origin=clock_data.eye.y;
+#ifdef PLUSD_PLANAR
+    // Only shade the leg from the water plane to the reflected surface.
+    distance*=clamp((altitude-clock_data.waterLevel)/max(altitude-origin,0.001),0.0,1.0);
+    origin=clock_data.waterLevel;
+#endif
+    float haze=coastalFog(origin,altitude,distance,clock_data.waterLevel,clock_data.lightDir);
+    vec3 air=coastalAirlight(skyLight(),keyLight(),dot(direction,sun),sun.y,clock_data.waterLevel);
     if(surface_type==1.0) sceneLight.a*=1.0-haze;
     else sceneLight*=1.0-haze;
-    target = vec4(mix(color,vec3(0.59,0.71,0.79)*skyLight(),haze),surface_type);
+    target = vec4(mix(color,air,haze),surface_type);
 }
