@@ -136,7 +136,7 @@ impl Pipeline {
         let samples = vk::PipelineMultisampleStateCreateInfo::default()
             .rasterization_samples(vk::SampleCountFlags::TYPE_1);
         let colors = [vk::PipelineColorBlendAttachmentState::default()
-            .color_write_mask(vk::ColorComponentFlags::RGBA); 3];
+            .color_write_mask(vk::ColorComponentFlags::RGBA); 4];
         let blend = vk::PipelineColorBlendStateCreateInfo::default().attachments(if shadows {
             &[]
         } else if terrain {
@@ -146,7 +146,7 @@ impl Pipeline {
         });
         let states = [vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR];
         let dynamic = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&states);
-        let formats = [format; 3];
+        let formats = [format; 4];
         let mut rendering =
             vk::PipelineRenderingCreateInfo::default().color_attachment_formats(if shadows {
                 &[]

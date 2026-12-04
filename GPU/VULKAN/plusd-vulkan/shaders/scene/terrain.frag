@@ -8,6 +8,7 @@ layout(location=3) in vec2 local_xz;
 layout(location = 0) out vec4 target;
 layout(location = 1) out vec4 geometry;
 layout(location = 2) out vec4 motion;
+layout(location = 3) out vec4 sceneLight;
 layout(location = 11) in vec4 surfaceMotion;
 layout(location=7) in vec3 viewNormal;
 layout(location=8) flat in mat3 worldToView;
@@ -107,6 +108,7 @@ vec3 sky(vec3 dir) {
 void main() {
     geometry=vec4(normalize(viewNormal),1.0/gl_FragCoord.w);
     motion=surfaceMotion;
+    sceneLight=vec4(0.0);
     vec3 direction = normalize(ray);
     if (surface_type == 2.0) {
         geometry=vec4(0);
@@ -125,11 +127,11 @@ void main() {
         color=shadeCoastalWater(local_xz,max(surface_normal.y,0.0),direction,sun,direct,waterNormal);
         geometry.xyz=worldToView*waterNormal;
     } else if(surface_type==11.0) {
-        color=shadePier(vec3(local_xz.x,altitude,local_xz.y),normalize(surface_normal),tint,-direction,sun,direct);
+        color=shadePier(vec3(local_xz.x,altitude,local_xz.y),normalize(surface_normal),tint,-direction,sun,direct,sceneLight.rgb);
     } else if(surface_type==10.0 && tint.g>1.15*tint.r) {
         vec3 n=normalize(surface_normal);
         geometry.xyz=worldToView*(dot(n,direction)>0.0?-n:n);
-        color=shadeFoliage(vec3(local_xz.x,altitude,local_xz.y),n,tint,-direction,sun,direct);
+        color=shadeFoliage(vec3(local_xz.x,altitude,local_xz.y),n,tint,-direction,sun,direct,sceneLight.rgb);
     } else if(surface_type>=8.0 && surface_type<=10.0) {
         vec3 n=normalize(surface_normal);
         vec3 geometric=n;
@@ -148,7 +150,8 @@ void main() {
         vec3 ambient=mix(vec3(0.21,0.17,0.11),vec3(0.46,0.52,0.61),0.5+0.5*n.y);
         float roughness=mix((wood?0.54:0.75)+0.1*(grain-0.5),0.31,wet);
         float spec=dielectricSpec(n,-direction,sun,roughness);
-        color=albedo*ambient*skyLight()*cavity
+        sceneLight.rgb=albedo*ambient*skyLight()*cavity;
+        color=sceneLight.rgb
             +(albedo+vec3(spec))*light*direct*keyLight();
     } else if (surface_type >= 3.0 && surface_type < 7.0) {
         vec3 n = normalize(surface_normal);
@@ -189,6 +192,8 @@ void main() {
         const vec3 keyColor=vec3(1.0,0.980393,0.932444)*0.946757;
         vec3 lighting=hemi*skyLight()+direct*(surface_type==4.0?skinDiffuse:vec3(diffuse))*(hasCycle()?keyLight():keyColor);
         vec3 specular=keyLight()*vec3(0.20,0.18,0.16)*direct*highlight;
+        sceneLight.rgb=tint*hemi*skyLight();
+        if(surface_type==4.0) sceneLight.a=direct*highlight;
         color=tint*lighting+specular;
         int mode=int(clock_data.material_view);
         if(mode>=1 && mode<=4) {
@@ -243,9 +248,11 @@ void main() {
         float spec=a2/(3.141593*denom*denom)*0.04;
         vec3 ambient = mix(vec3(0.18,0.19,0.16),vec3(0.37,0.43,0.50),n.y*0.5+0.5);
         if (surface_type==7.0) { ambient *= tint.r; if (!hasCycle()) direct *= tint.g; }
-        color = ground*(ambient*skyLight() + direct*keyLight()*vec3(0.99,0.89,0.72)*max(dot(n,sun),0.0));
+        sceneLight.rgb=ground*ambient*skyLight();
+        color=sceneLight.rgb + ground*direct*keyLight()*vec3(0.99,0.89,0.72)*max(dot(n,sun),0.0);
         color+=direct*keyLight()*max(dot(n,sun),0.0)*spec*exposedSoil;
     }
     float haze = 1.0-exp(-length(ray)*0.00085);
+    sceneLight *= 1.0-haze;
     target = vec4(mix(color,vec3(0.59,0.71,0.79)*skyLight(),haze),surface_type);
 }

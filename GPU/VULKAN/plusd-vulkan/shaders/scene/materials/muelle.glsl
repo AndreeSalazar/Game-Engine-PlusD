@@ -3,7 +3,7 @@ layout(binding=4) uniform sampler2D pierSurface;
 
 // World-aligned mapping for the axis-aligned boards of the Paseo pier.
 // This material consumes the existing position/normal contract of ASH1.
-vec3 shadePier(vec3 point, vec3 normal, vec3 baseTint, vec3 view, vec3 sun, float direct) {
+vec3 shadePier(vec3 point, vec3 normal, vec3 baseTint, vec3 view, vec3 sun, float direct, out vec3 indirect) {
     vec3 axis = abs(normal);
     vec3 across = axis.x > axis.y && axis.x > axis.z ? vec3(0,1,0) : vec3(1,0,0);
     vec3 along = axis.z > max(axis.x,axis.y) ? vec3(0,1,0) : vec3(0,0,1);
@@ -19,6 +19,7 @@ vec3 shadePier(vec3 point, vec3 normal, vec3 baseTint, vec3 view, vec3 sun, floa
     vec3 ambient = mix(vec3(0.23,0.19,0.15),vec3(0.47,0.55,0.66),0.5+0.5*bent.y);
     float light = max(dot(sun,bent),0.0);
     float specular = dielectricSpec(bent,view,sun,roughness);
-    return albedo*ambient*skyLight()*packed.b
+    indirect=albedo*ambient*skyLight()*packed.b;
+    return indirect
          +(albedo+vec3(specular))*light*direct*keyLight();
 }

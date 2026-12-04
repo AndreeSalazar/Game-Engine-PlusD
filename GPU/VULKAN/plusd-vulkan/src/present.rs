@@ -46,6 +46,7 @@ struct SceneFrame {
     hdr: FrameImage,
     geometry: FrameImage,
     motion: FrameImage,
+    light: FrameImage,
     history: FrameImage,
     previous_geometry: FrameImage,
     shadow: [FrameImage; 2],
@@ -62,6 +63,7 @@ impl SceneFrame {
         let hdr = FrameImage::new(device, memory, extent, HDR)?;
         let geometry = FrameImage::new(device, memory, extent, HDR)?;
         let motion = FrameImage::new(device, memory, extent, HDR)?;
+        let light = FrameImage::new(device, memory, extent, HDR)?;
         let history = FrameImage::new(device, memory, extent, HDR)?;
         let previous_geometry = FrameImage::new(device, memory, extent, HDR)?;
         let shadow_extent = vk::Extent2D {
@@ -84,6 +86,7 @@ impl SceneFrame {
                 shadow[1].view,
                 previous_geometry.view,
                 motion.view,
+                light.view,
             ],
             None,
         )?;
@@ -92,6 +95,7 @@ impl SceneFrame {
             hdr,
             geometry,
             motion,
+            light,
             history,
             shadow,
             previous_geometry,
@@ -553,7 +557,7 @@ impl<W> Present<W> {
 
     #[cfg(feature = "preview")]
     pub fn set_material_view(&mut self, view: u32) {
-        self.material_view = view.min(5);
+        self.material_view = view.min(6);
     }
 
     #[cfg(feature = "preview")]

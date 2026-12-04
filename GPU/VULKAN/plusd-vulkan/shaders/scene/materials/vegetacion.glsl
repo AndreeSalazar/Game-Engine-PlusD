@@ -1,6 +1,6 @@
 // Shading for thin, two-sided surfaces. Position and relief are in metres.
 vec3 shadeFoliage(vec3 point, vec3 geometricNormal, vec3 tint, vec3 view,
-                  vec3 sun, float direct) {
+                  vec3 sun, float direct, out vec3 indirect) {
     vec3 n = dot(geometricNormal, view) < 0.0 ? -geometricNormal : geometricNormal;
     vec2 pattern = vec2(point.x + 0.73*point.z, point.y + 0.31*point.z);
     float fibres = groundNoise(pattern*vec2(42.0, 8.0));
@@ -19,6 +19,7 @@ vec3 shadeFoliage(vec3 point, vec3 geometricNormal, vec3 tint, vec3 view,
 
     float roughness = clamp(0.58 + 0.16*(fibres-0.5) - 0.14*rain, 0.40, 0.70);
     float sheen = min(dielectricSpec(shadingNormal, view, sun, roughness), 0.65);
-    return albedo*ambient*skyLight()
+    indirect=albedo*ambient*skyLight();
+    return indirect
          + direct*keyLight()*(front*(albedo + vec3(0.32*sheen)) + transmission);
 }

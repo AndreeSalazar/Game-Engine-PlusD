@@ -6,7 +6,8 @@ layout(binding=4) uniform sampler2D shadowFar;
 layout(binding=2) uniform sampler2D historyHDR;
 layout(binding=5) uniform sampler2D previousGeometry;
 layout(binding=6) uniform sampler2D sceneMotion;
-layout(push_constant) uniform OutputSettings {vec4 oldX; vec4 oldY; vec4 oldZ; vec4 oldLens; layout(offset=64) float focal; float historyValid; float sunX; float sunY; float sunZ; float materialView; float rightX; float rightY; float rightZ; layout(offset=108) uint lightDir; layout(offset=124) float exposure;} settings;
+layout(binding=7) uniform sampler2D sceneLight;
+layout(push_constant) uniform OutputSettings {vec4 oldX; vec4 oldY; vec4 oldZ; vec4 oldLens; layout(offset=64) float focal; float historyValid; float sunX; float sunY; float sunZ; float materialView; float rightX; float rightY; float rightZ; layout(offset=108) uint lightDir; uint keyCloud; uint skyAmbient; float strength; float exposure;} settings;
 layout(location=0) out vec4 result;
 const vec2 ring[8]=vec2[](vec2(1,0),vec2(0.707,0.707),vec2(0,1),vec2(-0.707,0.707),vec2(-1,0),vec2(-0.707,-0.707),vec2(0,-1),vec2(0.707,-0.707));
 #include "../shadow/cascades.glsl"
@@ -70,29 +71,8 @@ vec3 resolveEdges(ivec2 p, ivec2 size, vec4 center, float depth) {
     return mix(center.rgb,0.25*(taps[0]+taps[1]+taps[2]+taps[3]),w);
 }
 
-// Ambient obscurance in camera space, with a metre-scale falloff and
-// two sampling radii to retain contact at the neck and around clothing.
-float ambientVisibility(ivec2 pixel, ivec2 size, vec3 position, vec3 normal,float scale){
-    float occ=0.0;
-    float count=0.0;
-    for(int i=0;i<24;++i){
-        float radius=i<12?0.14:0.95;
-        float t=(float(i%12)+0.5)/12.0;
-        float angle=float(i)*2.39996323;
-        vec2 stepPx=vec2(cos(angle),sin(angle))*sqrt(t)*clamp(radius*scale/position.z,1.0,80.0);
-        ivec2 p=pixel+ivec2(round(stepPx));
-        if(all(equal(p,pixel))||any(lessThan(p,ivec2(0)))||any(greaterThanEqual(p,size))) continue;
-        count+=1.0;
-        float z=texelFetch(geometry,p,0).w;
-        if(z<=0.0) continue;
-        vec3 delta=vec3((vec2(p)+0.5-0.5*vec2(size))*z/scale,z)-position;
-        float d2=dot(delta,delta);
-        float falloff=max(0.0,1.0-d2/(radius*radius));
-        float bias=max(0.0015,0.008*radius);
-        occ+=falloff*falloff*max(0.0,dot(normal,delta)-bias)*inversesqrt(max(d2,1e-8));
-    }
-    return exp(-3.0*occ/max(count,1.0));
-}
+#include "oclusion.glsl"
+
 // Compact HDR bloom for the native preview. Suppress isolated hot samples
 // with luminance weighting and gather at two screen-space scales.
 vec3 bloomHalo(ivec2 pixel,ivec2 size,float exposure){
@@ -200,6 +180,13 @@ void main(){
  ivec2 hit;
  vec3 sun=normalize(vec3(settings.sunX,settings.sunY,settings.sunZ));
  bool effects=(settings.lightDir & 0x04000000u)==0u;
+ bool opaque=center.w>0.0 && scene.a!=1.0;
+ if(settings.materialView==6.0){
+    float visibility=opaque?ambientVisibility(pixel,size,position,center.xyz,scale):1.0;
+    result=vec4(vec3(visibility),1.0);
+    return;
+ }
+ float sunVisibility=1.0;
  if(effects) color=resolveEdges(pixel,size,scene,center.w);
  // Dynamic inputs come from the previous wind or skinned pose.
  if(effects && (staticSurface(scene.a) || scene.a==10.0 || (scene.a>=3.0 && scene.a<=6.0)) && center.w>0.0 && settings.historyValid>0.5 && settings.oldLens.y<0.5){
@@ -207,7 +194,8 @@ void main(){
  }
  if(effects && center.w>0.0){
     vec3 lightRight=vec3(settings.rightX,settings.rightY,settings.rightZ);
-    color*=mix(0.55,1.0,shadowVisibility(position,center.xyz,sun,lightRight));
+    sunVisibility=shadowVisibility(position,center.xyz,sun,lightRight);
+    if(scene.a==1.0) color*=mix(0.55,1.0,sunVisibility);
  }
  if(effects && center.w>0.0 && scene.a==1.0){
     vec3 reflected=reflect(normalize(position),center.xyz);
@@ -231,9 +219,24 @@ void main(){
     }
  }
  // Apply short-range shadows and ambient visibility to opaque surfaces.
- if(effects && center.w>0.0 && scene.a!=1.0){
+ if(effects && opaque){
     if(dot(center.xyz,sun)>0.0 && traceSurface(position+center.xyz*0.045,sun,scale,size,0.09,hit))
-        color*=0.76;
+        sunVisibility*=0.76;
+    vec4 light=texelFetch(sceneLight,pixel,0);
+    vec4 ambient=unpackUnorm4x8(settings.skyAmbient);
+    vec3 skyTint=settings.lightDir!=0u?ambient.rgb*(5.0*ambient.a):vec3(1.0);
+    float haze=1.0-exp(-length(position)*0.00085);
+    vec3 airlight=min(color,vec3(0.59,0.71,0.79)*skyTint*haze);
+    vec3 indirect=min(light.rgb,color-airlight);
+    vec3 direct=max(color-airlight-indirect,vec3(0.0));
+    float visibility=ambientVisibility(pixel,size,position,center.xyz,scale);
+    color=airlight+indirect*visibility+direct*sunVisibility;
+    if(scene.a==4.0 && settings.materialView!=5.0){
+        vec3 specularColor=skinSpecularColor();
+        vec3 diffuse=max(scene.rgb-specularColor*light.a,vec3(0.0));
+        vec3 diffusion=skinDiffusion(pixel,size,center,diffuse,scale,specularColor);
+        color+=diffusion*mix(visibility,sunVisibility,0.55);
+    }
     float radius=clamp(0.65*scale/center.w,1.0,32.0);
 
     vec3 bounce=vec3(0.0);
@@ -251,9 +254,6 @@ void main(){
        }
 
     }
-    if(scene.a==4.0 && settings.materialView!=5.0) color+=skinDiffusion(pixel,size,center,scene.rgb,scale);
-    float visibility=ambientVisibility(pixel,size,position,center.xyz,scale);
-    color*=mix(visibility,1.0,0.58*max(dot(center.xyz,sun),0.0));
     color+=0.18*bounce/8.0;
  }
  float exposure=exp2(settings.exposure);

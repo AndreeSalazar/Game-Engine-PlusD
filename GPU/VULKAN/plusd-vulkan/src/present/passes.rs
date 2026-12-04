@@ -186,11 +186,12 @@ impl<W> Present<W> {
             if let Some(timer) = &self.timer {
                 timer.mark(command, 1);
             }
-            // Scene writes HDR and normal/depth targets, then makes them sampleable.
+            // Write scene color, geometry, motion and split lighting for composition.
             let f = &t.frame;
             f.hdr.color_transition(command, false);
             f.geometry.color_transition(command, false);
             f.motion.color_transition(command, false);
+            f.light.color_transition(command, false);
             let targets = [
                 attachment.image_view(f.hdr.view),
                 attachment
@@ -200,6 +201,11 @@ impl<W> Present<W> {
                     }),
                 attachment
                     .image_view(f.motion.view)
+                    .clear_value(vk::ClearValue {
+                        color: vk::ClearColorValue { float32: [0.0; 4] },
+                    }),
+                attachment
+                    .image_view(f.light.view)
                     .clear_value(vk::ClearValue {
                         color: vk::ClearColorValue { float32: [0.0; 4] },
                     }),
@@ -223,6 +229,7 @@ impl<W> Present<W> {
             f.hdr.color_transition(command, true);
             f.geometry.color_transition(command, true);
             f.motion.color_transition(command, true);
+            f.light.color_transition(command, true);
             if let Some(timer) = &self.timer {
                 timer.mark(command, 2);
             }

@@ -199,6 +199,33 @@ de validación. Las capturas quedan en `No incluye/Recorrido ash movimiento/`. D
 migrar la sincronización, la repetición de 180 cuadros y el ciclo de ventana
 pasaron con `VK_VALIDATION_VALIDATE_SYNC=true` y cero errores registrados.
 
+## Oclusión ambiental y difusión de piel
+
+El pase de escena escribe un destino `RGBA16F` adicional. RGB conserva
+la luz ambiental y A guarda la intensidad especular de la piel. La
+composición aplica oclusión a RGB y sombras a la contribución solar.
+Conserva la niebla y usa el canal A para excluir los brillos especulares
+del filtro de difusión de piel. El destino cuesta unos 7 MiB de datos
+de imagen a 1280 × 720 y se recrea al cambiar el tamaño de ventana.
+
+La oclusión usa 24 muestras en dos radios de espacio de vista sobre la
+profundidad visible. Se inspira en Scalable Ambient Obscurance y aún
+consulta la profundidad a resolución completa. La difusión estima dos
+distancias de dispersión y rechaza muestras de otros materiales o
+superficies separadas mediante sus normales y profundidad.
+
+Pulsa **F6** en Paseo para alternar entre el compuesto, las vistas de
+material, la piel sin difusión y la oclusión ambiental. Para abrir
+directamente la vista de AO, define `PLUSD_VK_MOSTRAR_AO=1`. El control
+de piel `PLUSD_PIEL_SIN_DIFUSION=1` también desactiva el ajuste del
+terminador solar de piel.
+
+En la RTX 3060 con Vulkan 1.4.341 pasaron las 10 pruebas y se
+presentaron 180 cuadros de Paseo con validación de sincronización.
+La composición e historial midieron 0.81–0.84 ms de GPU por cuadro,
+promediados en ventanas de 60 cuadros. El valle con semilla 8941
+pasó la comprobación de ventana con cero mensajes de validación.
+
 ## Vegetación y sombras de contacto en Costa
 
 El material de hojas recibe la posición, la normal y el tinte de vértice.
