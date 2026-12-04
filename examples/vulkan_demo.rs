@@ -40,6 +40,8 @@ struct State {
     present: Present<Window>,
     frames: u32,
     limit: u32,
+    #[cfg(feature = "vulkan-preview")]
+    _feed_wakeup: Option<std::sync::mpsc::Sender<()>>,
 }
 
 fn main() -> ExitCode {
@@ -55,7 +57,7 @@ fn main() -> ExitCode {
 
 fn run() -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "vulkan-preview")]
-    let (mut valley, batch, image) = {
+    let (mut valley, batch, image, mut feed) = {
         let mut args = std::env::args_os().skip(1);
         match args.next() {
             Some(flag) if flag == "--costa" => {
@@ -76,7 +78,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                 if std::env::var_os("PLUSD_PIEL_SIN_DIFUSION").is_some() {
                     view.material_view = 5;
                 }
-                (Some(view), None, None)
+                (Some(view), None, None, None)
             }
             Some(flag) if flag == "--lote-gpu" || flag == "--esperar-lote-gpu" => {
                 let path = args.next().ok_or("el lote GPU requiere un archivo JSON")?;
@@ -90,7 +92,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                 } else {
                     gpu_batch::load(path)?
                 };
-                (None, Some(frame), None)
+                (None, Some(frame), None, None)
             }
             Some(flag) if flag == "--imagen-png" => {
                 let path = args.next().ok_or("--imagen-png requiere una ruta")?;
@@ -102,7 +104,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                 if args.next().is_some() {
                     return Err("--imagen-png admite una escena y una interfaz opcional".into());
                 }
-                (None, None, Some((scene, overlay)))
+                (None, None, Some((scene, overlay)), None)
             }
             Some(flag) if flag == "--imagen-rgba" => {
                 let scene = gpu_batch::read_plane(&mut args)?;
@@ -114,7 +116,19 @@ fn run() -> Result<(), Box<dyn Error>> {
                 if args.next().is_some() {
                     return Err("--imagen-rgba admite una escena y una interfaz opcional".into());
                 }
-                (None, None, Some((scene, overlay)))
+                (None, None, Some((scene, overlay)), None)
+            }
+            Some(flag) if flag == "--flujo-png" => {
+                let directory = args.next().ok_or("--flujo-png requiere un directorio")?;
+                if args.next().is_some() {
+                    return Err("--flujo-png solo admite un directorio".into());
+                }
+                (
+                    None,
+                    None,
+                    None,
+                    Some(gpu_batch::PngFeed::open(directory.into())?),
+                )
             }
             Some(seed) => (
                 Some(Valley::new(
@@ -122,8 +136,9 @@ fn run() -> Result<(), Box<dyn Error>> {
                 )),
                 None,
                 None,
+                None,
             ),
-            None => (None, None, None),
+            None => (None, None, None, None),
         }
     };
     #[cfg(feature = "vulkan-preview")]
@@ -227,13 +242,32 @@ fn run() -> Result<(), Box<dyn Error>> {
                     } else if batch.is_some() {
                         window.set_title("PlusD · Lote externo · Vulkan");
                         eprintln!("vulkan-demo: lote externo v1 aceptado");
-                    } else if valley.is_none() {
+                    } else if valley.is_none() && feed.is_none() {
                         eprintln!("vulkan-demo: pipeline GLSL/SPIR-V, triángulo de diagnóstico");
                     }
+                    #[cfg(feature = "vulkan-preview")]
+                    let feed_wakeup = if feed.is_some() {
+                        window.set_title("PlusD · Esperando fotogramas · Vulkan");
+                        let (stop, receiver) = std::sync::mpsc::channel::<()>();
+                        let window = window.clone();
+                        std::thread::spawn(move || {
+                            while matches!(
+                                receiver.recv_timeout(std::time::Duration::from_millis(80)),
+                                Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                            ) {
+                                window.request_redraw();
+                            }
+                        });
+                        Some(stop)
+                    } else {
+                        None
+                    };
                     state = Some(State {
                         present,
                         frames: 0,
                         limit,
+                        #[cfg(feature = "vulkan-preview")]
+                        _feed_wakeup: feed_wakeup,
                     });
                     window.request_redraw();
                 }
@@ -245,7 +279,21 @@ fn run() -> Result<(), Box<dyn Error>> {
                         return Ok(());
                     }
                     #[cfg(feature = "vulkan-preview")]
-                    let drawn = if let Some(frame) = batch {
+                    let drawn = if let Some(feed) = &mut feed {
+                        let Some((number, plane)) = feed.next()? else {
+                            return Ok(());
+                        };
+                        current
+                            .present
+                            .set_external_rgba(plane.size, plane.input().1)?;
+                        let result = current.present.draw(COLOR);
+                        if result.is_ok() {
+                            feed.mark_presented(number);
+                            window.set_title(&format!("PlusD · Fotograma {number} · Vulkan"));
+                            eprintln!("vulkan-demo: fotograma externo {number} presentado");
+                        }
+                        result
+                    } else if let Some(frame) = batch {
                         frame.present(&mut current.present)
                     } else if let Some(valley) = &mut valley {
                         let view = if replay {
@@ -286,6 +334,10 @@ fn run() -> Result<(), Box<dyn Error>> {
                         state = None;
                         println!("vulkan-demo: {frames} frames presentados");
                         return Err(Box::new(Done));
+                    }
+                    #[cfg(feature = "vulkan-preview")]
+                    if feed.is_some() {
+                        return Ok(());
                     }
                     window.request_redraw();
                 }

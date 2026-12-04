@@ -62,3 +62,8 @@ La sonda vulkan-probe confirmó que el driver de la RTX 3060 anuncia importació
 El visor Vulkan acepta --imagen-png seguido de la ruta de escena y, opcionalmente, otra ruta para la interfaz. Leonida publicó el fotograma 512 de la ejecución de diagnóstico usando sus opciones de captura. PlusD abrió el PNG en una ventana propia de 960 × 540 y presentó ocho cuadros con validación Vulkan en la RTX 3060. La comparación confirmó que los 518.400 píxeles RGB de la captura coinciden con el PNG. Pasaron los controles de PlusD y el Paseo presentó 120 cuadros.
 
 La prueba transfiere un solo fotograma guardado. La salida interactiva en una sola ventana requiere el canal de imágenes GPU y sincronización con el productor.
+### Secuencia de fotogramas del productor externo
+
+--flujo-png abre una ventana Vulkan y espera archivos frame-N.png en el directorio indicado. PlusD consume el más reciente que puede decodificar, omite capturas atrasadas y confirma el número tras presentar. Si la swapchain se recrea antes de confirmar el cuadro, se vuelve a intentar. El visor consulta el directorio cada 80 ms sin bloquear el ciclo de ventana.
+
+La prueba arrancó el visor antes que Leonida y la ventana de PlusD llegó al fotograma 1024. Una segunda prueba publicó por orden tres capturas reales de esa ejecución. PlusD confirmó 1, 512 y 1024 y la capa Vulkan guardó tres salidas con SHA-256 distintos. Pasaron los controles de tools/plusd.ps1 y el Paseo presentó 120 cuadros. Este flujo usa capturas PNG para diagnóstico y no mide los FPS de la capa de compatibilidad. Leonida conserva el dibujo Direct3D 12 y su ventana durante la prueba.

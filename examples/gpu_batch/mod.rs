@@ -211,3 +211,57 @@ pub fn read_png(path: &Path) -> Result<RgbaPlane, Box<dyn Error>> {
         bytes: rgba.into_raw(),
     })
 }
+
+pub struct PngFeed {
+    directory: std::path::PathBuf,
+    last: Option<u64>,
+}
+
+impl PngFeed {
+    pub fn open(directory: std::path::PathBuf) -> io::Result<Self> {
+        std::fs::read_dir(&directory)?;
+        Ok(Self {
+            directory,
+            last: None,
+        })
+    }
+
+    pub fn mark_presented(&mut self, frame: u64) {
+        self.last = Some(frame);
+    }
+
+    pub fn next(&self) -> Result<Option<(u64, RgbaPlane)>, Box<dyn Error>> {
+        let mut newest = None;
+        for entry in std::fs::read_dir(&self.directory)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(frame) = name
+                .to_str()
+                .and_then(|s| s.strip_prefix("frame-"))
+                .and_then(|s| s.strip_suffix(".png"))
+                .and_then(|s| s.parse::<u64>().ok())
+            else {
+                continue;
+            };
+            if self.last.is_some_and(|last| frame <= last) || !entry.file_type()?.is_file() {
+                continue;
+            }
+            if newest
+                .as_ref()
+                .is_none_or(|(selected, _)| frame > *selected)
+            {
+                newest = Some((frame, entry.path()));
+            }
+        }
+        let Some((frame, path)) = newest else {
+            return Ok(None);
+        };
+        match read_png(&path) {
+            Ok(image) => Ok(Some((frame, image))),
+            // The producer writes directly to the final path. The next poll
+            // retries an incomplete capture or selects a newer frame.
+            Err(error) if error.is::<image::ImageError>() || error.is::<io::Error>() => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+}
