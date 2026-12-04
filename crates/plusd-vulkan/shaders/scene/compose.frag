@@ -64,25 +64,43 @@ float edgeLuma(vec3 c) {
     float y = dot(c,vec3(0.2126,0.7152,0.0722));
     return y/(1.0+y);
 }
-vec3 resolveEdges(ivec2 p, ivec2 size, vec3 c) {
+vec3 resolveEdges(ivec2 p, ivec2 size, vec4 center, float depth) {
     vec3 taps[4];
     float l[4];
     const ivec2 dirs[4]=ivec2[](ivec2(-1,0),ivec2(1,0),ivec2(0,-1),ivec2(0,1));
-    float mid=edgeLuma(c);
+    float mid=edgeLuma(center.rgb);
+    bool hair=center.a==6.0;
+    vec3 strandNeighbors=vec3(0.0);
+    float coverage=0.0;
     for(int i=0;i<4;++i){
-        taps[i]=texelFetch(sceneHDR,clamp(p+dirs[i],ivec2(0),size-1),0).rgb;
+        ivec2 q=clamp(p+dirs[i],ivec2(0),size-1);
+        vec4 neighbor=texelFetch(sceneHDR,q,0);
+        taps[i]=neighbor.rgb;
         l[i]=edgeLuma(taps[i]);
+        if(hair!=(neighbor.a==6.0) && neighbor.a>=0.0){
+            float other=texelFetch(geometry,q,0).w;
+            float tolerance=0.002+max(depth,other)*0.001;
+            // Hair can contribute over a deeper surface. Reject foreground bleed.
+            bool ordered=hair ? (other<=0.0 || other>=depth-tolerance)
+                              : (depth<=0.0 || other<=depth+tolerance);
+            if(ordered){
+                float weight=hair?0.095:0.075;
+                strandNeighbors+=neighbor.rgb*weight;
+                coverage+=weight;
+            }
+        }
     }
+    if(coverage>0.0) return center.rgb*(1.0-coverage)+strandNeighbors;
     float low=min(mid,min(min(l[0],l[1]),min(l[2],l[3])));
     float high=max(mid,max(max(l[0],l[1]),max(l[2],l[3])));
     float contrast=high-low;
-    if(contrast<max(0.025,0.1*high)) return c;
+    if(contrast<max(0.025,0.1*high)) return center.rgb;
     vec2 grad=vec2(l[1]-l[0],l[3]-l[2]);
     // Corners and diagonal stair steps benefit most. Straight edges stay sharp.
     float diagonal=min(abs(grad.x),abs(grad.y))/max(0.001,max(abs(grad.x),abs(grad.y)));
     float subpixel=abs(0.25*(l[0]+l[1]+l[2]+l[3])-mid)/contrast;
     float w=clamp(subpixel*(0.22+0.55*diagonal),0.0,0.48);
-    return mix(c,0.25*(taps[0]+taps[1]+taps[2]+taps[3]),w);
+    return mix(center.rgb,0.25*(taps[0]+taps[1]+taps[2]+taps[3]),w);
 }
 
 // Ambient obscurance in camera space, with a metre-scale falloff and
@@ -141,7 +159,7 @@ void main(){
  ivec2 hit;
  vec3 sun=normalize(vec3(settings.sunX,settings.sunY,settings.sunZ));
  bool effects=(settings.lightDir & 0x04000000u)==0u;
- if(effects) color=resolveEdges(pixel,size,color);
+ if(effects) color=resolveEdges(pixel,size,scene,center.w);
  // Reproject only static opaque layers; animated surfaces have no motion vectors.
  bool staticLayer=scene.a==0.0 || scene.a==7.0 || scene.a==8.0 || scene.a==9.0 || scene.a==11.0;
  if(effects && staticLayer && center.w>0.0 && settings.historyValid>0.5 && settings.oldLens.y<0.5){

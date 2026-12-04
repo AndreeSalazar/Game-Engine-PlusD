@@ -70,3 +70,8 @@ Pasaron los controles de tools/plusd.ps1 -Offline -Run -Backend vulkan-native -S
 El módulo ribbons.rs deriva el centro, la tangente y el semiancho de cada pareja de vértices de las hebras animadas. terrain.vert orienta el ancho a la cámara y usa la dirección de la luz durante el pase de sombras. El archivo de escena y las mallas conservan sus formatos. El búfer de vértices de Vulkan pasa de 40 a 56 bytes por vértice.
 
 Pasaron los controles de tools/plusd.ps1 y se presentaron 120 cuadros a 1280 × 720 en RTX 3060. El pase de sombras promedió 8,14 ms, la escena 4,44 ms y la composición 0,72 ms. El primer plano lateral aún muestra puntos en el contorno y cuero cabelludo entre las raíces. Quedan por resolver la cobertura subpíxel, la densidad de la base y la colisión con los hombros.
+### Resolución de bordes del cabello
+
+La reflexión auditada registra HairStrandGBuffer en smh_draw_2, pases con máscara en hair_resolve y programas de cómputo de estado y velocidad en smh_sim_0. Los identificadores documentan las etapas declaradas. Su semántica exacta y el orden de ejecución necesitan evidencia adicional.
+
+La composición Vulkan de PlusD incorpora un filtro espacial propio de un píxel. Usa la etiqueta de material y la profundidad para limitar la contribución de las hebras sobre el fondo. El Paseo pasó los controles y presentó 120 cuadros a 720p en RTX 3060. En una repetición del primer plano lateral cambiaron 7.327 píxeles RGB. Queda pendiente medir estabilidad temporal en movimiento y resolver la densidad de las raíces.
