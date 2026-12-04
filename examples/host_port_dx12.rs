@@ -1,9 +1,11 @@
 use std::{error::Error, process::ExitCode, sync::mpsc::TryRecvError};
 
-use plusd_host_port::{self as host_port, Frame, LegacyFrame, ResourceChange, Texture};
+use plusd_host_port::{
+    self as host_port, Blend, Cull, Depth, Frame, LegacyFrame, ResourceChange, Texture,
+};
 use plusd_render::{
-    Backend, ExternalDraw, ExternalMesh, ExternalUpdate, Filter, Renderer, RetainedDraw,
-    TextureData, Wrap,
+    Backend, ExternalBlend, ExternalCull, ExternalDepth, ExternalDraw, ExternalMesh,
+    ExternalUpdate, Filter, PipelineState, Renderer, RetainedDraw, TextureData, Wrap,
 };
 use plusd_window::{Event, Window, WindowConfig};
 
@@ -105,6 +107,10 @@ fn run() -> Result<(), Box<dyn Error>> {
                                     mesh: draw.mesh,
                                     texture: draw.texture,
                                     offset: draw.offset,
+                                    pipeline: draw
+                                        .pipeline
+                                        .as_ref()
+                                        .map_or_else(PipelineState::default, pipeline_state),
                                 })
                                 .collect::<Vec<_>>();
                             (
@@ -167,5 +173,26 @@ fn external_update(update: &ResourceChange) -> ExternalUpdate<'_> {
         },
         ResourceChange::DropMesh(id) => ExternalUpdate::DropMesh(*id),
         ResourceChange::DropTexture(id) => ExternalUpdate::DropTexture(*id),
+    }
+}
+
+fn pipeline_state(state: &host_port::PipelineState) -> PipelineState {
+    PipelineState {
+        depth: match state.depth {
+            Depth::Disabled => ExternalDepth::Disabled,
+            Depth::LessWrite => ExternalDepth::LessWrite,
+            Depth::LessRead => ExternalDepth::LessRead,
+        },
+        cull: match state.cull {
+            Cull::None => ExternalCull::None,
+            Cull::Front => ExternalCull::Front,
+            Cull::Back => ExternalCull::Back,
+        },
+        front_ccw: state.front_ccw,
+        blend: match state.blend {
+            Blend::Opaque => ExternalBlend::Opaque,
+            Blend::Alpha => ExternalBlend::Alpha,
+        },
+        color_mask: state.color_mask,
     }
 }

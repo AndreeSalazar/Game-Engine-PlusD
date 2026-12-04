@@ -29,7 +29,8 @@ mod water;
 
 pub use atmosphere::Atmosphere;
 pub use external_frame::{
-    ExternalDraw, ExternalMesh, ExternalSubmission, ExternalUpdate, RetainedDraw,
+    ExternalBlend, ExternalCull, ExternalDepth, ExternalDraw, ExternalMesh, ExternalSubmission,
+    ExternalUpdate, PipelineState, RetainedDraw,
 };
 pub use local_light::{ContactShadow, LightBlocker, PointLight};
 pub use material::{Filter, TextureData, Wrap};

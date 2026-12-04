@@ -44,6 +44,46 @@ pub struct RetainedDraw {
     pub mesh: u32,
     pub texture: u32,
     pub offset: [f32; 2],
+    pub pipeline: PipelineState,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
+pub struct PipelineState {
+    pub depth: ExternalDepth,
+    pub cull: ExternalCull,
+    pub front_ccw: bool,
+    pub blend: ExternalBlend,
+    pub color_mask: u8,
+}
+
+impl Default for PipelineState {
+    fn default() -> Self {
+        Self {
+            depth: ExternalDepth::LessWrite,
+            cull: ExternalCull::None,
+            front_ccw: true,
+            blend: ExternalBlend::Opaque,
+            color_mask: 15,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
+pub enum ExternalDepth {
+    Disabled,
+    LessWrite,
+    LessRead,
+}
+#[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
+pub enum ExternalCull {
+    None,
+    Front,
+    Back,
+}
+#[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
+pub enum ExternalBlend {
+    Opaque,
+    Alpha,
 }
 
 impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
@@ -77,7 +117,7 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
                     .is_none_or(|(current, _)| *current != format)
                 {
                     self.external_triangle =
-                        Some((format, make_pipeline(&self.device, format, None, false)));
+                        Some((format, make_pipeline(&self.device, format, None, None)));
                 }
                 None
             }
@@ -157,7 +197,7 @@ fn make_pipeline(
     device: &wgpu::Device,
     format: wgpu::TextureFormat,
     indexed_layout: Option<&wgpu::PipelineLayout>,
-    depth: bool,
+    state: Option<PipelineState>,
 ) -> wgpu::RenderPipeline {
     let layouts = [
         Some(wgpu::VertexBufferLayout {
@@ -197,11 +237,29 @@ fn make_pipeline(
             compilation_options: Default::default(),
             buffers,
         },
-        primitive: Default::default(),
-        depth_stencil: depth.then_some(wgpu::DepthStencilState {
+        primitive: state.map_or_else(wgpu::PrimitiveState::default, |state| {
+            wgpu::PrimitiveState {
+                front_face: if state.front_ccw {
+                    wgpu::FrontFace::Ccw
+                } else {
+                    wgpu::FrontFace::Cw
+                },
+                cull_mode: match state.cull {
+                    ExternalCull::None => None,
+                    ExternalCull::Front => Some(wgpu::Face::Front),
+                    ExternalCull::Back => Some(wgpu::Face::Back),
+                },
+                ..Default::default()
+            }
+        }),
+        depth_stencil: state.map(|state| wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
-            depth_write_enabled: Some(true),
-            depth_compare: Some(wgpu::CompareFunction::Less),
+            depth_write_enabled: Some(state.depth == ExternalDepth::LessWrite),
+            depth_compare: Some(if state.depth == ExternalDepth::Disabled {
+                wgpu::CompareFunction::Always
+            } else {
+                wgpu::CompareFunction::Less
+            }),
             stencil: Default::default(),
             bias: Default::default(),
         }),
@@ -212,8 +270,12 @@ fn make_pipeline(
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format,
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
+                blend: state
+                    .filter(|state| state.blend == ExternalBlend::Alpha)
+                    .map(|_| wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: state.map_or(wgpu::ColorWrites::ALL, |state| {
+                    wgpu::ColorWrites::from_bits_truncate(u32::from(state.color_mask))
+                }),
             })],
         }),
         multiview_mask: None,

@@ -3,12 +3,14 @@ use alloc::{
     vec::Vec,
 };
 
-use super::{DEPTH_FORMAT, ExternalDraw, ExternalUpdate, RetainedDraw, make_pipeline};
+use super::{
+    DEPTH_FORMAT, ExternalDraw, ExternalUpdate, PipelineState, RetainedDraw, make_pipeline,
+};
 use crate::{TextureData, material};
 use wgpu::util::DeviceExt;
 
 const MAX_RESOURCES_PER_KIND: usize = 64;
-const MAX_DRAWS: usize = 16;
+const MAX_DRAWS: usize = 64;
 
 #[derive(Clone)]
 struct GpuMesh {
@@ -30,7 +32,7 @@ pub(crate) struct IndexedResources {
     layout: wgpu::BindGroupLayout,
     pipeline_layout: wgpu::PipelineLayout,
     pipeline: wgpu::RenderPipeline,
-    depth_pipeline: Option<wgpu::RenderPipeline>,
+    pipelines: BTreeMap<PipelineState, wgpu::RenderPipeline>,
     depth_target: Option<([u32; 2], wgpu::TextureView)>,
     format: wgpu::TextureFormat,
     offset: wgpu::Buffer,
@@ -64,7 +66,7 @@ impl IndexedResources {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = make_pipeline(device, format, Some(&pipeline_layout), false);
+        let pipeline = make_pipeline(device, format, Some(&pipeline_layout), None);
         let offset = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("HOST PORT per-frame offset"),
             size: size_of::<[[f32; 2]; MAX_DRAWS]>() as u64,
@@ -77,7 +79,7 @@ impl IndexedResources {
             layout,
             pipeline_layout,
             pipeline,
-            depth_pipeline: None,
+            pipelines: BTreeMap::new(),
             depth_target: None,
             format,
             offset,
@@ -93,8 +95,8 @@ impl IndexedResources {
         draw: &ExternalDraw<'_>,
     ) -> Result<Option<IndexedPass>, &'static str> {
         if self.format != format {
-            self.pipeline = make_pipeline(device, format, Some(&self.pipeline_layout), false);
-            self.depth_pipeline = None;
+            self.pipeline = make_pipeline(device, format, Some(&self.pipeline_layout), None);
+            self.pipelines.clear();
             self.format = format;
         }
         let mut offsets = [[0.0f32; 2]; MAX_DRAWS];
@@ -105,6 +107,7 @@ impl IndexedResources {
                 (
                     alloc::vec![BoundDraw {
                         mesh: mesh_gpu,
+                        pipeline: self.pipeline.clone(),
                         texture
                     }],
                     false,
@@ -117,6 +120,9 @@ impl IndexedResources {
             } => {
                 if draws.len() > MAX_DRAWS {
                     return Err("too many HOST PORT draws");
+                }
+                if draws.iter().any(|draw| draw.pipeline.color_mask > 15) {
+                    return Err("invalid HOST PORT color mask");
                 }
                 self.apply(device, queue, changes, draws)?;
                 let bound: Vec<_> = draws
@@ -132,8 +138,29 @@ impl IndexedResources {
                             .textures
                             .get(&draw.texture)
                             .ok_or("unknown HOST PORT texture")?;
+                        let pipeline = if *depth {
+                            if self.pipelines.len() >= 64
+                                && !self.pipelines.contains_key(&draw.pipeline)
+                            {
+                                self.pipelines.clear();
+                            }
+                            self.pipelines
+                                .entry(draw.pipeline)
+                                .or_insert_with(|| {
+                                    make_pipeline(
+                                        device,
+                                        format,
+                                        Some(&self.pipeline_layout),
+                                        Some(draw.pipeline),
+                                    )
+                                })
+                                .clone()
+                        } else {
+                            self.pipeline.clone()
+                        };
                         Ok(BoundDraw {
                             mesh: mesh.clone(),
+                            pipeline,
                             texture: texture.clone(),
                         })
                     })
@@ -150,7 +177,7 @@ impl IndexedResources {
             0,
             bytemuck::cast_slice(&offsets[..draws.len()]),
         );
-        let (pipeline, depth) = if use_depth {
+        let depth = if use_depth {
             if self
                 .depth_target
                 .as_ref()
@@ -158,18 +185,11 @@ impl IndexedResources {
             {
                 self.depth_target = Some((size, create_depth_target(device, size)));
             }
-            let pipeline = self.depth_pipeline.get_or_insert_with(|| {
-                make_pipeline(device, format, Some(&self.pipeline_layout), true)
-            });
-            (
-                pipeline.clone(),
-                self.depth_target.as_ref().map(|(_, view)| view.clone()),
-            )
+            self.depth_target.as_ref().map(|(_, view)| view.clone())
         } else {
-            (self.pipeline.clone(), None)
+            None
         };
         Ok(Some(IndexedPass {
-            pipeline,
             draws,
             offset: self.offset.clone(),
             depth,
@@ -331,11 +351,11 @@ fn create_depth_target(device: &wgpu::Device, [width, height]: [u32; 2]) -> wgpu
 
 struct BoundDraw {
     mesh: GpuMesh,
+    pipeline: wgpu::RenderPipeline,
     texture: wgpu::BindGroup,
 }
 
 pub(super) struct IndexedPass {
-    pipeline: wgpu::RenderPipeline,
     draws: Vec<BoundDraw>,
     offset: wgpu::Buffer,
     pub(super) depth: Option<wgpu::TextureView>,
@@ -343,9 +363,9 @@ pub(super) struct IndexedPass {
 
 impl IndexedPass {
     pub(super) fn encode(&self, pass: &mut wgpu::RenderPass<'_>) {
-        pass.set_pipeline(&self.pipeline);
         pass.set_vertex_buffer(1, self.offset.slice(..));
         for (index, draw) in self.draws.iter().enumerate() {
+            pass.set_pipeline(&draw.pipeline);
             pass.set_vertex_buffer(0, draw.mesh.vertices.slice(..));
             pass.set_index_buffer(draw.mesh.indices.slice(..), wgpu::IndexFormat::Uint16);
             pass.set_bind_group(0, &draw.texture, &[]);
