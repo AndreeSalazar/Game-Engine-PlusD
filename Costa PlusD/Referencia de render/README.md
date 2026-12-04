@@ -31,3 +31,8 @@ El primer caso es el cabello. La reflexión identifica etapas con máscara, prof
 Lote-sintetico.json contiene una orden clear_color con RGBA lineal. El ejemplo vulkan_demo acepta el lote mediante --lote-gpu. PlusD valida la versión y el rango RGBA antes de abrir la ventana. Luego adquiere la imagen, graba una limpieza con ash y la entrega a la ventana. El ejemplo repite la orden hasta cerrar la ventana o alcanzar PLUSD_VK_FRAMES.
 
 La prueba en RTX 3060 presentó ocho cuadros. En la captura a 1280 × 720 todos los píxeles coincidieron con el verde solicitado. Un valor fuera de rango terminó con código 1. También pasó el recorrido habitual del Paseo durante 120 cuadros. El archivo de prueba tiene un productor sintético. La conexión de un productor Leonida en vivo todavía está pendiente.
+### Esperar a un productor externo
+
+La opción --esperar-lote-gpu recibe la ruta en la que un productor publicará el lote. PlusD espera hasta 120 segundos y abre la ventana al validar el JSON. Un productor puede publicar de una sola vez si escribe primero en un temporal del mismo directorio y luego lo renombra. La espera tolera la ausencia del archivo, una escritura incompleta y una infracción de uso compartido de Windows.
+
+La prueba inició el receptor antes de publicar el JSON de una orden real capturada en Leonida. PlusD recibió ese lote y presentó ocho cuadros con la validación Vulkan activa. El modo recibe una orden de limpieza. Las listas de dibujo, texturas, descriptores y sincronización entre fotogramas todavía requieren un contrato de ejecución propio.

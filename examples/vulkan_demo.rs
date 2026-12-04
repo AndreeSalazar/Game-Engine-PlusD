@@ -78,12 +78,19 @@ fn run() -> Result<(), Box<dyn Error>> {
                 }
                 (Some(view), None)
             }
-            Some(flag) if flag == "--lote-gpu" => {
-                let path = args.next().ok_or("--lote-gpu requiere un archivo JSON")?;
+            Some(flag) if flag == "--lote-gpu" || flag == "--esperar-lote-gpu" => {
+                let path = args.next().ok_or("el lote GPU requiere un archivo JSON")?;
                 if args.next().is_some() {
-                    return Err("--lote-gpu solo admite un archivo".into());
+                    return Err("el lote GPU solo admite un archivo".into());
                 }
-                (None, Some(gpu_batch::load(std::path::Path::new(&path))?))
+                let path = std::path::Path::new(&path);
+                let rgba = if flag == "--esperar-lote-gpu" {
+                    eprintln!("vulkan-demo: esperando al productor del lote GPU");
+                    gpu_batch::await_batch(path, std::time::Duration::from_secs(120))?
+                } else {
+                    gpu_batch::load(path)?
+                };
+                (None, Some(rgba))
             }
             Some(seed) => (
                 Some(Valley::new(
@@ -176,7 +183,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                     );
                     #[cfg(feature = "vulkan-preview")]
                     if batch.is_some() {
-                        window.set_title("PlusD · Lote externo sintético · clear_color");
+                        window.set_title("PlusD · Lote externo · clear_color");
                         eprintln!("vulkan-demo: lote externo v1 aceptado");
                     } else if valley.is_none() {
                         eprintln!("vulkan-demo: pipeline GLSL/SPIR-V, triángulo de diagnóstico");

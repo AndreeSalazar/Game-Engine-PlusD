@@ -1,5 +1,10 @@
 use serde::Deserialize;
-use std::{error::Error, fs::File, io::Read, path::Path};
+use std::{
+    error::Error,
+    fs::File,
+    io::{self, Read},
+    path::Path,
+};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -30,4 +35,32 @@ pub fn load(path: &Path) -> Result<[f32; 4], Box<dyn Error>> {
         return Err("el color del lote debe estar en el intervalo 0 a 1".into());
     }
     Ok(rgba)
+}
+
+/// Waits for a producer that publishes one batch, possibly in a separate process.
+pub fn await_batch(path: &Path, timeout: std::time::Duration) -> Result<[f32; 4], Box<dyn Error>> {
+    let start = std::time::Instant::now();
+    loop {
+        match load(path) {
+            Ok(rgba) => return Ok(rgba),
+            Err(error)
+                if error.downcast_ref::<io::Error>().is_some_and(|e| {
+                    e.kind() == io::ErrorKind::NotFound
+                        || (cfg!(windows) && e.raw_os_error() == Some(32))
+                }) || error
+                    .downcast_ref::<serde_json::Error>()
+                    .is_some_and(serde_json::Error::is_eof) =>
+            {
+                if start.elapsed() >= timeout {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "el productor no publicó un lote completo",
+                    )
+                    .into());
+                }
+                std::thread::sleep(std::time::Duration::from_millis(40));
+            }
+            Err(error) => return Err(error),
+        }
+    }
 }
