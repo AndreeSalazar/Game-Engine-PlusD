@@ -17,6 +17,7 @@ impl Mesh {
         memory: MemoryInfo,
         vertices: &[[f32; 10]],
         indices: &[u32],
+        ribbons: (usize, usize),
     ) -> Result<Self, Error> {
         let count = u32::try_from(indices.len())
             .map_err(|_| Error::Unsupported("el tamaño de la malla"))?;
@@ -27,11 +28,22 @@ impl Mesh {
         {
             return Err(Error::Unsupported("una malla Vulkan vacía o inválida"));
         }
+        let mut packed: Vec<[f32; 14]> = vertices
+            .iter()
+            .map(|vertex| {
+                let mut result = [0.0; 14];
+                result[..10].copy_from_slice(vertex);
+                result
+            })
+            .collect();
+        if ribbons.1 != 0 {
+            crate::ribbons::prepare(&mut packed, ribbons.0, ribbons.1);
+        }
         Ok(Self {
             vertices: Buffer::upload(
                 device,
                 memory,
-                bytemuck::cast_slice(vertices),
+                bytemuck::cast_slice(&packed),
                 vk::BufferUsageFlags::VERTEX_BUFFER,
             )?,
             indices: Buffer::upload(

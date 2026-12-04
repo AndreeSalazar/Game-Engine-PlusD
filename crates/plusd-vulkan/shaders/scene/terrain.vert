@@ -20,6 +20,7 @@ layout(push_constant) uniform Camera {
 } camera;
 
 layout(location=3) in vec3 base_color;
+layout(location=4) in vec4 strandFrame;
 layout(location=5) out vec3 tint;
 layout(set=0,binding=0,std430) readonly buffer Motion { uint data[]; } motion;
 mat4 jointPose(uint base,uint joint,uint frame) {
@@ -92,13 +93,21 @@ void main() {
         }
         point=pivot+(pose*vec4(point-pivot,1.0)).xyz;
         n=mat3(pose)*normal;
+        vec3 strandAxis=mat3(pose)*strandFrame.xyz;
         if(camera.walk_time>=0.0){
             float c=cos(camera.actor_transform.w),s=sin(camera.actor_transform.w);
             mat2 turn=mat2(c,-s,s,c);
             vec3 anchor=pivot;
             point.xz=turn*(point.xz-anchor.xz)+anchor.xz;
             n.xz=turn*n.xz;
+            strandAxis.xz=turn*strandAxis.xz;
             point+=camera.actor_transform.xyz;
+        }
+        if(strandFrame.w!=0.0) {
+            vec3 facing=camera.up_near.w<0.0 ? -camera.forward_far.xyz : camera.eye_aspect.xyz-point;
+            vec3 side=cross(strandAxis,normalize(facing));
+            if(dot(side,side)<1e-8) side=cross(strandAxis,n);
+            point+=side*(strandFrame.w*inversesqrt(max(dot(side,side),1e-8)));
         }
     }
     if(material==10.0) point.x+=0.025*sin(point.x*1.7+point.z*0.8+camera.seconds*1.5);

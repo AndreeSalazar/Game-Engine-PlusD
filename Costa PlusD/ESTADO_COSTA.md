@@ -65,3 +65,8 @@ En la RTX 3060 pasaron los controles de tools/plusd.ps1 -Offline -Run -Backend v
 El módulo shaders/water/costa.glsl recibe la posición, la profundidad aproximada del fondo, el clima y la luz del Paseo. Entrega color HDR y normales para la composición de reflejos. Filtra las ondulaciones por huella de píxel, ilumina el lecho con cáusticas aproximadas y usa contornos de profundidad para el oleaje de espuma. La malla del agua sigue plana.
 
 Pasaron los controles de tools/plusd.ps1 -Offline -Run -Backend vulkan-native -Sector "Costa PlusD/Assets/Paseo.scene.json" y se presentaron 120 cuadros a 1280 × 720 en RTX 3060. Medias GPU de 60 cuadros: sombras 5,93 ms, escena 3,21 ms, composición e historial 0,63 ms. Se revisó una captura desde el muelle con sol a las 16:00.
+### Cobertura de las hebras
+
+El módulo ribbons.rs deriva el centro, la tangente y el semiancho de cada pareja de vértices de las hebras animadas. terrain.vert orienta el ancho a la cámara y usa la dirección de la luz durante el pase de sombras. El archivo de escena y las mallas conservan sus formatos. El búfer de vértices de Vulkan pasa de 40 a 56 bytes por vértice.
+
+Pasaron los controles de tools/plusd.ps1 y se presentaron 120 cuadros a 1280 × 720 en RTX 3060. El pase de sombras promedió 8,14 ms, la escena 4,44 ms y la composición 0,72 ms. El primer plano lateral aún muestra puntos en el contorno y cuero cabelludo entre las raíces. Quedan por resolver la cobertura subpíxel, la densidad de la base y la colisión con los hombros.

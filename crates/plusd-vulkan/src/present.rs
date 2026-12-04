@@ -395,7 +395,22 @@ impl<W> Present<W> {
         ) {
             return Err(Error::Unsupported("profundidad D32_SFLOAT"));
         }
-        let mesh = Mesh::new(&self.device, memory, vertices, indices)?;
+        let ribbons = if count == 0 {
+            0
+        } else {
+            (words[8] >> 11) as usize
+        };
+        let ribbon_start = if count == 0 { 0 } else { base + count };
+        if ribbons > (vertices.len() - ribbon_start) / 16 {
+            return Err(Error::Unsupported("tamaño de las hebras"));
+        }
+        let mesh = Mesh::new(
+            &self.device,
+            memory,
+            vertices,
+            indices,
+            (ribbon_start, ribbons),
+        )?;
         let hdr_features = unsafe {
             self.instance
                 .get_physical_device_format_properties(self.physical, HDR)
@@ -474,7 +489,7 @@ impl<W> Present<W> {
             .terrain
             .as_mut()
             .ok_or(Error::Unsupported("capa sin terreno"))?;
-        let mesh = Mesh::new(&self.device, terrain.memory, vertices, indices)?;
+        let mesh = Mesh::new(&self.device, terrain.memory, vertices, indices, (0, 0))?;
         self.sync.wait()?;
         terrain.layers.insert(id, mesh);
         Ok(())

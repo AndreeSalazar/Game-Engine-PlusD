@@ -24,6 +24,8 @@ mod memory;
 mod pipeline;
 mod present;
 #[cfg(feature = "preview")]
+mod ribbons;
+#[cfg(feature = "preview")]
 mod scene;
 mod swapchain;
 
