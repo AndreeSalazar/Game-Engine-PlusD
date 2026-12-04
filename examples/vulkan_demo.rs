@@ -13,6 +13,9 @@
 mod coast;
 #[cfg(feature = "vulkan-preview")]
 mod gpu_batch;
+#[cfg(feature = "vulkan-preview")]
+#[path = "support/host_port.rs"]
+mod host_port;
 
 use std::{error::Error, process::ExitCode};
 
@@ -258,7 +261,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                         eprintln!("vulkan-demo: lote externo v1 aceptado");
                     } else if command_stream {
                         window.set_title("PlusD · HOST PORT · Vulkan");
-                        command_pipe = Some(gpu_batch::command_pipe(window.clone()));
+                        command_pipe = Some(host_port::command_pipe(window.clone()));
                     } else if valley.is_none() && feed.is_none() {
                         eprintln!("vulkan-demo: pipeline GLSL/SPIR-V, triángulo de diagnóstico");
                     }

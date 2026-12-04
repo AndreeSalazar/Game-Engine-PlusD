@@ -13,6 +13,7 @@ use core::{
 use wgpu::CurrentSurfaceTexture;
 
 mod atmosphere;
+mod external_frame;
 mod hud;
 mod local_light;
 mod material;
@@ -139,6 +140,7 @@ pub struct Renderer<T> {
     device_lost: Arc<AtomicBool>,
     scene_format: wgpu::TextureFormat,
     scene_color: Option<post::SceneColorTarget>,
+    external_triangle: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     post: post::PostProcess,
     raster: Option<raster::Raster>,
     reticle: reticle::Overlay,
@@ -248,6 +250,7 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
             device_lost,
             scene_format,
             scene_color: None,
+            external_triangle: None,
             post,
             raster: None,
             reticle: reticle::Overlay::default(),
@@ -698,27 +701,8 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
             return Err("invalid viewport markers".into());
         }
 
-        let mut frame = self.acquire(size)?;
-        if matches!(
-            frame,
-            CurrentSurfaceTexture::Lost | CurrentSurfaceTexture::Outdated
-        ) {
-            if matches!(frame, CurrentSurfaceTexture::Lost) {
-                self.surface = self.instance.create_surface(self.target.clone())?;
-            }
-            self.config = None;
-            frame = self.acquire(size)?;
-        }
-
-        let suboptimal = matches!(frame, CurrentSurfaceTexture::Suboptimal(_));
-        let frame = match frame {
-            CurrentSurfaceTexture::Success(frame) | CurrentSurfaceTexture::Suboptimal(frame) => {
-                frame
-            }
-            CurrentSurfaceTexture::Validation => {
-                return Err("wgpu surface validation failed".into());
-            }
-            _ => return Ok(None),
+        let Some((frame, suboptimal)) = self.acquire_frame(size)? else {
+            return Ok(None);
         };
         let format = frame.texture.format();
         if self
@@ -811,6 +795,35 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
             self.config = None;
         }
         Ok(Some(format))
+    }
+
+    fn acquire_frame(
+        &mut self,
+        size: [u32; 2],
+    ) -> Result<Option<(wgpu::SurfaceTexture, bool)>, Box<dyn Error>> {
+        let mut frame = self.acquire(size)?;
+        if matches!(
+            frame,
+            CurrentSurfaceTexture::Lost | CurrentSurfaceTexture::Outdated
+        ) {
+            if matches!(frame, CurrentSurfaceTexture::Lost) {
+                self.surface = self.instance.create_surface(self.target.clone())?;
+            }
+            self.config = None;
+            frame = self.acquire(size)?;
+        }
+
+        let suboptimal = matches!(frame, CurrentSurfaceTexture::Suboptimal(_));
+        let frame = match frame {
+            CurrentSurfaceTexture::Success(frame) | CurrentSurfaceTexture::Suboptimal(frame) => {
+                frame
+            }
+            CurrentSurfaceTexture::Validation => {
+                return Err("wgpu surface validation failed".into());
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some((frame, suboptimal)))
     }
 
     fn acquire(

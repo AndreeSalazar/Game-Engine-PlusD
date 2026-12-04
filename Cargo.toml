@@ -53,6 +53,10 @@ name = "sandbox"
 path = "src/main.rs"
 required-features = ["wgpu-game"]
 
+[[example]]
+name = "host_port_dx12"
+required-features = ["wgpu-game"]
+
 [dependencies]
 image = { version = "=0.25.10", default-features = false, features = ["png"], optional = true }
 plusd-animation = { path = "crates/plusd-animation", optional = true }

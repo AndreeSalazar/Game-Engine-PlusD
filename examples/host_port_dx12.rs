@@ -1,0 +1,95 @@
+#[path = "support/host_port.rs"]
+mod host_port;
+
+use std::{error::Error, process::ExitCode, sync::mpsc::TryRecvError};
+
+use host_port::Frame;
+use plusd_render::{Backend, Renderer};
+use plusd_window::{Event, Window, WindowConfig};
+
+#[derive(Debug)]
+struct EndOfStream;
+
+impl std::fmt::Display for EndOfStream {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("fin de HOST PORT")
+    }
+}
+
+impl Error for EndOfStream {}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) if error.is::<EndOfStream>() => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("HOST PORT D3D12: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<(), Box<dyn Error>> {
+    let mut args = std::env::args_os().skip(1);
+    if args
+        .next()
+        .is_none_or(|argument| argument != "--flujo-lotes")
+        || args.next().is_some()
+    {
+        return Err("uso: host_port_dx12 --flujo-lotes (NDJSON por stdin)".into());
+    }
+    let mut renderer: Option<Renderer<Window>> = None;
+    let mut receiver = None;
+    let mut pending = None;
+    let mut frame_number = 0u64;
+    plusd_window::run(
+        WindowConfig {
+            title: "PlusD · HOST PORT · Direct3D 12",
+            logical_size: [1280, 720],
+        },
+        |window, event| {
+            match event {
+                Event::Ready => {
+                    let gpu = pollster::block_on(Renderer::new(window.clone(), Backend::Dx12))?;
+                    eprintln!("HOST PORT D3D12: {}", gpu.adapter_summary());
+                    renderer = Some(gpu);
+                    receiver = Some(host_port::command_pipe(window.clone()));
+                    window.request_redraw();
+                }
+                Event::RedrawRequested => {
+                    let size = window.drawable_size();
+                    if size.contains(&0) {
+                        return Ok(());
+                    }
+                    let (Some(gpu), Some(receiver)) = (renderer.as_mut(), &receiver) else {
+                        return Ok(());
+                    };
+                    let frame = match pending {
+                        Some(frame) => frame,
+                        None => match receiver.try_recv() {
+                            Ok(frame) => frame?,
+                            Err(TryRecvError::Empty) => return Ok(()),
+                            Err(TryRecvError::Disconnected) => return Err(Box::new(EndOfStream)),
+                        },
+                    };
+                    let (rgba, triangle) = match frame {
+                        Frame::Clear(rgba) => (rgba, false),
+                        Frame::PreviewTriangle(rgba) => (rgba, true),
+                    };
+                    if gpu.present_external_frame(size, rgba, triangle, || {
+                        window.pre_present_notify()
+                    })? {
+                        pending = None;
+                        frame_number += 1;
+                        println!("host-port-presented {frame_number}");
+                    } else {
+                        pending = Some(frame);
+                    }
+                    window.request_redraw();
+                }
+                _ => {}
+            }
+            Ok(())
+        },
+    )
+}
