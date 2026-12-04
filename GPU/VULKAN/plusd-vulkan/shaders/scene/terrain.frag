@@ -21,12 +21,11 @@ layout(location=8) flat in mat3 worldToView;
 layout(location=4) in vec3 ray;
 layout(location=5) in vec3 tint;
 layout(location=6) in float ribbon_side;
-layout(push_constant) uniform Clock { layout(offset=64) float seconds; float material_view; layout(offset=76) float waterLevel; layout(offset=108) uint lightDir; uint keyCloud; uint skyAmbient; float strength; float ev; } clock_data;
+layout(push_constant) uniform Clock { layout(offset=0) vec4 eye; layout(offset=64) float seconds; float material_view; layout(offset=76) float waterLevel; layout(offset=108) uint lightDir; uint keyCloud; uint skyAmbient; float strength; float ev; } clock_data;
 bool hasCycle() { return clock_data.lightDir!=0u; }
 vec3 lightDirection() { return hasCycle()?normalize(unpackUnorm4x8(clock_data.lightDir).xyz*2.0-1.0):normalize(vec3(-0.44,0.29,-0.85)); }
 vec3 keyLight() { return hasCycle()?unpackUnorm4x8(clock_data.keyCloud).rgb*clock_data.strength:vec3(1.0); }
 vec3 skyLight() { vec4 s=unpackUnorm4x8(clock_data.skyAmbient); return hasCycle()?s.rgb*(5.0*s.a):vec3(1.0); }
-float cloudBias() {return hasCycle()?(unpackUnorm4x8(clock_data.keyCloud).a-0.5)*0.42:0.0;}
 float hash(vec2 p) {
     vec3 h = fract(p.xyx * 0.1031);
     h += dot(h, h.yzx + 33.33);
@@ -89,24 +88,7 @@ float dielectricSpec(vec3 n, vec3 view, vec3 sun, float roughness) {
 #include "materials/muelle.glsl"
 #include "materials/vegetacion.glsl"
 
-float cloudDensity(vec2 p) {
-    p += vec2(clock_data.seconds * 0.009, 0.0);
-    return 0.50*noise2(p) + 0.28*noise2(p*2.07+9.2)
-         + 0.15*noise2(p*4.13) + 0.07*noise2(p*8.3);
-}
-
-vec3 sky(vec3 dir) {
-    float elevation = max(dir.y,0.0);
-    vec3 clear = mix(vec3(0.59,0.71,0.79),vec3(0.11,0.34,0.66),sqrt(elevation));
-    float align = max(dot(dir,lightDirection()),0.0);
-    clear *= skyLight();
-    clear += keyLight()*vec3(0.95,0.75,0.46)*(0.28*pow(align,80.0)+smoothstep(0.99988,0.99998,align));
-    vec2 p = dir.xz / max(elevation,0.08) * 1.4;
-    float density = cloudDensity(p)+cloudBias();
-    float cover = smoothstep(0.46,0.69,density)*smoothstep(0.015,0.12,elevation);
-    float edgeLight = clamp((density-cloudBias()-cloudDensity(p+normalize(lightDirection().xz)*0.16))*4.0+0.52,0.0,1.0);
-    return mix(clear,mix(vec3(0.40,0.49,0.60),vec3(0.99,0.96,0.88),edgeLight)*skyLight(),cover);
-}
+#include "atmosfera.glsl"
 
 #include "../water/costa.glsl"
 
@@ -120,7 +102,7 @@ void main() {
     vec3 direction = normalize(ray);
     if (surface_type == 2.0) {
         geometry=vec4(0);
-        target = vec4(sky(direction),2.0);
+        target = vec4(sky(clock_data.eye.xyz,direction,14),2.0);
         return;
     }
 #ifdef PLUSD_PLANAR
@@ -132,15 +114,13 @@ void main() {
     }
 #endif
     vec3 sun = lightDirection();
-    // Project the same translating cloud field onto a nominal 700 m sky layer.
-    vec2 cloudUV = (local_xz/700.0 + sun.xz/sun.y)*1.4;
-    float direct = mix(1.0,0.56,smoothstep(0.46,0.69,cloudDensity(cloudUV)+cloudBias()));
+    float direct = cloudSunAtSurface(vec3(local_xz.x,altitude,local_xz.y),sun);
     float patchiness = noise2(local_xz*0.085) * 0.65 + noise2(local_xz*0.37)*0.35;
     vec3 sand = mix(vec3(0.23,0.18,0.105),vec3(0.40,0.33,0.21),patchiness);
     vec3 color;
     if (surface_type == 1.0) {
         vec3 waterNormal;
-        color=shadeCoastalWater(local_xz,max(surface_normal.y,0.0),direction,sun,direct,waterNormal,sceneLight);
+        color=shadeCoastalWater(vec3(local_xz.x,altitude,local_xz.y),max(surface_normal.y,0.0),direction,sun,direct,waterNormal,sceneLight);
         geometry.xyz=worldToView*waterNormal;
         motion.xy=(worldToView*(waterNormal-vec3(0.0,1.0,0.0))).xy;
     } else if(surface_type==11.0) {

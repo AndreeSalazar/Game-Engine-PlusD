@@ -199,6 +199,23 @@ de validación. Las capturas quedan en `No incluye/Recorrido ash movimiento/`. D
 migrar la sincronización, la repetición de 180 cuadros y el ciclo de ventana
 pasaron con `VK_VALIDATION_VALIDATE_SYNC=true` y cero errores registrados.
 
+## Atmósfera de Costa
+
+El cielo integra densidad y dispersión aproximadas en una capa entre
+480 y 1050 metros. La vista principal y la cámara planar usan
+14 muestras por rayo. Si el agua recurre directamente al cielo, usa
+cuatro muestras del mismo campo. El viento mueve la densidad en
+coordenadas de mundo. Dos muestras en la dirección del sol estiman la
+atenuación de la luz en la escena y se filtra el detalle cuando las
+muestras del rayo quedan muy separadas cerca del horizonte.
+
+Activa `PLUSD_CICLO_LUZ=1` para cambiar clima con **F7** y hora con
+**F8**. En RTX 3060 a 1280 × 720 se presentaron 180 cuadros con
+validación de sincronización y se comprobaron los pasos de sunny
+16:00 a clear 16:00 y clear 18:00. La etapa de escena, incluido el
+reflejo planar, midió 8.42–8.50 ms de GPU en las ventanas de 60
+cuadros del recorrido soleado.
+
 ## Reflejo planar y luz bajo el muelle
 
 Para una superficie de agua a una sola altura, Vulkan dibuja una cámara

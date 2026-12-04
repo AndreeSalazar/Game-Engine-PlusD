@@ -18,8 +18,9 @@ float waterBedDistance(vec2 metres, float depth, vec3 refracted) {
     return depth/depthRate;
 }
 
-vec3 shadeCoastalWater(vec2 metres, float depth, vec3 direction, vec3 sun,
+vec3 shadeCoastalWater(vec3 point, float depth, vec3 direction, vec3 sun,
                        float direct, out vec3 normal, out vec4 reflection) {
+    vec2 metres=point.xz;
     float time=clock_data.seconds;
     float warp=5.0*(noise2(metres*0.12+vec2(time*0.028,0.0))-0.5);
     float crossWarp=4.0*(noise2(metres*0.23-vec2(0.0,time*0.044))-0.5);
@@ -67,7 +68,7 @@ vec3 shadeCoastalWater(vec2 metres, float depth, vec3 direction, vec3 sun,
               *exp(-extinction*sunPath);
     vec3 body=vec3(0.019,0.112,0.096)*(1.0-transmission)*skyLight()
              +bottom*transmission*(0.64*skyLight()+solar);
-    vec3 env=mix(sky(reflected),vec3(0.43,0.58,0.66)*skyLight(),0.19+rain*0.22);
+    vec3 env=mix(sky(point,reflected,4),vec3(0.43,0.58,0.66)*skyLight(),0.19+rain*0.22);
     vec3 color=mix(body,env,fresnel);
 
     float gloss=clamp(0.11+0.15*rain+0.10*fwidth(swell),0.11,0.36);
