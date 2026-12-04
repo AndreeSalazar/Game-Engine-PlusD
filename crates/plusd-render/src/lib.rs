@@ -28,7 +28,7 @@ mod timing;
 mod water;
 
 pub use atmosphere::Atmosphere;
-pub use external_frame::{ExternalDraw, ExternalMesh};
+pub use external_frame::{ExternalDraw, ExternalMesh, ExternalUpdate, RetainedDraw};
 pub use local_light::{ContactShadow, LightBlocker, PointLight};
 pub use material::{Filter, TextureData, Wrap};
 pub use reticle::Reticle;
@@ -142,7 +142,7 @@ pub struct Renderer<T> {
     scene_format: wgpu::TextureFormat,
     scene_color: Option<post::SceneColorTarget>,
     external_triangle: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
-    external_indexed: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    external_indexed: Option<external_frame::IndexedResources>,
     post: post::PostProcess,
     raster: Option<raster::Raster>,
     reticle: reticle::Overlay,

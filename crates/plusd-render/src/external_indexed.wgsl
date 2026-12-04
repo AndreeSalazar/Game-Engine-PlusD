@@ -7,8 +7,8 @@ struct Vertex {
 }
 
 @vertex
-fn vertex(@location(0) position: vec3<f32>, @location(1) uv: vec2<f32>) -> Vertex {
-    return Vertex(vec4(position, 1.0), uv);
+fn vertex(@location(0) position: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) offset: vec2<f32>) -> Vertex {
+    return Vertex(vec4(position.xy + offset, position.z, 1.0), uv);
 }
 
 @fragment

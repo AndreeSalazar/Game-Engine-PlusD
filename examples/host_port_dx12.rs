@@ -1,7 +1,10 @@
 use std::{error::Error, process::ExitCode, sync::mpsc::TryRecvError};
 
-use plusd_host_port::{self as host_port, Frame, LegacyFrame};
-use plusd_render::{Backend, ExternalDraw, ExternalMesh, Filter, Renderer, TextureData, Wrap};
+use plusd_host_port::{self as host_port, Frame, LegacyFrame, ResourceChange, Texture};
+use plusd_render::{
+    Backend, ExternalDraw, ExternalMesh, ExternalUpdate, Filter, Renderer, RetainedDraw,
+    TextureData, Wrap,
+};
 use plusd_window::{Event, Window, WindowConfig};
 
 #[derive(Debug)]
@@ -70,6 +73,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                             Err(TryRecvError::Disconnected) => return Err(Box::new(EndOfStream)),
                         },
                     };
+                    let changes;
                     let (rgba, draw) = match &frame {
                         Frame::Legacy(LegacyFrame::Clear(rgba)) => (*rgba, ExternalDraw::Clear),
                         Frame::Legacy(LegacyFrame::PreviewTriangle(rgba)) => {
@@ -80,15 +84,27 @@ fn run() -> Result<(), Box<dyn Error>> {
                             ExternalDraw::Indexed(ExternalMesh {
                                 vertices: &mesh.vertices,
                                 indices: &mesh.indices,
-                                texture: TextureData {
-                                    size: mesh.texture.size,
-                                    rgba8: &mesh.texture.rgba8,
-                                    wrap: [Wrap::Clamp; 2],
-                                    min: Filter::Nearest,
-                                    mag: Filter::Nearest,
-                                },
+                                texture: texture_data(&mesh.texture),
                             }),
                         ),
+                        Frame::Retained(frame) => {
+                            changes = frame
+                                .changes
+                                .iter()
+                                .map(external_update)
+                                .collect::<Vec<_>>();
+                            (
+                                frame.clear,
+                                ExternalDraw::Retained {
+                                    changes: &changes,
+                                    draw: frame.draw.as_ref().map(|draw| RetainedDraw {
+                                        mesh: draw.mesh,
+                                        texture: draw.texture,
+                                        offset: draw.offset,
+                                    }),
+                                },
+                            )
+                        }
                     };
                     if gpu
                         .present_external_frame(size, rgba, draw, || window.pre_present_notify())?
@@ -105,4 +121,34 @@ fn run() -> Result<(), Box<dyn Error>> {
             Ok(())
         },
     )
+}
+
+fn texture_data(texture: &Texture) -> TextureData<'_> {
+    TextureData {
+        size: texture.size,
+        rgba8: &texture.rgba8,
+        wrap: [Wrap::Clamp; 2],
+        min: Filter::Nearest,
+        mag: Filter::Nearest,
+    }
+}
+
+fn external_update(update: &ResourceChange) -> ExternalUpdate<'_> {
+    match update {
+        ResourceChange::UploadMesh {
+            id,
+            vertices,
+            indices,
+        } => ExternalUpdate::UploadMesh {
+            id: *id,
+            vertices,
+            indices,
+        },
+        ResourceChange::UploadTexture { id, texture } => ExternalUpdate::UploadTexture {
+            id: *id,
+            texture: texture_data(texture),
+        },
+        ResourceChange::DropMesh(id) => ExternalUpdate::DropMesh(*id),
+        ResourceChange::DropTexture(id) => ExternalUpdate::DropTexture(*id),
+    }
 }

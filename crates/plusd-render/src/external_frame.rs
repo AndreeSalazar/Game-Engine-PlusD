@@ -1,13 +1,19 @@
 use alloc::boxed::Box;
 use core::{error::Error, sync::atomic::Ordering};
 
-use crate::{Renderer, TextureData, material};
-use wgpu::util::DeviceExt;
+use crate::{Renderer, TextureData};
+
+mod indexed;
+pub(super) use indexed::IndexedResources;
 
 pub enum ExternalDraw<'a> {
     Clear,
     Triangle,
     Indexed(ExternalMesh<'a>),
+    Retained {
+        changes: &'a [ExternalUpdate<'a>],
+        draw: Option<RetainedDraw>,
+    },
 }
 
 pub struct ExternalMesh<'a> {
@@ -16,8 +22,26 @@ pub struct ExternalMesh<'a> {
     pub texture: TextureData<'a>,
 }
 
-const ATTRIBUTES: [wgpu::VertexAttribute; 2] =
-    wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2];
+pub enum ExternalUpdate<'a> {
+    UploadMesh {
+        id: u32,
+        vertices: &'a [[f32; 5]],
+        indices: &'a [u16],
+    },
+    UploadTexture {
+        id: u32,
+        texture: TextureData<'a>,
+    },
+    DropMesh(u32),
+    DropTexture(u32),
+}
+
+#[derive(Clone, Copy)]
+pub struct RetainedDraw {
+    pub mesh: u32,
+    pub texture: u32,
+    pub offset: [f32; 2],
+}
 
 impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
     /// Draws a clear and an optional external pass into the swapchain.
@@ -41,21 +65,17 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
             return Ok(false);
         };
         let format = frame.texture.format();
-        let indexed = match &draw {
+        let indexed = match draw {
             ExternalDraw::Clear => None,
             ExternalDraw::Triangle => {
-                prepare_pipeline(&mut self.external_triangle, &self.device, format, false);
+                prepare_pipeline(&mut self.external_triangle, &self.device, format, None);
                 None
             }
-            ExternalDraw::Indexed(mesh) => {
-                let pipeline =
-                    prepare_pipeline(&mut self.external_indexed, &self.device, format, true);
-                Some(IndexedDraw::upload(
-                    &self.device,
-                    &self.queue,
-                    pipeline,
-                    mesh,
-                )?)
+            ExternalDraw::Indexed(_) | ExternalDraw::Retained { .. } => {
+                let resources = self
+                    .external_indexed
+                    .get_or_insert_with(|| IndexedResources::new(&self.device, format));
+                resources.prepare(&self.device, &self.queue, format, &draw)?
             }
         };
         let view = frame.texture.create_view(&Default::default());
@@ -67,7 +87,7 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
         {
             let [r, g, b, a] = rgba.map(f64::from);
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("HOST PORT diagnostic pass"),
+                label: Some("HOST PORT external pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
                     depth_slice: None,
@@ -79,7 +99,7 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
                 })],
                 ..Default::default()
             });
-            if let Some(indexed) = &indexed {
+            if let Some(indexed) = indexed {
                 indexed.encode(&mut pass);
             } else if matches!(draw, ExternalDraw::Triangle)
                 && let Some((_, pipeline)) = &self.external_triangle
@@ -98,31 +118,35 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
     }
 }
 
-fn prepare_pipeline<'a>(
-    slot: &'a mut Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+fn prepare_pipeline(
+    slot: &mut Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     device: &wgpu::Device,
     format: wgpu::TextureFormat,
-    indexed: bool,
-) -> &'a wgpu::RenderPipeline {
-    if slot.as_ref().is_some_and(|(current, _)| *current != format) {
-        *slot = None;
+    indexed_layout: Option<&wgpu::PipelineLayout>,
+) {
+    if slot.as_ref().is_none_or(|(current, _)| *current != format) {
+        *slot = Some((format, make_pipeline(device, format, indexed_layout)));
     }
-    &slot
-        .get_or_insert_with(|| (format, make_pipeline(device, format, indexed)))
-        .1
 }
 
 fn make_pipeline(
     device: &wgpu::Device,
     format: wgpu::TextureFormat,
-    indexed: bool,
+    indexed_layout: Option<&wgpu::PipelineLayout>,
 ) -> wgpu::RenderPipeline {
-    let layouts = [Some(wgpu::VertexBufferLayout {
-        array_stride: size_of::<[f32; 5]>() as u64,
-        step_mode: wgpu::VertexStepMode::Vertex,
-        attributes: &ATTRIBUTES,
-    })];
-    let (label, source, buffers) = if indexed {
+    let layouts = [
+        Some(wgpu::VertexBufferLayout {
+            array_stride: size_of::<[f32; 5]>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2],
+        }),
+        Some(wgpu::VertexBufferLayout {
+            array_stride: size_of::<[f32; 2]>() as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &wgpu::vertex_attr_array![2 => Float32x2],
+        }),
+    ];
+    let (label, source, buffers) = if indexed_layout.is_some() {
         (
             "HOST PORT indexed",
             include_str!("external_indexed.wgsl"),
@@ -141,7 +165,7 @@ fn make_pipeline(
     });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
-        layout: None,
+        layout: indexed_layout,
         vertex: wgpu::VertexState {
             module: &shader,
             entry_point: Some("vertex"),
@@ -164,78 +188,4 @@ fn make_pipeline(
         multiview_mask: None,
         cache: None,
     })
-}
-
-struct IndexedDraw<'a> {
-    pipeline: &'a wgpu::RenderPipeline,
-    vertices: wgpu::Buffer,
-    indices: wgpu::Buffer,
-    texture: wgpu::BindGroup,
-    count: u32,
-}
-
-impl<'a> IndexedDraw<'a> {
-    fn upload(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        pipeline: &'a wgpu::RenderPipeline,
-        mesh: &ExternalMesh<'_>,
-    ) -> Result<Self, &'static str> {
-        if mesh.vertices.len() < 3
-            || mesh.vertices.len() > u16::MAX as usize + 1
-            || !(3..=u16::MAX as usize).contains(&mesh.indices.len())
-            || !mesh.indices.len().is_multiple_of(3)
-            || mesh
-                .indices
-                .iter()
-                .any(|&index| usize::from(index) >= mesh.vertices.len())
-            || !mesh
-                .vertices
-                .iter()
-                .flatten()
-                .all(|value| value.is_finite())
-        {
-            return Err("invalid external mesh");
-        }
-        let color = material::upload_texture(device, queue, &mesh.texture, true, false)?;
-        let texture = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("HOST PORT texture"),
-            layout: &pipeline.get_bind_group_layout(0),
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&color.view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&color.sampler),
-                },
-            ],
-        });
-        let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("HOST PORT vertices"),
-            contents: bytemuck::cast_slice(mesh.vertices),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        let indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("HOST PORT indices"),
-            contents: bytemuck::cast_slice(mesh.indices),
-            usage: wgpu::BufferUsages::INDEX,
-        });
-        Ok(Self {
-            pipeline,
-            vertices,
-            indices,
-            texture,
-            count: mesh.indices.len() as u32,
-        })
-    }
-
-    fn encode(&self, pass: &mut wgpu::RenderPass<'_>) {
-        pass.set_pipeline(self.pipeline);
-        pass.set_vertex_buffer(0, self.vertices.slice(..));
-        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
-        pass.set_bind_group(0, &self.texture, &[]);
-        pass.draw_indexed(0..self.count, 0, 0..1);
-    }
 }

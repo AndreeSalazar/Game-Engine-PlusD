@@ -1,5 +1,9 @@
 //! Validates external frame data before the application hands it to a renderer.
 
+mod retained;
+
+pub use retained::{DrawRef, ResourceChange, RetainedFrame};
+
 use serde::Deserialize;
 use std::{
     error::Error,
@@ -23,9 +27,29 @@ struct Batch {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum Command {
-    ClearColor { rgba: [f32; 4] },
-    Draw { pipeline: Pipeline },
+    ClearColor {
+        rgba: [f32; 4],
+    },
+    Draw {
+        pipeline: Pipeline,
+    },
     DrawIndexed(IndexedMesh),
+    UploadMesh {
+        id: u32,
+        vertices: Vec<[f32; 5]>,
+        indices: Vec<u16>,
+    },
+    UploadTexture {
+        id: u32,
+        texture: Texture,
+    },
+    DropMesh {
+        id: u32,
+    },
+    DropTexture {
+        id: u32,
+    },
+    DrawRetained(DrawRef),
 }
 
 #[derive(Deserialize)]
@@ -43,6 +67,7 @@ pub enum LegacyFrame {
 pub enum Frame {
     Legacy(LegacyFrame),
     Indexed { clear: [f32; 4], mesh: IndexedMesh },
+    Retained(RetainedFrame),
 }
 
 #[derive(Deserialize)]
@@ -64,7 +89,9 @@ impl Frame {
     pub fn legacy(self) -> Result<LegacyFrame, &'static str> {
         match self {
             Self::Legacy(frame) => Ok(frame),
-            Self::Indexed { .. } => Err("este receptor solo admite lotes de HOST PORT v1"),
+            Self::Indexed { .. } | Self::Retained(_) => {
+                Err("este receptor solo admite lotes de HOST PORT v1")
+            }
         }
     }
 }
@@ -111,6 +138,9 @@ pub fn parse_batch(bytes: &[u8]) -> Result<Frame, Box<dyn Error>> {
     if !rgba.iter().all(|value| (0.0..=1.0).contains(value)) {
         return Err("el color del lote debe estar en el intervalo 0 a 1".into());
     }
+    if version == 3 {
+        return Ok(Frame::Retained(RetainedFrame::parse(rgba, commands)?));
+    }
     let draw = commands.next();
     if commands.next().is_some() {
         return Err("el lote admite un solo dibujo".into());
@@ -136,35 +166,45 @@ pub fn parse_batch(bytes: &[u8]) -> Result<Frame, Box<dyn Error>> {
 
 impl IndexedMesh {
     fn validate(&self) -> Result<(), &'static str> {
-        let [width, height] = self.texture.size;
+        self.texture.validate()?;
+        validate_geometry(&self.vertices, &self.indices)
+    }
+}
+
+impl Texture {
+    fn validate(&self) -> Result<(), &'static str> {
+        let [width, height] = self.size;
         if !(1..=MAX_TEXTURE_SIDE).contains(&width)
             || !(1..=MAX_TEXTURE_SIDE).contains(&height)
-            || self.texture.rgba8.len() != (width * height * 4) as usize
+            || self.rgba8.len() != (width * height * 4) as usize
         {
             return Err("la textura debe ser RGBA8 de hasta 32 × 32");
         }
-        if !(3..=MAX_VERTICES).contains(&self.vertices.len())
-            || !self.vertices.iter().all(|[x, y, z, u, v]| {
-                (-1.0..=1.0).contains(x)
-                    && (-1.0..=1.0).contains(y)
-                    && [z, u, v]
-                        .into_iter()
-                        .all(|value| (0.0..=1.0).contains(value))
-            })
-        {
-            return Err("vértices o coordenadas fuera del intervalo admitido");
-        }
-        if !(3..=MAX_INDICES).contains(&self.indices.len())
-            || !self.indices.len().is_multiple_of(3)
-            || self
-                .indices
-                .iter()
-                .any(|&index| usize::from(index) >= self.vertices.len())
-        {
-            return Err("índices de triángulo inválidos");
-        }
         Ok(())
     }
+}
+
+fn validate_geometry(vertices: &[[f32; 5]], indices: &[u16]) -> Result<(), &'static str> {
+    if !(3..=MAX_VERTICES).contains(&vertices.len())
+        || !vertices.iter().all(|[x, y, z, u, v]| {
+            (-1.0..=1.0).contains(x)
+                && (-1.0..=1.0).contains(y)
+                && [z, u, v]
+                    .into_iter()
+                    .all(|value| (0.0..=1.0).contains(value))
+        })
+    {
+        return Err("vértices o coordenadas fuera del intervalo admitido");
+    }
+    if !(3..=MAX_INDICES).contains(&indices.len())
+        || !indices.len().is_multiple_of(3)
+        || indices
+            .iter()
+            .any(|&index| usize::from(index) >= vertices.len())
+    {
+        return Err("índices de triángulo inválidos");
+    }
+    Ok(())
 }
 
 #[cfg(test)]
