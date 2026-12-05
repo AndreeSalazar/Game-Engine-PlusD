@@ -128,6 +128,9 @@ void main() {
         motion.xy=(worldToView*(waterNormal-vec3(0.0,1.0,0.0))).xy;
     } else if(surface_type==11.0) {
         color=shadePier(vec3(local_xz.x,altitude,local_xz.y),normalize(surface_normal),tint,-direction,sun,direct,sceneLight.rgb);
+    } else if(surface_type==14.0) {
+        color=shadePalmBark(vec3(local_xz.x,altitude,local_xz.y),normalize(surface_normal),
+                            tint,-direction,sun,direct,sceneLight.rgb);
     } else if(surface_type==10.0 && tint.g>1.15*tint.r) {
         vec3 n=normalize(surface_normal);
         geometry.xyz=worldToView*(dot(n,direction)>0.0?-n:n);

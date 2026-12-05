@@ -314,6 +314,20 @@ La composición e historial midieron 0.81–0.84 ms de GPU por cuadro,
 promediados en ventanas de 60 cuadros. El valle con semilla 8941
 pasó la comprobación de ventana con cero mensajes de validación.
 
+## Palmeras de Costa
+
+`palms` contiene hasta 24 colocaciones `[x, z, alto, radio]` en
+metros locales. Paseo usa seis mallas procedurales ajustadas al suelo.
+Cada una tiene tronco curvo con corteza anillada y doce frondas con
+folíolos de geometría. Las frondas se deforman con el viento según su
+flexibilidad, y comparten el movimiento entre la vista principal,
+los mapas de sombra y el reflejo planar.
+
+Paseo generó 12 744 triángulos de palmera. En la RTX 3060 se
+presentaron 180 cuadros a 1280 × 720 con validación de sincronización
+y se comprobó el ciclo de ventana del sector. La escena con reflejo
+planar midió 9.08–9.22 ms de GPU en las ventanas de 60 cuadros.
+
 ## Suelo y hierba de Costa
 
 El shader de suelo combina hierba, tierra y piedra por pendiente y

@@ -1,5 +1,6 @@
 pub mod daylight;
 mod grass;
+mod palms;
 use plusd_vulkan::Present;
 use plusd_window::Window;
 use serde::Deserialize;
@@ -41,6 +42,8 @@ pub struct Coast {
     obstacles: Vec<[f32; 4]>,
     #[serde(default)]
     grass_patches: Vec<[f32; 4]>,
+    #[serde(default)]
+    palms: Vec<[f32; 4]>,
 }
 #[derive(Deserialize)]
 struct Layer {
@@ -203,6 +206,7 @@ impl Coast {
             || x >= xx
             || z >= zz
             || !grass::valid(&coast.grass_patches)
+            || !palms::valid(&coast.palms)
         {
             return Err("sector inválido".into());
         }
@@ -419,6 +423,15 @@ impl Coast {
             eprintln!(
                 "Costa ash: {} triángulos de hierba",
                 grass_indices.len() / 3
+            );
+        }
+        let crowns = palms::mesh(self);
+        if !crowns.indices.is_empty() {
+            present.load_world_layer(self.layers.len() + 1, &crowns.vertices, &crowns.indices)?;
+            eprintln!(
+                "Costa ash: {} palmeras · {} triángulos",
+                self.palms.len(),
+                crowns.indices.len() / 3
             );
         }
         eprintln!(

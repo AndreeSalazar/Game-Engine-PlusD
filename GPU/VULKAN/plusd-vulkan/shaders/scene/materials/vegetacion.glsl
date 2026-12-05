@@ -23,3 +23,22 @@ vec3 shadeFoliage(vec3 point, vec3 geometricNormal, vec3 tint, vec3 view,
     return indirect
          + direct*keyLight()*(front*(albedo + vec3(0.32*sheen)) + transmission);
 }
+
+// Palm trunks use scars across the stem instead of the grain of timber boards.
+vec3 shadePalmBark(vec3 point, vec3 normal, vec3 tint, vec3 view, vec3 sun,
+                   float direct, out vec3 indirect) {
+    vec2 p = vec2(point.x*0.72+point.z*0.91,point.y);
+    float warp=groundNoise(p*vec2(3.0,1.3));
+    float rings=20.0*point.y+0.73*(warp-0.5);
+    float phase=fract(rings);
+    float scar=smoothstep(0.03,0.11,phase)*(1.0-smoothstep(0.19,0.35,phase));
+    scar=mix(scar,0.18,smoothstep(0.22,1.1,fwidth(rings)));
+    float fibre=groundNoise(p*vec2(23.0,3.4));
+    vec3 n=detailNormal(normal,0.0025*scar+0.002*fibre,dFdx(point),dFdy(point));
+    vec3 albedo=tint*(0.57+0.25*warp+0.18*fibre+0.36*scar);
+    vec3 ambient=mix(vec3(0.22,0.20,0.16),vec3(0.49,0.54,0.59),0.5+0.5*n.y);
+    indirect=albedo*ambient*skyLight();
+    float light=max(dot(n,sun),0.0);
+    float lobe=min(dielectricSpec(n,view,sun,0.89),0.25);
+    return indirect+(albedo+vec3(lobe*0.15))*light*direct*keyLight();
+}
