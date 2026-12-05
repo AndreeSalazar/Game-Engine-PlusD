@@ -240,7 +240,7 @@ void main(){
     return;
  }
  if(settings.materialView==6.0){
-    float visibility=opaque?ambientVisibility(pixel,size,position,center.xyz,scale):1.0;
+    float visibility=opaque?materialAmbientVisibility(pixel,size,position,center.xyz,scale,scene.a):1.0;
     result=vec4(vec3(visibility),1.0);
     return;
  }
@@ -301,7 +301,7 @@ void main(){
     vec3 airlight=min(color,coastalAirlight(skyTint,solar,dot(direction,sun),dot(worldUp,sun),sea)*haze);
     vec3 indirect=min(light.rgb,color-airlight);
     vec3 direct=max(color-airlight-indirect,vec3(0.0));
-    float visibility=ambientVisibility(pixel,size,position,center.xyz,scale);
+    float visibility=materialAmbientVisibility(pixel,size,position,center.xyz,scale,scene.a);
     color=airlight+indirect*visibility+direct*sunVisibility;
     if(scene.a==4.0 && settings.materialView!=5.0){
         vec3 specularColor=skinSpecularColor();

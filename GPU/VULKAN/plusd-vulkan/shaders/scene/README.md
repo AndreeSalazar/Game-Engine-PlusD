@@ -48,7 +48,8 @@ piel, córnea y cintas de cabello a la biblioteca reutilizable de
 - Agua combina absorción, refracción, oleaje filtrado por tamaño de píxel,
 caústicas, reflexión planar/SSR y brillos puntuales de las luces locales.
 - `compose.frag` resuelve oclusión, reflejos, rebote aproximado, exposición y
-curva fílmica. Su SSAO usa dos radios y 16 direcciones por radio con giro estable por píxel, sin ruido temporal; la normalización conserva la intensidad media anterior.
+  curva fílmica. Su SSAO usa una espiral fija de 12 muestras en dos radios.
+  `materialAmbientVisibility` reduce el peso en tela, piel, ojos y cintas finas.
 
 La ruta raster no implementa todavía GI física completa, sombras locales para
 cada lámpara, adaptación de exposición por histograma, niebla volumétrica ni

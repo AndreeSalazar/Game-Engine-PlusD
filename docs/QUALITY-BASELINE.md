@@ -47,39 +47,45 @@ La línea temporal del perfil y las medias de pases no sustituyen p50/p95 de CPU
 Este es un instrumento de línea base de desarrollo para la escena local. No estima paridad con RAGE/Unreal ni rendimiento en otro hardware.
 
 
-## Corte AO P4 · kernel de mayor cobertura
+## Corrección AO guiada por material y captura
 
 | Campo | Definición |
 | --- | --- |
-| Qué hace | Aumenta la cobertura angular del AO en el pase de composición sin cambiar su fuerza media esperada. |
-| Qué consume | G-buffer de geometría y normales de Costa, resolución y los dos radios existentes. |
-| Qué entrega | 32 muestras espaciales con giro determinista por píxel para superficies opacas. |
-| Por qué existe | Reduce la repetición angular del AO con un coste acotado y medible. |
-| Archivos dueños | `GPU/VULKAN/plusd-vulkan/shaders/scene/oclusion.glsl`, README del shader, estado de Costa y este corte. |
-| Prueba de salida | Build Vulkan, 10 ventanas GPU por perfil, cero avisos/error de validación y revisión visual día/noche del modo normal/AO. La revisión visual está pendiente. |
+| Qué hace | Mantiene el kernel espiral estable y limita la intensidad AO según el material del fragmento. |
+| Qué consume | G-buffer de profundidad/normales, resolución y el ID de material que ya escribe Costa. |
+| Qué entrega | AO completo para escenario sólido; pesos 0,55 tela, 0,35 piel, 0,25 ojos y 0,08 cintas de cabello. |
+| Por qué existe | El AO aleatorio por píxel produjo moteado visible en la captura de Mandy; las cintas finas tampoco deben recibir la misma oclusión que el muelle sólido. |
+| Archivos dueños | `GPU/VULKAN/plusd-vulkan/shaders/scene/oclusion.glsl`, `scene/compose.frag`, README del shader y estado Costa. |
+| Prueba de salida | Compilar Vulkan, registrar día/noche con validación y comparar a simple vista el compuesto y el diagnóstico AO. La captura visual posterior al arreglo sigue pendiente. |
 
-`GPU/VULKAN/plusd-vulkan/shaders/scene/oclusion.glsl` sube de 12 a 16 direcciones por cada uno de sus dos radios, con una rotación hash estable por píxel. El peso se normaliza por `12/16`, así aumenta la cobertura angular sin subir intencionalmente la oclusión media ni introducir jitter entre cuadros. El SSS existente permanece en 16 muestras con radios prácticos de 4 y 12 mm.
+### Variante de muestreo rechazada
 
-La salida que registra `plusd-profile.ps1` permite comparar la media del pase de composición antes/después. Hay que inspeccionar los modos normal y AO de la escena Costa para descartar grano, halos en cabello y oclusión excesiva de noche; el tiempo GPU por sí solo no demuestra mejora perceptual.
+El experimento de 16 direcciones rotadas por píxel (`20261205-210444Z`) pasó la validación pero produjo punteado en piel/ropa en la captura nocturna. Se retiró la rotación, no se debe tratar como el kernel activo. Las cifras son de una ejecución separada y el tiempo de composición incluye SSR, rebote, SSS, historial y bloom:
 
-Para abrir la escena y revisar la imagen a mano, en PowerShell desde la raíz:
-
-```powershell
-$env:PLUSD_CICLO_LUZ = '1'
-$env:PLUSD_CICLO_LUZ_INDICE = '7' # día; usa 11 para noche
-cargo run --offline --locked --no-default-features --features vulkan-preview --bin plusd-vulkan -- --costa 'projects/Costa PlusD/Assets/Paseo.scene.json'
-```
-
-Con el personaje visible, pulsa F6 seis veces desde “Compuesto” para llegar a “Oclusión ambiental”; continúa F6 hasta comparar “Luz difusa” y “Piel sin difusión”. Cambia el índice a 11 y reinicia para la variante nocturna. La app no guarda capturas automáticamente.
-
-
-## Resultado inicial del kernel AO
-
-Las capturas de `No incluye/Perfiles Vulkan/20261205-210444Z/` se compararon con P0 (`20261205-205334Z`), ambas a 1280 × 720, diez ventanas GPU y validación sin mensajes. Media por ventana de 60 cuadros:
-
-| Luz | Composición P0 | Composición AO nuevo | Cambio | Suma de los tres pases P0 → AO nuevo |
+| Luz | Composición P0 | Variante rotada | Cambio | Suma de pases P0 → variante |
 | --- | ---: | ---: | ---: | ---: |
 | Día, 16:00 | 1,153 ms | 1,334 ms | +0,181 ms (+15,7 %) | 24,207 → 24,211 ms |
 | Noche, 21:00 | 1,179 ms | 1,361 ms | +0,182 ms (+15,4 %) | 23,921 → 24,308 ms |
 
-Son dos ejecuciones de desarrollo comparadas, no un benchmark aislado de AO: el pase de composición también contiene SSR, rebote, SSS, resolve temporal y bloom. El cambio añade cobertura de muestreo al AO; aún falta inspeccionar las capturas visuales para comprobar que reduce patrón estructurado sin grano, halos ni pérdida de detalle.
+### Perfil del arreglo activo
+
+Evidencia: `No incluye/Perfiles Vulkan/20261205-211617Z/`. La variante actual terminó 660 cuadros por perfil, con diez ventanas GPU y cero mensajes de validación:
+
+| Luz | Sombras | Escena | Composición/historial | Suma de los tres pases |
+| --- | ---: | ---: | ---: | ---: |
+| Día, 16:00 | 10,644 ms | 11,259 ms | 0,659 ms | 22,562 ms |
+| Noche, 21:00 | 11,222 ms | 12,340 ms | 1,170 ms | 24,732 ms |
+
+El AO activo vuelve a 12 muestras de espiral dorada, con la misma orientación de baja discrepancia y sin hash por píxel. `materialAmbientVisibility` aplica pesos provisionales a partir de los IDs del actor; al importar mapas AO por píxel, esos datos deben reemplazar los pesos fijos. La difusión SSS de piel sigue separada, con 16 muestras y radios de 4/12 mm.
+
+La escena nocturna tiene focos configurados en RGB cálido `(1.0, 0.43, 0.18)` y un piso de relleno de cielo de 0,22. Eso explica el baño naranja y el contraste general; no es ruido de compilación. La lectura visual final todavía requiere comparar una captura nueva.
+
+Para revisar en PowerShell desde la raíz del motor:
+
+```powershell
+$env:PLUSD_CICLO_LUZ = '1'
+$env:PLUSD_CICLO_LUZ_INDICE = '7' # día; 11 = noche
+cargo run --offline --locked --no-default-features --features vulkan-preview --bin plusd-vulkan -- --costa 'projects/Costa PlusD/Assets/Paseo.scene.json'
+```
+
+Pulsa F6 seis veces desde “Compuesto” para ver “Oclusión ambiental”. F6 sigue recorriendo las vistas “Luz difusa” y “Piel sin difusión”. La app no guarda capturas automáticamente.

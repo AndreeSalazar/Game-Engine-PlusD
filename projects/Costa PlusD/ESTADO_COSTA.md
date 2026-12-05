@@ -255,13 +255,15 @@ Ambas pasadas completaron 660 cuadros, guardaron diez ventanas GPU de 60 cuadros
 Estos tiempos son medias de los tres pases instrumentados, no el coste completo de cuadro ni una cifra de FPS. La revisión visual manual con capturas equivalentes de día/noche y movimiento/reposo, junto con el registro de defectos, sigue pendiente; P0 permanece amarillo.
 
 
-## R04 · Kernel AO de mayor cobertura — perfil A/B
+## Corrección AO de Mandy · artefacto visual
 
-El nuevo shader se compiló con el build offline y completó las pasadas día/noche con validación Vulkan sin mensajes. Evidencia: `No incluye/Perfiles Vulkan/20261205-210444Z/`; comparación con P0 en `docs/QUALITY-BASELINE.md`.
+La captura nocturna enviada mostró moteado sobre piel y ropa con la variante de 16 muestras y giro hash por píxel. Aunque compilaba y pasaba la validación API, esa variante se revirtió. El shader activo conserva el kernel anterior de 12 muestras en espiral dorada fija y aplica el AO por material: 0,55 tela, 0,35 piel, 0,25 ojos y 0,08 cabello. Los pesos del actor son provisionales hasta tener mapas AO por material.
 
-| Luz | Composición antes | Composición después | Cambio | Suma de pases antes → después |
+Perfil de la versión corregida: `No incluye/Perfiles Vulkan/20261205-211617Z/`; 660 cuadros, diez ventanas GPU por luz y cero mensajes de validación.
+
+| Luz | Sombras | Escena | Composición/historial | Suma de pases |
 | --- | ---: | ---: | ---: | ---: |
-| Día, 16:00 | 1,153 ms | 1,334 ms | +0,181 ms (+15,7 %) | 24,207 → 24,211 ms |
-| Noche, 21:00 | 1,179 ms | 1,361 ms | +0,182 ms (+15,4 %) | 23,921 → 24,308 ms |
+| Día, 16:00 | 10,644 ms | 11,259 ms | 0,659 ms | 22,562 ms |
+| Noche, 21:00 | 11,222 ms | 12,340 ms | 1,170 ms | 24,732 ms |
 
-La composición agrega varios efectos; sus tiempos no aíslan AO. La difusión de piel sigue en 16 muestras y radios de 4/12 mm. SSS de mayor fidelidad necesita mapas de espesor y calibración por material, que el asset actual de Mandy no entrega al shader. Revisión visual del AO en piel, cabello y muelle pendiente; no declarar todavía una mejora perceptual.
+La prueba rotada anterior (`20261205-210444Z`) se conserva como evidencia del fallo: composición 1,334 ms día y 1,361 ms noche, pero el patrón de píxel producía granulado y quedó descartado. La captura visual tras el arreglo aún no se ha revisado. El tinte naranja restante viene de los focos del muelle (`[1.0, 0.43, 0.18]`) y del relleno de noche; calibrar el balance luz cálida/luz de cielo es el siguiente corte, separado del AO.
