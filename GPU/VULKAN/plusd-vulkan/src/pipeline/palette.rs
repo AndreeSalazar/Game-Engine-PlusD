@@ -43,7 +43,7 @@ impl PaletteSet {
         if previous_pose.is_some() {
             binding.push(
                 vk::DescriptorSetLayoutBinding::default()
-                    .binding(5)
+                    .binding(7)
                     .descriptor_type(vk::DescriptorType::UNIFORM_BUFFER)
                     .descriptor_count(1)
                     .stage_flags(vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT),
@@ -121,7 +121,7 @@ impl PaletteSet {
                 device.update_descriptor_sets(
                     &[vk::WriteDescriptorSet::default()
                         .dst_set(result.set)
-                        .dst_binding(5)
+                        .dst_binding(7)
                         .descriptor_type(vk::DescriptorType::UNIFORM_BUFFER)
                         .buffer_info(&info)],
                     &[],

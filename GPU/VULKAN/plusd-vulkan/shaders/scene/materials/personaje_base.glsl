@@ -9,7 +9,9 @@ const float CHARACTER_PI = 3.14159265359;
 struct CharacterMaterial {
     int model;
     vec3 baseColor;
+    vec3 diffuseColor;
     float roughness;
+    float metalness;
     vec3 f0;
     vec3 wrap;
     vec3 subsurfaceColor;
@@ -41,7 +43,9 @@ CharacterMaterial characterMaterial(
     CharacterMaterial material;
     material.model = model;
     material.baseColor = max(baseColor, vec3(0.0));
+    material.diffuseColor = material.baseColor;
     material.roughness = clamp(roughness, 0.04, 1.0);
+    material.metalness = 0.0;
     material.f0 = clamp(f0, vec3(0.0), vec3(0.16));
     material.wrap = max(wrap, vec3(0.0));
     material.subsurfaceColor = max(subsurfaceColor, vec3(0.0));

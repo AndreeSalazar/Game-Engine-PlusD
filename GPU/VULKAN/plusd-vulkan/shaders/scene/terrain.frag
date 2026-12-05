@@ -1,6 +1,8 @@
 #version 450
 layout(binding=1) uniform sampler2D groundColor;
 layout(binding=2) uniform sampler2D groundSurface;
+layout(binding=5) uniform sampler2D characterColor;
+layout(binding=6) uniform sampler2D characterSurface;
 layout(location = 0) in vec3 surface_normal;
 layout(location = 1) in float altitude;
 layout(location=2) flat in float surface_type;
@@ -21,6 +23,7 @@ layout(location=8) flat in mat3 worldToView;
 layout(location=4) in vec3 ray;
 layout(location=5) in vec3 tint;
 layout(location=6) in float ribbon_side;
+layout(location=12) in vec3 material_uv;
 layout(push_constant) uniform Clock { layout(offset=0) vec4 eye; layout(offset=64) float seconds; float material_view; layout(offset=76) float waterLevel; layout(offset=108) uint lightDir; uint keyCloud; uint skyAmbient; float strength; float ev; } clock_data;
 bool hasCycle() { return clock_data.lightDir!=0u; }
 vec3 lightDirection() { return hasCycle()?normalize(unpackUnorm4x8(clock_data.lightDir).xyz*2.0-1.0):normalize(vec3(-0.44,0.29,-0.85)); }
@@ -193,6 +196,47 @@ void main() {
         else
             material = characterHair(tint, 0.40, 0.65);
 
+        if (material_uv.z > 0.0 && material.model != CHARACTER_HAIR) {
+            float encodedMaterial = material_uv.z - 1.0;
+            bool alphaMask = encodedMaterial >= 32.0;
+            int materialIndex = int(mod(encodedMaterial, 32.0));
+            vec2 tile = vec2(float(materialIndex % 4), float(materialIndex / 4)) * 0.25;
+            const float tileGutter = 16.0 / 2048.0;
+            const float tileInterior = 480.0 / 2048.0;
+            vec2 atlasUv = tile + tileGutter + fract(material_uv.xy) * tileInterior;
+            vec2 atlasDx = dFdx(material_uv.xy) * tileInterior;
+            vec2 atlasDy = dFdy(material_uv.xy) * tileInterior;
+            vec4 baseSample = textureGrad(characterColor, atlasUv, atlasDx, atlasDy);
+            if (alphaMask && baseSample.a < 0.5) discard;
+            vec4 packedSurface = textureGrad(characterSurface, atlasUv, atlasDx, atlasDy);
+            material.baseColor *= baseSample.rgb;
+            material.diffuseColor = material.baseColor;
+            material.roughness = clamp(packedSurface.b, 0.045, 1.0);
+            material.metalness = clamp(packedSurface.a, 0.0, 1.0);
+            material.f0 = mix(material.f0, material.baseColor, material.metalness);
+            material.diffuseColor *= 1.0 - material.metalness;
+
+            vec2 tangentXY = packedSurface.rg * 2.0 - 1.0;
+            vec3 tangentNormal = normalize(vec3(tangentXY,
+                sqrt(max(1.0 - dot(tangentXY, tangentXY), 0.0001))));
+            vec3 dpdx = dFdx(ray), dpdy = dFdy(ray);
+            vec2 duvdx = dFdx(material_uv.xy), duvdy = dFdy(material_uv.xy);
+            float determinant = duvdx.x * duvdy.y - duvdx.y * duvdy.x;
+            if (abs(determinant) > 1e-10) {
+                vec3 tangent = (dpdx * duvdy.y - dpdy * duvdx.y) / determinant;
+                vec3 bitangent = (dpdy * duvdx.x - dpdx * duvdy.x) / determinant;
+                tangent = normalize(tangent - n * dot(n, tangent));
+                bitangent = normalize(bitangent - n * dot(n, bitangent)
+                                      - tangent * dot(tangent, bitangent));
+                n = normalize(tangent * tangentNormal.x
+                            + bitangent * tangentNormal.y
+                            + n * tangentNormal.z);
+            }
+        } else {
+            material.diffuseColor = material.baseColor;
+            material.metalness = 0.0;
+        }
+
         // Environment calibration belongs to this scene adapter, not the reusable BRDFs.
         vec3 calibratedKey = hasCycle() ? keyLight()
             : vec3(1.0, 0.980393, 0.932444) * 0.946757;
@@ -205,7 +249,7 @@ void main() {
         CharacterShade shaded = shadeCharacter(material, lighting, n, -direction,
                                                 ribbon_side, ray);
         localDirect = sampleLocalLights(vec3(local_xz.x, altitude, local_xz.y), n,
-                                        -direction, material.baseColor, material.roughness,
+                                        -direction, material.diffuseColor, material.roughness,
                                         material.model == CHARACTER_HAIR);
         color = shaded.diffuse + shaded.specular + localDirect;
         sceneLight.rgb = shaded.indirect + localDirect;

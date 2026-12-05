@@ -9,18 +9,18 @@ CharacterShade shadeCharacterSkin(CharacterMaterial material, CharacterLighting 
                       vec3(0.0), vec3(1.0));
     float backLight = max(-nDotL, 0.0);
     float backView = pow(max(dot(-v, -l), 0.0), 3.0);
-    vec3 scatter = material.baseColor * material.subsurfaceColor
+    vec3 scatter = material.diffuseColor * material.subsurfaceColor
                  * backLight * (0.12 + 0.28 * backView)
                  * material.subsurfaceStrength * lighting.keyVisibility;
     vec3 hemisphere = characterHemisphere(n, lighting);
-    result.diffuse = material.baseColor * hemisphere
-                   + material.baseColor * wrap * lighting.keyRadiance
+    result.diffuse = material.diffuseColor * hemisphere
+                   + material.diffuseColor * wrap * lighting.keyRadiance
                      * lighting.keyVisibility
                    + scatter * lighting.keyRadiance;
     result.specular = lighting.keyRadiance
                     * characterGGX(n, v, l, material.roughness, material.f0)
                     * lighting.keyVisibility;
-    result.indirect = material.baseColor * hemisphere;
+    result.indirect = material.diffuseColor * hemisphere;
     result.skinSpecularMask = characterSkinSpecularMask(
         n, v, l, material.roughness) * lighting.keyVisibility;
     return result;

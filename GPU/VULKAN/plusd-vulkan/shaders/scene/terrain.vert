@@ -23,8 +23,10 @@ layout(push_constant) uniform Camera {
 layout(location=3) in vec3 base_color;
 layout(location=4) in vec4 strandFrame;
 layout(location=5) out vec3 tint;
+layout(location=5) in vec3 atlas_uv;
+layout(location=12) out vec3 material_uv;
 layout(set=0,binding=0,std430) readonly buffer Motion { uint data[]; } motion;
-layout(set=0,binding=5,std140) uniform PreviousPose {
+layout(set=0,binding=7,std140) uniform PreviousPose {
     vec4 transform;
     vec4 animation;
     vec4 eye;
@@ -108,6 +110,7 @@ void main() {
     ribbon_side = 0.0;
     surfaceMotion=vec4(0.0);
     tint = base_color;
+    material_uv = atlas_uv;
     vec3 point=position;
     vec3 n=normal;
     float kind=material;

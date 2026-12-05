@@ -1,5 +1,5 @@
 // Animated strips store eight pairs of positions from root to tip.
-pub(crate) fn prepare(vertices: &mut [[f32; 14]], start: usize, count: usize) {
+pub(crate) fn prepare(vertices: &mut [[f32; 17]], start: usize, count: usize) {
     for strand in vertices[start..start + count * 16].as_chunks_mut::<16>().0 {
         let center: [[f32; 3]; 8] = core::array::from_fn(|i| {
             core::array::from_fn(|axis| 0.5 * strand[i * 2][axis] + 0.5 * strand[i * 2 + 1][axis])

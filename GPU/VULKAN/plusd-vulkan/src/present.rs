@@ -35,7 +35,7 @@ struct Terrain {
     water_level: Option<f32>,
     _palette: crate::memory::Buffer,
     previous_pose: crate::memory::Buffer,
-    _material_maps: [FrameImage; 4],
+    _material_maps: Vec<FrameImage>,
     mesh: Mesh,
     depth: FrameImage,
     frame: SceneFrame,
@@ -445,6 +445,34 @@ impl<W> Present<W> {
         blockers: &[[[f32; 4]; 2]],
         local_lights: &[[[f32; 4]; 2]],
     ) -> Result<(), Error> {
+        self.set_surface_with_actor_materials(
+            vertices,
+            indices,
+            words,
+            probes,
+            blockers,
+            local_lights,
+            None,
+            None,
+            None,
+        )
+    }
+
+    /// Installs a scene with optional per-pixel character UVs and a mipmapped material atlas.
+    /// The surface atlas packs tangent normal XY, perceptual roughness, and metalness in RGBA.
+    #[cfg(feature = "preview")]
+    pub fn set_surface_with_actor_materials(
+        &mut self,
+        vertices: &[[f32; 10]],
+        indices: &[u32],
+        words: &[u32],
+        probes: &[[[f32; 4]; 3]],
+        blockers: &[[[f32; 4]; 2]],
+        local_lights: &[[[f32; 4]; 2]],
+        material_uv: Option<&[[f32; 3]]>,
+        character_color_atlas: Option<&[u8]>,
+        character_surface_atlas: Option<&[u8]>,
+    ) -> Result<(), Error> {
         let scene_uniform = irradiance::pack(probes, blockers, local_lights)?;
         if words.len() < 9 || words.len() > 16_000_000 {
             return Err(Error::Unsupported("tamaño de paleta"));
@@ -506,10 +534,16 @@ impl<W> Present<W> {
         if ribbons > (vertices.len() - ribbon_start) / 16 {
             return Err(Error::Unsupported("tamaño de las hebras"));
         }
-        let mesh = Mesh::new(
+        if material_uv.is_some() != character_color_atlas.is_some()
+            || material_uv.is_some() != character_surface_atlas.is_some()
+        {
+            return Err(Error::Unsupported("atlas de personaje incompleto"));
+        }
+        let mesh = Mesh::new_with_uv(
             &self.device,
             memory,
             vertices,
+            material_uv,
             indices,
             (ribbon_start, ribbons),
         )?;
@@ -555,7 +589,7 @@ impl<W> Present<W> {
                 data,
             )
         };
-        let maps = [
+        let mut maps = vec![
             upload(
                 vk::Format::R8G8B8A8_SRGB,
                 include_bytes!("../shaders/scene/materials/suelo-color.rgba"),
@@ -573,7 +607,51 @@ impl<W> Present<W> {
                 include_bytes!("../shaders/scene/materials/muelle-superficie.rgba"),
             )?,
         ];
-        let views = maps.each_ref().map(|image| image.view);
+        const ATLAS_SIZE: u32 = 2048;
+        const ATLAS_LEVELS: u32 = 6;
+        const WHITE: [u8; 4] = [255, 255, 255, 255];
+        const FLAT_SURFACE: [u8; 4] = [128, 128, 255, 0];
+        let atlas_extent = vk::Extent2D {
+            width: ATLAS_SIZE,
+            height: ATLAS_SIZE,
+        };
+        let (atlas_extent, atlas_levels, color_bytes, surface_bytes) = if let (
+            Some(color),
+            Some(surface),
+        ) =
+            (character_color_atlas, character_surface_atlas)
+        {
+            (atlas_extent, ATLAS_LEVELS, color, surface)
+        } else {
+            (
+                vk::Extent2D {
+                    width: 1,
+                    height: 1,
+                },
+                1,
+                &WHITE[..],
+                &FLAT_SURFACE[..],
+            )
+        };
+        maps.push(FrameImage::upload_rgba(
+            &self.device,
+            memory,
+            &self.pool,
+            self.queue,
+            (atlas_extent, atlas_levels),
+            vk::Format::R8G8B8A8_SRGB,
+            color_bytes,
+        )?);
+        maps.push(FrameImage::upload_rgba(
+            &self.device,
+            memory,
+            &self.pool,
+            self.queue,
+            (atlas_extent, atlas_levels),
+            vk::Format::R8G8B8A8_UNORM,
+            surface_bytes,
+        )?);
+        let views = maps.iter().map(|image| image.view).collect::<Vec<_>>();
         let previous_pose = crate::memory::Buffer::upload(
             &self.device,
             memory,

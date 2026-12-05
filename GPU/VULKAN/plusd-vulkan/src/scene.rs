@@ -19,20 +19,37 @@ impl Mesh {
         indices: &[u32],
         ribbons: (usize, usize),
     ) -> Result<Self, Error> {
+        Self::new_with_uv(device, memory, vertices, None, indices, ribbons)
+    }
+
+    pub(crate) fn new_with_uv(
+        device: &ash::Device,
+        memory: MemoryInfo,
+        vertices: &[[f32; 10]],
+        material_uv: Option<&[[f32; 3]]>,
+        indices: &[u32],
+        ribbons: (usize, usize),
+    ) -> Result<Self, Error> {
         let count = u32::try_from(indices.len())
             .map_err(|_| Error::Unsupported("el tamaño de la malla"))?;
         if count == 0
             || !count.is_multiple_of(3)
             || indices.iter().any(|&i| i as usize >= vertices.len())
             || vertices.iter().flatten().any(|v| !v.is_finite())
+            || material_uv.is_some_and(|uv| {
+                uv.len() != vertices.len() || uv.iter().flatten().any(|v| !v.is_finite())
+            })
         {
             return Err(Error::Unsupported("una malla Vulkan vacía o inválida"));
         }
-        let mut packed: Vec<[f32; 14]> = vertices
+        let mut packed: Vec<[f32; 17]> = vertices
             .iter()
-            .map(|vertex| {
-                let mut result = [0.0; 14];
+            .enumerate()
+            .map(|(index, vertex)| {
+                let mut result = [0.0; 17];
                 result[..10].copy_from_slice(vertex);
+                let uv = material_uv.map_or([-1.0, -1.0, 0.0], |uv| uv[index]);
+                result[14..17].copy_from_slice(&uv);
                 result
             })
             .collect();

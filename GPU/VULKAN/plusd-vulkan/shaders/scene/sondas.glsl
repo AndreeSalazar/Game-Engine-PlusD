@@ -16,7 +16,7 @@ struct ScenePointLight {
 
 // The vertex shader reads the first three vectors as the prior object pose.
 // Scene data is uploaded once per terrain and survives swapchain resize.
-layout(set=0,binding=5,std140) uniform SceneProbeData {
+layout(set=0,binding=7,std140) uniform SceneProbeData {
     vec4 previousPose[3];
     vec4 header;
     IrradianceProbe probes[16];

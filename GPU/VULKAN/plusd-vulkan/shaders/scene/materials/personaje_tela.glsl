@@ -8,13 +8,13 @@ CharacterShade shadeCharacterCloth(CharacterMaterial material, CharacterLighting
     float grazing = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
     vec3 hemisphere = characterHemisphere(n, lighting);
     vec3 fuzz = material.fuzzColor * material.fuzzStrength * grazing;
-    result.diffuse = material.baseColor * hemisphere
-                   + (material.baseColor * nDotL + fuzz * max(nDotL, 0.08))
+    result.diffuse = material.diffuseColor * hemisphere
+                   + (material.diffuseColor * nDotL + fuzz * max(nDotL, 0.08))
                      * lighting.keyRadiance * lighting.keyVisibility;
     result.specular = lighting.keyRadiance
                     * characterGGX(n, v, l, material.roughness, material.f0)
                     * lighting.keyVisibility;
-    result.indirect = material.baseColor * hemisphere;
+    result.indirect = material.diffuseColor * hemisphere;
     result.skinSpecularMask = 0.0;
     return result;
 }

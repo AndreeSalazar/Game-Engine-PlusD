@@ -6,7 +6,7 @@ Entrada nativa: `tools/Costa.cmd` abre la muestra de agua y boyas. `tools/Mandy.
 | --- | --- | --- |
 | 1. Terreno y fondo | plusd-terrain, examples/coast | Recorte PAMH y superficie de agua dibujados. Validar continuidad del relieve entre recortes al desplazarse. |
 | 2. Objetos y colocaciones | HOST, examples/coast, plusd-vulkan | Dos boyas situadas por coordenadas de mapa. Faltan casa, muelle, árboles y edificios del recorrido, con colisiones donde sean accesibles. |
-| 3. Materiales | plusd-assets, plusd-vulkan | La vista de los objetos y Mandy interpola color base por vértice. Introducir UV, muestreo por píxel, normales, rugosidad y transparencia por material. Validar piel, pelo, hojas y cristal. |
+| 3. Materiales | plusd-assets, plusd-vulkan | Mandy en Costa usa ASH2 con UV y atlas por pixel para color, normales, rugosidad y metal. Las mallas anteriores conservan ASH1. Validar piel, pelo, hojas y cristal en movimiento. |
 | 4. Luz y atmósfera | plusd-vulkan, plusd-shadow | Sol, cielo procedural y atenuación por nubes. El visor ash proyecta sombras direccionales con dos mapas D32 de 1024 × 1024 y añade sombras de contacto en pantalla. |
 | 5. Agua y reflejos | plusd-vulkan | Ondas, espuma, reflejo del cielo y trazado en pantalla contra la profundidad de la escena. Se reutiliza el color HDR anterior para impactos compatibles con cámara y luz estables. La simulación dinámica de aguas someras y la refracción de geometría quedan pendientes. |
 | 6. Lancha | HOST, plusd-assets, plusd-vulkan | Identificar un casco navegable, importar sus materiales y comprobar asientos, motores, volante y escala. La boya es un objeto de navegación estático. |
@@ -205,3 +205,19 @@ no cambió en este corte. La inspección visual del asset actualizado queda pend
 
 **Límite.** El mapa se hornea por vértice. Sigue pendiente guardar UV/tangentes
 en un formato de asset y muestrear normal, rugosidad y metal por píxel con mips.
+
+
+### R06d - Material PBR por pixel de Mandy - 🟡
+
+ASH2 conserva el orden de los 443.591 vertices y su tabla de indices de animacion, y anade UV y un selector de material por vertice. El conversor genera dos atlas 2048x2048, organizados en 4x4 tiles con seis mip levels y gutter repetido: color sRGB y superficie lineal (normal tangente XY, roughness B y metalness A). PlusD muestrea ambos en el fragment shader, reconstruye TBN con derivadas de posicion/UV y alimenta BRDF GGX, SSS de piel, tela, ojos y respuesta local.
+
+La importacion final tiene 443.591 vertices, 400.494 triangulos, un ASH2 de 26.098.308 bytes y dos sidecars de 22.364.160 bytes cada uno. Se preservan los UV repetidos originales y se usan gradientes explicitos al envolverlos en el atlas. Catorce de los quince normal maps se aplican por pixel; el material de las manos usa UV1 para el albedo y UV0 para sus mapas de superficie, asi que conserva albedo y usa normal/roughness neutros para evitar desalinearlos. El pelo conserva las cintas animadas y no muestrea este atlas.
+
+`cargo fmt --all -- --check` y `cargo build --offline --locked --example vulkan_demo --no-default-features --features vulkan-preview` terminaron con codigo 0. La inspeccion visual de la nueva ruta queda pendiente; el shader compila, pero eso no valida aun su apariencia. El arranque de `tools/MandyEstudio.cmd` cargo 112 poses/966 huesos y 400.494 triangulos; RTX 3060, Vulkan 1.4.341, 1280x720 y swapchain sRGB. El proceso termino con codigo 0, pero la captura visual no se obtuvo porque el controlador UI fallo; aspecto visual pendiente. alphaMask usa corte fijo 0.5; la transparencia BLEND real, mapas de espesor/oclusion/emision y shading anisotropico por hebra siguen pendientes.
+
+Para abrir la escena de Mandy:
+
+```powershell
+Set-Location 'C:\Users\Salazar\Documents\Game Engine PlusD'
+.\tools\MandyEstudio.cmd
+```

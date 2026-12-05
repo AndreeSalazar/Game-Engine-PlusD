@@ -27,8 +27,8 @@ CharacterShade shadeCharacterHair(CharacterMaterial material, CharacterLighting 
                          + 0.22 * pow(shifted, max(3.0, exponent * 0.32));
     }
     vec3 backScatter = material.fuzzColor * backLight * material.fuzzStrength;
-    result.diffuse = material.baseColor * hemisphere
-                   + material.baseColor * diffuse * lighting.keyRadiance
+    result.diffuse = material.diffuseColor * hemisphere
+                   + material.diffuseColor * diffuse * lighting.keyRadiance
                      * lighting.keyVisibility
                    + backScatter * lighting.keyRadiance * lighting.keyVisibility;
     vec3 halfDirection = normalize(v + l);
@@ -36,7 +36,7 @@ CharacterShade shadeCharacterHair(CharacterMaterial material, CharacterLighting 
     vec3 fresnel = material.f0 + (1.0 - material.f0) * pow(1.0 - viewHalf, 5.0);
     result.specular = lighting.keyRadiance * fresnel
                     * anisotropicLobes * strandLight * lighting.keyVisibility;
-    result.indirect = material.baseColor * hemisphere;
+    result.indirect = material.diffuseColor * hemisphere;
     result.skinSpecularMask = 0.0;
     return result;
 }

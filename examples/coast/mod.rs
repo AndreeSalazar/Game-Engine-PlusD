@@ -90,9 +90,36 @@ struct Props {
     vertices: Vec<[f32; 9]>,
     indices: Vec<u32>,
     placements: Vec<[f32; 3]>,
+    #[serde(skip)]
+    material_uv: Option<Vec<[f32; 3]>>,
+    #[serde(skip)]
+    color_atlas: Option<Vec<u8>>,
+    #[serde(skip)]
+    surface_atlas: Option<Vec<u8>>,
 }
 
-// File header: ASH1, little-endian vertex and index counts, then nine f32 per vertex and u32 indices.
+const CHARACTER_ATLAS_SIZE: usize = 2048;
+const CHARACTER_ATLAS_LEVELS: usize = 6;
+
+fn character_atlas_bytes() -> usize {
+    (0..CHARACTER_ATLAS_LEVELS)
+        .map(|level| (CHARACTER_ATLAS_SIZE >> level).pow(2) * 4)
+        .sum()
+}
+
+fn read_character_atlas(path: &Path, extension: &str) -> Result<Vec<u8>, Box<dyn Error>> {
+    let atlas_path = path.with_extension(extension);
+    if std::fs::metadata(&atlas_path)?.len() != character_atlas_bytes() as u64 {
+        return Err(format!(
+            "incomplete character material atlas: {}",
+            atlas_path.display()
+        )
+        .into());
+    }
+    Ok(std::fs::read(atlas_path)?)
+}
+
+// ASH1 stores position/normal/color; ASH2 adds atlas UV and a validity flag per vertex.
 fn read_actor(path: &Path) -> Result<Props, Box<dyn Error>> {
     let mut file = File::open(path)?;
     let mut header = [0u8; 12];
@@ -100,24 +127,29 @@ fn read_actor(path: &Path) -> Result<Props, Box<dyn Error>> {
     let count = |start| u32::from_le_bytes(header[start..start + 4].try_into().unwrap()) as usize;
     let nv = count(4);
     let ni = count(8);
-    if &header[..4] != b"ASH1"
+    let ash2 = &header[..4] == b"ASH2";
+    let stride = if ash2 { 48 } else { 36 };
+    if (!ash2 && &header[..4] != b"ASH1")
         || nv == 0
         || nv > 1_000_000
         || ni == 0
         || ni > 3_000_000
         || !ni.is_multiple_of(3)
-        || file.metadata()?.len() != (12 + nv * 36 + ni * 4) as u64
+        || file.metadata()?.len() != (12 + nv * stride + ni * 4) as u64
     {
-        return Err("archivo de actor truncado o dimensiones inválidas".into());
+        return Err("invalid actor file size or dimensions".into());
     }
     let mut reader = std::io::BufReader::new(file);
     let mut vertices = Vec::with_capacity(nv);
+    let mut material_uv = ash2.then(|| Vec::with_capacity(nv));
     for _ in 0..nv {
-        let mut bytes = [0u8; 36];
-        reader.read_exact(&mut bytes)?;
-        vertices.push(core::array::from_fn(|i| {
-            f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap())
-        }));
+        let mut bytes = [0u8; 48];
+        reader.read_exact(&mut bytes[..stride])?;
+        let value = |i| f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
+        vertices.push(core::array::from_fn(|i| value(i)));
+        if let Some(uv) = &mut material_uv {
+            uv.push([value(9), value(10), value(11)]);
+        }
     }
     let mut indices = Vec::with_capacity(ni);
     for _ in 0..ni {
@@ -125,11 +157,22 @@ fn read_actor(path: &Path) -> Result<Props, Box<dyn Error>> {
         reader.read_exact(&mut bytes)?;
         indices.push(u32::from_le_bytes(bytes));
     }
+    let (color_atlas, surface_atlas) = if ash2 {
+        (
+            Some(read_character_atlas(path, "color.rgba")?),
+            Some(read_character_atlas(path, "surface.rgba")?),
+        )
+    } else {
+        (None, None)
+    };
     Ok(Props {
         source: path.display().to_string(),
         vertices,
         indices,
         placements: vec![[0.0; 3]],
+        material_uv,
+        color_atlas,
+        surface_atlas,
     })
 }
 
@@ -513,9 +556,13 @@ impl Coast {
                 || props.placements.len() > 32
                 || props.vertices.len().saturating_mul(props.placements.len()) > 1_000_000
                 || props.indices.len().saturating_mul(props.placements.len()) > 3_000_000
+                || props.material_uv.as_ref().is_some_and(|uv| {
+                    uv.len() != props.vertices.len() || uv.iter().flatten().any(|v| !v.is_finite())
+                })
             {
                 return Err("malla de objetos inválida".into());
             }
+            let mut material_uvs = vec![[-1.0, -1.0, 0.0]; vertices.len()];
             let mut colored =
                 Vec::with_capacity(vertices.len() + props.vertices.len() * props.placements.len());
             colored.extend(
@@ -539,16 +586,27 @@ impl Coast {
                             [px + x, py + y, pz + z, nx, ny, nz, 3.0, r, g, b]
                         }),
                 );
+                if let Some(uv) = &props.material_uv {
+                    material_uvs.extend_from_slice(uv);
+                } else {
+                    for _ in 0..props.vertices.len() {
+                        material_uvs.push([-1.0, -1.0, 0.0]);
+                    }
+                }
                 indices.extend(props.indices.iter().map(|i| base + i));
             }
+            let uv_stream = props.material_uv.as_ref().map(|_| material_uvs.as_slice());
             if self.motion.is_empty() {
-                present.set_surface_with_local_lights(
+                present.set_surface_with_actor_materials(
                     &colored,
                     &indices,
                     &[0; 9],
                     &probes,
                     &probe_occluders,
                     &local_lights,
+                    uv_stream,
+                    props.color_atlas.as_deref(),
+                    props.surface_atlas.as_deref(),
                 )?;
             } else {
                 let mut words = self.motion.clone();
@@ -556,13 +614,16 @@ impl Coast {
                 for (slot, offset) in words[5..8].iter_mut().zip(self.actor_position) {
                     *slot = (f32::from_bits(*slot) + offset).to_bits();
                 }
-                present.set_surface_with_local_lights(
+                present.set_surface_with_actor_materials(
                     &colored,
                     &indices,
                     &words,
                     &probes,
                     &probe_occluders,
                     &local_lights,
+                    uv_stream,
+                    props.color_atlas.as_deref(),
+                    props.surface_atlas.as_deref(),
                 )?;
                 eprintln!(
                     "Animación Vulkan: {} poses, {} huesos, {:.2} segundos",
