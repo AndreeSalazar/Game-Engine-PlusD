@@ -233,3 +233,9 @@ Pendiente: inspección visual a las 21:00 y en el crepúsculo con cielo despejad
 El exportador preserva UV, clump y variant del groom SixNG en los tres campos auxiliares de cada vértice de hebra. El selector negativo codifica clump y variant; el shader usa esa clave estable para variación pequeña de tono, rugosidad y anisotropía por grupo. La geometría, el orden y los índices del asset importado permanecen iguales.
 
 Verificación de datos: 443.591 vértices y 400.494 triángulos; posiciones, colores e índices idénticos a la versión anterior; 989 claves clump/variant distintas y UV de groom finitos. Pendiente la inspección visual a varias distancias y movimiento para calibrar el grano.
+
+### R06g · Cobertura de borde para cabello subpíxel · 🟡
+
+El compositor da un peso de cobertura mayor a los bordes del cabello que a las hojas y a la geometría fina general. Usa los vecinos de profundidad compatible y mantiene el historial temporal existente; el ajuste busca reducir el punteado de las cintas subpíxel sin cambiar su geometría.
+
+Pendiente de inspección visual: comparar el close-up y la marcha a 720p, revisar halos, y medir el resultado también a 1080p. Esto suaviza los bordes; no sustituye transparencia ordenada ni MSAA.
