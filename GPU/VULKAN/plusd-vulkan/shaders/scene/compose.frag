@@ -226,8 +226,11 @@ void main(){
  ivec2 reflectionPixel=ivec2(0);
  vec3 reflectionPoint=vec3(0.0);
  float reflectionConfidence=0.0;
+ float waterReflectionSharpness=1.0;
  if(water && (effects || settings.materialView==7.0)){
     waterLight=texelFetch(sceneLight,pixel,0);
+    float subpixelWaves=clamp(texelFetch(sceneMotion,pixel,0).z,0.0,1.0);
+    waterReflectionSharpness=1.0-0.80*subpixelWaves;
     vec3 reflectionRay=reflect(direction,center.xyz);
     reflectionConfidence=waterReflectionHit(position+center.xyz*0.04,reflectionRay,scale,size,
                                             reflectionPixel,reflectionPoint);
@@ -269,7 +272,7 @@ void main(){
     vec2 border=min(uv,1.0-uv);
     float weight=smoothstep(0.0,0.06,min(border.x,border.y));
     vec3 reflected=texture(planarColor,clamp(uv,0.0,1.0)).rgb;
-    reflectionEnvironment=mix(reflectionEnvironment,reflected,weight);
+    reflectionEnvironment=mix(reflectionEnvironment,reflected,weight*waterReflectionSharpness);
  }
  if(effects && reflectionConfidence>0.0){
     vec4 sampleColor=texelFetch(sceneHDR,reflectionPixel,0);
@@ -283,7 +286,7 @@ void main(){
     float visible=shadowVisibility(reflectionPoint,surface.xyz,sun,lightRight);
     vec3 ambient=texelFetch(sceneLight,reflectionPixel,0).rgb;
     sampleColor.rgb-=max(sampleColor.rgb-ambient,vec3(0.0))*(1.0-visible);
-    reflectionEnvironment=mix(reflectionEnvironment,sampleColor.rgb,reflectionConfidence);
+    reflectionEnvironment=mix(reflectionEnvironment,sampleColor.rgb,reflectionConfidence*waterReflectionSharpness);
  }
  // Replace only reflected radiance, preserving transmission, glints and foam.
  if(water && effects) color+=(reflectionEnvironment-waterLight.rgb)*waterLight.a;

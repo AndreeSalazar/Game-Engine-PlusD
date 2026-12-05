@@ -127,9 +127,13 @@ void main() {
     vec3 color;
     if (surface_type == 1.0) {
         vec3 waterNormal;
-        color=shadeCoastalWater(vec3(local_xz.x,altitude,local_xz.y),max(surface_normal.y,0.0),direction,sun,direct,waterNormal,sceneLight);
+        float subpixelWaves;
+        color=shadeCoastalWater(vec3(local_xz.x,altitude,local_xz.y),max(surface_normal.y,0.0),direction,sun,direct,waterNormal,sceneLight,subpixelWaves);
         geometry.xyz=worldToView*waterNormal;
         motion.xy=(worldToView*(waterNormal-vec3(0.0,1.0,0.0))).xy;
+        // Water alone stores its unresolved wave footprint in motion.z. Its
+        // temporal history is disabled; compose uses this to filter reflections.
+        motion.z=subpixelWaves;
     } else if(surface_type==11.0 || surface_type==8.0) {
         // Madera and pier planks share the packed world-aligned PBR atlas.
         color=shadePier(vec3(local_xz.x,altitude,local_xz.y),normalize(surface_normal),tint,-direction,sun,direct,sceneLight.rgb);

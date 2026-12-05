@@ -27,7 +27,7 @@ Estas dos lecturas son inferencias visuales. La página pública de Rockstar mue
 | Capacidad | Estado actual | Trabajo que queda |
 | --- | --- | --- |
 | PBR, mapas de base, normal, roughness/metal, AO y emisión | Contrato de material Vulkan presente | Afinar authoring/importación y validar cada canal con cartas de material. |
-| Costa, cielo, niebla costera, sombras en cascada, agua, reflejos y probes | Integrados en el escenario Paseo | Mejorar estabilidad temporal, detalle de estela/espuma, spray y partículas de polvo. |
+| Costa, cielo, niebla costera, sombras en cascada, agua, reflejos y probes | Integrados en el escenario Paseo | R04 añade cross chop y ensanchamiento ambiental de reflejos subpíxel; quedan estela/espuma, spray y polvo. |
 | Bloom | Existe un halo de 16 muestras en composición | Cambiarlo por una pirámide multi-escala y medir halos/tiempo GPU en una escena con emisivos. |
 | Iluminación global | Rebote/probes y aproximaciones de espacio de pantalla | No equivale a GI por ray tracing; falta una vía opcional de hardware RT y su fallback. |
 | Niebla | Modelo costero analítico | Falta volumen local iluminado con historia temporal y rechazo de ghosting. |
@@ -39,14 +39,17 @@ Estas dos lecturas son inferencias visuales. La página pública de Rockstar mue
 
 `GPU/VULKAN/plusd-vulkan/shaders/post/curva-filmica.glsl` implementa la curva fílmica de altas luces; `scene/compose.frag` la llama después de componer bloom en luz lineal cuando está activo el modo de tonos (F9). Se conserva el modo lineal para comparación. Esto reduce el recorte duro de sol, reflejos y emisores; por sí solo no añade iluminación indirecta ni contenido a la escena.
 
+R04 añade dos componentes de ola cruzada y envía la huella de onda subpíxel por `sceneMotion.z`. `compose.frag` atenúa SSR y reflejo planar nítidos a distancia y usa la radiancia ambiental suavizada de `water/costa.glsl`. El resto de efectos de estela, spray y polvo requiere sistemas de escena y partículas.
+
 ## Orden de trabajo recomendado
 
 1. Añadir una escena de prueba nocturna propia con materiales PBR y emisores calibrados; conservar Paseo como escena exterior.
-2. Añadir bloom multi-escala sobre HDR y definir intensidades físicas de emisores/locales, con perfiles y comparación A/B.
-3. Construir la ruta de ray tracing opcional por módulos: consulta de capacidades, BLAS/TLAS, ray query/pipeline, señales de reflexión/GI y fallback por probes/SSR.
-4. Añadir denoising espaciotemporal con G-buffer y motion vectors; medir ms, memoria y estabilidad de cámara/personajes.
-5. Desarrollar niebla volumétrica local, spray/espuma de agua y polvo como sistemas temporales; probar movimiento y luz cambiante.
-6. Completar un resolve temporal general y perfiles de calidad. Publicar p50/p95 de GPU para 720p, 1080p y 1440p.
+2. Calibrar la niebla de costa para conservar legibilidad del horizonte en día despejado y registrar perfiles por clima.
+3. Añadir bloom multi-escala sobre HDR y definir intensidades físicas de emisores/locales, con perfiles y comparación A/B.
+4. Construir la ruta de ray tracing opcional por módulos: consulta de capacidades, BLAS/TLAS, ray query/pipeline, señales de reflexión/GI y fallback por probes/SSR.
+5. Añadir denoising espaciotemporal con G-buffer y motion vectors; medir ms, memoria y estabilidad de cámara/personajes.
+6. Desarrollar niebla volumétrica local, spray/espuma de agua y polvo como sistemas temporales; probar movimiento y luz cambiante.
+7. Completar un resolve temporal general y perfiles de calidad. Publicar p50/p95 de GPU para 720p, 1080p y 1440p.
 
 El modo path tracing total es el escalón de coste más alto. El avance de PlusD debe poder activar cada sistema por perfil y conservar una ruta raster con probes/reflejos aproximados cuando la carga de RT no quepa en el presupuesto.
 

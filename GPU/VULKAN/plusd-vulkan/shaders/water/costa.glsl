@@ -19,7 +19,8 @@ float waterBedDistance(vec2 metres, float depth, vec3 refracted) {
 }
 
 vec3 shadeCoastalWater(vec3 point, float depth, vec3 direction, vec3 sun,
-                       float direct, out vec3 normal, out vec4 reflection) {
+                       float direct, out vec3 normal, out vec4 reflection,
+                       out float subpixelWaves) {
     vec2 metres=point.xz;
     float time=clock_data.seconds;
     float warp=5.0*(noise2(metres*0.12+vec2(time*0.028,0.0))-0.5);
@@ -33,6 +34,12 @@ vec3 shadeCoastalWater(vec3 point, float depth, vec3 direction, vec3 sun,
     slope+=vec2(0.039,0.016)*waveSlope(dot(metres,vec2(4.8,1.9))-time*2.1+warp*1.6);
     slope+=vec2(-0.014,0.035)*waveSlope(dot(metres,vec2(-5.5,13.0))-time*3.4-crossWarp*1.8);
     slope+=vec2(0.019,-0.008)*waveSlope(dot(metres,vec2(22.0,-9.0))-time*5.5+crossWarp*2.2);
+    // Cross chop breaks long parallel bands. Each octave is filtered by the
+    // pixel footprint inside waveSlope, so distant water does not sparkle.
+    float chopA=dot(metres,vec2(3.1,7.4))-time*1.9+warp*1.8;
+    float chopB=dot(metres,vec2(-7.8,2.6))+time*2.4-crossWarp*1.3;
+    slope+=vec2(0.018,-0.011)*waveSlope(chopA);
+    slope+=vec2(0.009,0.016)*waveSlope(chopB);
     slope*=mix(0.66,1.0,smoothstep(0.0,1.2,depth));
     float rain=precipitation();
     if(rain>0.0) slope+=rain*rainSlopes(metres);
@@ -70,7 +77,13 @@ vec3 shadeCoastalWater(vec3 point, float depth, vec3 direction, vec3 sun,
              +bottom*transmission*(0.64*skyLight()+solar);
     vec3 reflectedSky=hazeSky(sky(point,reflected,4),reflected,point.y,clock_data.waterLevel,
                               clock_data.lightDir,skyLight(),keyLight(),sun);
-    vec3 env=mix(reflectedSky,vec3(0.43,0.58,0.66)*skyLight(),0.19+rain*0.22);
+    // Broaden the sky reflection as the wave spectrum becomes sub-pixel.
+    // This approximates the lost normal variance instead of fading waves into
+    // a perfectly smooth mirror at distance.
+    float waveFootprint=max(fwidth(swell),fwidth(crossed));
+    subpixelWaves=smoothstep(0.55,2.2,waveFootprint);
+    float environmentWeight=mix(0.19,0.58,subpixelWaves)+rain*0.22;
+    vec3 env=mix(reflectedSky,vec3(0.43,0.58,0.66)*skyLight(),environmentWeight);
     vec3 color=mix(body,env,fresnel);
 
     float gloss=clamp(0.11+0.15*rain+0.10*fwidth(swell),0.11,0.36);

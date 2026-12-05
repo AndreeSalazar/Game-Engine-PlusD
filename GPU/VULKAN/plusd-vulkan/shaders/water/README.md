@@ -1,48 +1,60 @@
-# water · superficie y reflejo planar
+# water · agua costera y reflejos
 
-Pase transparente después de la escena opaca: lee la profundidad ya resuelta para
-el color del fondo y la escena reflejada para el reflejo.
+Esta categoría contiene los cálculos específicos del agua. El sombreado base
+se ejecuta dentro del fragment shader de escena; `compose.frag` añade la
+reflexión de espacio de pantalla y combina el resultado planar si está activo.
+No hay un pipeline `water.vert`/`water.frag` independiente.
 
-## Archivos
+## Archivos y propietarios
 
-| Archivo | Etapas | Qué hace |
+| Archivo | Consumidor | Qué hace |
 | --- | --- | --- |
-| `water.vert` / `water.frag` | vertex + fragment | Reconstruye el plano desde `bounds` y sombrea con Fresnel, profundidad de orilla y espuma. |
+| `costa.glsl` | `scene/terrain.frag` | Espectro de ondas en espacio de mundo, Fresnel, absorción por profundidad, cáusticas y espuma de orilla. |
+| `reflejo-pantalla.glsl` | `scene/compose.frag` | Marcha de reflexión finita contra profundidad y color HDR de la escena. |
 
-## Sets
+El pase planar dibuja una vista espejada de la escena opaca y entrega `planarColor`
+a la composición. `present.rs` crea el target; los shaders de agua no crean ni
+liberan imágenes Vulkan.
 
-| Set | Origen | Contenido |
-| --- | --- | --- |
-| 0 | `common/camera.h`, `common/local_light.h` | Cámara, sol, niebla y luces locales (destellos). |
+## Flujo de datos
 
-Hoy el agua no muestrea el mapa de sombras: su contrato no declara el set 2. Si
-un día lo necesita, se añade aquí y en el `pipeline layout` de este pase; no se
-hereda por copiar el de `scene/`.
+1. `terrain.frag` reconoce `surface_type == 1` y llama a `shadeCoastalWater`.
+2. El fragment shader escribe color transmisivo, normal perturbada, movimiento
+   de ondulación y radiancia reflejada en `sceneLight`.
+3. El agua guarda la huella subpíxel en `sceneMotion.z`; no usa ese buffer para
+   historial temporal.
+4. `compose.frag` usa la huella para suavizar SSR y planar a distancia; sustituye
+   solo la radiancia reflejada, dejando cuerpo, transmisión y espuma del agua.
+4. La composición aplica sombras de contacto, niebla, exposición y salida fílmica.
 
-### Set 1 · agua
+## Entradas compartidas
 
-| Binding | Recurso | Tipo Vulkan | Etapas |
-| --- | --- | --- | --- |
-| 0 | `WaterUniform` | `UNIFORM_BUFFER` (32 B) | vertex + fragment |
-| 1 | `scene_depth` | `COMBINED_IMAGE_SAMPLER` · `texture2D` · `D32_SFLOAT` | fragment |
-| 2 | `reflected_scene` | `COMBINED_IMAGE_SAMPLER` · `texture2D` · formato HDR de escena | fragment |
+`costa.glsl` consume la cámara, el tiempo, nivel del mar y clima que `terrain.frag`
+recibe por push constants, junto con `groundColor`, profundidad del lecho, normal
+geométrica y dirección de luz. `reflejo-pantalla.glsl` comparte los bindings del
+pase `scene/compose.frag`: color HDR, profundidad/normal, luz auxiliar y color
+planar. Los contratos de descriptores están en `scene/README.md`.
 
-`WaterUniform` = `bounds` (`min.xy`, `max.xy` del plano) + `level_and_phase`
-(nivel del agua, fase de ola, `z` = 1 si hay reflejo planar).
+## Filtrado y apariencia
 
-## Estado
+- `waveSlope` usa derivadas de pantalla para atenuar frecuencias que el píxel ya
+  no resuelve.
+- Dos componentes de *cross chop* rompen la lectura de olas paralelas y usan el
+  mismo filtro por derivadas.
+- `sceneMotion.xy` conserva el offset de la normal para el UV planar; `.z` guarda
+  la fracción de ola subpíxel solo en agua. La historia temporal no lee esa clase
+  de superficie, de modo que los canales de desplazamiento de actores y follaje
+  permanecen intactos.
+- Cuando la huella de onda es subpíxel, `costa.glsl` amplía gradualmente la mezcla
+  del reflejo con radiancia ambiente. Esto evita que una superficie lejana se
+  convierta en una secuencia de franjas especulares.
+- El oleaje se expresa como normales analíticas; la superficie no se desplaza en
+  vértices. La espuma actual sigue la profundidad de orilla.
 
-- Seis vértices, sin buffer de vértices ni de índices.
-- Mezcla alfa con `SRC_ALPHA` / `ONE_MINUS_SRC_ALPHA`; el shader devuelve opacidad
-  calculada, no `1.0`.
-- Sin escritura de profundidad, con prueba `LESS_OR_EQUAL` contra la escena opaca.
-- Cull desactivado: el plano se ve desde ambos lados.
-- El reflejo se produce en un pase aparte con la cámara espejada; este shader solo
-  consume el resultado. No crea el target.
+## Límites actuales
 
-## Reglas
-
-- El formato de `reflected_scene` debe coincidir con el color de escena que
-  elige `frame/`; si cambia la decisión 9 de `ARQUITECTURA.md`, se cambia aquí y
-  en `post/`.
-- `scene_depth` no se copia: se muestrea el attachment ya resuelto.
+- SSR solo encuentra lo que está visible en el color y profundidad de pantalla.
+- El planar refleja geometría opaca del encuadre espejado.
+- No hay estela ligada a botes, spray, espuma de impacto ni partículas de lluvia
+  sobre la superficie. Esos sistemas requieren emisores de escena con velocidad,
+  vida, máscara de agua y composición temporal.
