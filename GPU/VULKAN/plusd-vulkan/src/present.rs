@@ -8,6 +8,8 @@
 //! Present retiene la ventana y el contexto hasta destruir los recursos hijos.
 
 #[cfg(feature = "preview")]
+mod irradiance;
+#[cfg(feature = "preview")]
 mod passes;
 
 use ash::vk;
@@ -21,7 +23,7 @@ use crate::swapchain::{Surface, Swapchain};
 use crate::{
     TerrainView,
     memory::{DEPTH_FORMAT, FrameImage, MemoryInfo},
-    pipeline::{MAX_PROBES, Pipeline, SCENE_UNIFORM_BYTES},
+    pipeline::Pipeline,
     scene::Mesh,
 };
 
@@ -414,21 +416,21 @@ impl<W> Present<W> {
         words: &[u32],
         probes: &[[[f32; 4]; 3]],
     ) -> Result<(), Error> {
-        if probes.len() > MAX_PROBES
-            || probes.iter().any(|[volume, direction, tint]| {
-                volume
-                    .iter()
-                    .chain(direction)
-                    .chain(tint)
-                    .any(|v| !v.is_finite())
-                    || !(0.25..=64.0).contains(&volume[3])
-                    || !(0.0..=1.0).contains(&direction[3])
-                    || !(0.99..=1.01).contains(&direction[..3].iter().map(|v| v * v).sum::<f32>())
-                    || tint[..3].iter().any(|v| !(0.0..=1.0).contains(v))
-            })
-        {
-            return Err(Error::Unsupported("sondas de irradiancia inválidas"));
-        }
+        self.set_surface_with_probe_visibility(vertices, indices, words, probes, &[])
+    }
+
+    /// Like the basic probe field, with opaque AABBs in the same local coordinates.
+    /// Each blocker contains minimum and maximum XYZ in two padded vectors.
+    #[cfg(feature = "preview")]
+    pub fn set_surface_with_probe_visibility(
+        &mut self,
+        vertices: &[[f32; 10]],
+        indices: &[u32],
+        words: &[u32],
+        probes: &[[[f32; 4]; 3]],
+        blockers: &[[[f32; 4]; 2]],
+    ) -> Result<(), Error> {
+        let scene_uniform = irradiance::pack(probes, blockers)?;
         if words.len() < 9 || words.len() > 16_000_000 {
             return Err(Error::Unsupported("tamaño de paleta"));
         }
@@ -557,10 +559,6 @@ impl<W> Present<W> {
             )?,
         ];
         let views = maps.each_ref().map(|image| image.view);
-        let mut scene_uniform = [0.0_f32; SCENE_UNIFORM_BYTES / 4];
-        scene_uniform[12] = probes.len() as f32;
-        let coefficients = probes.as_flattened().as_flattened();
-        scene_uniform[16..16 + coefficients.len()].copy_from_slice(coefficients);
         let previous_pose = crate::memory::Buffer::upload(
             &self.device,
             memory,

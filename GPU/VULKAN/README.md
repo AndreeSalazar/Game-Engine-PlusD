@@ -295,10 +295,23 @@ RGB lineal. Vulkan conserva las sondas en una sección fija del
 uniforme de escena. La vista principal y el reflejo planar evalúan
 su aporte según posición en el mundo y orientación de la superficie.
 
-Los colores y las posiciones se ajustan a mano. La contribución
-sigue la luz ambiental y solar de la hora actual. Los radios
-limitan el alcance. Quedan pendientes el horneado automático y
-la visibilidad contra paredes entre sonda y receptor.
+Las posiciones se ajustan a mano. Si una sonda omite `tint`, Costa
+estima su color al cargar el sector con cuatro muestras de superficie.
+Distingue terreno, agua y plataformas y usa la pendiente para estimar
+la proporción de roca. Paseo calcula tres tintes de esta forma y
+conserva tres ajustes manuales. El color sigue la iluminación de la hora.
+
+Las cajas opacas de `irradiance_occluders` contienen dos esquinas XYZ
+en metros locales. El shader descarta las sondas cuyo segmento hasta
+el receptor atraviesa una caja. Paseo contiene tres cajas. Para
+comparar, `PLUSD_VK_SIN_BLOQUEADORES_SONDAS=1` omite solo las cajas.
+
+En la toma controlada bajo el muelle, una sonda situada encima de la
+plataforma dejó de iluminar los soportes y la cara inferior. La
+comparación se hizo con el rebote de pantalla desactivado. En la
+RTX 3060, Paseo presentó 180 cuadros y completó el ciclo de ventana
+sin mensajes de validación. La etapa de escena con reflejo planar
+midió 9.26–9.33 ms de GPU a 1280 × 720.
 
 **F6** ofrece **Sondas de irradiancia**. Para arrancar directamente
 en esa vista, usa `PLUSD_VK_MOSTRAR_SONDAS=1`. El control

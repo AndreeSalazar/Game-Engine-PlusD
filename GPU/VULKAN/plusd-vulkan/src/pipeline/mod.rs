@@ -1,6 +1,6 @@
 mod palette;
 use palette::PaletteSet;
-pub(crate) use palette::{MAX_PROBES, SCENE_UNIFORM_BYTES};
+pub(crate) use palette::{MAX_PROBE_BLOCKERS, MAX_PROBES, PROBE_BLOCKER_WORD, SCENE_UNIFORM_BYTES};
 use std::io::Cursor;
 
 use ash::vk;

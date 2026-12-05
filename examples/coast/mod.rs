@@ -46,6 +46,8 @@ pub struct Coast {
     palms: Vec<[f32; 4]>,
     #[serde(default)]
     irradiance_probes: Vec<SceneProbe>,
+    #[serde(default)]
+    irradiance_occluders: Vec<[[f32; 3]; 2]>,
 }
 #[derive(Deserialize)]
 struct SceneProbe {
@@ -53,7 +55,7 @@ struct SceneProbe {
     radius: f32,
     direction: [f32; 3],
     strength: f32,
-    tint: [f32; 3],
+    tint: Option<[f32; 3]>,
 }
 
 #[derive(Deserialize)]
@@ -244,6 +246,47 @@ impl Coast {
         }
     }
 
+    fn sample_probe_tint(&self, probe: &SceneProbe) -> [f32; 3] {
+        let [x, y, z] = probe.position;
+        let [dx, _, dz] = probe.direction;
+        let horizontal = dx.hypot(dz).max(0.001);
+        let offset = probe.radius.min(12.0) * 0.16;
+        let [wx, wz, wxx, wzz, surface] = self.water;
+        let mut color = [0.0; 3];
+        for [along, across] in [[0.0, 0.0], [0.8, -0.7], [0.8, 0.7], [1.6, 0.0]] {
+            let px = x + offset * (along * dx - across * dz) / horizontal;
+            let pz = z + offset * (along * dz + across * dx) / horizontal;
+            let height = self.ground([px, pz]);
+            let deck = self.decks.iter().any(|[x0, z0, x1, z1, top]| {
+                y > top + 0.1
+                    && *top > height
+                    && (*x0..=*x1).contains(&px)
+                    && (*z0..=*z1).contains(&pz)
+            });
+            let submerged =
+                height < surface && (wx..=wxx).contains(&px) && (wz..=wzz).contains(&pz);
+            let tint = if deck {
+                [0.37, 0.23, 0.11]
+            } else if submerged {
+                [0.08, 0.33, 0.28]
+            } else {
+                let slope = ((self.ground([px + 0.5, pz]) - height).abs()
+                    + (self.ground([px, pz + 0.5]) - height).abs())
+                    * 2.0;
+                let stone = ((slope - 0.12) / 0.30).clamp(0.0, 1.0);
+                [
+                    0.22 + 0.12 * stone,
+                    0.33 - 0.04 * stone,
+                    0.095 + 0.14 * stone,
+                ]
+            };
+            for (sum, sample) in color.iter_mut().zip(tint) {
+                *sum += 0.25 * sample;
+            }
+        }
+        color
+    }
+
     pub fn walk_height(&self, pos: [f32; 2]) -> f32 {
         self.decks
             .iter()
@@ -367,7 +410,7 @@ impl Coast {
                     let [x, y, z] = probe.position;
                     let [dx, dy, dz] = probe.direction;
                     let length = (dx * dx + dy * dy + dz * dz).sqrt();
-                    let [r, g, b] = probe.tint;
+                    let [r, g, b] = probe.tint.unwrap_or_else(|| self.sample_probe_tint(probe));
                     [
                         [x, y, z, probe.radius],
                         [dx / length, dy / length, dz / length, probe.strength],
@@ -376,6 +419,15 @@ impl Coast {
                 })
                 .collect()
         };
+        let probe_occluders: Vec<_> =
+            if std::env::var_os("PLUSD_VK_SIN_BLOQUEADORES_SONDAS").is_some() {
+                Vec::new()
+            } else {
+                self.irradiance_occluders
+                    .iter()
+                    .map(|&[[x, y, z], [xx, yy, zz]]| [[x, y, z, 0.0], [xx, yy, zz, 0.0]])
+                    .collect()
+            };
         let water_triangles = rows * columns * 2;
         // Full-screen triangle at the far plane, drawn after opaque geometry.
         let sky = vertices.len() as u32;
@@ -422,14 +474,26 @@ impl Coast {
                 indices.extend(props.indices.iter().map(|i| base + i));
             }
             if self.motion.is_empty() {
-                present.set_surface_with_probes(&colored, &indices, &[0; 9], &probes)?;
+                present.set_surface_with_probe_visibility(
+                    &colored,
+                    &indices,
+                    &[0; 9],
+                    &probes,
+                    &probe_occluders,
+                )?;
             } else {
                 let mut words = self.motion.clone();
                 words[0] = actor_start as u32;
                 for (slot, offset) in words[5..8].iter_mut().zip(self.actor_position) {
                     *slot = (f32::from_bits(*slot) + offset).to_bits();
                 }
-                present.set_surface_with_probes(&colored, &indices, &words, &probes)?;
+                present.set_surface_with_probe_visibility(
+                    &colored,
+                    &indices,
+                    &words,
+                    &probes,
+                    &probe_occluders,
+                )?;
                 eprintln!(
                     "Animación Vulkan: {} poses, {} huesos, {:.2} segundos",
                     words[3],
@@ -450,10 +514,20 @@ impl Coast {
                     [x, y, z, nx, ny, nz, material, 1.0, 1.0, 1.0]
                 })
                 .collect();
-            present.set_surface_with_probes(&colored, &indices, &[0; 9], &probes)?;
+            present.set_surface_with_probe_visibility(
+                &colored,
+                &indices,
+                &[0; 9],
+                &probes,
+                &probe_occluders,
+            )?;
         }
         if !probes.is_empty() {
-            eprintln!("Costa ash: {} sondas de irradiancia", probes.len());
+            eprintln!(
+                "Costa ash: {} sondas de irradiancia · {} bloqueadores",
+                probes.len(),
+                probe_occluders.len()
+            );
         }
         let (grass_vertices, grass_indices) = grass::mesh(self);
         if !grass_indices.is_empty() {
