@@ -115,10 +115,14 @@ impl Device {
             if features.synchronization2 != vk::TRUE {
                 return Err(Error::Unsupported("synchronization2"));
             }
+            if features.shader_demote_to_helper_invocation != vk::TRUE {
+                return Err(Error::Unsupported("shader demote to helper invocation"));
+            }
             extension_names.push(vk::KHR_SWAPCHAIN_NAME);
             features = vk::PhysicalDeviceVulkan13Features::default()
                 .dynamic_rendering(true)
-                .synchronization2(true);
+                .synchronization2(true)
+                .shader_demote_to_helper_invocation(true);
         }
 
         let priorities = [1.0f32];

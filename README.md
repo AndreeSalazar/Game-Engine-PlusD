@@ -41,6 +41,8 @@ Controles documentados para el Paseo: WASD mueve al personaje; las flechas orbit
 
 -Offline requiere que las dependencias estén en la caché local. La ejecución Vulkan requiere un driver y SDK Vulkan compatibles.
 
+Para registrar perfiles comparables de día y noche en Vulkan ash, consulta [docs/QUALITY-BASELINE.md](docs/QUALITY-BASELINE.md) y ejecuta `.\tools\plusd-profile.ps1`.
+
 ## Estructura
 
 | Ruta | Responsabilidad |
@@ -59,7 +61,7 @@ El papel y el estado de cada backend están detallados en [GPU/README.md](GPU/RE
 
 ## Prioridades
 
-1. Medir y fijar una escena vertical de referencia.
+1. Cerrar la línea base P0 de Costa con perfiles de día/noche, revisión visual y medición reproducible.
 2. Consolidar la ruta Vulkan: ciclo de vida de ventana, swapchain, sincronización, recursos y validación.
 3. Cerrar el contrato de materiales y la importación de assets con mips y streaming.
 4. Resolver vectores de movimiento, antialiasing temporal y estabilidad de imagen.

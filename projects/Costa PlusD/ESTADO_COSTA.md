@@ -239,3 +239,17 @@ Verificación de datos: 443.591 vértices y 400.494 triángulos; posiciones, col
 El compositor da un peso de cobertura mayor a los bordes del cabello que a las hojas y a la geometría fina general. Usa los vecinos de profundidad compatible y mantiene el historial temporal existente; el ajuste busca reducir el punteado de las cintas subpíxel sin cambiar su geometría.
 
 Pendiente de inspección visual: comparar el close-up y la marcha a 720p, revisar halos, y medir el resultado también a 1080p. Esto suaviza los bordes; no sustituye transparencia ordenada ni MSAA.
+
+
+## Perfil reproducible P0 — primera captura
+
+`tools/plusd-profile.ps1` compila ash offline y mide 600 cuadros útiles, además de 60 cuadros para drenar timestamps. Captura sol a las 16:00 y noche a las 21:00 a 1280 × 720, con replay determinista y validación Vulkan. Evidencia completa en `No incluye/Perfiles Vulkan/20261205-205334Z/`; datos del primer intento con incidencias en `No incluye/Perfiles Vulkan/20261205-205040Z/`.
+
+| Luz | CPU del proceso | Pico de memoria | Sombras | Escena | Composición/historial | Total de pases medidos |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Soleado, 16:00 | 1.875 ms | 279,43 MiB | 10,95 ms | 12,10 ms | 1,15 ms | 24,21 ms |
+| Soleado, 21:00 | 2.062,5 ms | 279,38 MiB | 10,78 ms | 11,96 ms | 1,18 ms | 23,92 ms |
+
+Ambas pasadas completaron 660 cuadros, guardaron diez ventanas GPU de 60 cuadros y reportaron cero mensajes de validación. En el primer intento, la capa detectó que el shader pide `DemoteToHelperInvocation` y que el dispositivo no habilitaba esa feature; `plusd-vulkan` ahora verifica soporte Vulkan 1.3 y la habilita antes de crear el dispositivo. El primer perfil también cerraba antes de vaciar el último bloque GPU; el perfilador añade los 60 cuadros de drenaje.
+
+Estos tiempos son medias de los tres pases instrumentados, no el coste completo de cuadro ni una cifra de FPS. La revisión visual manual con capturas equivalentes de día/noche y movimiento/reposo, junto con el registro de defectos, sigue pendiente; P0 permanece amarillo.

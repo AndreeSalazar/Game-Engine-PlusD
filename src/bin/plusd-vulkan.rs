@@ -181,7 +181,11 @@ fn run() -> Result<(), Box<dyn Error>> {
         Vec::new()
     };
     #[cfg(feature = "vulkan-preview")]
-    let mut sample = 7usize;
+    let mut sample = std::env::var("PLUSD_CICLO_LUZ_INDICE")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .filter(|index| *index < cycle.len())
+        .unwrap_or(7);
     #[cfg(feature = "vulkan-preview")]
     let mut tone_map = true;
     #[cfg(feature = "vulkan-preview")]
