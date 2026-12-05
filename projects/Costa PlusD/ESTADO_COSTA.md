@@ -185,3 +185,23 @@ pendiente; no se comprobó la ventana visual en este corte.
 **Límites.** Los presets no consumen todavía mapas de piel/roughness/normal/espesor
 del asset, iris/córnea separados, ni geometría y guías de strands. El SSS es una
 aproximación espacial a resolución de pantalla, no una difusión volumétrica.
+
+
+### R06c · Mapas normales de Mandy · 🟡
+
+El HOST ahora muestrea bilinealmente los mapas normales del GLB y los hornea en
+las normales ASH1, generando tangentes en las primitivas que carecen de ellas.
+Para esta extracción: 15/16 materiales referencian normal map, 42.496 vértices
+recibieron muestras y cinco primitivas necesitaron tangentes generadas. También
+se reconstruyeron 64 normales nulas de cintas casi verticales. La malla conserva
+443.591 vértices, 400.366 triángulos, posiciones y orden de índices; el buffer de
+animación sigue compatible.
+
+**Validación de asset.** El conversor terminó y comprobó el tamaño binario ASH1
+(20.773.680 bytes); posiciones e índices permanecen idénticos. El asset actualizado
+no tiene normales nulas. `cargo fmt --all -- --check` y el build offline de
+`vulkan_demo` terminaron con código 0; el build quedó incremental porque el shader
+no cambió en este corte. La inspección visual del asset actualizado queda pendiente.
+
+**Límite.** El mapa se hornea por vértice. Sigue pendiente guardar UV/tangentes
+en un formato de asset y muestrear normal, rugosidad y metal por píxel con mips.

@@ -41,3 +41,14 @@ La piel conserva un SSS de pantalla de 16 muestras, separado de la biblioteca
 BRDF. Usa radios prácticos de 4 y 12 mm, rechaza cruces de profundidad y normal,
 y retira primero la especularidad reconstruida. Para una escena nueva, el adaptador
 debe mapear sus materiales al contrato y configurar el perfil por personaje.
+
+
+## Datos actuales de Mandy
+
+El asset ASH1 solo almacena posición, normal y color por vértice. El HOST toma
+el mapa normal del GLB y lo transforma al espacio del modelo al exportar; la GPU
+interpola esas normales al sombrear cada fragmento. En la extracción actual hay
+15 materiales con normal map de 16, y se generan tangentes en las primitivas que
+no los incluyen. Este paso aporta relieve normal a la luz y al specular sin cambiar
+la animación ni el layout Vulkan. Sigue siendo detalle horneado en vértices: no
+conserva UV ni permite mipmapping o lectura de mapas por píxel.
