@@ -2,7 +2,7 @@
 
 ## Objetivo
 
-Portar *Family Time* de Unity a Game PlusD y usar ese proceso para dominar un motor gráfico propio. PlusD controla la escena, formatos y conversiones, visibilidad, materiales, WGSL, pases, presupuestos y diagnóstico. Rust es el lenguaje del runtime, winit gestiona la ventana y wgpu traduce el trabajo gráfico al backend. El driver y la API subyacente conservan sus responsabilidades.
+Construir Game Engine PlusD en Rust para crear juegos propios, con Vulkan nativo mediante ash como ruta gráfica prioritaria. El motor organiza escena, assets, lógica, visibilidad, materiales, render, animación, audio y diagnóstico en crates con contratos claros. WGPU y Direct3D 12 permanecen como rutas separadas mientras el código de Vulkan madura; la configuración actual sigue usando WGPU por defecto hasta superar el hito de estabilidad de Vulkan. RAGE, Unreal y otros AAA son referencias de técnicas documentadas públicamente, no dependencias de código ni una promesa de ejecutar sus binarios o formatos privados. La meta de calidad se concreta en una vertical slice original, reproducible y perfilada.
 
 ## Carriles y semáforo obligatorio
 
