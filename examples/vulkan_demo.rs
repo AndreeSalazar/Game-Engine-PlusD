@@ -8,6 +8,7 @@
 //!
 //! `PLUSD_VK_FRAMES` cierra la demostración tras presentar ese número de
 //! cuadros y sale con 0; sirve para la prueba automática del carril.
+// PLUSD_VK_ENTRADA_FIJA blocks input for reproducible captures.
 
 #[cfg(feature = "vulkan-preview")]
 mod coast;
@@ -524,6 +525,9 @@ impl Valley {
     }
 
     fn key(&mut self, key: Key, pressed: bool) {
+        if std::env::var_os("PLUSD_VK_ENTRADA_FIJA").is_some() {
+            return;
+        }
         if matches!(key, Key::H) {
             self.hold_pose = pressed;
             return;

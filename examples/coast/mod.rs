@@ -1,10 +1,13 @@
 pub mod daylight;
 mod grass;
 mod palms;
+mod probe_bake;
 use plusd_vulkan::Present;
 use plusd_window::Window;
 use serde::Deserialize;
 use std::{error::Error, fs::File, io::Read, path::Path};
+
+const MAX_COAST_PROBES: usize = 16;
 
 fn default_shape() -> [usize; 2] {
     [65, 65]
@@ -49,7 +52,7 @@ pub struct Coast {
     #[serde(default)]
     irradiance_occluders: Vec<[[f32; 3]; 2]>,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct SceneProbe {
     position: [f32; 3],
     radius: f32,
@@ -67,6 +70,8 @@ struct Layer {
     bounds: [f32; 4],
     #[serde(skip)]
     resident: bool,
+    #[serde(default)]
+    irradiance_from_mesh: bool,
 }
 
 #[derive(Deserialize)]
@@ -401,24 +406,44 @@ impl Coast {
                 }
             }
         }
-        let probes: Vec<_> = if std::env::var_os("PLUSD_VK_SIN_SONDAS").is_some() {
+        let suppress_probes = std::env::var_os("PLUSD_VK_SIN_SONDAS").is_some();
+        let mut probe_records = if suppress_probes {
             Vec::new()
         } else {
-            self.irradiance_probes
-                .iter()
-                .map(|probe| {
-                    let [x, y, z] = probe.position;
-                    let [dx, dy, dz] = probe.direction;
-                    let length = (dx * dx + dy * dy + dz * dz).sqrt();
-                    let [r, g, b] = probe.tint.unwrap_or_else(|| self.sample_probe_tint(probe));
-                    [
-                        [x, y, z, probe.radius],
-                        [dx / length, dy / length, dz / length, probe.strength],
-                        [r, g, b, 0.0],
-                    ]
-                })
-                .collect()
+            self.irradiance_probes.clone()
         };
+        let mut mesh_probe_count = 0;
+        if !suppress_probes && std::env::var_os("PLUSD_VK_SIN_SONDAS_DERIVADAS").is_none() {
+            let budget = MAX_COAST_PROBES.saturating_sub(probe_records.len());
+            let (baked, candidates) = probe_bake::from_layers(&self.layers, budget)?;
+            mesh_probe_count = baked.len();
+            if candidates > 0 {
+                eprintln!(
+                    "Costa ash: horneado de irradiancia · {mesh_probe_count} sondas seleccionadas · {candidates} celdas candidatas"
+                );
+            }
+            probe_records.extend(baked);
+        }
+        if probe_records.len() > MAX_COAST_PROBES {
+            return Err("la escena supera el presupuesto de 16 sondas".into());
+        }
+        let probes: Vec<_> = probe_records
+            .iter()
+            .map(|probe| {
+                let [x, y, z] = probe.position;
+                let [dx, dy, dz] = probe.direction;
+                let length = (dx * dx + dy * dy + dz * dz).sqrt();
+                if !length.is_finite() || length < 0.0001 {
+                    return Err("dirección de sonda inválida".into());
+                }
+                let [r, g, b] = probe.tint.unwrap_or_else(|| self.sample_probe_tint(probe));
+                Ok([
+                    [x, y, z, probe.radius],
+                    [dx / length, dy / length, dz / length, probe.strength],
+                    [r, g, b, 0.0],
+                ])
+            })
+            .collect::<Result<_, Box<dyn Error>>>()?;
         let probe_occluders: Vec<_> =
             if std::env::var_os("PLUSD_VK_SIN_BLOQUEADORES_SONDAS").is_some() {
                 Vec::new()
@@ -524,8 +549,9 @@ impl Coast {
         }
         if !probes.is_empty() {
             eprintln!(
-                "Costa ash: {} sondas de irradiancia · {} bloqueadores",
+                "Costa ash: {} sondas de irradiancia ({} derivadas de malla) · {} bloqueadores",
                 probes.len(),
+                mesh_probe_count,
                 probe_occluders.len()
             );
         }

@@ -48,8 +48,9 @@ vec3 sampleIrradiance(vec3 point, vec3 normal, vec3 ambient) {
         if (radial<=0.0) continue;
 
         float weight=radial*radial;
-        total+=weight;
         if (!probeVisible(probe.positionRadius.xyz,point+normal*0.035)) continue;
+        // Occluded probes must not dilute the blend of visible probes.
+        total+=weight;
         float angle=dot(normal,probe.directionStrength.xyz);
         float hemisphere=0.08+0.92*max(angle,0.0);
         sum+=probe.color.rgb*(weight*hemisphere*probe.directionStrength.w);
