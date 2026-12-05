@@ -45,3 +45,41 @@ Cada ejecución escribe bajo `No incluye/Perfiles Vulkan/<UTC>/`. `build.log` co
 La línea temporal del perfil y las medias de pases no sustituyen p50/p95 de CPU y GPU por cuadro, captura de frame, comparación de imagen ni inspección de cambios de cámara. Cierra P0 después de revisar capturas equivalentes de día/noche, reposo/movimiento y anotar defectos visibles. En la captura manual conserva resolución, encuadre, perfil de luz y estado de historia.
 
 Este es un instrumento de línea base de desarrollo para la escena local. No estima paridad con RAGE/Unreal ni rendimiento en otro hardware.
+
+
+## Corte AO P4 · kernel de mayor cobertura
+
+| Campo | Definición |
+| --- | --- |
+| Qué hace | Aumenta la cobertura angular del AO en el pase de composición sin cambiar su fuerza media esperada. |
+| Qué consume | G-buffer de geometría y normales de Costa, resolución y los dos radios existentes. |
+| Qué entrega | 32 muestras espaciales con giro determinista por píxel para superficies opacas. |
+| Por qué existe | Reduce la repetición angular del AO con un coste acotado y medible. |
+| Archivos dueños | `GPU/VULKAN/plusd-vulkan/shaders/scene/oclusion.glsl`, README del shader, estado de Costa y este corte. |
+| Prueba de salida | Build Vulkan, 10 ventanas GPU por perfil, cero avisos/error de validación y revisión visual día/noche del modo normal/AO. La revisión visual está pendiente. |
+
+`GPU/VULKAN/plusd-vulkan/shaders/scene/oclusion.glsl` sube de 12 a 16 direcciones por cada uno de sus dos radios, con una rotación hash estable por píxel. El peso se normaliza por `12/16`, así aumenta la cobertura angular sin subir intencionalmente la oclusión media ni introducir jitter entre cuadros. El SSS existente permanece en 16 muestras con radios prácticos de 4 y 12 mm.
+
+La salida que registra `plusd-profile.ps1` permite comparar la media del pase de composición antes/después. Hay que inspeccionar los modos normal y AO de la escena Costa para descartar grano, halos en cabello y oclusión excesiva de noche; el tiempo GPU por sí solo no demuestra mejora perceptual.
+
+Para abrir la escena y revisar la imagen a mano, en PowerShell desde la raíz:
+
+```powershell
+$env:PLUSD_CICLO_LUZ = '1'
+$env:PLUSD_CICLO_LUZ_INDICE = '7' # día; usa 11 para noche
+cargo run --offline --locked --no-default-features --features vulkan-preview --bin plusd-vulkan -- --costa 'projects/Costa PlusD/Assets/Paseo.scene.json'
+```
+
+Con el personaje visible, pulsa F6 seis veces desde “Compuesto” para llegar a “Oclusión ambiental”; continúa F6 hasta comparar “Luz difusa” y “Piel sin difusión”. Cambia el índice a 11 y reinicia para la variante nocturna. La app no guarda capturas automáticamente.
+
+
+## Resultado inicial del kernel AO
+
+Las capturas de `No incluye/Perfiles Vulkan/20261205-210444Z/` se compararon con P0 (`20261205-205334Z`), ambas a 1280 × 720, diez ventanas GPU y validación sin mensajes. Media por ventana de 60 cuadros:
+
+| Luz | Composición P0 | Composición AO nuevo | Cambio | Suma de los tres pases P0 → AO nuevo |
+| --- | ---: | ---: | ---: | ---: |
+| Día, 16:00 | 1,153 ms | 1,334 ms | +0,181 ms (+15,7 %) | 24,207 → 24,211 ms |
+| Noche, 21:00 | 1,179 ms | 1,361 ms | +0,182 ms (+15,4 %) | 23,921 → 24,308 ms |
+
+Son dos ejecuciones de desarrollo comparadas, no un benchmark aislado de AO: el pase de composición también contiene SSR, rebote, SSS, resolve temporal y bloom. El cambio añade cobertura de muestreo al AO; aún falta inspeccionar las capturas visuales para comprobar que reduce patrón estructurado sin grano, halos ni pérdida de detalle.

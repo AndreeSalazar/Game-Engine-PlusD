@@ -253,3 +253,15 @@ Pendiente de inspección visual: comparar el close-up y la marcha a 720p, revisa
 Ambas pasadas completaron 660 cuadros, guardaron diez ventanas GPU de 60 cuadros y reportaron cero mensajes de validación. En el primer intento, la capa detectó que el shader pide `DemoteToHelperInvocation` y que el dispositivo no habilitaba esa feature; `plusd-vulkan` ahora verifica soporte Vulkan 1.3 y la habilita antes de crear el dispositivo. El primer perfil también cerraba antes de vaciar el último bloque GPU; el perfilador añade los 60 cuadros de drenaje.
 
 Estos tiempos son medias de los tres pases instrumentados, no el coste completo de cuadro ni una cifra de FPS. La revisión visual manual con capturas equivalentes de día/noche y movimiento/reposo, junto con el registro de defectos, sigue pendiente; P0 permanece amarillo.
+
+
+## R04 · Kernel AO de mayor cobertura — perfil A/B
+
+El nuevo shader se compiló con el build offline y completó las pasadas día/noche con validación Vulkan sin mensajes. Evidencia: `No incluye/Perfiles Vulkan/20261205-210444Z/`; comparación con P0 en `docs/QUALITY-BASELINE.md`.
+
+| Luz | Composición antes | Composición después | Cambio | Suma de pases antes → después |
+| --- | ---: | ---: | ---: | ---: |
+| Día, 16:00 | 1,153 ms | 1,334 ms | +0,181 ms (+15,7 %) | 24,207 → 24,211 ms |
+| Noche, 21:00 | 1,179 ms | 1,361 ms | +0,182 ms (+15,4 %) | 23,921 → 24,308 ms |
+
+La composición agrega varios efectos; sus tiempos no aíslan AO. La difusión de piel sigue en 16 muestras y radios de 4/12 mm. SSS de mayor fidelidad necesita mapas de espesor y calibración por material, que el asset actual de Mandy no entrega al shader. Revisión visual del AO en piel, cabello y muelle pendiente; no declarar todavía una mejora perceptual.
