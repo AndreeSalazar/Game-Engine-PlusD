@@ -287,6 +287,28 @@ queda fuera de esa vista. La interpolación proyectada se basa en el
 planteamiento descrito por
 [McGuire y Mara](https://jcgt.org/published/0003/04/04/).
 
+## Rebote difuso en Costa
+
+La composición aproxima un rebote entre superficies visibles con
+16 muestras en dos radios en metros. La geometría y las normales
+permiten descartar pares mal orientados. Una muestra intermedia
+de profundidad estima si hay un bloqueador. El color del emisor se
+ajusta con su sombra solar y con una aproximación de la respuesta
+difusa de la superficie receptora. El agua contribuye menos y se
+reduce la parte especular almacenada en el destello y reflejo.
+
+Las vistas **Rebote indirecto** y **Compuesto sin rebote** están en
+**F6**. También se pueden seleccionar al iniciar con
+`PLUSD_VK_MOSTRAR_REBOTE=1` o `PLUSD_VK_SIN_REBOTE=1`. El control
+omite el rebote en pantalla y conserva el relleno local del muelle.
+La vista aislada amplifica el efecto. El resultado depende de la
+geometría visible y del radio de muestreo.
+
+RTX 3060 a 1280 × 720. Se comprobaron tomas de Paseo con el rebote
+activo, desactivado y aislado, y una toma a ras del agua. Pasaron
+180 cuadros y el ciclo de ventana con validación Vulkan. Composición
+e historial midieron 0.99–1.00 ms de GPU en ventanas de 60 cuadros.
+
 ## Oclusión ambiental y difusión de piel
 
 El pase de escena escribe un destino `RGBA16F` adicional. RGB conserva

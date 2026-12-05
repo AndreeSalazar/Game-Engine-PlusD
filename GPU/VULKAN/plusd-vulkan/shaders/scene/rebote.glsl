@@ -1,0 +1,110 @@
+struct BounceLight {
+    vec3 sun;
+    vec3 lightRight;
+    vec3 worldUp;
+    vec3 sky;
+    vec3 solar;
+    float eyeHeight;
+    float sea;
+};
+
+// Cheaper sunlight test for a secondary emitter. The receiver keeps the
+// filtered shadow test in the main composition.
+float emitterShadowTap(sampler2D map, vec2 lightXY, float span, float depth) {
+    vec2 uv=0.5+lightXY/span;
+    ivec2 size=textureSize(map,0);
+    ivec2 pixel=clamp(ivec2(uv*vec2(size)),ivec2(0),size-1);
+    return smoothstep(depth-0.00010,depth-0.000035,texelFetch(map,pixel,0).r);
+}
+
+float emitterSun(vec3 point, BounceLight light) {
+    vec3 lightUp=cross(light.sun,light.lightRight);
+    vec2 xy=vec2(dot(point,light.lightRight),-dot(point,lightUp));
+    float edge=max(abs(xy.x),abs(xy.y));
+    float depth=0.5-dot(point,light.sun)/shadowDepthSpan;
+    if (edge>=127.5 || depth<0.0 || depth>1.0) return 1.0;
+    if (edge<=20.0) return emitterShadowTap(shadowNear,xy,48.0,depth);
+    float distant=emitterShadowTap(shadowFar,xy,256.0,depth);
+    if (edge>=23.8) return mix(distant,1.0,smoothstep(122.0,127.5,edge));
+    return mix(emitterShadowTap(shadowNear,xy,48.0,depth),distant,smoothstep(20.0,23.8,edge));
+}
+
+float screenBounceVisibility(vec3 receiver, vec3 emitter, float scale, ivec2 size) {
+    vec3 middle=mix(receiver,emitter,0.5);
+    vec2 coordinate=middle.xy*(scale/middle.z)+0.5*vec2(size);
+    ivec2 pixel=clamp(ivec2(coordinate),ivec2(0),size-1);
+    float depth=texelFetch(geometry,pixel,0).w;
+    float margin=max(0.035,0.004*middle.z);
+    return depth>0.0 ? 1.0-smoothstep(margin,3.0*margin,middle.z-depth) : 1.0;
+}
+
+// Estimate one local diffuse bounce. Samples represent geometry patches in
+// view space and are accepted only if both faces point toward each other.
+vec3 sceneBounce(ivec2 pixel, ivec2 size, vec3 receiver, vec3 normal, float scale,
+                 vec3 materialAmbient, float ao, BounceLight light) {
+    vec2 screenCenter=0.5*vec2(size);
+    vec3 flux=vec3(0.0);
+
+    for (int band=0; band<2; ++band) {
+        float radius=band==0?0.62:3.20;
+        float projected=radius*scale/receiver.z;
+        float span=min(projected,80.0);
+        float support=smoothstep(1.3,3.5,span);
+        if (support<=0.0) continue;
+
+        vec3 sum=vec3(0.0);
+        for (int i=0; i<8; ++i) {
+            vec2 axis=ring[i];
+            float fraction=i%2==0?0.78:0.49;
+            if (band==1) axis=mat2(0.92388,0.38268,-0.38268,0.92388)*axis;
+            ivec2 offset=ivec2(round(axis*span*fraction));
+            ivec2 tap=pixel+offset;
+            if (all(equal(offset,ivec2(0))) || any(lessThan(tap,ivec2(0)))
+                || any(greaterThanEqual(tap,size))) continue;
+
+            vec4 surface=texelFetch(geometry,tap,0);
+            if (surface.w<=0.0) continue;
+            vec3 emitter=vec3((vec2(tap)+0.5-screenCenter)/scale,1.0)*surface.w;
+            vec3 between=emitter-receiver;
+            float distance=length(between);
+            if (distance<0.025 || distance>radius) continue;
+
+            vec3 travel=between/distance;
+            float receive=max(dot(normal,travel)-0.025,0.0);
+            if (receive<=0.0) continue;
+            vec4 source=texelFetch(sceneHDR,tap,0);
+            if (source.a<0.0 || source.a==2.0) continue;
+            bool water=source.a==1.0;
+            vec3 sourceNormal=water?light.worldUp:surface.xyz;
+            float facing=dot(sourceNormal,-travel);
+            if (source.a==6.0 || source.a==10.0) facing=abs(facing);
+            if (facing<=0.03) continue;
+
+            float visibility=screenBounceVisibility(receiver,emitter,scale,size);
+            if (visibility<=0.0) continue;
+            vec4 layers=texelFetch(sceneLight,tap,0);
+            float height=light.eyeHeight+dot(emitter,light.worldUp);
+            float fromEye=length(emitter);
+            float haze=coastalFog(light.eyeHeight,height,fromEye,light.sea,settings.lightDir);
+            vec3 air=coastalAirlight(light.sky,light.solar,dot(emitter/fromEye,light.sun),
+                                     dot(light.sun,light.worldUp),light.sea)*haze;
+            vec3 radiance=max(source.rgb-air,vec3(0.0));
+            if (water) {
+                // The sky reflection and sun glitter are mostly specular.
+                radiance=min(max(radiance-layers.rgb*layers.a,vec3(0.0)),vec3(0.18))*0.55;
+            } else {
+                vec3 ambient=min(layers.rgb,radiance);
+                radiance=ambient+(radiance-ambient)*emitterSun(emitter,light);
+            }
+
+            float reach=1.0-smoothstep(radius*0.42,radius,distance);
+            float weight=visibility*receive*facing*reach;
+            sum+=min(radiance,vec3(0.85))*weight;
+        }
+        flux+=sum*support*(band==0?0.48:0.64);
+    }
+
+    // Ambient RGB is a proxy for the receiving material response.
+    vec3 reflectance=clamp(materialAmbient/max(light.sky*0.38,vec3(0.075)),0.0,0.92);
+    return flux*reflectance*mix(0.55,1.0,ao)*0.25;
+}

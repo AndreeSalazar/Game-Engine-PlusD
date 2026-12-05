@@ -77,6 +77,7 @@ vec3 resolveEdges(ivec2 p, ivec2 size, vec4 center, float depth, out float thinE
 
 #include "oclusion.glsl"
 #include "niebla.glsl"
+#include "rebote.glsl"
 
 // Compact HDR bloom for the native preview. Suppress isolated hot samples
 // with luminance weighting and gather at two screen-space scales.
@@ -214,6 +215,11 @@ void main(){
  }
  bool effects=(settings.lightDir & 0x04000000u)==0u;
  bool opaque=center.w>0.0 && scene.a!=1.0;
+ bool bounceView=settings.materialView==9.0;
+ if(bounceView && !opaque){
+    result=vec4(0.0,0.0,0.0,1.0);
+    return;
+ }
  bool water=center.w>0.0 && scene.a==1.0;
  vec4 waterLight=vec4(0.0);
  ivec2 reflectionPixel=ivec2(0);
@@ -281,7 +287,7 @@ void main(){
  // Replace only reflected radiance, preserving transmission, glints and foam.
  if(water && effects) color+=(reflectionEnvironment-waterLight.rgb)*waterLight.a;
  // Apply short-range shadows and ambient visibility to opaque surfaces.
- if(effects && opaque){
+ if((effects || bounceView) && opaque){
     if(dot(center.xyz,sun)>0.0 && traceSurface(position+center.xyz*0.045,sun,scale,size,0.09,hit))
         sunVisibility*=0.76;
     vec4 light=texelFetch(sceneLight,pixel,0);
@@ -299,24 +305,16 @@ void main(){
         vec3 diffusion=skinDiffusion(pixel,size,center,diffuse,scale,specularColor);
         color+=diffusion*mix(visibility,sunVisibility,0.55);
     }
-    float radius=clamp(0.65*scale/center.w,1.0,32.0);
-
-    vec3 bounce=vec3(0.0);
-    for(int i=0;i<8;i++){
-       ivec2 p=pixel+ivec2(round(ring[i]*radius*(i%2==0?1.0:0.55)));
-       if(any(lessThan(p,ivec2(0)))||any(greaterThanEqual(p,size))) continue;
-       float z=texelFetch(geometry,p,0).w;
-       if(z<=0.0) continue;
-       vec3 delta=vec3(vec2(p-pixel)*z/scale+slope*(z-center.w),z-center.w);
-       float dist=length(delta);
-       if(dist>0.02 && dist<1.1){
-           vec3 toSample=delta/dist;
-           float facing=max(dot(center.xyz,toSample),0.0)*max(dot(texelFetch(geometry,p,0).xyz,-toSample),0.0);
-           bounce+=min(texelFetch(sceneHDR,p,0).rgb,vec3(2.0))*facing*(1.0-dist/1.1);
-       }
-
+    if(settings.materialView!=10.0){
+        vec3 lightRight=vec3(settings.rightX,settings.rightY,settings.rightZ);
+        BounceLight lighting=BounceLight(sun,lightRight,worldUp,skyTint,solar,eyeHeight,sea);
+        vec3 bounce=sceneBounce(pixel,size,position,center.xyz,scale,light.rgb,visibility,lighting);
+        if(bounceView){
+            result=vec4(1.0-exp(-bounce*30.0),1.0);
+            return;
+        }
+        color+=bounce;
     }
-    color+=0.18*bounce/8.0;
  }
  float exposure=exp2(settings.exposure);
  color=max(color*exposure,vec3(0));

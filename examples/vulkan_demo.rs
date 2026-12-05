@@ -85,7 +85,11 @@ fn run() -> Result<(), Box<dyn Error>> {
                     }
                 }
                 view.pitch = 0.3;
-                if std::env::var_os("PLUSD_VK_MOSTRAR_NIEBLA").is_some() {
+                if std::env::var_os("PLUSD_VK_MOSTRAR_REBOTE").is_some() {
+                    view.material_view = 9;
+                } else if std::env::var_os("PLUSD_VK_SIN_REBOTE").is_some() {
+                    view.material_view = 10;
+                } else if std::env::var_os("PLUSD_VK_MOSTRAR_NIEBLA").is_some() {
                     view.material_view = 8;
                 } else if std::env::var_os("PLUSD_VK_MOSTRAR_REFLEJOS").is_some() {
                     view.material_view = 7;
@@ -433,7 +437,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                             && valley.coast.as_ref().is_some_and(|c| c.world_walk)
                             && let Some(current) = state.as_mut()
                         {
-                            const VIEWS: [&str; 9] = [
+                            const VIEWS: [&str; 11] = [
                                 "Compuesto",
                                 "Color base",
                                 "Normales",
@@ -443,6 +447,8 @@ fn run() -> Result<(), Box<dyn Error>> {
                                 "Oclusión ambiental",
                                 "Confianza de reflejos",
                                 "Transmitancia de niebla",
+                                "Rebote indirecto",
+                                "Compuesto sin rebote",
                             ];
                             valley.material_view = (valley.material_view + 1) % VIEWS.len();
                             current
