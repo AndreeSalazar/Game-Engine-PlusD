@@ -91,6 +91,7 @@ float dielectricSpec(vec3 n, vec3 view, vec3 sun, float roughness) {
 
 #include "atmosfera.glsl"
 #include "niebla.glsl"
+#include "sondas.glsl"
 
 #include "../water/costa.glsl"
 
@@ -108,6 +109,9 @@ void main() {
         skyColor=hazeSky(skyColor,direction,clock_data.eye.y,clock_data.waterLevel,
                          clock_data.lightDir,skyLight(),keyLight(),lightDirection());
         target=vec4(skyColor,2.0);
+#ifndef PLUSD_PLANAR
+        if(clock_data.material_view==11.0) target=vec4(0.0,0.0,0.0,-1.0);
+#endif
         return;
     }
 #ifdef PLUSD_PLANAR
@@ -219,6 +223,19 @@ void main() {
         color=shadeGround(vec3(local_xz.x,altitude,local_xz.y),n,-direction,sun,direct,
                           lightingScale,sceneLight.rgb);
     }
+    vec3 probeLight=vec3(0.0);
+    if(surface_type!=1.0){
+        probeLight=sampleIrradiance(vec3(local_xz.x,altitude,local_xz.y),
+                                    normalize(surface_normal),sceneLight.rgb);
+        color+=probeLight;
+        sceneLight.rgb+=probeLight;
+    }
+#ifndef PLUSD_PLANAR
+    if(clock_data.material_view==11.0){
+        target=vec4(1.0-exp(-9.0*probeLight),-1.0);
+        return;
+    }
+#endif
     float distance=length(ray);
     float origin=clock_data.eye.y;
 #ifdef PLUSD_PLANAR

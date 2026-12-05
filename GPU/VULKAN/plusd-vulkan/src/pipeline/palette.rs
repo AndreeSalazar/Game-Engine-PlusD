@@ -1,6 +1,10 @@
 use crate::{Error, memory::Buffer};
 use ash::vk;
 
+pub(crate) const MAX_PROBES: usize = 16;
+// Previous pose (3 vec4), probe count (1 vec4), then 3 vec4 per probe.
+pub(crate) const SCENE_UNIFORM_BYTES: usize = (4 + MAX_PROBES * 3) * 16;
+
 pub(super) struct PaletteSet {
     device: ash::Device,
     pub(super) layout: vk::DescriptorSetLayout,
@@ -38,7 +42,7 @@ impl PaletteSet {
                     .binding(5)
                     .descriptor_type(vk::DescriptorType::UNIFORM_BUFFER)
                     .descriptor_count(1)
-                    .stage_flags(vk::ShaderStageFlags::VERTEX),
+                    .stage_flags(vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT),
             );
             sizes.push(vk::DescriptorPoolSize {
                 ty: vk::DescriptorType::UNIFORM_BUFFER,
@@ -109,7 +113,7 @@ impl PaletteSet {
             if let Some(previous_pose) = previous_pose {
                 let info = [vk::DescriptorBufferInfo::default()
                     .buffer(previous_pose.raw)
-                    .range(48)];
+                    .range(SCENE_UNIFORM_BYTES as u64)];
                 device.update_descriptor_sets(
                     &[vk::WriteDescriptorSet::default()
                         .dst_set(result.set)

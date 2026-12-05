@@ -287,6 +287,30 @@ queda fuera de esa vista. La interpolación proyectada se basa en el
 planteamiento descrito por
 [McGuire y Mara](https://jcgt.org/published/0003/04/04/).
 
+## Sondas de irradiancia en Costa
+
+Paseo declara seis sondas en `irradiance_probes`. Cada entrada tiene
+posición local, radio, dirección de procedencia, intensidad y tinte
+RGB lineal. Vulkan conserva las sondas en una sección fija del
+uniforme de escena. La vista principal y el reflejo planar evalúan
+su aporte según posición en el mundo y orientación de la superficie.
+
+Los colores y las posiciones se ajustan a mano. La contribución
+sigue la luz ambiental y solar de la hora actual. Los radios
+limitan el alcance. Quedan pendientes el horneado automático y
+la visibilidad contra paredes entre sonda y receptor.
+
+**F6** ofrece **Sondas de irradiancia**. Para arrancar directamente
+en esa vista, usa `PLUSD_VK_MOSTRAR_SONDAS=1`. El control
+`PLUSD_VK_SIN_SONDAS=1` desactiva las sondas. Con el rebote de
+pantalla desactivado, la toma a ras del agua comprobó una sonda
+detrás de la cámara, con contribución visible en la madera.
+
+En RTX 3060 pasaron las pruebas nativas, 180 cuadros de Paseo,
+el ciclo de ventana y un arranque del valle sin sondas. La escena
+con reflejo planar midió 9.30–9.41 ms de GPU a 1280 × 720 en las
+ventanas de 60 cuadros del recorrido.
+
 ## Rebote difuso en Costa
 
 La composición aproxima un rebote entre superficies visibles con

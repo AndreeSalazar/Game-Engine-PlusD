@@ -44,7 +44,18 @@ pub struct Coast {
     grass_patches: Vec<[f32; 4]>,
     #[serde(default)]
     palms: Vec<[f32; 4]>,
+    #[serde(default)]
+    irradiance_probes: Vec<SceneProbe>,
 }
+#[derive(Deserialize)]
+struct SceneProbe {
+    position: [f32; 3],
+    radius: f32,
+    direction: [f32; 3],
+    strength: f32,
+    tint: [f32; 3],
+}
+
 #[derive(Deserialize)]
 struct Layer {
     file: String,
@@ -347,6 +358,24 @@ impl Coast {
                 }
             }
         }
+        let probes: Vec<_> = if std::env::var_os("PLUSD_VK_SIN_SONDAS").is_some() {
+            Vec::new()
+        } else {
+            self.irradiance_probes
+                .iter()
+                .map(|probe| {
+                    let [x, y, z] = probe.position;
+                    let [dx, dy, dz] = probe.direction;
+                    let length = (dx * dx + dy * dy + dz * dz).sqrt();
+                    let [r, g, b] = probe.tint;
+                    [
+                        [x, y, z, probe.radius],
+                        [dx / length, dy / length, dz / length, probe.strength],
+                        [r, g, b, 0.0],
+                    ]
+                })
+                .collect()
+        };
         let water_triangles = rows * columns * 2;
         // Full-screen triangle at the far plane, drawn after opaque geometry.
         let sky = vertices.len() as u32;
@@ -393,14 +422,14 @@ impl Coast {
                 indices.extend(props.indices.iter().map(|i| base + i));
             }
             if self.motion.is_empty() {
-                present.set_colored_surface_mesh(&colored, &indices)?;
+                present.set_surface_with_probes(&colored, &indices, &[0; 9], &probes)?;
             } else {
                 let mut words = self.motion.clone();
                 words[0] = actor_start as u32;
                 for (slot, offset) in words[5..8].iter_mut().zip(self.actor_position) {
                     *slot = (f32::from_bits(*slot) + offset).to_bits();
                 }
-                present.set_animated_surface_mesh(&colored, &indices, &words)?;
+                present.set_surface_with_probes(&colored, &indices, &words, &probes)?;
                 eprintln!(
                     "Animación Vulkan: {} poses, {} huesos, {:.2} segundos",
                     words[3],
@@ -415,7 +444,16 @@ impl Coast {
                 props.indices.len() / 3
             );
         } else {
-            present.set_surface_mesh(&vertices, &indices)?;
+            let colored: Vec<_> = vertices
+                .iter()
+                .map(|&[x, y, z, nx, ny, nz, material]| {
+                    [x, y, z, nx, ny, nz, material, 1.0, 1.0, 1.0]
+                })
+                .collect();
+            present.set_surface_with_probes(&colored, &indices, &[0; 9], &probes)?;
+        }
+        if !probes.is_empty() {
+            eprintln!("Costa ash: {} sondas de irradiancia", probes.len());
         }
         let (grass_vertices, grass_indices) = grass::mesh(self);
         if !grass_indices.is_empty() {
