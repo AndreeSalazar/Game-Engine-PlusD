@@ -34,6 +34,16 @@ fn main() {
     println!("cargo:rerun-if-changed=shaders/water/costa.glsl");
     println!("cargo:rerun-if-changed=shaders/water/reflejo-pantalla.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/materials/piel-difusion.glsl");
+    for material in [
+        "personaje_base.glsl",
+        "personaje_piel.glsl",
+        "personaje_tela.glsl",
+        "personaje_ojos.glsl",
+        "personaje_cabello.glsl",
+        "personaje_dispatch.glsl",
+    ] {
+        println!("cargo:rerun-if-changed=shaders/scene/materials/{material}");
+    }
     println!("cargo:rerun-if-changed=shaders/scene/oclusion.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/atmosfera.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/niebla.glsl");

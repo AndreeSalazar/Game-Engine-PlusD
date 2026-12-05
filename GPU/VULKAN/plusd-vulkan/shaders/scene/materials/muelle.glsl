@@ -28,7 +28,7 @@ vec3 shadePier(vec3 point, vec3 normal, vec3 baseTint, vec3 view, vec3 sun,
         vec3 waterTint = vec3(0.10,0.29,0.25);
         indirect += albedo*skyLight()*waterTint*packed.b*lowerHemisphere*exp(-0.42*height);
     }
-    localDirect = sampleLocalLights(point, bent, view, albedo, roughness);
+    localDirect = sampleLocalLights(point, bent, view, albedo, roughness, false);
     return indirect
          +(albedo+vec3(specular))*light*direct*keyLight()
          + localDirect;

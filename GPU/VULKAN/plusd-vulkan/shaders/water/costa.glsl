@@ -89,7 +89,7 @@ vec3 shadeCoastalWater(vec3 point, float depth, vec3 direction, vec3 sun,
     float gloss=clamp(0.11+0.15*rain+0.10*fwidth(swell),0.11,0.36);
     float glint=dielectricSpec(normal,-direction,sun,gloss);
     color+=keyLight()*direct*max(dot(normal,sun),0.0)*min(glint,3.0)*0.55;
-    vec3 localGlints=sampleLocalLights(point,normal,-direction,vec3(0.0),gloss);
+    vec3 localGlints=sampleLocalLights(point,normal,-direction,vec3(0.0),gloss,false);
     color+=localGlints;
 
     // Depth contours keep the wash parallel to the actual shore.

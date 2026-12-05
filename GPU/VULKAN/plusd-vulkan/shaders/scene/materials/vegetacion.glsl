@@ -20,7 +20,7 @@ vec3 shadeFoliage(vec3 point, vec3 geometricNormal, vec3 tint, vec3 view,
     float roughness = clamp(0.58 + 0.16*(fibres-0.5) - 0.14*rain, 0.40, 0.70);
     float sheen = min(dielectricSpec(shadingNormal, view, sun, roughness), 0.65);
     indirect=albedo*ambient*skyLight();
-    localDirect=sampleLocalLights(point,shadingNormal,view,albedo,roughness);
+    localDirect=sampleLocalLights(point,shadingNormal,view,albedo,roughness, false);
     return indirect
          + direct*keyLight()*(front*(albedo + vec3(0.32*sheen)) + transmission)
          + localDirect;
@@ -42,6 +42,6 @@ vec3 shadePalmBark(vec3 point, vec3 normal, vec3 tint, vec3 view, vec3 sun,
     indirect=albedo*ambient*skyLight();
     float light=max(dot(n,sun),0.0);
     float lobe=min(dielectricSpec(n,view,sun,0.89),0.25);
-    localDirect=sampleLocalLights(point,n,view,albedo,0.89);
+    localDirect=sampleLocalLights(point,n,view,albedo,0.89, false);
     return indirect+(albedo+vec3(lobe*0.15))*light*direct*keyLight()+localDirect;
 }

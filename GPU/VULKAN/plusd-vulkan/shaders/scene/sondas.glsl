@@ -73,7 +73,8 @@ vec3 sampleIrradiance(vec3 point, vec3 normal, vec3 ambient) {
 // Isotropic practical lights use a finite-radius quadratic window and inverse-square
 // falloff. Their radiance is stored with the indirect channel so sun shadows do not
 // incorrectly suppress light from a lamp on the opposite side of an occluder.
-vec3 sampleLocalLights(vec3 point, vec3 normal, vec3 view, vec3 albedo, float roughness) {
+vec3 sampleLocalLights(vec3 point, vec3 normal, vec3 view, vec3 albedo,
+                       float roughness, bool twoSided) {
     vec3 sum = vec3(0.0);
     for (int i = 0; i < 8; ++i) {
         if (i >= int(probeData.header.z)) break;
@@ -84,12 +85,15 @@ vec3 sampleLocalLights(vec3 point, vec3 normal, vec3 view, vec3 albedo, float ro
         if (distanceSquared >= radiusSquared || distanceSquared < 0.04) continue;
 
         vec3 direction = offset * inversesqrt(distanceSquared);
-        float ndl = max(dot(normal, direction), 0.0);
+        vec3 shadingNormal = normal;
+        float facing = dot(normal, direction);
+        if (twoSided && facing < 0.0) shadingNormal = -normal;
+        float ndl = twoSided ? abs(facing) : max(facing, 0.0);
         if (ndl <= 0.0) continue;
         float edge = 1.0 - distanceSquared / radiusSquared;
         float irradiance = light.colorLumens.w * edge * edge
                          / (12.566371 * max(distanceSquared, 0.25));
-        float specular = clamp(dielectricSpec(normal, view, direction, roughness), 0.0, 1.5);
+        float specular = clamp(dielectricSpec(shadingNormal, view, direction, roughness), 0.0, 1.5);
         sum += (albedo * 0.318309886 + vec3(specular))
              * light.colorLumens.rgb * (irradiance * ndl);
     }

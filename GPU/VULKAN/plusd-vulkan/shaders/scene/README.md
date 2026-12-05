@@ -41,8 +41,10 @@ estática por hora; no es adaptación automática por histograma de luminancia.
 - Suelo combina variación de tierra, césped y roca con normales derivadas,
 rugosidad, humedad y oclusión de cavidad.
 - Muelle usa mapas de color y superficie con normal, oclusión y rugosidad.
-- Vegetación añade respuesta de doble cara; el actor separa tela, piel, ojos y
-hebras de cabello.
+- Vegetación añade respuesta de doble cara. El adaptador del actor conecta tela,
+piel, córnea y cintas de cabello a la biblioteca reutilizable de
+`materials/personaje_*.glsl`; sus límites y parámetros están en
+`materials/README.md`. Las cintas actuales no simulan hebras ni guías.
 - Agua combina absorción, refracción, oleaje filtrado por tamaño de píxel,
 caústicas, reflexión planar/SSR y brillos puntuales de las luces locales.
 - `compose.frag` resuelve oclusión, reflejos, rebote aproximado, exposición y

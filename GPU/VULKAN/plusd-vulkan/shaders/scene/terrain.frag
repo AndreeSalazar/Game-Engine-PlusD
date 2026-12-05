@@ -86,6 +86,12 @@ float dielectricSpec(vec3 n, vec3 view, vec3 sun, float roughness) {
     return distribution*visibility*(0.04+0.96*pow(1.0-vh,5.0));
 }
 #include "sondas.glsl"
+#include "materials/personaje_base.glsl"
+#include "materials/personaje_piel.glsl"
+#include "materials/personaje_tela.glsl"
+#include "materials/personaje_ojos.glsl"
+#include "materials/personaje_cabello.glsl"
+#include "materials/personaje_dispatch.glsl"
 #include "materials/muelle.glsl"
 #include "materials/vegetacion.glsl"
 #include "materials/suelo.glsl"
@@ -172,65 +178,47 @@ void main() {
         color=sceneLight.rgb
             +(albedo+vec3(spec))*light*direct*keyLight();
         localDirect=sampleLocalLights(vec3(local_xz.x,altitude,local_xz.y),n,-direction,
-                                      albedo,roughness);
+                                      albedo,roughness,false);
         color+=localDirect;
         sceneLight.rgb+=localDirect;
     } else if (surface_type >= 3.0 && surface_type < 7.0) {
         vec3 n = normalize(surface_normal);
-        float diffuse = max(dot(n,sun),0.0);
-        float highlight = pow(max(dot(reflect(-sun,n),-direction),0.0),48.0);
-        vec3 hemi=mix(vec3(0.16,0.12,0.10),vec3(0.47,0.55,0.64),0.5+0.5*n.y);
-        vec3 halfVector=normalize(sun-direction);
-        vec3 skinDiffuse=vec3(diffuse);
-        if(surface_type==4.0) { // skin: wrapped direct light and broad, warm scatter
-            // Wider angular response for red than blue at the light terminator.
-            vec3 wrap=vec3(0.43,0.24,0.12);
-            if (clock_data.material_view!=5.0)
-                skinDiffuse=clamp((dot(n,sun)+wrap)/(1.0+wrap),0.0,1.0);
-            float nh=max(dot(n,halfVector),0.0);
-            highlight=diffuse*(0.23*pow(nh,22.0)+0.32*pow(nh,80.0));
-        } else if(surface_type==3.0) { // Fabric fibres scatter at grazing angles.
-            float grazing=pow(1.0-clamp(dot(n,-direction),0.0,1.0),3.0);
-            highlight=diffuse*(0.09*pow(max(dot(n,halfVector),0.0),8.0)+0.38*grazing);
-        } else if(surface_type==5.0) { // eyes: tight corneal highlight
-            highlight=3.2*pow(max(dot(n,halfVector),0.0),155.0);
-        } else if(surface_type==6.0) { // hair ribbons are double-sided
-            float strandLight=abs(dot(n,sun));
-            diffuse=0.28+0.72*strandLight;
-            // Follow the deformed strip along a line of constant ribbon width.
-            vec3 strand = dFdx(ray)*dFdy(ribbon_side) - dFdy(ray)*dFdx(ribbon_side);
-            float strandLength = length(strand);
-            if (strandLength > 1e-8) {
-                float along = dot(strand/strandLength, halfVector);
-                float across = max(1.0 - along*along, 0.0);
-                float footprint=clamp(fwidth(along),0.0,0.5);
-                float exponent=18.0/(1.0+18.0*footprint*footprint);
-                highlight=(0.58*sqrt(exponent/18.0)*pow(across,exponent)+0.16*pow(across,4.0))*strandLight;
-            } else {
-                highlight = 0.0;
-            }
-        }
-        // Character lighting calibration: SixNG daylight, sunny 16:00.
-        const vec3 keyColor=vec3(1.0,0.980393,0.932444)*0.946757;
-        vec3 lighting=hemi*skyLight()+direct*(surface_type==4.0?skinDiffuse:vec3(diffuse))*(hasCycle()?keyLight():keyColor);
-        vec3 specular=keyLight()*vec3(0.20,0.18,0.16)*direct*highlight;
-        sceneLight.rgb=tint*hemi*skyLight();
-        if(surface_type==4.0) sceneLight.a=direct*highlight;
-        color=tint*lighting+specular;
-        float localRoughness=surface_type==5.0?0.12:(surface_type==4.0?0.46:
-                             (surface_type==6.0?0.40:0.72));
-        localDirect=sampleLocalLights(vec3(local_xz.x,altitude,local_xz.y),n,-direction,
-                                      tint,localRoughness);
-        color+=localDirect;
-        sceneLight.rgb+=localDirect;
+        CharacterMaterial material;
+        if (surface_type == 3.0)
+            material = characterCloth(tint, 0.72, tint * 0.42, 0.18);
+        else if (surface_type == 4.0)
+            material = characterSkin(tint);
+        else if (surface_type == 5.0)
+            material = characterEye(tint, 0.12);
+        else
+            material = characterHair(tint, 0.40, 0.65);
+
+        // Environment calibration belongs to this scene adapter, not the reusable BRDFs.
+        vec3 calibratedKey = hasCycle() ? keyLight()
+            : vec3(1.0, 0.980393, 0.932444) * 0.946757;
+        CharacterLighting lighting;
+        lighting.keyDirection = sun;
+        lighting.keyRadiance = calibratedKey;
+        lighting.skyRadiance = skyLight() * vec3(0.47, 0.55, 0.64);
+        lighting.groundRadiance = skyLight() * vec3(0.16, 0.12, 0.10);
+        lighting.keyVisibility = direct;
+        CharacterShade shaded = shadeCharacter(material, lighting, n, -direction,
+                                                ribbon_side, ray);
+        localDirect = sampleLocalLights(vec3(local_xz.x, altitude, local_xz.y), n,
+                                        -direction, material.baseColor, material.roughness,
+                                        material.model == CHARACTER_HAIR);
+        color = shaded.diffuse + shaded.specular + localDirect;
+        sceneLight.rgb = shaded.indirect + localDirect;
+        if (material.model == CHARACTER_SKIN)
+            sceneLight.a = shaded.skinSpecularMask;
 #ifndef PLUSD_PLANAR
-        int mode=int(clock_data.material_view);
-        if(mode>=1 && mode<=4) {
-            if(mode==1) target=vec4(tint,1.0);
-            if(mode==2) target=vec4(n*0.5+0.5,1.0);
-            if(mode==3) target=vec4(lighting,1.0);
-            if(mode==4) target=vec4(specular,1.0);
-            target.a=-1.0;
+        int mode = int(clock_data.material_view);
+        if (mode >= 1 && mode <= 4) {
+            if (mode == 1) target = vec4(material.baseColor, 1.0);
+            if (mode == 2) target = vec4(n * 0.5 + 0.5, 1.0);
+            if (mode == 3) target = vec4(shaded.diffuse, 1.0);
+            if (mode == 4) target = vec4(shaded.specular, 1.0);
+            target.a = -1.0;
             return;
         }
 #endif

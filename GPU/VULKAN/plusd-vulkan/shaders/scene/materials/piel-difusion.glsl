@@ -2,12 +2,16 @@
 // balance is shared by all skin pixels under the current daylight.
 vec3 skinSpecularColor() {
     vec3 daylightColor = settings.lightDir!=0u
-        ? unpackUnorm4x8(settings.keyCloud).rgb*settings.strength : vec3(1.0);
-    return daylightColor*vec3(0.20,0.18,0.16);
+        ? unpackUnorm4x8(settings.keyCloud).rgb*settings.strength
+        : vec3(1.0,0.980393,0.932444)*0.946757;
+    return daylightColor*vec3(0.04);
 }
 
 // Return a diffuse-only correction. A 3D plane test blocks opposite surfaces
 // of the body even when both pixels belong to the same material.
+const float SKIN_SSS_RADIUS_INNER = 0.004;
+const float SKIN_SSS_RADIUS_OUTER = 0.012;
+
 vec3 skinDiffusion(ivec2 pixel, ivec2 size, vec4 center, vec3 diffuse, float scale,
                    vec3 specularColor) {
     vec2 slope = (vec2(pixel)+0.5-0.5*vec2(size))/scale;
@@ -15,7 +19,7 @@ vec3 skinDiffusion(ivec2 pixel, ivec2 size, vec4 center, vec3 diffuse, float sca
     vec3 total = vec3(1.0);
     for (int i=0; i<16; ++i) {
         bool outer = i>=8;
-        float metres = outer?0.019:0.007;
+        float metres = outer?SKIN_SSS_RADIUS_OUTER:SKIN_SSS_RADIUS_INNER;
         float projected = min(metres*scale/center.w,12.0);
         vec2 direction = ring[i%8];
         if (outer) direction = mat2(0.92388,0.38268,-0.38268,0.92388)*direction;

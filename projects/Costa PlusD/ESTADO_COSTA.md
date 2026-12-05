@@ -164,3 +164,24 @@ visor abierto.
 mapas de sombra locales, perfiles IES ni iluminación global física. La próxima
 comprobación debe comparar 21:00 antes/después, mirar la madera y el rostro en
 movimiento, y contrastar los brillos del agua desde varios ángulos.
+
+
+### R06b · Materiales de personaje reutilizables · 🟡
+
+Separé el contrato de materiales y luz de personaje de los IDs propios de Costa.
+La biblioteca Vulkan contiene funciones para piel con envolvente y máscara SSS,
+tela con fibras rasantes, córnea GGX y cabello anisotrópico sobre cintas. `terrain.frag`
+solo adapta los tipos 3–6 y entrega radiancia de escena, visibilidad y luces puntuales.
+El pase espacial de piel conserva 16 muestras, ahora con radios de 4/12 mm y
+reconstrucción especular coherente con F0 dieléctrico 0,04.
+
+**Build, 4 de diciembre de 2026.** `cargo fmt --all -- --check` y
+`cargo build --offline --locked --example vulkan_demo --no-default-features
+--features vulkan-preview` terminaron con código 0. El build compiló los shaders
+con `glslc` y validó SPIR-V para Vulkan 1.4, incluido el pase planar.
+La inspección de Mandy con cámara fija en frente/contraluz y modos F9/F10 queda
+pendiente; no se comprobó la ventana visual en este corte.
+
+**Límites.** Los presets no consumen todavía mapas de piel/roughness/normal/espesor
+del asset, iris/córnea separados, ni geometría y guías de strands. El SSS es una
+aproximación espacial a resolución de pantalla, no una difusión volumétrica.

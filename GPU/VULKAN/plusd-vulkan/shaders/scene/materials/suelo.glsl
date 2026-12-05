@@ -42,7 +42,7 @@ vec3 shadeGround(vec3 point, vec3 normal, vec3 view, vec3 sun, float direct,
     indirect = albedo*ambient*skyLight()*cavity*lightingScale.x;
     float diffuse = max(dot(bent,sun),0.0);
     float specular = min(dielectricSpec(bent,view,sun,roughness),0.7)*mix(0.75,0.18,grass);
-    localDirect = sampleLocalLights(point, bent, view, albedo, roughness);
+    localDirect = sampleLocalLights(point, bent, view, albedo, roughness, false);
     return indirect+(albedo+vec3(specular))*diffuse*keyLight()*direct*lightingScale.y
          + localDirect;
 }
