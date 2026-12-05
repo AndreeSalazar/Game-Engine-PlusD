@@ -316,6 +316,7 @@ pasó la comprobación de ventana con cero mensajes de validación.
 
 ## Cobertura del cabello y de la vegetación
 
+La cobertura temporal del detalle fino viene activa por defecto.
 La composición estima cobertura en los bordes del cabello y del
 follaje con vecinos de profundidad compatible. Usa movimiento, normal,
 material y profundidad para validar el cuadro anterior. Reduce su

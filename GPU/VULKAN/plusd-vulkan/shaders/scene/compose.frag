@@ -238,7 +238,9 @@ void main(){
  float thinEdge=0.0;
  if(effects) color=resolveEdges(pixel,size,scene,center.w,thinEdge);
  // Dynamic inputs come from the previous wind or skinned pose.
- if(effects && (staticSurface(scene.a) || scene.a==10.0 || (scene.a>=3.0 && scene.a<=6.0)) && center.w>0.0 && settings.historyValid>0.5 && settings.oldLens.y<0.5){
+ bool historySurface=staticSurface(scene.a) || scene.a==10.0 || (scene.a>=3.0 && scene.a<=6.0);
+ bool historyEnabled=settings.oldLens.y<0.5 || thinSurface(scene.a);
+ if(effects && historyEnabled && historySurface && center.w>0.0 && settings.historyValid>0.5){
      color=resolveHistory(pixel,size,scene,center,position,color,thinEdge,scale);
  }
  if(effects && center.w>0.0){
