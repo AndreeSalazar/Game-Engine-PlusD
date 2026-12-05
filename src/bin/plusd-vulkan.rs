@@ -1,18 +1,20 @@
-//! Demostración de presentación Vulkan nativa (corte B02).
+//! Aplicación de escena y presentación Vulkan nativa de Game Engine PlusD.
 //!
 //! Abre una ventana con `plusd-window`, crea el contexto Vulkan con swapchain y
 //! presenta un color sólido o el triángulo GLSL con `--features vulkan-preview`.
 //!
-//!   cargo run --example vulkan_demo
-//!   cargo run --example vulkan_demo --features vulkan-preview
+//!   cargo run --no-default-features --features vulkan-preview --bin plusd-vulkan
+//!   cargo run --no-default-features --features vulkan-preview --bin plusd-vulkan -- --costa 'projects/Costa PlusD/Assets/Paseo.scene.json'
 //!
 //! `PLUSD_VK_FRAMES` cierra la demostración tras presentar ese número de
 //! cuadros y sale con 0; sirve para la prueba automática del carril.
 // PLUSD_VK_ENTRADA_FIJA blocks input for reproducible captures.
 
 #[cfg(feature = "vulkan-preview")]
+#[path = "../vulkan/coast/mod.rs"]
 mod coast;
 #[cfg(feature = "vulkan-preview")]
+#[path = "../vulkan/gpu_batch/mod.rs"]
 mod gpu_batch;
 #[cfg(feature = "vulkan-preview")]
 use plusd_host_port as host_port;
@@ -52,7 +54,7 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) if error.downcast_ref::<Done>().is_some() => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("vulkan-demo: {error}");
+            eprintln!("plusd-vulkan: {error}");
             ExitCode::FAILURE
         }
     }
@@ -110,7 +112,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                 }
                 let path = std::path::Path::new(&path);
                 let frame = if flag == "--esperar-lote-gpu" {
-                    eprintln!("vulkan-demo: esperando al productor del lote GPU");
+                    eprintln!("plusd-vulkan: esperando al productor del lote GPU");
                     gpu_batch::await_batch(path, std::time::Duration::from_secs(120))?
                 } else {
                     gpu_batch::load(path)?
@@ -173,7 +175,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "vulkan-preview")]
     let cycle: Vec<coast::daylight::Daylight> = if std::env::var_os("PLUSD_CICLO_LUZ").is_some() {
         serde_json::from_str(include_str!(
-            "../projects/Costa PlusD/Assets/Ciclo-luz.json"
+            "../../projects/Costa PlusD/Assets/Ciclo-luz.json"
         ))?
     } else {
         Vec::new()
@@ -232,7 +234,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                                 mesh.chunks.last().ok_or("valle sin terreno")?.indices.end as usize;
                             present.set_terrain(&mesh.vertices, &mesh.indices[..end])?;
                             eprintln!(
-                                "vulkan-demo: terreno indexado · semilla {} · {} vértices · {} triángulos",
+                                "plusd-vulkan: terreno indexado · semilla {} · {} vértices · {} triángulos",
                                 valley.seed,
                                 mesh.vertices.len(),
                                 end / 3
@@ -259,7 +261,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                     }
                     let [width, height] = present.extent();
                     eprintln!(
-                        "vulkan-demo: {} · {width}x{height} · {}",
+                        "plusd-vulkan: {} · {width}x{height} · {}",
                         adapter,
                         present.format_name()
                     );
@@ -272,13 +274,13 @@ fn run() -> Result<(), Box<dyn Error>> {
                         window.set_title("PlusD · Imagen externa · Vulkan");
                     } else if batch.is_some() {
                         window.set_title("PlusD · Lote externo · Vulkan");
-                        eprintln!("vulkan-demo: lote externo v1 aceptado");
+                        eprintln!("plusd-vulkan: lote externo v1 aceptado");
                     } else if command_stream {
                         window.set_title("PlusD · HOST PORT · Vulkan");
                         let wake = window.clone();
                         command_pipe = Some(host_port::command_pipe(move || wake.request_redraw()));
                     } else if valley.is_none() && feed.is_none() {
-                        eprintln!("vulkan-demo: pipeline GLSL/SPIR-V, triángulo de diagnóstico");
+                        eprintln!("plusd-vulkan: pipeline GLSL/SPIR-V, triángulo de diagnóstico");
                     }
                     #[cfg(feature = "vulkan-preview")]
                     let feed_wakeup = if feed.is_some() {
@@ -336,7 +338,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                         if result.is_ok() {
                             feed.mark_presented(number);
                             window.set_title(&format!("PlusD · Fotograma {number} · Vulkan"));
-                            eprintln!("vulkan-demo: fotograma externo {number} presentado");
+                            eprintln!("plusd-vulkan: fotograma externo {number} presentado");
                         }
                         result
                     } else if let Some(frame) = batch {
@@ -382,7 +384,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                     if current.limit != 0 && current.frames >= current.limit {
                         let frames = current.frames;
                         state = None;
-                        println!("vulkan-demo: {frames} frames presentados");
+                        println!("plusd-vulkan: {frames} frames presentados");
                         return Err(Box::new(Done));
                     }
                     #[cfg(feature = "vulkan-preview")]
@@ -397,7 +399,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                         current.present.resize(size)?;
                         let [width, height] = current.present.extent();
                         eprintln!(
-                            "vulkan-demo: ventana {}x{} · swapchain {width}x{height}",
+                            "plusd-vulkan: ventana {}x{} · swapchain {width}x{height}",
                             size[0], size[1]
                         );
                     }

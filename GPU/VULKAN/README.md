@@ -9,6 +9,12 @@ La descomposición en categorías, el árbol de shaders y las dos formas de orga
 los crates están en [ARQUITECTURA.md](ARQUITECTURA.md). El contrato de descriptores
 de cada carpeta de shaders vive en `GPU/VULKAN/plusd-vulkan/shaders/`.
 
+## Entrada de ejecución actual
+
+La app nativa vive en src/bin/plusd-vulkan.rs. Sus módulos de escena y HOST PORT están en src/vulkan/coast/ y src/vulkan/gpu_batch/. El renderer y sus recursos Vulkan siguen bajo GPU/VULKAN/plusd-vulkan/. Cargo requiere la feature vulkan-preview para este target. tools/plusd.ps1 invoca este binario con ash por defecto; el sandbox WGPU es otro target.
+
+La tabla B02–B07 de esta guía conserva los cortes de la base Vulkan. El estado de los pases de Costa y del personaje se detalla en [ESTADO_COSTA.md](../projects/Costa%20PlusD/ESTADO_COSTA.md).
+
 ## Qué debe entregar
 
 Una ruta de presentación y dibujo que hable Vulkan directamente, con control
@@ -85,7 +91,7 @@ sin wgpu de por medio.
 | --- | --- |
 | `tools/plusd.ps1 -Offline` | 🟢 exit 0 con formato, Clippy `-D warnings`, fronteras y 65 pruebas (5 de selección de swapchain). |
 | `vulkan-probe` | 🟢 RTX 3060: cargador 1.4.341, dispositivo discreto, `Context` con cola 0. |
-| `cargo run --example vulkan_demo` | 🟢 1280 × 720, `B8G8R8A8_SRGB`, 90 cuadros presentados con `PLUSD_VK_FRAMES=90`. |
+| `cargo run --no-default-features --features vulkan-preview --bin plusd-vulkan` | 🟢 1280 × 720, `B8G8R8A8_SRGB`, 90 cuadros presentados con `PLUSD_VK_FRAMES=90`. |
 | Misma prueba con `PLUSD_VK_VALIDATION=1` | 🟢 exit 0, cero mensajes de validación y cero objetos filtrados al destruir. |
 | Ciclo de ventana con `PLUSD_VK_VALIDATION=1` | 🟢 1280 × 720 → 884 × 461 → 1084 × 611 → minimizar (0 × 0, dibujo suspendido) → restaurar 1084 × 611 → cerrar. Exit 0, cero mensajes de validación. |
 | `tools/plusd.ps1 -Run -Backend vulkan-native` | Valle nativo. El juego por Vulkan se selecciona con `-Backend wgpu-vulkan`. |
@@ -109,12 +115,12 @@ El visor usa los shaders de [scene/](plusd-vulkan/shaders/scene/README.md). Los 
 ```powershell
 .\tools\plusd.ps1 -Offline -Run -Backend vulkan-native
 cargo run -p plusd-vulkan --bin vulkan-probe
-cargo run --example vulkan_demo
+cargo run --no-default-features --features vulkan-preview --bin plusd-vulkan
 $env:PLUSD_VK_VALIDATION='1'
 $env:PLUSD_VK_FRAMES='90'
 .\tools\plusd.ps1 -Offline -Run -Backend vulkan-native
 # Ciclo de ventana automático (usa la API Win32 sobre el proceso ya compilado):
-cargo build --example vulkan_demo
+cargo build --no-default-features --features vulkan-preview --bin plusd-vulkan
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\vulkan_resize_test.ps1
 ```
 
@@ -134,7 +140,7 @@ En Windows, `tools/plusd.ps1 -Offline -Run -Backend vulkan-native -Seed 8941` ab
 En Linux se requiere sesión X11, driver Vulkan 1.4 para el perfil predeterminado, Rust y las herramientas de shaders en PATH o en VULKAN_SDK. La ruta queda pendiente de prueba gráfica.
 
 ```bash
-cargo run --locked --no-default-features --features vulkan-preview --example vulkan_demo -- 8941
+cargo run --locked --no-default-features --features vulkan-preview --bin plusd-vulkan -- 8941
 ```
 
 El argumento es la semilla. El ejemplo con la feature y sin semilla abre el triángulo de diagnóstico.

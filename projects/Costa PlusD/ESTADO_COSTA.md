@@ -4,15 +4,15 @@ Entrada nativa: `tools/Costa.cmd` abre la muestra de agua y boyas. `tools/Mandy.
 
 | Grupo | Dueño o código reutilizable | Estado en el visor nativo y prueba pendiente |
 | --- | --- | --- |
-| 1. Terreno y fondo | plusd-terrain, examples/coast | Recorte PAMH y superficie de agua dibujados. Validar continuidad del relieve entre recortes al desplazarse. |
-| 2. Objetos y colocaciones | HOST, examples/coast, plusd-vulkan | Dos boyas situadas por coordenadas de mapa. Faltan casa, muelle, árboles y edificios del recorrido, con colisiones donde sean accesibles. |
+| 1. Terreno y fondo | plusd-terrain, src/vulkan/coast | Recorte PAMH y superficie de agua dibujados. Validar continuidad del relieve entre recortes al desplazarse. |
+| 2. Objetos y colocaciones | HOST, src/vulkan/coast, plusd-vulkan | Dos boyas situadas por coordenadas de mapa. Faltan casa, muelle, árboles y edificios del recorrido, con colisiones donde sean accesibles. |
 | 3. Materiales | plusd-assets, plusd-vulkan | Mandy en Costa usa ASH2 con UV y atlas por pixel para color, normales, rugosidad y metal. Las mallas anteriores conservan ASH1. Validar piel, pelo, hojas y cristal en movimiento. |
 | 4. Luz y atmósfera | plusd-vulkan, plusd-shadow | Sol, cielo procedural y atenuación por nubes. El visor ash proyecta sombras direccionales con dos mapas D32 de 1024 × 1024 y añade sombras de contacto en pantalla. |
 | 5. Agua y reflejos | plusd-vulkan | Ondas, espuma, reflejo del cielo y trazado en pantalla contra la profundidad de la escena. Se reutiliza el color HDR anterior para impactos compatibles con cámara y luz estables. La simulación dinámica de aguas someras y la refracción de geometría quedan pendientes. |
 | 6. Lancha | HOST, plusd-assets, plusd-vulkan | Identificar un casco navegable, importar sus materiales y comprobar asientos, motores, volante y escala. La boya es un objeto de navegación estático. |
-| 7. Personajes y animación | plusd-assets, plusd-animation, examples/coast | Mandy reproduce la marcha con deformación por huesos en ash; el pelo sigue la cabeza con oscilación de puntas. El HOST conserva también el clip de reposo. Faltan transiciones jugables, expresiones, Jason y un segundo NPC. |
+| 7. Personajes y animación | plusd-assets, plusd-animation, src/vulkan/coast | Mandy reproduce la marcha con deformación por huesos en ash; el pelo sigue la cabeza con oscilación de puntas. El HOST conserva también el clip de reposo. Faltan transiciones jugables, expresiones, Jason y un segundo NPC. |
 | 8. Interacción y navegación | plusd-game, plusd-scene | Control del actor sobre el relieve disponible en Leonida. Pendientes peldaños, puerta, embarque, flotación, colisión y estela. Criterio: completar porche, muelle y giro en lancha con ocupantes anclados. |
-| 9. Cámara | plusd-scene, plusd-window, examples/vulkan_demo | Vista libre y órbita alrededor del actor con acercamiento. Falta seguimiento de un actor móvil y evitar obstáculos. |
+| 9. Cámara | plusd-scene, plusd-window, src/bin/plusd-vulkan | Vista libre y órbita alrededor del actor con acercamiento. Falta seguimiento de un actor móvil y evitar obstáculos. |
 | 10. Sectores | src/world_stream.rs, plusd-visibility, Kernel-GPU | Hay índices de colocaciones y otras rutas de terreno en el motor. El visor ash abre un sector fijo. Probar carga, descarga y reutilización de recursos al cruzar una celda. |
 | 11. Imagen final | plusd-vulkan, GLSL de escena | Hay bruma y filtrado de ondas. Medir coste por pase y revisar aliasing, exposición, sombras y parpadeo con un recorrido reproducible. |
 | 12. Secuencia jugable | plusd-audio, plusd-ui, plusd-game | Conectar sonido ambiente y pasos, objetivos, diálogo, subtítulos y minimapa con el recorrido. Verificar sincronía durante el paseo y el embarque. |
@@ -154,7 +154,7 @@ la madrugada. Es un valor fijo del perfil; el motor aún no calcula adaptación
 automática desde un histograma de luminancia.
 
 **Build, 4 de diciembre de 2026.** `cargo fmt --all -- --check` y `cargo build
---example vulkan_demo --no-default-features --features vulkan-preview`
+--bin plusd-vulkan --no-default-features --features vulkan-preview`
 terminaron con código 0. El build ejecutó `glslc` y `spirv-val` para los
 shaders de escena, agua y pase planar. No se hizo una inspección visual del
 resultado: Windows canceló el inicio de la ventana y no quedó un proceso del
@@ -176,7 +176,7 @@ El pase espacial de piel conserva 16 muestras, ahora con radios de 4/12 mm y
 reconstrucción especular coherente con F0 dieléctrico 0,04.
 
 **Build, 4 de diciembre de 2026.** `cargo fmt --all -- --check` y
-`cargo build --offline --locked --example vulkan_demo --no-default-features
+`cargo build --offline --locked --bin plusd-vulkan --no-default-features
 --features vulkan-preview` terminaron con código 0. El build compiló los shaders
 con `glslc` y validó SPIR-V para Vulkan 1.4, incluido el pase planar.
 La inspección de Mandy con cámara fija en frente/contraluz y modos F9/F10 queda
@@ -200,7 +200,7 @@ animación sigue compatible.
 **Validación de asset.** El conversor terminó y comprobó el tamaño binario ASH1
 (20.773.680 bytes); posiciones e índices permanecen idénticos. El asset actualizado
 no tiene normales nulas. `cargo fmt --all -- --check` y el build offline de
-`vulkan_demo` terminaron con código 0; el build quedó incremental porque el shader
+`plusd-vulkan` terminaron con código 0; el build quedó incremental porque el shader
 no cambió en este corte. La inspección visual del asset actualizado queda pendiente.
 
 **Límite.** El mapa se hornea por vértice. Sigue pendiente guardar UV/tangentes
@@ -213,7 +213,7 @@ ASH2 conserva el orden de los 443.591 vertices y su tabla de indices de animacio
 
 La importacion final tiene 443.591 vertices, 400.494 triangulos, un ASH2 de 26.098.308 bytes y dos sidecars de 22.364.160 bytes cada uno. Se preservan los UV repetidos originales y se usan gradientes explicitos al envolverlos en el atlas. Catorce de los quince normal maps se aplican por pixel; el material de las manos usa UV1 para el albedo y UV0 para sus mapas de superficie, asi que conserva albedo y usa normal/roughness neutros para evitar desalinearlos. El pelo conserva las cintas animadas y no muestrea este atlas.
 
-`cargo fmt --all -- --check` y `cargo build --offline --locked --example vulkan_demo --no-default-features --features vulkan-preview` terminaron con codigo 0. La inspeccion visual de la nueva ruta queda pendiente; el shader compila, pero eso no valida aun su apariencia. El arranque de `tools/MandyEstudio.cmd` cargo 112 poses/966 huesos y 400.494 triangulos; RTX 3060, Vulkan 1.4.341, 1280x720 y swapchain sRGB. El proceso termino con codigo 0, pero la captura visual no se obtuvo porque el controlador UI fallo; aspecto visual pendiente. alphaMask usa corte fijo 0.5; la transparencia BLEND real, mapas de espesor/oclusion/emision y shading anisotropico por hebra siguen pendientes.
+`cargo fmt --all -- --check` y `cargo build --offline --locked --bin plusd-vulkan --no-default-features --features vulkan-preview` terminaron con codigo 0. La inspeccion visual de la nueva ruta queda pendiente; el shader compila, pero eso no valida aun su apariencia. El arranque de `tools/MandyEstudio.cmd` cargo 112 poses/966 huesos y 400.494 triangulos; RTX 3060, Vulkan 1.4.341, 1280x720 y swapchain sRGB. El proceso termino con codigo 0, pero la captura visual no se obtuvo porque el controlador UI fallo; aspecto visual pendiente. alphaMask usa corte fijo 0.5; la transparencia BLEND real, mapas de espesor/oclusion/emision y shading anisotropico por hebra siguen pendientes.
 
 Para abrir la escena de Mandy:
 

@@ -29,7 +29,7 @@ Este inventario refleja el código y las bitácoras del repositorio al 5 de dici
 - Mandy se carga con esqueleto y animación. El cabello usa cintas derivadas de hebras y movimiento secundario aproximado; siguen pendientes la cobertura limpia de raíces, colisiones y simulación completa.
 - Hay un Paseo local con vivienda, calle, muelle y vegetación, pero su cobertura de contenido, colisiones, NPC y recorrido en lancha está incompleta.
 - En una prueba registrada en RTX 3060 a 1280×720, el Paseo presentó 120 cuadros. Una medición de un corte con cabello en cintas reportó medias GPU aproximadas de 8,30 ms en sombras, 4,40 ms en escena y 0,79 ms en composición. Es una observación de ese recorrido y esa configuración, no una cifra universal ni un benchmark AAA.
-- El binario sandbox y el backend WGPU siguen siendo la ruta por defecto de Cargo. El backend Vulkan nativo se selecciona con -Backend ash y permanece marcado como preview en la configuración actual. El ejemplo D3D12 no equivale a un renderer D3D12 nativo completo.
+- Cargo sigue habilitando wgpu-game por defecto para el sandbox, pero tools/plusd.ps1 inicia ash por defecto. La ruta Vulkan nativa permanece marcada como preview hasta cerrar su hito de estabilidad. El ejemplo D3D12 no equivale a un renderer D3D12 nativo completo.
 
 ## Ejecutar la escena Vulkan de Costa
 
@@ -45,7 +45,7 @@ Controles documentados para el Paseo: WASD mueve al personaje; las flechas orbit
 
 | Ruta | Responsabilidad |
 | --- | --- |
-| src/ | Ejecutable y composición de la aplicación. |
+| src/ | Sandbox WGPU, app nativa plusd-vulkan y módulos de la vertical slice. Ver [src/README.md](src/README.md). |
 | crates/ | Ventana, escena, juego, assets, animación, audio, UI, terreno y sistemas comunes. |
 | GPU/VULKAN/ | Renderer nativo Vulkan con ash, pases GLSL/SPIR-V y recursos de GPU. |
 | GPU/WGPU/ | Renderer y kernel WGPU, backend alternativo y ruta de aplicación que hoy es predeterminada. |

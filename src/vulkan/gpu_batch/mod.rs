@@ -104,7 +104,7 @@ pub fn presentation_size(path: &Path) -> Result<[u32; 2], Box<dyn Error>> {
         plane.validate()?;
     }
     eprintln!(
-        "vulkan-demo: fotograma {}, escena {}x{}, DXGI {}, estado {}, interfaz separada: {}",
+        "plusd-vulkan: fotograma {}, escena {}x{}, DXGI {}, estado {}, interfaz separada: {}",
         info.frame,
         info.scene.width,
         info.scene.height,

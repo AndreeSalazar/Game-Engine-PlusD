@@ -7,7 +7,7 @@ PlusD mantiene contratos de escena y contenido separados de cada implementación
 | Backend | Papel en el proyecto | Estado actual |
 | --- | --- | --- |
 | Vulkan nativo con ash | Ruta gráfica prioritaria de PlusD. Control de dispositivo, memoria, comandos, sincronización, swapchain y shaders GLSL/SPIR-V. | Prototipo funcional para visores y escenas Costa. La configuración del workspace aún lo llama vulkan-preview; consultar [ESTADO_COSTA.md](../projects/Costa%20PlusD/ESTADO_COSTA.md). |
-| WGPU | Backend alternativo y actual base del ejecutable sandbox. Mantiene shaders WGSL y permite compartir la API de alto nivel. | Es la ruta predeterminada de Cargo hoy. No es la misma implementación que ash. |
+| WGPU | Backend alternativo y actual base del ejecutable sandbox. Mantiene shaders WGSL y permite compartir la API de alto nivel. | Es la ruta predeterminada de Cargo para sandbox. No es la misma implementación que ash; tools/plusd.ps1 inicia ash por defecto. |
 | Direct3D 12 | Carril aislado para investigación del HOST PORT y ejemplo de interoperabilidad. | El ejemplo actual usa el backend DX12 de WGPU; no es un renderer nativo D3D12 completo equivalente al de ash. |
 
 La prioridad futura es consolidar Vulkan y promoverlo a backend soportado al completar P1 del [roadmap](../docs/ROADMAP.md). Ese cambio debe ser explícito y medido; los documentos no deben llamar “predeterminado” a un backend hasta que Cargo y el lanzador realmente lo hagan.

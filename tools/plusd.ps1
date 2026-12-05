@@ -3,7 +3,7 @@ param(
     [switch]$Run,
     [switch]$Offline,
     [ValidateSet('d3d12', 'wgpu', 'ash', 'dx12', 'vulkan', 'wgpu-dx12', 'wgpu-vulkan', 'vulkan-native')]
-    [string]$Backend = 'd3d12',
+    [string]$Backend = 'ash',
     [uint32]$Seed,
     [string]$Project,
     [string]$Sector,
@@ -117,7 +117,7 @@ try {
 
     if ($Backend -eq 'vulkan-native') {
         $features = @('--no-default-features', '--features', 'vulkan-preview')
-        $native = @('--example', 'vulkan_demo') + $features
+        $native = @('--bin', 'plusd-vulkan') + $features
         Invoke-Cargo (@('clippy') + $native + $mode + @('--', '-D', 'warnings'))
         Invoke-Cargo (@('test', '-p', 'plusd-vulkan', '--features', 'preview') + $mode)
         if (!$Run) { return }

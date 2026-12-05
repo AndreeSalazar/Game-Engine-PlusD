@@ -66,6 +66,6 @@ Para una ejecución corta de diagnóstico desde cualquier directorio (el binario
 ```powershell
 $env:PLUSD_VK_FRAMES = '24'
 $env:PLUSD_VK_VALIDATION = '1'
-& 'C:\Users\Salazar\Documents\Game Engine PlusD\target\debug\examples\vulkan_demo.exe' --costa 'C:\Users\Salazar\Documents\Game Engine PlusD\projects\Costa PlusD\Assets\Paseo.scene.json'
+& 'C:\Users\Salazar\Documents\Game Engine PlusD\target\debug\plusd-vulkan.exe' --costa 'C:\Users\Salazar\Documents\Game Engine PlusD\projects\Costa PlusD\Assets\Paseo.scene.json'
 Remove-Item Env:\PLUSD_VK_FRAMES -ErrorAction SilentlyContinue
 ```

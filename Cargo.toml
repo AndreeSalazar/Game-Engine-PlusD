@@ -55,6 +55,11 @@ name = "sandbox"
 path = "src/main.rs"
 required-features = ["wgpu-game"]
 
+[[bin]]
+name = "plusd-vulkan"
+path = "src/bin/plusd-vulkan.rs"
+required-features = ["vulkan-preview"]
+
 [[example]]
 name = "host_port_dx12"
 path = "GPU/D3D12/host_port_dx12.rs"

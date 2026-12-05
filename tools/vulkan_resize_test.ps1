@@ -1,7 +1,7 @@
 # Ciclo de ventana para la demostración Vulkan (corte GPU · B02).
 #
 # Compila antes el ejemplo y ejecuta este script:
-#   cargo build --example vulkan_demo
+#   cargo build --no-default-features --features vulkan-preview --bin plusd-vulkan
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\vulkan_resize_test.ps1
 #
 # Redimensiona, minimiza, restaura y cierra la ventana con la API Win32, con
@@ -28,9 +28,9 @@ public static class Win {
 "@
 
 $root = Split-Path -Parent $PSScriptRoot
-$exe = Join-Path $root 'target\debug\examples\vulkan_demo.exe'
+$exe = Join-Path $root 'target\debug\plusd-vulkan.exe'
 if (-not (Test-Path $exe)) {
-    "FAIL: falta $exe; ejecuta cargo build --example vulkan_demo"
+    "FAIL: falta $exe; ejecuta cargo build --no-default-features --features vulkan-preview --bin plusd-vulkan"
     exit 1
 }
 
@@ -93,7 +93,7 @@ $out = $p.StandardOutput.ReadToEnd()
 "exit=$($p.ExitCode)"
 $messages = ($err -split "`n" | Select-String -Pattern 'VUID|Vulkan validation|leaked' | Measure-Object).Count
 "validation_messages=$messages"
-$err -split "`n" | Where-Object { $_ -match 'vulkan-demo:' } | Select-Object -First 8
+$err -split "`n" | Where-Object { $_ -match 'plusd-vulkan:' } | Select-Object -First 8
 if ($out.Trim()) { $out.Trim() }
 if ($PSBoundParameters.ContainsKey('TerrainSeed') -and $err -notlike "*terreno indexado*") { exit 1 }
 if ($PSBoundParameters.ContainsKey('Sector') -and $err -notlike "*triángulos PAMH*") { exit 1 }
