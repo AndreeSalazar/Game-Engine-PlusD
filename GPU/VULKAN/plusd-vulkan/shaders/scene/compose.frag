@@ -13,6 +13,7 @@ layout(location=0) out vec4 result;
 const vec2 ring[8]=vec2[](vec2(1,0),vec2(0.707,0.707),vec2(0,1),vec2(-0.707,0.707),vec2(-1,0),vec2(-0.707,-0.707),vec2(0,-1),vec2(0.707,-0.707));
 #include "../shadow/cascades.glsl"
 #include "../water/reflejo-pantalla.glsl"
+#include "../post/curva-filmica.glsl"
 
 bool traceSurface(vec3 origin,vec3 direction,float scale,ivec2 size,float stepSize,out ivec2 hit) {
     float previousGap=-1.0;
@@ -319,9 +320,7 @@ void main(){
  float exposure=exp2(settings.exposure);
  color=max(color*exposure,vec3(0));
  if(effects) color+=0.12*bloomHalo(pixel,size,exposure);
- if(((settings.lightDir>>24)&3u)==2u){
-    float peak=max(max(color.r,color.g),color.b);
-    if(peak>0.7){float excess=peak-0.7;color*=(0.7+0.3*excess/(excess+0.3))/peak;}
- }
+ // Bloom is accumulated in linear HDR before the display transform.
+ if(((settings.lightDir>>24)&3u)==2u) color=filmicAces(color);
  result=vec4(color,1);
 }
