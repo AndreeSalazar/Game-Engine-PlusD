@@ -314,6 +314,23 @@ La composición e historial midieron 0.81–0.84 ms de GPU por cuadro,
 promediados en ventanas de 60 cuadros. El valle con semilla 8941
 pasó la comprobación de ventana con cero mensajes de validación.
 
+## Cobertura del cabello y de la vegetación
+
+La composición estima cobertura en los bordes del cabello y del
+follaje con vecinos de profundidad compatible. Usa movimiento, normal,
+material y profundidad para validar el cuadro anterior. Reduce su
+influencia si la deformación es rápida o el borde solo cubre una parte
+del píxel. Las superficies que quedan expuestas se reconstruyen con
+la información del cuadro actual.
+
+En Paseo, la comparación de los cuadros 100–112 del recorrido a
+1280 × 720 midió una diferencia media de luminancia entre cuadros de
+4.198 a 3.960 en el recorte de cabello y de 0.274 a 0.269 en el recorte
+de palmeras. Esta métrica local también incluye movimiento real. En
+la RTX 3060 se presentaron 180 cuadros con validación de sincronización.
+La composición con historial midió 0.98–1.01 ms de GPU. El ciclo de
+ventana del sector pasó sin mensajes de validación.
+
 ## Palmeras de Costa
 
 `palms` contiene hasta 24 colocaciones `[x, z, alto, radio]` en

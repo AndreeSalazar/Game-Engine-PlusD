@@ -36,9 +36,10 @@ float edgeLuma(vec3 c) {
     float y = dot(c,vec3(0.2126,0.7152,0.0722));
     return y/(1.0+y);
 }
-#include "materials/cabello-cobertura.glsl"
+#include "materials/cobertura-fina.glsl"
 
-vec3 resolveEdges(ivec2 p, ivec2 size, vec4 center, float depth) {
+vec3 resolveEdges(ivec2 p, ivec2 size, vec4 center, float depth, out float thinEdge) {
+    thinEdge=0.0;
     vec3 taps[4];
     float l[4];
     const ivec2 dirs[4]=ivec2[](ivec2(-1,0),ivec2(1,0),ivec2(0,-1),ivec2(0,1));
@@ -50,16 +51,17 @@ vec3 resolveEdges(ivec2 p, ivec2 size, vec4 center, float depth) {
         vec4 neighbor=texelFetch(sceneHDR,q,0);
         taps[i]=neighbor.rgb;
         l[i]=edgeLuma(taps[i]);
-        gatherHairEdge(q,center,neighbor,depth,1.0,strandColor,coverage);
+        gatherThinEdge(q,center,neighbor,depth,1.0,strandColor,coverage);
     }
     if(coverage>0.0){
         // Diagonals round a detected boundary without extending isolated samples.
         for(int i=0;i<4;++i){
             ivec2 q=p+ivec2((i&1)==0?-1:1,(i&2)==0?-1:1);
             if(any(lessThan(q,ivec2(0))) || any(greaterThanEqual(q,size))) continue;
-            gatherHairEdge(q,center,texelFetch(sceneHDR,q,0),depth,0.33,strandColor,coverage);
+            gatherThinEdge(q,center,texelFetch(sceneHDR,q,0),depth,0.38,strandColor,coverage);
         }
-        return mix(center.rgb,strandColor/coverage,min(coverage,0.42));
+        thinEdge=min(coverage,0.48);
+        return mix(center.rgb,strandColor/coverage,thinEdge);
     }
     float low=min(mid,min(min(l[0],l[1]),min(l[2],l[3])));
     float high=max(mid,max(max(l[0],l[1]),max(l[2],l[3])));
@@ -118,14 +120,18 @@ vec4 reprojectOpaque(vec3 position, vec3 normal, float layer, ivec2 size) {
                           dot(settings.oldY.xyz, normal),
                           dot(settings.oldZ.xyz, normal));
     float tolerance = max(0.025, 0.003 * old.z);
+    bool foliage = layer==10.0;
+    float normalThreshold = thinSurface(layer)?0.72:0.85;
     vec3 sum = vec3(0.0);
     float weights = 0.0;
     for (int y = 0; y < 2; ++y) for (int x = 0; x < 2; ++x) {
         ivec2 tap = min(first + ivec2(x, y), size - 1);
         vec4 previous = texelFetch(historyHDR, tap, 0);
         vec4 surface = texelFetch(previousGeometry, tap, 0);
+        float alignment = dot(surface.xyz,oldNormal);
+        if (foliage) alignment=abs(alignment);
         if (previous.a != layer || surface.w <= 0.0 ||
-            abs(surface.w - old.z) > tolerance || dot(surface.xyz, oldNormal) < 0.85) continue;
+            abs(surface.w - old.z) > tolerance || alignment < normalThreshold) continue;
         float weight = (x == 0 ? 1.0 - fraction.x : fraction.x) *
                        (y == 0 ? 1.0 - fraction.y : fraction.y);
         sum += previous.rgb * weight;
@@ -134,13 +140,15 @@ vec4 reprojectOpaque(vec3 position, vec3 normal, float layer, ivec2 size) {
     return vec4(sum / max(weights, 0.001), weights);
 }
 
-vec3 resolveHistory(ivec2 pixel, ivec2 size, vec4 scene, vec4 surface, vec3 position, vec3 resolved) {
+vec3 resolveHistory(ivec2 pixel, ivec2 size, vec4 scene, vec4 surface, vec3 position,
+                    vec3 resolved, float thinEdge, float scale) {
     bool animated = scene.a == 10.0 || (scene.a >= 3.0 && scene.a <= 6.0);
     vec4 motion = animated ? texelFetch(sceneMotion, pixel, 0) : vec4(0.0);
     if (animated && motion.w < 0.5) return resolved;
     vec3 displacement = motion.xyz;
     vec4 previous = reprojectOpaque(position + displacement, surface.xyz, scene.a, size);
-    if (previous.a < 0.25) return resolved;
+    bool thin = thinSurface(scene.a);
+    if (previous.a < (thin?0.15:0.25)) return resolved;
 
     vec3 lower = min(scene.rgb, resolved);
     vec3 upper = max(scene.rgb, resolved);
@@ -157,7 +165,18 @@ vec3 resolveHistory(ivec2 pixel, ivec2 size, vec4 scene, vec4 surface, vec3 posi
         }
     }
     vec3 bounded = clamp(previous.rgb, lower - 0.01, upper + 0.01);
-    return mix(resolved, bounded, (scene.a == 6.0 ? 0.13 : 0.24) * previous.a);
+    float temporal = 0.24*previous.a;
+    if (thin) {
+        float motionPixels = length(displacement)*scale/max(position.z,0.01);
+        float deform = 1.0-smoothstep(0.65,4.0,motionPixels);
+        float edge = smoothstep(0.04,0.35,thinEdge);
+        float continuity = smoothstep(0.15,0.85,previous.a);
+        // Prior colour is the unfiltered scene sample. At an edge, keep its
+        // influence below the current partial coverage instead of restoring an opaque texel.
+        bounded=mix(bounded,resolved,thinEdge);
+        temporal = mix(0.24,0.55,edge)*continuity*deform;
+    }
+    return mix(resolved,bounded,temporal);
 }
 
 void main(){
@@ -216,10 +235,11 @@ void main(){
     return;
  }
  float sunVisibility=1.0;
- if(effects) color=resolveEdges(pixel,size,scene,center.w);
+ float thinEdge=0.0;
+ if(effects) color=resolveEdges(pixel,size,scene,center.w,thinEdge);
  // Dynamic inputs come from the previous wind or skinned pose.
  if(effects && (staticSurface(scene.a) || scene.a==10.0 || (scene.a>=3.0 && scene.a<=6.0)) && center.w>0.0 && settings.historyValid>0.5 && settings.oldLens.y<0.5){
-     color=resolveHistory(pixel,size,scene,center,position,color);
+     color=resolveHistory(pixel,size,scene,center,position,color,thinEdge,scale);
  }
  if(effects && center.w>0.0){
     vec3 lightRight=vec3(settings.rightX,settings.rightY,settings.rightZ);
