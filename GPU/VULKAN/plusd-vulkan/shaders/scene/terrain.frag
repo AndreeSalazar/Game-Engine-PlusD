@@ -196,6 +196,21 @@ void main() {
         else
             material = characterHair(tint, 0.40, 0.65);
 
+        if (material.model == CHARACTER_HAIR && material_uv.z < -1.5) {
+            float strandCode = -material_uv.z - 2.0;
+            float clumpId = mod(strandCode, 512.0);
+            float variantId = floor(strandCode / 512.0);
+            float clumpTone = hash(vec2(clumpId + 1.0, variantId + 17.0));
+            float strandFinish = hash(vec2(clumpId + 31.0, variantId + 101.0));
+            material.baseColor *= mix(0.93, 1.06, clumpTone);
+            material.diffuseColor = material.baseColor;
+            material.fuzzColor = material.baseColor * 0.12;
+            material.roughness = clamp(material.roughness + (strandFinish - 0.5) * 0.08,
+                                       0.25, 0.65);
+            material.anisotropy = clamp(material.anisotropy + (strandFinish - 0.5) * 0.10,
+                                        0.50, 0.80);
+        }
+
         if (material_uv.z > 0.0 && material.model != CHARACTER_HAIR) {
             float encodedMaterial = material_uv.z - 1.0;
             bool alphaMask = encodedMaterial >= 32.0;

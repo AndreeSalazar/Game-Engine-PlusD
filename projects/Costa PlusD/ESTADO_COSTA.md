@@ -227,3 +227,9 @@ Set-Location 'C:\Users\Salazar\Documents\Game Engine PlusD'
 El perfil nocturno eleva suavemente el mínimo de ambiente del cielo hasta 0,22 cuando el sol está bajo el horizonte y mezcla ese relleno durante el crepúsculo. El dato viaja en el mismo skyAmbient que consumen los materiales, la niebla y el compositor, así que no aparece una corrección de exposición distinta entre pases. El sol, la exposición EV y las luces locales conservan sus controles.
 
 Pendiente: inspección visual a las 21:00 y en el crepúsculo con cielo despejado y nublado; ajustar el nivel si lava negros o aplana contraste.
+
+### R06f · Datos de groom por hebra en ASH2 · 🟡
+
+El exportador preserva UV, clump y variant del groom SixNG en los tres campos auxiliares de cada vértice de hebra. El selector negativo codifica clump y variant; el shader usa esa clave estable para variación pequeña de tono, rugosidad y anisotropía por grupo. La geometría, el orden y los índices del asset importado permanecen iguales.
+
+Verificación de datos: 443.591 vértices y 400.494 triángulos; posiciones, colores e índices idénticos a la versión anterior; 989 claves clump/variant distintas y UV de groom finitos. Pendiente la inspección visual a varias distancias y movimiento para calibrar el grano.
