@@ -31,7 +31,12 @@ impl Daylight {
             rgba(self.dir.map(|x| 0.5 * x + 0.5), 0.0)
                 | ((1 + u32::from(tone_map) + 4 * u32::from(!composition) + (rain << 3)) << 24),
             rgba(self.dir_col, self.cloud_cover),
-            rgba(self.sky_col, self.ambient / 5.0),
+            rgba(
+                self.sky_col,
+                self.ambient
+                    .max(0.22 * (1.0 - smoothstep(-0.12, 0.16, self.dir[1])))
+                    / 5.0,
+            ),
             self.dir_strength.to_bits(),
             self.exposure_ev.to_bits(),
         ]
@@ -45,4 +50,9 @@ impl Daylight {
             if composition { "activos" } else { "base" }
         )
     }
+}
+
+fn smoothstep(edge0: f32, edge1: f32, value: f32) -> f32 {
+    let t = ((value - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }

@@ -221,3 +221,9 @@ Para abrir la escena de Mandy:
 Set-Location 'C:\Users\Salazar\Documents\Game Engine PlusD'
 .\tools\MandyEstudio.cmd
 ```
+
+### R06e · Relleno ambiental nocturno por elevación solar · 🟡
+
+El perfil nocturno eleva suavemente el mínimo de ambiente del cielo hasta 0,22 cuando el sol está bajo el horizonte y mezcla ese relleno durante el crepúsculo. El dato viaja en el mismo skyAmbient que consumen los materiales, la niebla y el compositor, así que no aparece una corrección de exposición distinta entre pases. El sol, la exposición EV y las luces locales conservan sus controles.
+
+Pendiente: inspección visual a las 21:00 y en el crepúsculo con cielo despejado y nublado; ajustar el nivel si lava negros o aplana contraste.
