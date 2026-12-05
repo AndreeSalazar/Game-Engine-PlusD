@@ -89,6 +89,8 @@ vec3 shadeCoastalWater(vec3 point, float depth, vec3 direction, vec3 sun,
     float gloss=clamp(0.11+0.15*rain+0.10*fwidth(swell),0.11,0.36);
     float glint=dielectricSpec(normal,-direction,sun,gloss);
     color+=keyLight()*direct*max(dot(normal,sun),0.0)*min(glint,3.0)*0.55;
+    vec3 localGlints=sampleLocalLights(point,normal,-direction,vec3(0.0),gloss);
+    color+=localGlints;
 
     // Depth contours keep the wash parallel to the actual shore.
     float tide=depth+0.085*sin(swell)+0.06*sin(crossed);
@@ -96,6 +98,7 @@ vec3 shadeCoastalWater(vec3 point, float depth, vec3 direction, vec3 sun,
     float breakup=groundNoise(metres*5.8+vec2(time*0.3,-time*0.17));
     float lace=smoothstep(0.35,0.73,breakup+0.17*sin(tide*29.0-time*2.1));
     float foam=clamp(edge*lace*0.77,0.0,1.0);
+    env+=localGlints;
     reflection=vec4(env, fresnel*(1.0-foam));
     return mix(color,vec3(0.77,0.83,0.79)*skyLight(),foam);
 }

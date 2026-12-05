@@ -85,13 +85,13 @@ float dielectricSpec(vec3 n, vec3 view, vec3 sun, float roughness) {
     float vh=clamp(dot(view,halfDir/max(length(halfDir),0.001)),0.0,1.0);
     return distribution*visibility*(0.04+0.96*pow(1.0-vh,5.0));
 }
+#include "sondas.glsl"
 #include "materials/muelle.glsl"
 #include "materials/vegetacion.glsl"
 #include "materials/suelo.glsl"
 
 #include "atmosfera.glsl"
 #include "niebla.glsl"
-#include "sondas.glsl"
 
 #include "../water/costa.glsl"
 
@@ -125,6 +125,7 @@ void main() {
     vec3 sun = lightDirection();
     float direct = cloudSunAtSurface(vec3(local_xz.x,altitude,local_xz.y),sun);
     vec3 color;
+    vec3 localDirect = vec3(0.0);
     if (surface_type == 1.0) {
         vec3 waterNormal;
         float subpixelWaves;
@@ -136,14 +137,19 @@ void main() {
         motion.z=subpixelWaves;
     } else if(surface_type==11.0 || surface_type==8.0) {
         // Madera and pier planks share the packed world-aligned PBR atlas.
-        color=shadePier(vec3(local_xz.x,altitude,local_xz.y),normalize(surface_normal),tint,-direction,sun,direct,sceneLight.rgb);
+        color=shadePier(vec3(local_xz.x,altitude,local_xz.y),normalize(surface_normal),tint,
+                        -direction,sun,direct,sceneLight.rgb,localDirect);
+        sceneLight.rgb+=localDirect;
     } else if(surface_type==14.0) {
         color=shadePalmBark(vec3(local_xz.x,altitude,local_xz.y),normalize(surface_normal),
-                            tint,-direction,sun,direct,sceneLight.rgb);
+                            tint,-direction,sun,direct,sceneLight.rgb,localDirect);
+        sceneLight.rgb+=localDirect;
     } else if(surface_type==10.0 && tint.g>1.15*tint.r) {
         vec3 n=normalize(surface_normal);
         geometry.xyz=worldToView*(dot(n,direction)>0.0?-n:n);
-        color=shadeFoliage(vec3(local_xz.x,altitude,local_xz.y),n,tint,-direction,sun,direct,sceneLight.rgb);
+        color=shadeFoliage(vec3(local_xz.x,altitude,local_xz.y),n,tint,-direction,sun,direct,
+                           sceneLight.rgb,localDirect);
+        sceneLight.rgb+=localDirect;
     } else if(surface_type>=8.0 && surface_type<=10.0) {
         vec3 n=normalize(surface_normal);
         vec3 geometric=n;
@@ -165,6 +171,10 @@ void main() {
         sceneLight.rgb=albedo*ambient*skyLight()*cavity;
         color=sceneLight.rgb
             +(albedo+vec3(spec))*light*direct*keyLight();
+        localDirect=sampleLocalLights(vec3(local_xz.x,altitude,local_xz.y),n,-direction,
+                                      albedo,roughness);
+        color+=localDirect;
+        sceneLight.rgb+=localDirect;
     } else if (surface_type >= 3.0 && surface_type < 7.0) {
         vec3 n = normalize(surface_normal);
         float diffuse = max(dot(n,sun),0.0);
@@ -207,6 +217,12 @@ void main() {
         sceneLight.rgb=tint*hemi*skyLight();
         if(surface_type==4.0) sceneLight.a=direct*highlight;
         color=tint*lighting+specular;
+        float localRoughness=surface_type==5.0?0.12:(surface_type==4.0?0.46:
+                             (surface_type==6.0?0.40:0.72));
+        localDirect=sampleLocalLights(vec3(local_xz.x,altitude,local_xz.y),n,-direction,
+                                      tint,localRoughness);
+        color+=localDirect;
+        sceneLight.rgb+=localDirect;
 #ifndef PLUSD_PLANAR
         int mode=int(clock_data.material_view);
         if(mode>=1 && mode<=4) {
@@ -226,7 +242,8 @@ void main() {
         vec2 lightingScale=vec2(1.0);
         if(surface_type==7.0) lightingScale=vec2(tint.r,hasCycle()?1.0:tint.g);
         color=shadeGround(vec3(local_xz.x,altitude,local_xz.y),n,-direction,sun,direct,
-                          lightingScale,sceneLight.rgb);
+                          lightingScale,sceneLight.rgb,localDirect);
+        sceneLight.rgb+=localDirect;
     }
     vec3 probeLight=vec3(0.0);
     if(surface_type!=1.0){

@@ -138,3 +138,29 @@ de composición e historial, sobre la muestra de 60 cuadros registrada por el
 visor, fue de 0,73 ms sin historial estático y 0,74 ms con él. Estas mediciones
 verifican uso y coste del filtro. La reducción del parpadeo queda por medir
 contra una referencia de mayor muestreo.
+
+### R06a · Iluminación nocturna local Vulkan · 🟡
+
+PlusD reserva ocho luces puntuales dentro del bloque `SceneProbeData` que ya
+usa la escena, con validación de radio, color, lúmenes y tamaño; no agrega un
+set ni descriptores Vulkan. El sidecar `Assets/Paseo.scene.lights.json` define
+tres luces cálidas de prueba sobre el embarcadero. El mismo shader entrega
+respuesta difusa/especular a Mandy, suelo, tablones y vegetación, y brillos a
+la superficie y a sus reflejos.
+
+`Ciclo-luz.json` conserva sus colores y añade compensación de exposición por
+hora: +0,70 EV a las 21:00, con transiciones graduales desde el atardecer hasta
+la madrugada. Es un valor fijo del perfil; el motor aún no calcula adaptación
+automática desde un histograma de luminancia.
+
+**Build, 4 de diciembre de 2026.** `cargo fmt --all -- --check` y `cargo build
+--example vulkan_demo --no-default-features --features vulkan-preview`
+terminaron con código 0. El build ejecutó `glslc` y `spirv-val` para los
+shaders de escena, agua y pase planar. No se hizo una inspección visual del
+resultado: Windows canceló el inicio de la ventana y no quedó un proceso del
+visor abierto.
+
+**Límites de este corte.** Las fuentes puntuales aún no tienen mallas de farol,
+mapas de sombra locales, perfiles IES ni iluminación global física. La próxima
+comprobación debe comparar 21:00 antes/después, mirar la madera y el rostro en
+movimiento, y contrastar los brillos del agua desde varios ángulos.

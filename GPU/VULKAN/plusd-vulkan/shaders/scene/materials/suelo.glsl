@@ -1,6 +1,6 @@
 // World-scale materials for soil, short grass and exposed stone.
 vec3 shadeGround(vec3 point, vec3 normal, vec3 view, vec3 sun, float direct,
-                 vec2 lightingScale, out vec3 indirect) {
+                 vec2 lightingScale, out vec3 indirect, out vec3 localDirect) {
     mat2 rotation = mat2(0.8,-0.6,0.6,0.8);
     vec2 metres = rotation*point.xz;
     vec2 field = metres*0.36;
@@ -42,5 +42,7 @@ vec3 shadeGround(vec3 point, vec3 normal, vec3 view, vec3 sun, float direct,
     indirect = albedo*ambient*skyLight()*cavity*lightingScale.x;
     float diffuse = max(dot(bent,sun),0.0);
     float specular = min(dielectricSpec(bent,view,sun,roughness),0.7)*mix(0.75,0.18,grass);
-    return indirect+(albedo+vec3(specular))*diffuse*keyLight()*direct*lightingScale.y;
+    localDirect = sampleLocalLights(point, bent, view, albedo, roughness);
+    return indirect+(albedo+vec3(specular))*diffuse*keyLight()*direct*lightingScale.y
+         + localDirect;
 }

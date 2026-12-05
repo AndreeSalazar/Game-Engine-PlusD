@@ -1,6 +1,6 @@
 // Shading for thin, two-sided surfaces. Position and relief are in metres.
 vec3 shadeFoliage(vec3 point, vec3 geometricNormal, vec3 tint, vec3 view,
-                  vec3 sun, float direct, out vec3 indirect) {
+                  vec3 sun, float direct, out vec3 indirect, out vec3 localDirect) {
     vec3 n = dot(geometricNormal, view) < 0.0 ? -geometricNormal : geometricNormal;
     vec2 pattern = vec2(point.x + 0.73*point.z, point.y + 0.31*point.z);
     float fibres = groundNoise(pattern*vec2(42.0, 8.0));
@@ -20,13 +20,15 @@ vec3 shadeFoliage(vec3 point, vec3 geometricNormal, vec3 tint, vec3 view,
     float roughness = clamp(0.58 + 0.16*(fibres-0.5) - 0.14*rain, 0.40, 0.70);
     float sheen = min(dielectricSpec(shadingNormal, view, sun, roughness), 0.65);
     indirect=albedo*ambient*skyLight();
+    localDirect=sampleLocalLights(point,shadingNormal,view,albedo,roughness);
     return indirect
-         + direct*keyLight()*(front*(albedo + vec3(0.32*sheen)) + transmission);
+         + direct*keyLight()*(front*(albedo + vec3(0.32*sheen)) + transmission)
+         + localDirect;
 }
 
 // Palm trunks use scars across the stem instead of the grain of timber boards.
 vec3 shadePalmBark(vec3 point, vec3 normal, vec3 tint, vec3 view, vec3 sun,
-                   float direct, out vec3 indirect) {
+                   float direct, out vec3 indirect, out vec3 localDirect) {
     vec2 p = vec2(point.x*0.72+point.z*0.91,point.y);
     float warp=groundNoise(p*vec2(3.0,1.3));
     float rings=20.0*point.y+0.73*(warp-0.5);
@@ -40,5 +42,6 @@ vec3 shadePalmBark(vec3 point, vec3 normal, vec3 tint, vec3 view, vec3 sun,
     indirect=albedo*ambient*skyLight();
     float light=max(dot(n,sun),0.0);
     float lobe=min(dielectricSpec(n,view,sun,0.89),0.25);
-    return indirect+(albedo+vec3(lobe*0.15))*light*direct*keyLight();
+    localDirect=sampleLocalLights(point,n,view,albedo,0.89);
+    return indirect+(albedo+vec3(lobe*0.15))*light*direct*keyLight()+localDirect;
 }

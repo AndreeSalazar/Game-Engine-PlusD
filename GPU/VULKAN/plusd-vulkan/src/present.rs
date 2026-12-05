@@ -430,7 +430,22 @@ impl<W> Present<W> {
         probes: &[[[f32; 4]; 3]],
         blockers: &[[[f32; 4]; 2]],
     ) -> Result<(), Error> {
-        let scene_uniform = irradiance::pack(probes, blockers)?;
+        self.set_surface_with_local_lights(vertices, indices, words, probes, blockers, &[])
+    }
+
+    /// Installs scene data with up to eight local point lights.
+    /// Each light is `[position, radius]` and `[linear RGB, lumens]` in local coordinates.
+    #[cfg(feature = "preview")]
+    pub fn set_surface_with_local_lights(
+        &mut self,
+        vertices: &[[f32; 10]],
+        indices: &[u32],
+        words: &[u32],
+        probes: &[[[f32; 4]; 3]],
+        blockers: &[[[f32; 4]; 2]],
+        local_lights: &[[[f32; 4]; 2]],
+    ) -> Result<(), Error> {
+        let scene_uniform = irradiance::pack(probes, blockers, local_lights)?;
         if words.len() < 9 || words.len() > 16_000_000 {
             return Err(Error::Unsupported("tamaño de paleta"));
         }

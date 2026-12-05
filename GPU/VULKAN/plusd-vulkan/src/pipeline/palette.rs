@@ -3,9 +3,11 @@ use ash::vk;
 
 pub(crate) const MAX_PROBES: usize = 16;
 pub(crate) const MAX_PROBE_BLOCKERS: usize = 16;
+pub(crate) const MAX_LOCAL_LIGHTS: usize = 8;
 pub(crate) const PROBE_BLOCKER_WORD: usize = (4 + MAX_PROBES * 3) * 4;
-// Prior pose, field counts, 3 vec4 per probe and 2 vec4 per visibility box.
-pub(crate) const SCENE_UNIFORM_BYTES: usize = (PROBE_BLOCKER_WORD + MAX_PROBE_BLOCKERS * 8) * 4;
+pub(crate) const LOCAL_LIGHT_WORD: usize = PROBE_BLOCKER_WORD + MAX_PROBE_BLOCKERS * 8;
+// Prior pose, field counts, irradiance probes, visibility boxes, and point lights.
+pub(crate) const SCENE_UNIFORM_BYTES: usize = (LOCAL_LIGHT_WORD + MAX_LOCAL_LIGHTS * 8) * 4;
 
 pub(super) struct PaletteSet {
     device: ash::Device,

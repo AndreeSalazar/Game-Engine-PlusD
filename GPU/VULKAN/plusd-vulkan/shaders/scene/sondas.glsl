@@ -9,13 +9,19 @@ struct ProbeBlocker {
     vec4 upper;
 };
 
+struct ScenePointLight {
+    vec4 positionRadius;
+    vec4 colorLumens;
+};
+
 // The vertex shader reads the first three vectors as the prior object pose.
-// The fixed remainder is uploaded once per terrain and survives swapchain resize.
+// Scene data is uploaded once per terrain and survives swapchain resize.
 layout(set=0,binding=5,std140) uniform SceneProbeData {
     vec4 previousPose[3];
     vec4 header;
     IrradianceProbe probes[16];
     ProbeBlocker blockers[16];
+    ScenePointLight pointLights[8];
 } probeData;
 
 bool probeVisible(vec3 origin, vec3 receiver) {
@@ -62,4 +68,30 @@ vec3 sampleIrradiance(vec3 point, vec3 normal, vec3 ambient) {
     vec3 sun=keyLight();
     vec3 illumination=0.45*sky+0.55*sun;
     return response*illumination*sum/max(1.0,total);
+}
+
+// Isotropic practical lights use a finite-radius quadratic window and inverse-square
+// falloff. Their radiance is stored with the indirect channel so sun shadows do not
+// incorrectly suppress light from a lamp on the opposite side of an occluder.
+vec3 sampleLocalLights(vec3 point, vec3 normal, vec3 view, vec3 albedo, float roughness) {
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < 8; ++i) {
+        if (i >= int(probeData.header.z)) break;
+        ScenePointLight light = probeData.pointLights[i];
+        vec3 offset = light.positionRadius.xyz - point;
+        float distanceSquared = dot(offset, offset);
+        float radiusSquared = light.positionRadius.w * light.positionRadius.w;
+        if (distanceSquared >= radiusSquared || distanceSquared < 0.04) continue;
+
+        vec3 direction = offset * inversesqrt(distanceSquared);
+        float ndl = max(dot(normal, direction), 0.0);
+        if (ndl <= 0.0) continue;
+        float edge = 1.0 - distanceSquared / radiusSquared;
+        float irradiance = light.colorLumens.w * edge * edge
+                         / (12.566371 * max(distanceSquared, 0.25));
+        float specular = clamp(dielectricSpec(normal, view, direction, roughness), 0.0, 1.5);
+        sum += (albedo * 0.318309886 + vec3(specular))
+             * light.colorLumens.rgb * (irradiance * ndl);
+    }
+    return sum;
 }

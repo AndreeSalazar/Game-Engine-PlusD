@@ -20,7 +20,7 @@
   "dir_strength": 0.23243433237075806,
   "ambient": 0.29999998211860657,
   "cloud_cover": 0.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.85
  },
  {
   "weather": "sunny",
@@ -43,7 +43,7 @@
   "dir_strength": 0.13946059346199036,
   "ambient": 0.19999998807907104,
   "cloud_cover": 0.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.65
  },
  {
   "weather": "sunny",
@@ -66,7 +66,7 @@
   "dir_strength": 0.0929737314581871,
   "ambient": 0.020000001415610313,
   "cloud_cover": 0.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.35
  },
  {
   "weather": "sunny",
@@ -89,7 +89,7 @@
   "dir_strength": 0.0004624052089639008,
   "ambient": 0.24011491239070892,
   "cloud_cover": 0.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.12
  },
  {
   "weather": "sunny",
@@ -227,7 +227,7 @@
   "dir_strength": 0.4650256335735321,
   "ambient": 0.8969428539276123,
   "cloud_cover": 0.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.15
  },
  {
   "weather": "sunny",
@@ -250,7 +250,7 @@
   "dir_strength": 0.0004624052089639008,
   "ambient": 0.24011491239070892,
   "cloud_cover": 0.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.35
  },
  {
   "weather": "sunny",
@@ -273,7 +273,7 @@
   "dir_strength": 0.09315968304872513,
   "ambient": 0.020000001415610313,
   "cloud_cover": 0.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.7
  },
  {
   "weather": "sunny",
@@ -296,7 +296,7 @@
   "dir_strength": 0.1206706091761589,
   "ambient": 0.14999999105930328,
   "cloud_cover": 0.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.75
  },
  {
   "weather": "clear",
@@ -319,7 +319,7 @@
   "dir_strength": 0.23243433237075806,
   "ambient": 0.29999998211860657,
   "cloud_cover": 0.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.85
  },
  {
   "weather": "clear",
@@ -342,7 +342,7 @@
   "dir_strength": 0.13946059346199036,
   "ambient": 0.19999998807907104,
   "cloud_cover": 0.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.65
  },
  {
   "weather": "clear",
@@ -365,7 +365,7 @@
   "dir_strength": 0.0929737314581871,
   "ambient": 0.020000001415610313,
   "cloud_cover": 0.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.35
  },
  {
   "weather": "clear",
@@ -388,7 +388,7 @@
   "dir_strength": 0.0004624052089639008,
   "ambient": 0.24011491239070892,
   "cloud_cover": 0.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.12
  },
  {
   "weather": "clear",
@@ -526,7 +526,7 @@
   "dir_strength": 0.4650256335735321,
   "ambient": 0.8969428539276123,
   "cloud_cover": 0.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.15
  },
  {
   "weather": "clear",
@@ -549,7 +549,7 @@
   "dir_strength": 0.0004624052089639008,
   "ambient": 0.24011491239070892,
   "cloud_cover": 0.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.35
  },
  {
   "weather": "clear",
@@ -572,7 +572,7 @@
   "dir_strength": 0.09315968304872513,
   "ambient": 0.020000001415610313,
   "cloud_cover": 0.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.7
  },
  {
   "weather": "clear",
@@ -595,7 +595,7 @@
   "dir_strength": 0.1206706091761589,
   "ambient": 0.14999999105930328,
   "cloud_cover": 0.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.75
  },
  {
   "weather": "clouds",
@@ -618,7 +618,7 @@
   "dir_strength": 0.23150458931922913,
   "ambient": 0.19999998807907104,
   "cloud_cover": 0.20000000298023224,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.85
  },
  {
   "weather": "clouds",
@@ -641,7 +641,7 @@
   "dir_strength": 0.15433639287948608,
   "ambient": 0.09999999403953552,
   "cloud_cover": 0.20000000298023224,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.65
  },
  {
   "weather": "clouds",
@@ -664,7 +664,7 @@
   "dir_strength": 0.07716819643974304,
   "ambient": 0.02995999902486801,
   "cloud_cover": 0.20000000298023224,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.35
  },
  {
   "weather": "clouds",
@@ -687,7 +687,7 @@
   "dir_strength": 0.00038379631587304175,
   "ambient": 0.35969212651252747,
   "cloud_cover": 0.20000000298023224,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.12
  },
  {
   "weather": "clouds",
@@ -825,7 +825,7 @@
   "dir_strength": 0.3283841609954834,
   "ambient": 1.3436204195022583,
   "cloud_cover": 0.20000000298023224,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.15
  },
  {
   "weather": "clouds",
@@ -848,7 +848,7 @@
   "dir_strength": 0.00038379631587304175,
   "ambient": 0.35969212651252747,
   "cloud_cover": 0.20000000298023224,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.35
  },
  {
   "weather": "clouds",
@@ -871,7 +871,7 @@
   "dir_strength": 0.11598379909992218,
   "ambient": 0.02995999902486801,
   "cloud_cover": 0.20000000298023224,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.7
  },
  {
   "weather": "clouds",
@@ -894,7 +894,7 @@
   "dir_strength": 0.11575229465961456,
   "ambient": 0.09999999403953552,
   "cloud_cover": 0.20000000298023224,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.75
  },
  {
   "weather": "overcast",
@@ -917,7 +917,7 @@
   "dir_strength": 0.05055445805191994,
   "ambient": 0.09999999403953552,
   "cloud_cover": 0.75,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.85
  },
  {
   "weather": "overcast",
@@ -940,7 +940,7 @@
   "dir_strength": 0.06740595400333405,
   "ambient": 0.09999999403953552,
   "cloud_cover": 0.75,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.65
  },
  {
   "weather": "overcast",
@@ -963,7 +963,7 @@
   "dir_strength": 0.10110891610383987,
   "ambient": 0.09999999403953552,
   "cloud_cover": 0.75,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.35
  },
  {
   "weather": "overcast",
@@ -986,7 +986,7 @@
   "dir_strength": 0.0002514327934477478,
   "ambient": 1.200574517250061,
   "cloud_cover": 0.75,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.12
  },
  {
   "weather": "overcast",
@@ -1124,7 +1124,7 @@
   "dir_strength": 0.25285765528678894,
   "ambient": 4.484714031219482,
   "cloud_cover": 0.75,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.15
  },
  {
   "weather": "overcast",
@@ -1147,7 +1147,7 @@
   "dir_strength": 0.00016762186714913696,
   "ambient": 1.200574517250061,
   "cloud_cover": 0.75,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.35
  },
  {
   "weather": "overcast",
@@ -1170,7 +1170,7 @@
   "dir_strength": 0.05055445805191994,
   "ambient": 0.09999999403953552,
   "cloud_cover": 0.75,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.7
  },
  {
   "weather": "overcast",
@@ -1193,7 +1193,7 @@
   "dir_strength": 0.03370297700166702,
   "ambient": 0.09999999403953552,
   "cloud_cover": 0.75,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.75
  },
  {
   "weather": "overcastdark",
@@ -1216,7 +1216,7 @@
   "dir_strength": 0.07530871778726578,
   "ambient": 0.09999999403953552,
   "cloud_cover": 0.699999988079071,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.85
  },
  {
   "weather": "overcastdark",
@@ -1239,7 +1239,7 @@
   "dir_strength": 0.11296307295560837,
   "ambient": 0.09999999403953552,
   "cloud_cover": 0.699999988079071,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.65
  },
  {
   "weather": "overcastdark",
@@ -1262,7 +1262,7 @@
   "dir_strength": 0.056481536477804184,
   "ambient": 0.09999999403953552,
   "cloud_cover": 0.699999988079071,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.35
  },
  {
   "weather": "overcastdark",
@@ -1285,7 +1285,7 @@
   "dir_strength": 0.00018727409769780934,
   "ambient": 1.200574517250061,
   "cloud_cover": 0.699999988079071,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.12
  },
  {
   "weather": "overcastdark",
@@ -1423,7 +1423,7 @@
   "dir_strength": 0.10245875269174576,
   "ambient": 1.3436204195022583,
   "cloud_cover": 0.699999988079071,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.15
  },
  {
   "weather": "overcastdark",
@@ -1446,7 +1446,7 @@
   "dir_strength": 0.00018727409769780934,
   "ambient": 0.35969212651252747,
   "cloud_cover": 0.699999988079071,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.35
  },
  {
   "weather": "overcastdark",
@@ -1469,7 +1469,7 @@
   "dir_strength": 0.056594498455524445,
   "ambient": 0.02995999902486801,
   "cloud_cover": 0.699999988079071,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.7
  },
  {
   "weather": "overcastdark",
@@ -1492,7 +1492,7 @@
   "dir_strength": 0.09413589537143707,
   "ambient": 0.09999999403953552,
   "cloud_cover": 0.699999988079071,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.75
  },
  {
   "weather": "misty",
@@ -1515,7 +1515,7 @@
   "dir_strength": 0.23243433237075806,
   "ambient": 0.29999998211860657,
   "cloud_cover": 0.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.85
  },
  {
   "weather": "misty",
@@ -1538,7 +1538,7 @@
   "dir_strength": 0.13946059346199036,
   "ambient": 0.19999998807907104,
   "cloud_cover": 0.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.65
  },
  {
   "weather": "misty",
@@ -1561,7 +1561,7 @@
   "dir_strength": 0.0929737314581871,
   "ambient": 0.020000001415610313,
   "cloud_cover": 0.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.35
  },
  {
   "weather": "misty",
@@ -1584,7 +1584,7 @@
   "dir_strength": 0.0004624052089639008,
   "ambient": 0.24011491239070892,
   "cloud_cover": 0.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.12
  },
  {
   "weather": "misty",
@@ -1722,7 +1722,7 @@
   "dir_strength": 0.4650256335735321,
   "ambient": 0.8969428539276123,
   "cloud_cover": 0.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.15
  },
  {
   "weather": "misty",
@@ -1745,7 +1745,7 @@
   "dir_strength": 0.0004624052089639008,
   "ambient": 0.24011491239070892,
   "cloud_cover": 0.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.35
  },
  {
   "weather": "misty",
@@ -1768,7 +1768,7 @@
   "dir_strength": 0.09315968304872513,
   "ambient": 0.020000001415610313,
   "cloud_cover": 0.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.7
  },
  {
   "weather": "misty",
@@ -1791,7 +1791,7 @@
   "dir_strength": 0.1206706091761589,
   "ambient": 0.14999999105930328,
   "cloud_cover": 0.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.75
  },
  {
   "weather": "fog",
@@ -1814,7 +1814,7 @@
   "dir_strength": 0.23150458931922913,
   "ambient": 0.19999998807907104,
   "cloud_cover": 0.20000000298023224,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.85
  },
  {
   "weather": "fog",
@@ -1837,7 +1837,7 @@
   "dir_strength": 0.15433639287948608,
   "ambient": 0.09999999403953552,
   "cloud_cover": 0.20000000298023224,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.65
  },
  {
   "weather": "fog",
@@ -1860,7 +1860,7 @@
   "dir_strength": 0.07716819643974304,
   "ambient": 0.02995999902486801,
   "cloud_cover": 0.20000000298023224,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.35
  },
  {
   "weather": "fog",
@@ -1883,7 +1883,7 @@
   "dir_strength": 0.00038379631587304175,
   "ambient": 0.35969212651252747,
   "cloud_cover": 0.20000000298023224,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.12
  },
  {
   "weather": "fog",
@@ -2021,7 +2021,7 @@
   "dir_strength": 0.3283841609954834,
   "ambient": 1.3436204195022583,
   "cloud_cover": 0.20000000298023224,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.15
  },
  {
   "weather": "fog",
@@ -2044,7 +2044,7 @@
   "dir_strength": 0.00038379631587304175,
   "ambient": 0.35969212651252747,
   "cloud_cover": 0.20000000298023224,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.35
  },
  {
   "weather": "fog",
@@ -2067,7 +2067,7 @@
   "dir_strength": 0.11598379909992218,
   "ambient": 0.02995999902486801,
   "cloud_cover": 0.20000000298023224,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.7
  },
  {
   "weather": "fog",
@@ -2090,7 +2090,7 @@
   "dir_strength": 0.11575229465961456,
   "ambient": 0.09999999403953552,
   "cloud_cover": 0.20000000298023224,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.75
  },
  {
   "weather": "drizzle",
@@ -2113,7 +2113,7 @@
   "dir_strength": 0.05055445805191994,
   "ambient": 0.09999999403953552,
   "cloud_cover": 0.75,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.85
  },
  {
   "weather": "drizzle",
@@ -2136,7 +2136,7 @@
   "dir_strength": 0.06740595400333405,
   "ambient": 0.09999999403953552,
   "cloud_cover": 0.75,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.65
  },
  {
   "weather": "drizzle",
@@ -2159,7 +2159,7 @@
   "dir_strength": 0.10110891610383987,
   "ambient": 0.09999999403953552,
   "cloud_cover": 0.75,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.35
  },
  {
   "weather": "drizzle",
@@ -2182,7 +2182,7 @@
   "dir_strength": 0.0002514327934477478,
   "ambient": 1.200574517250061,
   "cloud_cover": 0.75,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.12
  },
  {
   "weather": "drizzle",
@@ -2320,7 +2320,7 @@
   "dir_strength": 0.25285765528678894,
   "ambient": 4.484714031219482,
   "cloud_cover": 0.75,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.15
  },
  {
   "weather": "drizzle",
@@ -2343,7 +2343,7 @@
   "dir_strength": 0.00016762186714913696,
   "ambient": 1.200574517250061,
   "cloud_cover": 0.75,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.35
  },
  {
   "weather": "drizzle",
@@ -2366,7 +2366,7 @@
   "dir_strength": 0.05055445805191994,
   "ambient": 0.09999999403953552,
   "cloud_cover": 0.75,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.7
  },
  {
   "weather": "drizzle",
@@ -2389,7 +2389,7 @@
   "dir_strength": 0.03370297700166702,
   "ambient": 0.09999999403953552,
   "cloud_cover": 0.75,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.75
  },
  {
   "weather": "shower",
@@ -2412,7 +2412,7 @@
   "dir_strength": 0.23150458931922913,
   "ambient": 0.19999998807907104,
   "cloud_cover": 0.20000000298023224,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.85
  },
  {
   "weather": "shower",
@@ -2435,7 +2435,7 @@
   "dir_strength": 0.15433639287948608,
   "ambient": 0.09999999403953552,
   "cloud_cover": 0.20000000298023224,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.65
  },
  {
   "weather": "shower",
@@ -2458,7 +2458,7 @@
   "dir_strength": 0.07716819643974304,
   "ambient": 0.02995999902486801,
   "cloud_cover": 0.20000000298023224,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.35
  },
  {
   "weather": "shower",
@@ -2481,7 +2481,7 @@
   "dir_strength": 0.00038379631587304175,
   "ambient": 0.35969212651252747,
   "cloud_cover": 0.20000000298023224,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.12
  },
  {
   "weather": "shower",
@@ -2619,7 +2619,7 @@
   "dir_strength": 0.3283841609954834,
   "ambient": 1.3436204195022583,
   "cloud_cover": 0.20000000298023224,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.15
  },
  {
   "weather": "shower",
@@ -2642,7 +2642,7 @@
   "dir_strength": 0.00038379631587304175,
   "ambient": 0.35969212651252747,
   "cloud_cover": 0.20000000298023224,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.35
  },
  {
   "weather": "shower",
@@ -2665,7 +2665,7 @@
   "dir_strength": 0.11598379909992218,
   "ambient": 0.02995999902486801,
   "cloud_cover": 0.20000000298023224,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.7
  },
  {
   "weather": "shower",
@@ -2688,7 +2688,7 @@
   "dir_strength": 0.11575229465961456,
   "ambient": 0.09999999403953552,
   "cloud_cover": 0.20000000298023224,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.75
  },
  {
   "weather": "rain",
@@ -2711,7 +2711,7 @@
   "dir_strength": 0.07530871778726578,
   "ambient": 0.09999999403953552,
   "cloud_cover": 0.699999988079071,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.85
  },
  {
   "weather": "rain",
@@ -2734,7 +2734,7 @@
   "dir_strength": 0.11296307295560837,
   "ambient": 0.09999999403953552,
   "cloud_cover": 0.699999988079071,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.65
  },
  {
   "weather": "rain",
@@ -2757,7 +2757,7 @@
   "dir_strength": 0.056481536477804184,
   "ambient": 0.09999999403953552,
   "cloud_cover": 0.699999988079071,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.35
  },
  {
   "weather": "rain",
@@ -2780,7 +2780,7 @@
   "dir_strength": 0.00018727409769780934,
   "ambient": 1.200574517250061,
   "cloud_cover": 0.699999988079071,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.12
  },
  {
   "weather": "rain",
@@ -2918,7 +2918,7 @@
   "dir_strength": 0.10245875269174576,
   "ambient": 1.3436204195022583,
   "cloud_cover": 0.699999988079071,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.15
  },
  {
   "weather": "rain",
@@ -2941,7 +2941,7 @@
   "dir_strength": 0.00018727409769780934,
   "ambient": 0.35969212651252747,
   "cloud_cover": 0.699999988079071,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.35
  },
  {
   "weather": "rain",
@@ -2964,7 +2964,7 @@
   "dir_strength": 0.056594498455524445,
   "ambient": 0.02995999902486801,
   "cloud_cover": 0.699999988079071,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.7
  },
  {
   "weather": "rain",
@@ -2987,7 +2987,7 @@
   "dir_strength": 0.09413589537143707,
   "ambient": 0.09999999403953552,
   "cloud_cover": 0.699999988079071,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.75
  },
  {
   "weather": "thunderstorm",
@@ -3010,7 +3010,7 @@
   "dir_strength": 0.07530871778726578,
   "ambient": 0.09999999403953552,
   "cloud_cover": 0.699999988079071,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.85
  },
  {
   "weather": "thunderstorm",
@@ -3033,7 +3033,7 @@
   "dir_strength": 0.11296307295560837,
   "ambient": 0.09999999403953552,
   "cloud_cover": 0.699999988079071,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.65
  },
  {
   "weather": "thunderstorm",
@@ -3056,7 +3056,7 @@
   "dir_strength": 0.056481536477804184,
   "ambient": 0.09999999403953552,
   "cloud_cover": 0.699999988079071,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.35
  },
  {
   "weather": "thunderstorm",
@@ -3079,7 +3079,7 @@
   "dir_strength": 0.00018727409769780934,
   "ambient": 1.200574517250061,
   "cloud_cover": 0.699999988079071,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.12
  },
  {
   "weather": "thunderstorm",
@@ -3217,7 +3217,7 @@
   "dir_strength": 0.10245875269174576,
   "ambient": 1.3436204195022583,
   "cloud_cover": 0.699999988079071,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.15
  },
  {
   "weather": "thunderstorm",
@@ -3240,7 +3240,7 @@
   "dir_strength": 0.00018727409769780934,
   "ambient": 0.35969212651252747,
   "cloud_cover": 0.699999988079071,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.35
  },
  {
   "weather": "thunderstorm",
@@ -3263,7 +3263,7 @@
   "dir_strength": 0.056594498455524445,
   "ambient": 0.02995999902486801,
   "cloud_cover": 0.699999988079071,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.7
  },
  {
   "weather": "thunderstorm",
@@ -3286,7 +3286,7 @@
   "dir_strength": 0.09413589537143707,
   "ambient": 0.09999999403953552,
   "cloud_cover": 0.699999988079071,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.75
  },
  {
   "weather": "hurricane",
@@ -3309,7 +3309,7 @@
   "dir_strength": 0.020919086411595345,
   "ambient": 0.09999999403953552,
   "cloud_cover": 1.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.85
  },
  {
   "weather": "hurricane",
@@ -3332,7 +3332,7 @@
   "dir_strength": 0.027892116457223892,
   "ambient": 0.09999999403953552,
   "cloud_cover": 1.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.65
  },
  {
   "weather": "hurricane",
@@ -3355,7 +3355,7 @@
   "dir_strength": 0.04183817282319069,
   "ambient": 0.09999999403953552,
   "cloud_cover": 1.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.35
  },
  {
   "weather": "hurricane",
@@ -3378,7 +3378,7 @@
   "dir_strength": 0.00010404115892015398,
   "ambient": 1.200574517250061,
   "cloud_cover": 1.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.12
  },
  {
   "weather": "hurricane",
@@ -3516,7 +3516,7 @@
   "dir_strength": 0.10463075339794159,
   "ambient": 4.484714031219482,
   "cloud_cover": 1.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.15
  },
  {
   "weather": "hurricane",
@@ -3539,7 +3539,7 @@
   "dir_strength": 6.936076533747837e-05,
   "ambient": 1.200574517250061,
   "cloud_cover": 1.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.35
  },
  {
   "weather": "hurricane",
@@ -3562,7 +3562,7 @@
   "dir_strength": 0.020919086411595345,
   "ambient": 0.09999999403953552,
   "cloud_cover": 1.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.7
  },
  {
   "weather": "hurricane",
@@ -3585,6 +3585,6 @@
   "dir_strength": 0.013946058228611946,
   "ambient": 0.09999999403953552,
   "cloud_cover": 1.0,
-  "exposure_ev": 0.0
+  "exposure_ev": 0.75
  }
 ]

@@ -1,54 +1,27 @@
 # common · contrato compartido
 
-Todo lo que compilan **dos o más** categorías vive aquí. Esta carpeta no tiene
-entry points: solo declaraciones, structs y funciones. Si un helper lo usa una
-sola categoría, se queda en la carpeta de esa categoría (`scene/pbr.h`, por
-ejemplo).
+`common/` se reserva para código GLSL consumido por más de una categoría y con
+un contrato de pipeline compatible. Todavía no contiene headers ejecutables;
+este README describe el criterio, no layouts futuros como si ya estuvieran
+implementados.
 
-La recepción de sombras está aquí y no en `shadow/` porque la compilan `scene` y
-`water`; `shadow/` solo produce el mapa. El layout de esta carpeta es el que
-fijan los *pipeline layouts* de categorías que la incluyen.
+La iluminación de escena actual pertenece a `scene/sondas.glsl` y se compila en
+`scene/terrain.frag`. Su bloque `SceneProbeData` usa el set 0, binding 5:
 
-## Sets compartidos
+| Campo | Tamaño | Uso |
+| --- | ---: | --- |
+| `previousPose[3]` | 48 B | pose anterior del actor |
+| `header` | 16 B | cantidad de sondas, bloqueadores y luces locales |
+| `probes[16]` | 768 B | posición/radio, dirección/fuerza y color lineal |
+| `blockers[16]` | 512 B | cajas AABB de visibilidad de sondas |
+| `pointLights[8]` | 256 B | posición/radio y RGB lineal/lúmenes |
+| **Total** | **1600 B** | bloque `std140`, todo en `vec4` |
 
-### Set 0 · datos de cuadro
+La cámara y el ciclo de luz viajan en push constants del shader de escena. El
+binding 0 conserva la paleta de vértices; los bindings 1–4 son mapas de suelo y
+muelle. Las luces puntuales aún son específicas de Costa y no forman un set de
+iluminación reutilizable por todos los pipelines.
 
-| Binding | Recurso | Tipo Vulkan | Etapas | Tamaño |
-| --- | --- | --- | --- | --- |
-| 0 | `Camera` | `UNIFORM_BUFFER` | `VERTEX \| FRAGMENT` | 320 B |
-| 1 | `LocalLighting` | `UNIFORM_BUFFER` | `FRAGMENT` | 2064 B |
-
-Se actualiza una vez por cuadro. `Camera` es `std140`, todo `vec4`, sin relleno
-oculto: 20 `vec4` (10 campos, `snow_trail[8]`, `atlas_origin`, `sun_direction`).
-`LocalLighting` es `counts` (`vec4`) + `lights[8]` + `contacts[32]` + `blockers[24]`,
-16 + 256 + 1024 + 768 B.
-
-### Set 2 · sombras
-
-| Binding | Recurso | Tipo Vulkan | Etapas |
-| --- | --- | --- | --- |
-| 0 | `ShadowMap` | `UNIFORM_BUFFER` (224 B) | `FRAGMENT` |
-| 1 | `shadow_depth` | `COMBINED_IMAGE_SAMPLER` · `texture2DArray` · `D32_SFLOAT` · 3 capas | `FRAGMENT` |
-| 2 | `shadow_sampler` | `SAMPLER` con comparación (`LESS_OR_EQUAL`) | `FRAGMENT` |
-
-`ShadowMap` = `projections[3]` (192 B) + `params` + `splits` (32 B). El set 2 solo
-existe en los pipelines que incluyen `sun.h`; no se declara en `shadow/`, que
-solo escribe el mapa.
-
-## Archivos
-
-| Archivo | Contenido | Lo compilan |
-| --- | --- | --- |
-| `camera.h` | `Camera`, `world_to_clip`, `sky_color`, `with_fog` | `scene`, `water` |
-| `local_light.h` | `LocalLighting`, `point_light`, `local_diffuse`, `contact_visibility` | `scene`, `water` |
-| `sun.h` | `ShadowMap`, `sun_visibility`, selección de cascada | `scene`, `water` |
-| `wind.h` | `wind_offset` (fase del sol) | `scene`, `shadow` |
-| `math.h` | `linear_depth`, hash de campo, utilidades sin estado | varias |
-
-## Reglas
-
-- Un header de esta carpeta solo incluye otros headers de `common/`.
-- Un binding nuevo compartido se añade aquí primero y después se refleja en el
-  `pipeline layout` de cada consumidor; no se declara suelto en una categoría.
-- `pbr.h` no está aquí: solo `scene` sombrea PBR. `water` tiene su propio
-  sombreado y su contrato en `water/`.
+Al promover código aquí, registra quién lo consume, su layout Vulkan, tamaño,
+etapas y alineación. No declares descriptores de `scene`, `water` o `shadow`
+como disponibles hasta que cada pipeline los cree y actualice.

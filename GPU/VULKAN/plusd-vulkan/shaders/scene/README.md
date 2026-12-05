@@ -1,63 +1,54 @@
-# scene · terreno, modelos y cielo
+# scene · costa, actor y cielo
 
-Pipelines que dibujan la escena opaca antes del post. Comparten el set 0 y el
-set 2 de `common/`; el set 1 es el material.
+`terrain.vert` y `terrain.frag` dibujan el valle, el muelle, la vegetación, el
+actor y el cielo. El fragment shader también incorpora las funciones de agua
+costera. La geometría va a un target HDR y luego pasa por composición, efectos
+temporales y tone mapping.
 
-B03a ya compila `preview.vert` y `preview.frag`. El vertex shader genera tres
-posiciones por índice, el fragment shader interpola color y el pipeline usa un
-layout vacío y el formato de la swapchain. B03b usa `terrain.vert` y
-`terrain.frag` con posiciones y normales intercaladas (24 B), índices u32,
-D32 y una cámara de 64 B por push constants. Los sets de la tabla describen
-la futura escena con materiales, sombras y luces.
+## Layout que usa el shader
 
-## Archivos
+| Set 0 binding | Recurso | Etapa |
+| ---: | --- | --- |
+| 0 | Paleta/vertices ASH | vertex |
+| 1 | Color de suelo | fragment |
+| 2 | Datos de superficie del suelo | fragment |
+| 3 | Color del muelle | fragment |
+| 4 | Datos de superficie del muelle | fragment |
+| 5 | `SceneProbeData`, uniforme std140 de 1600 B | vertex + fragment |
 
-| Archivo | Etapas | Qué dibuja |
-| --- | --- | --- |
-| `terrain.vert` / `terrain.frag` | vertex + fragment | Valle indexado con iluminación direccional y color por pendiente. Implementado. |
-| `model.vert` / `model.frag` | vertex + fragment | Malla instanciada con albedo, normales y corte alfa. |
-| `sky.vert` / `sky.frag` | vertex + fragment | Triángulo de pantalla completa con el color del cielo. |
-| `pbr.h` | incluye | `shade_pbr`, `pbr_direct`, `pbr_environment`. |
+La cámara, el reloj, el sol, el color del cielo y la exposición son push
+constants. No existe aquí un set genérico de cámara y luces como el que
+figuraba en documentación anterior.
 
-## Sets
+## Luz de escena
 
-| Set | Origen | Contenido |
-| --- | --- | --- |
-| 0 | `common/camera.h`, `common/local_light.h` | Cámara y luces locales. |
-| 1 | este directorio | Material (tabla siguiente). |
-| 2 | `common/sun.h` | Mapa de sombras en cascada. |
+`SceneProbeData` contiene la pose anterior, hasta 16 sondas de irradiancia, 16
+cajas que limitan su visibilidad y hasta 8 luces puntuales. Una luz usa
+`[posición XYZ, radio en metros]` y `[RGB lineal, lúmenes]`; el shader aplica
+caída cuadrática con distancia inversa al cuadrado y un límite suave por radio.
+La escena Costa carga las luces desde
+`projects/Costa PlusD/Assets/Paseo.scene.lights.json`; las rutas laterales se
+limitan al directorio del sector.
 
-### Set 1 · material
+Las luces actuales iluminan personaje, terreno, tablones, palmeras, hierba y
+agua. Su aporte entra en el canal indirecto para que el pase de oclusión de
+pantalla no lo confunda con el sol. Aún no tienen mapas de sombra propios ni
+mallas de faroles emisivos. El ciclo `Ciclo-luz.json` aplica compensación EV
+estática por hora; no es adaptación automática por histograma de luminancia.
 
-| Binding | Recurso | Tipo Vulkan | Etapas |
-| --- | --- | --- | --- |
-| 0 | `base_color` | `COMBINED_IMAGE_SAMPLER` · `RGBA8_SRGB` | fragment |
-| 1 | `normal_map` | `COMBINED_IMAGE_SAMPLER` · `RGBA8_UNORM` | fragment |
-| 2 | `metallic_roughness` | `COMBINED_IMAGE_SAMPLER` · `RGBA8_UNORM` | fragment |
-| 3 | `occlusion` | `COMBINED_IMAGE_SAMPLER` · `R8_UNORM` | fragment |
-| 4 | `emission` | `COMBINED_IMAGE_SAMPLER` · `RGBA8_SRGB` | fragment |
-| 5 | `Material` | `UNIFORM_BUFFER` (32 B) | fragment |
+## Materiales y pases
 
-`Material` = `surface` (`metallic`, `roughness`, relieve, AO) + `emissive_and_pbr`
-(`rgb` emisivo, `w` = 1 si el material usa PBR). Los cinco pares
-textura/sampler de WGPU se combinan en un binding cada uno: Vulkan tiene
-*combined image samplers* y así el set ocupa seis descriptores en vez de diez.
-La comparación con WGPU se hace por contenido, no por número de binding.
+- Suelo combina variación de tierra, césped y roca con normales derivadas,
+rugosidad, humedad y oclusión de cavidad.
+- Muelle usa mapas de color y superficie con normal, oclusión y rugosidad.
+- Vegetación añade respuesta de doble cara; el actor separa tela, piel, ojos y
+hebras de cabello.
+- Agua combina absorción, refracción, oleaje filtrado por tamaño de píxel,
+caústicas, reflexión planar/SSR y brillos puntuales de las luces locales.
+- `compose.frag` resuelve oclusión, reflejos, rebote aproximado, exposición y
+curva fílmica.
 
-## Entrada de vértices
-
-| Location | Dato | Uso |
-| --- | --- | --- |
-| 0 | `position` vec3 | todos |
-| 1 | `normal` vec3 | terreno y modelos |
-| 2–4 | base del modelo (`x`, `y`, `z` como vec4) | instancias |
-| 5 | `translation` vec4 | instancias |
-| 6 | `tint` vec4 | instancias; `a` = corte alfa |
-| 7 | `uv` vec2 | solo modelos |
-
-## Estado fijo
-
-- Profundidad `D32_SFLOAT`, prueba y escritura activas, `LESS_OR_EQUAL`.
-- Cull trasero; el cielo se dibuja con la prueba de profundidad desactivada.
-- Push constants: ninguno. La cámara ya viaja en el set 0 y el material en el
-  set 1, así que un pipeline nuevo no gana uniformes sueltos.
+La ruta raster no implementa todavía GI física completa, sombras locales para
+cada lámpara, adaptación de exposición por histograma, niebla volumétrica ni
+simulación de fibras del cabello. Cada sistema debe tener su propio pase,
+presupuesto y evidencia antes de activarse en la escena completa.

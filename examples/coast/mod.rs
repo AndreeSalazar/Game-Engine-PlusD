@@ -51,6 +51,8 @@ pub struct Coast {
     irradiance_probes: Vec<SceneProbe>,
     #[serde(default)]
     irradiance_occluders: Vec<[[f32; 3]; 2]>,
+    #[serde(skip, default)]
+    local_lights: Vec<ScenePointLight>,
 }
 #[derive(Clone, Deserialize)]
 struct SceneProbe {
@@ -59,6 +61,14 @@ struct SceneProbe {
     direction: [f32; 3],
     strength: f32,
     tint: Option<[f32; 3]>,
+}
+
+#[derive(Deserialize)]
+struct ScenePointLight {
+    position: [f32; 3],
+    radius: f32,
+    color: [f32; 3],
+    lumens: f32,
 }
 
 #[derive(Deserialize)]
@@ -131,6 +141,24 @@ impl Coast {
             return Err("sector demasiado grande".into());
         }
         let mut coast: Self = serde_json::from_slice(&bytes)?;
+        let lights_path = path.with_extension("lights.json");
+        if lights_path.exists() {
+            let directory = path
+                .canonicalize()?
+                .parent()
+                .ok_or("escena sin directorio")?
+                .to_owned();
+            let file = lights_path.canonicalize()?;
+            if !file.starts_with(&directory) {
+                return Err("archivo de luces fuera del sector".into());
+            }
+            let mut lights = Vec::new();
+            File::open(file)?.take(65_537).read_to_end(&mut lights)?;
+            if lights.len() > 65_536 {
+                return Err("archivo de luces demasiado grande".into());
+            }
+            coast.local_lights = serde_json::from_slice(&lights)?;
+        }
         if let Some(name) = &coast.prop_file {
             if coast.props.is_some()
                 || std::path::Path::new(name)
@@ -453,6 +481,21 @@ impl Coast {
                     .map(|&[[x, y, z], [xx, yy, zz]]| [[x, y, z, 0.0], [xx, yy, zz, 0.0]])
                     .collect()
             };
+        let local_lights: Vec<_> = self
+            .local_lights
+            .iter()
+            .map(|light| {
+                [
+                    [
+                        light.position[0],
+                        light.position[1],
+                        light.position[2],
+                        light.radius,
+                    ],
+                    [light.color[0], light.color[1], light.color[2], light.lumens],
+                ]
+            })
+            .collect();
         let water_triangles = rows * columns * 2;
         // Full-screen triangle at the far plane, drawn after opaque geometry.
         let sky = vertices.len() as u32;
@@ -499,12 +542,13 @@ impl Coast {
                 indices.extend(props.indices.iter().map(|i| base + i));
             }
             if self.motion.is_empty() {
-                present.set_surface_with_probe_visibility(
+                present.set_surface_with_local_lights(
                     &colored,
                     &indices,
                     &[0; 9],
                     &probes,
                     &probe_occluders,
+                    &local_lights,
                 )?;
             } else {
                 let mut words = self.motion.clone();
@@ -512,12 +556,13 @@ impl Coast {
                 for (slot, offset) in words[5..8].iter_mut().zip(self.actor_position) {
                     *slot = (f32::from_bits(*slot) + offset).to_bits();
                 }
-                present.set_surface_with_probe_visibility(
+                present.set_surface_with_local_lights(
                     &colored,
                     &indices,
                     &words,
                     &probes,
                     &probe_occluders,
+                    &local_lights,
                 )?;
                 eprintln!(
                     "Animación Vulkan: {} poses, {} huesos, {:.2} segundos",
@@ -539,12 +584,13 @@ impl Coast {
                     [x, y, z, nx, ny, nz, material, 1.0, 1.0, 1.0]
                 })
                 .collect();
-            present.set_surface_with_probe_visibility(
+            present.set_surface_with_local_lights(
                 &colored,
                 &indices,
                 &[0; 9],
                 &probes,
                 &probe_occluders,
+                &local_lights,
             )?;
         }
         if !probes.is_empty() {
@@ -554,6 +600,9 @@ impl Coast {
                 mesh_probe_count,
                 probe_occluders.len()
             );
+        }
+        if !local_lights.is_empty() {
+            eprintln!("Costa ash: {} luces puntuales locales", local_lights.len());
         }
         let (grass_vertices, grass_indices) = grass::mesh(self);
         if !grass_indices.is_empty() {
