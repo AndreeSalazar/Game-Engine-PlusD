@@ -7,15 +7,14 @@ use plusd_visibility::Frustum;
 use plusd_window::{Event, Key, Window, WindowConfig};
 
 mod animated_prop;
-mod atlas_bench;
 mod atlas_workers;
+mod benchmarks;
 mod audio;
 mod explore;
 mod grass;
 mod ground_layout;
 mod local_lighting;
 mod model_asset;
-mod nieves_bench;
 mod paged_terrain;
 mod play;
 mod portal_stream;
@@ -26,6 +25,7 @@ mod tree;
 mod view_profile;
 mod world_stream;
 
+use benchmarks::{atlas_bench, nieves_bench};
 use model_asset::StaticProp;
 use project::Project;
 use terrain_view::TerrainView;

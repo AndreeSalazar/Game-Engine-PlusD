@@ -77,12 +77,14 @@ JSONL de cada modo y sus resúmenes. En equipos sin NVIDIA se puede omitir `-Gpu
   sale de un punto intermedio; los restantes cruzan de extremo a extremo.
   El script registra el pico observado del working set del proceso y, con `nvidia-smi`,
   el uso total del adaptador (incluye escritorio/otras apps; muestreo cada 200 ms).
-- **Dueños:** `src/nieves_bench.rs` define ruta y métricas, `src/explore.rs` integra
+- **Dueños:** `src/benchmarks/nieves_bench.rs` define ruta y métricas, `src/explore.rs` integra
   activación/presentación, y `tools/plusd-nieves-bench.ps1` ejecuta el par y guarda informes.
 - **Salida del carril:** cada modo debe emitir 42 saltos con 21 ciclos, dos primeras visitas
   y dos resúmenes de 20 regresos. Resident no debe subir modelos en los saltos; streamed los
   sube sólo en las dos primeras llegadas. Confirmar a ojo que refugio y torre aparecen en
   sus respectivas llegadas; el marcador de software no certifica qué quedó dentro del encuadre.
+
+[Plan para llevar Nieves a Vulkan nativo](../../../../docs/NIEVES-VULKAN.md).
 
 ## Lista de calidad del mapa
 
