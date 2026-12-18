@@ -3,9 +3,11 @@ use super::{
     scene::{AnyError, Scene},
     walk::{Obstacle, Walk},
 };
-use plusd_destruction::{Bounds, BreakReport, MAX_PIECES, Material, STEP_HZ, Structure};
+use plusd_destruction::{
+    Bounds, BreakReport, Debris, FractureCue, Impulse, MAX_PIECES, Material, STEP_HZ, Structure,
+};
 use plusd_scene::View;
-use plusd_vulkan::Present;
+use plusd_vulkan::{FractureBurst, Present};
 use plusd_window::Window;
 use std::time::Instant;
 
@@ -22,6 +24,7 @@ pub(super) struct Lab {
     pub use_eyes: bool,
     clock: Option<Instant>,
     debt: f32,
+    burst: Option<(FractureCue, Instant)>,
 }
 
 impl Default for Lab {
@@ -34,6 +37,7 @@ impl Default for Lab {
             use_eyes: true,
             clock: None,
             debt: 0.0,
+            burst: None,
         }
     }
 }
@@ -90,7 +94,8 @@ impl Lab {
                 std::array::from_fn(|a| (p.original.max[a] - mid[a]) * 0.987 + mid[a]);
             boxes.push([[min[0], min[1], min[2], 0.0], [max[0], max[1], max[2], 0.0]]);
             let (base, finish) = match p.material {
-                Material::Masonry => ([0.37, 0.38, 0.39], 0.0),
+                Material::Masonry => ([0.38, 0.29, 0.24], 0.0),
+                Material::Stone => ([0.31, 0.34, 0.37], 0.0),
                 Material::Timber => ([0.22, 0.115, 0.049], 0.25),
                 Material::Steel => ([0.16, 0.22, 0.23], 0.5),
             };
@@ -156,6 +161,7 @@ impl Lab {
         {
             gpu.release_world_layer(LAYER)?;
             self.displayed = None;
+            self.burst = None;
             self.clock = None;
             self.debt = 0.0;
         }
@@ -190,6 +196,7 @@ impl Lab {
             return Ok(false);
         }
         self.sites[index] = Some(next);
+        self.burst = None;
         self.clock = None;
         self.debt = 0.0;
         self.upload(gpu);
@@ -258,6 +265,47 @@ impl Lab {
         }
     }
 
+    pub fn publish_burst(&self, gpu: &mut Present<Window>, fixed_age: Option<f32>, enabled: bool) {
+        let value = self.burst.filter(|_| enabled).map(|(hint, start)| {
+            let (tint, fibres) = match hint.debris {
+                Debris::BrickDust => ([0.47, 0.35, 0.26], false),
+                Debris::StoneDust => ([0.51, 0.53, 0.56], false),
+                Debris::WoodFibres => ([0.63, 0.41, 0.20], true),
+                Debris::None => ([0.0; 3], false),
+            };
+            FractureBurst {
+                origin: hint.point,
+                tint,
+                fibres,
+                seconds: fixed_age.unwrap_or_else(|| start.elapsed().as_secs_f32()),
+                strength: hint.strength,
+            }
+        });
+        gpu.set_fracture_burst(value);
+    }
+
+    pub fn push_view(&mut self, walk: &Walk) -> bool {
+        let (eye, yaw, pitch) = walk.view();
+        let ray = View::from_eye(eye, yaw, pitch).forward;
+        let Some(site) = self.displayed.and_then(|index| self.sites[index].as_mut()) else {
+            return false;
+        };
+        let hit = site
+            .pieces()
+            .filter_map(|p| {
+                slab(p.bounds(), eye, ray)
+                    .filter(|d| *d <= 2.8)
+                    .map(|d| (p.id, d))
+            })
+            .min_by(|(_, a), (_, b)| a.total_cmp(b));
+        if let Some((id, _)) = hit
+            && let Some(impulse) = Impulse::new([ray[0], 0.0, ray[2]], 430.0)
+        {
+            return site.push(id, impulse);
+        }
+        false
+    }
+
     pub fn hit_view(&mut self, walk: &Walk) -> BreakReport {
         let (eye, yaw, pitch) = walk.view();
         let ray = View::from_eye(eye, yaw, pitch).forward;
@@ -272,16 +320,25 @@ impl Lab {
             return BreakReport::default();
         };
         let point = std::array::from_fn(|i| eye[i] + ray[i] * (distance - 0.22).max(0.0));
-        site.fracture(point, 5.5)
+        let report = site.fracture(point, 5.5);
+        if let Some(cue) = report.cue {
+            self.burst = Some((cue, Instant::now()));
+        }
+        report
     }
 
     pub fn hit_test(&mut self, scene: &Scene, index: usize, ground: f32) -> BreakReport {
         let [x, z] = Self::test_point(scene, index, 2.85);
-        self.displayed
+        let report = self
+            .displayed
             .and_then(|i| self.sites[i].as_mut())
             .map_or(BreakReport::default(), |site| {
                 site.fracture([x, ground + 0.87, z], 5.5)
-            })
+            });
+        if let Some(cue) = report.cue {
+            self.burst = Some((cue, Instant::now()));
+        }
+        report
     }
 }
 
@@ -292,6 +349,8 @@ pub(super) struct FractureCheck {
     pub report: BreakReport,
     pub blocked_at: Option<[f32; 2]>,
     route: std::collections::VecDeque<[f32; 2]>,
+    push_probe: Option<(usize, usize)>,
+    pub push_m: Option<f32>,
 }
 
 impl FractureCheck {
@@ -306,6 +365,23 @@ impl FractureCheck {
         self.frames += 1;
         let points = |z| Lab::test_point(scene, 0, z);
         let height = |p| scene.floor(p);
+        if self.push_probe.is_none()
+            && let Some(site) = &mut lab.sites[0]
+        {
+            let id = site
+                .pieces()
+                .find(|p| p.free_prop && p.material == Material::Timber)
+                .map(|p| p.id)
+                .ok_or("missing free timber prop")?;
+            let before = site.intact_bonds();
+            if !site.push(
+                id,
+                Impulse::new([1.0, 0.0, 0.0], 430.0).expect("fixed impulse"),
+            ) {
+                return Err("free prop did not accept the push".into());
+            }
+            self.push_probe = Some((id, before));
+        }
         match self.stage {
             0 => {
                 if walk.guide(points(3.28), DT, obstacles, height) {
@@ -322,6 +398,16 @@ impl FractureCheck {
                     if (z - Lab::anchor(scene, 0)[1]) < 2.35 || lab.generated != 1 {
                         return Err("shelter did not stream before blocking the path".into());
                     }
+                    let (id, expected_bonds) = self.push_probe.ok_or("no push probe")?;
+                    let site = lab.sites[0].as_ref().ok_or("no spawned site")?;
+                    let displacement = site.pieces().nth(id).ok_or("no push prop")?.translation[0];
+                    if site.intact_bonds() != expected_bonds || displacement < 0.25 {
+                        return Err(format!(
+                            "push did not move freely or changed bonds: {displacement:.3} m"
+                        )
+                        .into());
+                    }
+                    self.push_m = Some(displacement);
                     self.blocked_at = Some(walk.position());
                     let ground = scene
                         .floor(Lab::anchor(scene, 0))

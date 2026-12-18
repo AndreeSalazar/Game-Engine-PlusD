@@ -74,7 +74,8 @@ teletransporte. El relieve dinámico y el guardado se desarrollan aparte.
 ## Talleres de fractura procedural
 
 Arranca `tools\NievesVulkanFractura.cmd`. Acércate al taller a la derecha
-del Refugio y pulsa **R** apuntando a una pieza; **B** lo reconstruye si
+del Refugio y pulsa **R** apuntando a una pieza para fracturar, o **P** a
+corta distancia de una caja suelta para empujarla sin romperla. **B** lo reconstruye si
 no ocupas el muro. **F8** alterna la linterna de la Regla de Ojos.
 **E** cruza a la zona de Torre, donde hay otro taller.
 Consulta el [contrato y las pruebas](../../../../docs/NIEVES-FRACTURA.md).

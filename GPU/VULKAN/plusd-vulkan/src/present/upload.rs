@@ -411,6 +411,7 @@ impl<W> Present<W> {
             fracture_poses: None,
             eyes: None,
             eye_torch: [0.0; 4],
+            fracture_burst: None,
             snow_load: 1,
             winter_snow_seed: None,
             winter_shelter: if polished {
@@ -536,6 +537,17 @@ impl<W> Present<W> {
         };
         self.sync.wait()?;
         eyes.stats_after_fence().map(Some)
+    }
+
+    pub fn set_fracture_burst(&mut self, value: Option<super::FractureBurst>) {
+        if let Some(t) = self.terrain.as_mut() {
+            t.fracture_burst = value.filter(|b| {
+                b.origin.iter().all(|v| v.is_finite())
+                    && b.tint.iter().all(|v| (0.0..=1.0).contains(v))
+                    && (0.0..1.6).contains(&b.seconds)
+                    && (0.01..=1.0).contains(&b.strength)
+            });
+        }
     }
 
     pub fn set_eye_torch(&mut self, enabled: bool) {

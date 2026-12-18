@@ -54,6 +54,7 @@ struct Terrain {
     fracture_poses: Option<[[f32; 4]; crate::pipeline::FRACTURE_PIECES]>,
     eyes: Option<(usize, eyes::Eyes)>,
     eye_torch: [f32; 4],
+    fracture_burst: Option<FractureBurst>,
     snow_load: u32,
     winter_snow_seed: Option<u32>,
     winter_shelter: Option<[[f32; 4]; 2]>,
@@ -64,6 +65,17 @@ struct Terrain {
     depth: FrameImage,
     frame: SceneFrame,
     memory: MemoryInfo,
+}
+
+/// A temporary visual event: no particulates enter the rigid-body solver.
+#[cfg(feature = "preview")]
+#[derive(Clone, Copy)]
+pub struct FractureBurst {
+    pub origin: [f32; 3],
+    pub tint: [f32; 3],
+    pub seconds: f32,
+    pub strength: f32,
+    pub fibres: bool,
 }
 
 #[cfg(feature = "preview")]

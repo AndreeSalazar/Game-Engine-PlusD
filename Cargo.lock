@@ -1429,6 +1429,9 @@ dependencies = [
 [[package]]
 name = "plusd-destruction"
 version = "0.1.0"
+dependencies = [
+ "plusd-physics",
+]
 
 [[package]]
 name = "plusd-game"
@@ -1447,6 +1450,10 @@ dependencies = [
 
 [[package]]
 name = "plusd-kernel-gpu"
+version = "0.1.0"
+
+[[package]]
+name = "plusd-physics"
 version = "0.1.0"
 
 [[package]]

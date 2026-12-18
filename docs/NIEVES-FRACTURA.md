@@ -11,7 +11,8 @@ formatos ni el solver de Houdini.
 
 La [Regla de Ojos](REGLA-DE-OJOS.md) filtra las caras de este taller
 en la GPU. **F8** prueba el detalle visible bajo la linterna; ni ocultar
-una cara ni iluminarla cambia su colisión.
+una cara ni iluminarla cambia su colisión. **P** empuja utilería suelta
+sin daño; **R** rompe uniones. Véase [Interacciones y materiales](INTERACCIONES-Y-MATERIALES.md).
 
 ```powershell
 .\tools\NievesVulkanFractura.cmd
@@ -41,7 +42,7 @@ pwsh -NoProfile -File .\tools\validation\nieves-fracture.ps1
 
 | Parte | Implementado | Fuera de este corte |
 | --- | --- | --- |
-| Generación | 47 piezas, hiladas alternadas, techo modular y dos props; dimensiones y tonos por semilla | Interiores elaborados, importación GLB genérica, booleans o Voronoi sobre cualquier malla |
+| Generación | 48 piezas, hiladas alternadas, techo modular y tres props; dimensiones y tonos por semilla | Interiores elaborados, importación GLB genérica, booleans o Voronoi sobre cualquier malla |
 | Fractura | Grafo por contacto entre piezas. Romper enlaces y apoyos libera componentes sin soporte | Fractura de material dúctil, subdivisión de escombros o colapso de toda una ciudad |
 | Física | Paso fijo 120 Hz, gravedad, disipación; colisiones de cajas barridas por eje entre piezas y contra suelo/jugador. Cámara bloqueada por escombros de altura suficiente | Rotación de sólidos, física convexa, CCD angular, caminar sobre techos o fuerzas calibradas al mundo real |
 | Streaming | Dos talleres perezosos, uno por sector; histéresis de 17/26 m y estado de rotura en RAM | Guardado en disco, simulación del Atlas entero, trabajos de generación masiva en paralelo |

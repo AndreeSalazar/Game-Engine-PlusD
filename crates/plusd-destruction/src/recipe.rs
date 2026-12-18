@@ -20,6 +20,7 @@ pub(super) fn shelter(seed: u32, origin: [f32; 3]) -> Structure {
                 id: bodies.len(),
                 original: Bounds::from_center(center, half),
                 material,
+                free_prop: false,
                 tone: next(),
                 dynamic: false,
                 translation: [0.0; 3],
@@ -94,6 +95,15 @@ pub(super) fn shelter(seed: u32, origin: [f32; 3]) -> Structure {
         true,
     );
 
+    part(
+        [-width * 0.5 - 1.15, 0.33, -0.15],
+        [0.38, 0.33, 0.38],
+        Material::Stone,
+        true,
+    );
+    for body in bodies.iter_mut().rev().take(3) {
+        body.piece.free_prop = true;
+    }
     assert!(bodies.len() <= MAX_PIECES);
     let mut bonds = Vec::new();
     for (i, a) in bodies.iter().enumerate() {
@@ -112,8 +122,10 @@ pub(super) fn shelter(seed: u32, origin: [f32; 3]) -> Structure {
                 bonds.push(Bond {
                     a: i,
                     b: b.id,
-                    strength: a.material.cohesion().min(b.material.cohesion())
-                        * (0.82 + 0.31 * a.tone),
+                    strength: a
+                        .material
+                        .joint(b.material)
+                        .strength(a.material, b.material, a.tone),
                     intact: true,
                 });
             }

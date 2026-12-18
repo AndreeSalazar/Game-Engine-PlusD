@@ -242,7 +242,15 @@ impl Play {
                 }
                 return None;
             }
-            Key::F1 | Key::F6 | Key::F7 | Key::F8 | Key::F9 | Key::F10 | Key::Escape | Key::H => {
+            Key::F1
+            | Key::F6
+            | Key::F7
+            | Key::F8
+            | Key::F9
+            | Key::F10
+            | Key::Escape
+            | Key::H
+            | Key::P => {
                 return None;
             }
         };

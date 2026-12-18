@@ -399,10 +399,33 @@ impl<W> Present<W> {
             up[3] = t.winter_weather[0];
             let mut forward = camera[3];
             forward[3] = t.winter_weather[3];
-            snow.draw_snow(
+            snow.draw_particles(
                 command,
                 &[camera[0], camera[1], up, forward, lower, upper],
-                t.snow_load,
+                9 * 9 * 9 * 16 * t.snow_load,
+            );
+        }
+        if let (Some(t), Some(camera)) = (&self.terrain, camera)
+            && let (Some(particles), Some(burst)) = (&t.frame.snow, t.fracture_burst)
+            && self.material_view == 0
+        {
+            let mut up = camera[2];
+            up[3] = -burst.strength;
+            let mut forward = camera[3];
+            forward[3] = burst.seconds;
+            let [x, y, z] = burst.origin;
+            let [r, g, b] = burst.tint;
+            particles.draw_particles(
+                command,
+                &[
+                    camera[0],
+                    camera[1],
+                    up,
+                    forward,
+                    [x, y, z, 0.0],
+                    [r, g, b, f32::from(burst.fibres)],
+                ],
+                96,
             );
         }
         // SAFETY: el mismo command buffer tiene una instancia de rendering abierta.

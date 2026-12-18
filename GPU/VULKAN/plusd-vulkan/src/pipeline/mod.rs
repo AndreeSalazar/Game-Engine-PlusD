@@ -284,7 +284,12 @@ impl Pipeline {
         })
     }
 
-    pub(crate) fn draw_snow(&self, command: vk::CommandBuffer, packet: &[[f32; 4]; 6], load: u32) {
+    pub(crate) fn draw_particles(
+        &self,
+        command: vk::CommandBuffer,
+        packet: &[[f32; 4]; 6],
+        instances: u32,
+    ) {
         let set = self.palette.as_ref().expect("snow depth set");
         // SAFETY: the compose pass left a full-frame dynamic viewport and scissor,
         // and geometry is in sampled layout; this draw targets the same swapchain.
@@ -306,8 +311,7 @@ impl Pipeline {
                 0,
                 bytemuck::bytes_of(packet),
             );
-            self.device
-                .cmd_draw(command, 6, 9 * 9 * 9 * 16 * load, 0, 0);
+            self.device.cmd_draw(command, 6, instances, 0, 0);
         }
     }
 

@@ -9,6 +9,7 @@ members = [
     "crates/plusd-terrain",
     "crates/plusd-game",
     "crates/plusd-destruction",
+    "crates/plusd-physics",
     "crates/plusd-assets",
     "crates/plusd-animation",
     "crates/plusd-audio",

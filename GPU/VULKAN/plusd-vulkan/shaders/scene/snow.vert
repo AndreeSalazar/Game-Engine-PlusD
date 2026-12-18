@@ -14,6 +14,7 @@ layout(push_constant) uniform SnowView {
 layout(location=0) out vec2 uv;
 layout(location=1) flat out float viewDepth;
 layout(location=2) flat out vec2 style;
+layout(location=3) flat out vec4 burstTint;
 
 const vec2 corners[6]=vec2[](vec2(-1,-1),vec2(1,-1),vec2(1,1),
     vec2(-1,-1),vec2(1,1),vec2(-1,1));
@@ -26,11 +27,38 @@ uint hashSnow(uint x) {
 }
 float randSnow(uint x){return float(hashSnow(x)>>8u)/16777216.0;}
 
+void fractureBurst() {
+    uint seed=uint(gl_InstanceIndex)*0x9e3779b9u;
+    float t=snow.forwardTime.w;
+    float fibres=snow.shelterMax.w;
+    float life=mix(0.57,1.6,randSnow(seed+36u))*mix(1.0,0.69,fibres);
+    if(t>=life) return;
+    vec2 drift=vec2(randSnow(seed+3u)-0.5,randSnow(seed+7u)-0.5);
+    vec3 velocity=vec3(drift.x,0.20+0.63*randSnow(seed+11u),drift.y)
+        *mix(1.8,3.3,fibres)*(-snow.upStorm.w);
+    vec3 p=snow.shelterMin.xyz+vec3(drift.x,randSnow(seed+13u)-0.4,drift.y)*0.46
+        +velocity*t+vec3(0.30*t*t,-fibres*2.3*t*t,0.16*t*t);
+    vec3 delta=p-snow.eyeAspect.xyz;
+    float depth=dot(delta,snow.forwardTime.xyz);
+    if(depth<0.32) return;
+    vec2 pos=vec2(dot(delta,snow.rightFocal.xyz),-dot(delta,snow.upStorm.xyz));
+    uv=corners[gl_VertexIndex];
+    float scale=mix(0.034,0.179,pow(randSnow(seed+51u),0.57))*(1.0+0.6*t);
+    vec2 shape=mix(vec2(1.45,1),vec2(0.59,1.22),fibres);
+    gl_Position=vec4((pos+uv*shape*scale)*snow.rightFocal.w/vec2(snow.eyeAspect.w,1),depth*0.5,depth);
+    viewDepth=depth;
+    float fade=smoothstep(0.0,0.09,t)*(1.0-smoothstep(0.0,life,t));
+    style=vec2(fade*(-snow.upStorm.w)*mix(0.62,0.86,fibres),randSnow(seed+89u));
+    burstTint=vec4(snow.shelterMax.xyz,1.0+fibres);
+}
+
 void main(){
     gl_Position=vec4(2,2,0,1);
     uv=vec2(0);
     viewDepth=1.0;
     style=vec2(0);
+    burstTint=vec4(0);
+    if(snow.upStorm.w<0.0){fractureBurst();return;}
     int perCell=16*max(1,int(abs(snow.shelterMax.w)));
     int id=gl_InstanceIndex/perCell;
     int slot=gl_InstanceIndex%perCell;
