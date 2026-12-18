@@ -178,7 +178,10 @@ impl<W> Present<W> {
                     self.device
                         .cmd_update_buffer(command, buffer, offset, bytes);
                     let sky_offset = (crate::pipeline::WINTER_CLOUD_WORD * 4) as u64;
-                    let sky_packet = [t.winter_clouds, cam[0], cam[1], cam[2], cam[3]];
+                    let mut sky_packet = [t.winter_clouds, cam[0], cam[1], cam[2], cam[3]];
+                    // The shader uses only the XYZ of these two basis vectors.
+                    sky_packet[2][3] = f32::from(t.winter_refuge_finish[0]);
+                    sky_packet[3][3] = f32::from(t.winter_refuge_finish[1]);
                     self.device.cmd_update_buffer(
                         command,
                         buffer,

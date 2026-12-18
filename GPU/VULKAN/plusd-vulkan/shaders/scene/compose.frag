@@ -82,7 +82,7 @@ vec3 resolveEdges(ivec2 p, ivec2 size, vec4 center, float depth, out float thinE
 
 // Compact HDR bloom for the native preview. Suppress isolated hot samples
 // with luminance weighting and gather at two screen-space scales.
-vec3 bloomHalo(ivec2 pixel,ivec2 size,float exposure){
+vec3 bloomHalo(ivec2 pixel,ivec2 size,float exposure,bool practicalOnly){
     vec3 halo=vec3(0.0);
     float total=0.0;
     for(int i=0;i<16;++i){
@@ -96,7 +96,9 @@ vec3 bloomHalo(ivec2 pixel,ivec2 size,float exposure){
         vec3 light=max(sampleHDR.rgb*exposure,vec3(0.0));
         float y=dot(light,vec3(0.2126,0.7152,0.0722));
         float w=(i<8?1.0:0.45)/(1.0+y);
-        halo+=light*(max(y-0.85,0.0)/max(y,0.001))*w;
+        bool practical=sampleHDR.a==38.0 || sampleHDR.a==28.0;
+        if(!practicalOnly || practical)
+            halo+=light*(max(y-(practicalOnly?0.75:0.85),0.0)/max(y,0.001))*w;
         total+=w;
     }
     return halo/max(total,0.001);
@@ -376,10 +378,25 @@ void main(){
  if(isinf(sea)&&sea>0.0&&probeData.winterGroundParams.x>0.018)
     color=compositeDriftingSnow(color,probeData.winterSkyCamera[0].xyz,
         winterWorldRay(slope),center.w>0.0?length(position):32.0);
- float exposure=exp2(settings.exposure);
+ bool refugeDisplay=probeData.winterSkyCamera[2].w>0.5;
+ float exposure=exp2(settings.exposure-(refugeDisplay?0.08:0.0));
  color=max(color*exposure,vec3(0));
- if(effects) color+=0.12*bloomHalo(pixel,size,exposure);
- // Bloom is accumulated in linear HDR before the display transform.
- if(((settings.lightDir>>24)&3u)==2u) color=filmicAces(color);
+ if(effects) color+=(refugeDisplay?0.076:0.12)*bloomHalo(pixel,size,exposure,refugeDisplay);
+ // The luminance shoulder protects white snow from clipping without clipping
+ // RGB channels independently. Keep warm practicals warm and cool only near-neutrals.
+ if(refugeDisplay){
+    float y=dot(color,vec3(0.2126,0.7152,0.0722));
+    float peak=max(color.r,max(color.g,color.b)), base=min(color.r,min(color.g,color.b));
+    float cool=(1.0-smoothstep(0.10,0.55,(peak-base)/max(peak,0.001)))
+              *(1.0-smoothstep(0.28,0.72,y));
+    color*=mix(vec3(1),vec3(0.965,0.994,1.034),cool);
+    float shoulder=0.60+0.40*(1.0-exp(-max(0.0,y-0.60)/0.40));
+    color*=min(y,shoulder)/max(y,0.00001);
+    float maxCh=max(color.r,max(color.g,color.b));
+    if(maxCh>0.98){
+        float k=0.98+0.02*(1.0-exp(-(maxCh-0.98)/0.02));
+        color*=k/maxCh;
+    }
+ }else if(((settings.lightDir>>24)&3u)==2u) color=filmicAces(color);
  result=vec4(color,1);
 }

@@ -352,17 +352,45 @@ def tuft(name, start, end, width, mat, rng):
         polygon.use_smooth = True
 
 
-def pine(name, height, lean, seed, detailed=False):
+def spruce_trunk(height, lean, bark):
+    sides, rows = 11, 13
+    vertices = []
+    for j in range(rows):
+        t = j / (rows - 1)
+        radius = height * (0.026 * (1 - t) ** 0.72 + 0.0023)
+        for i in range(sides):
+            a = math.tau * i / sides
+            grain = 1 + 0.12 * math.sin(3 * a + t * 2) + 0.07 * math.sin(7 * a - t * 4)
+            foot = 1 + 0.26 * (1 - min(1, t * 12)) * math.cos(3 * a)
+            vertices.append((lean * t * t + radius * math.cos(a) * grain * foot,
+                             radius * math.sin(a) * grain * foot, height * (0.92 * t - 0.006)))
+    faces = [(i + j*sides, (i+1)%sides + j*sides,
+              (i+1)%sides + (j+1)*sides, i + (j+1)*sides)
+             for j in range(rows-1) for i in range(sides)]
+    faces += [tuple(range(sides-1,-1,-1)), tuple(range((rows-1)*sides,rows*sides))]
+    mesh = bpy.data.meshes.new("Tapered spruce trunk")
+    mesh.from_pydata(vertices, [], faces)
+    obj = bpy.data.objects.new(mesh.name, mesh)
+    bpy.context.collection.objects.link(obj)
+    mesh.materials.append(bark)
+    for face in mesh.polygons:
+        face.use_smooth = len(face.vertices) == 4
+
+
+def pine(name, height, lean, seed, detailed=False, fine=False):
     rng = random.Random(seed)
     bark = dock.material("Spruce bark", (0.085, 0.058, 0.043), 0.92)[0]
     needles = [dock.material(f"Needles {i}", color, 0.91)[0] for i, color in enumerate(
         ((0.029, 0.071, 0.058), (0.035, 0.091, 0.065), (0.046, 0.105, 0.077)))]
     snow = dock.material("Snow on spruce", (0.57, 0.66, 0.74), 0.92)[0]
-    beam("Tapered trunk", (0, 0, 0), (lean * 0.7, 0, height * 0.82), height * 0.039, bark)
+    if fine:
+        spruce_trunk(height, lean, bark)
+    else:
+        beam("Tapered trunk", (0, 0, 0), (lean * 0.7, 0, height * 0.82), height * 0.039, bark)
     for ring in range(11):
         t = 0.21 + ring * 0.072
         z = t * height
-        branches = 7 if detailed else 5
+        branches = (5 + ring % 2) if fine else (7 if detailed else 5)
         for branch in range(branches):
             if rng.random() < 0.09:
                 continue
@@ -371,6 +399,25 @@ def pine(name, height, lean, seed, detailed=False):
             ux, uy = math.cos(angle), math.sin(angle)
             start = (lean * t * t, 0, z + rng.uniform(-0.11, 0.11))
             end = (start[0] + reach * ux, start[1] + reach * uy, z - reach * rng.uniform(0.02, 0.23))
+            if fine:
+                # A visible brown axis and narrow, separate shoots leave sky gaps.
+                twig_base = tuple(a + (b - a) * 0.34 for a, b in zip(start, end))
+                beam("Spruce branch axis", start, end, max(0.009, reach * 0.028), bark)
+                tuft("Spruce leader shoot", twig_base, end, reach * 0.086, rng.choice(needles), rng)
+                for j in range(8):
+                    k = 0.20 + 0.087 * j + rng.uniform(-0.02, 0.025)
+                    side = (-1.0 if j % 2 else 1.0)
+                    root = tuple(a + (b - a) * k for a, b in zip(start, end))
+                    extension = reach * (1 - k) * rng.uniform(0.42, 0.80)
+                    tip = (root[0] + extension * (ux * 0.62 - side * uy),
+                           root[1] + extension * (uy * 0.62 + side * ux),
+                           root[2] + extension * rng.uniform(-0.12, 0.25))
+                    tuft("Split needle spray", root, tip, extension * 0.17, rng.choice(needles), rng)
+                    if j < 6 and rng.random() < 0.27:
+                        a = (root[0], root[1], root[2] + extension * 0.06)
+                        b = tuple(x + (y - x) * 0.77 for x, y in zip(a, tip))
+                        tuft("Broken snow cap", a, b, extension * 0.12, snow, rng)
+                continue
             tuft("Needle branch", start, end, reach * 0.28, rng.choice(needles), rng)
             for i in (-1, 1):
                 root = tuple(a + (b - a) * 0.43 for a, b in zip(start, end))
@@ -461,6 +508,10 @@ if __name__ == "__main__":
     import sys
     if "--exportar-refugio" in sys.argv:
         export("RefugioHabitable")
+        sys.exit(0)
+    if "--abeto-refugio-fino" in sys.argv:
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        pine("AbetoRefugioFino", 7.4, 0.30, 445, fine=True)
         sys.exit(0)
     if "--refugio-habitable" in sys.argv:
         bpy.ops.wm.read_factory_settings(use_empty=True)

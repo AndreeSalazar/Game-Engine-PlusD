@@ -159,6 +159,18 @@ vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
         icy*=1.0+looseBank*(0.12*clump.x+0.15*rib.x+0.08*grain.x);
         stone*=1.0-0.9*looseBank;
     }
+    bool refugeLight=probeData.winterSkyCamera[1].w>0.5;
+    // Coherent directional relief along the wind. It uses the actual key
+    // direction for shading; no separate fake sun or change to the shadow map.
+    if(refugeLight) {
+        vec2 wind=winterWindAxis(),side=vec2(-wind.y,wind.x);
+        vec2 q=vec2(dot(point.xz,wind),dot(point.xz,side));
+        vec2 freq=vec2(2.3,5.8);
+        vec3 ribs=snowPowderNoise(q*freq+vec2(19.2,-4.7),freq,pixel);
+        float relief=(1.0-stone)*(1.0-0.60*compacted)*(1.0-smoothstep(6.0,17.0,length(ray)));
+        grainSlope+=vec2(wind*ribs.y+side*ribs.z)*0.034*relief;
+        icy*=1.0+ribs.x*0.11*relief;
+    }
     vec3 albedo=mix(icy,rockAlbedo,stone);
 
     vec3 axis=abs(n.x)<0.98?vec3(1,0,0):vec3(0,0,1);
@@ -169,7 +181,7 @@ vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
     float nearDetail=1.0-smoothstep(23.0,112.0,length(clock_data.eye.xyz-point));
     tilt*=mix(0.63,1.0,stone)*nearDetail*(1.0-0.40*windScour)*(1.0-0.66*looseBank);
     vec3 bent=normalize(n*sqrt(max(0.025,1.0-dot(tilt,tilt)))+T*tilt.x+B*tilt.y
-        -vec3(debrisSlope.x+grainSlope.x*looseBank,0.0,debrisSlope.y+grainSlope.y*looseBank));
+        -vec3(debrisSlope.x+grainSlope.x*(refugeLight?1.0:looseBank),0.0,debrisSlope.y+grainSlope.y*(refugeLight?1.0:looseBank)));
 
     if(polished && probeData.winterContactLook.x>0.5) {
         vec3 shaped=detailNormal(bent,driftRelief,dFdx(point),dFdy(point));

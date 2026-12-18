@@ -83,6 +83,7 @@ pub(super) struct Art {
     pub(super) refuge: bool,
     pub(super) window_light: bool,
     pub(super) interior: bool,
+    pub(super) finish: u8,
 }
 
 pub(super) struct Scene {
@@ -167,6 +168,7 @@ impl Scene {
                 refuge: refuge_art,
                 window_light,
                 interior: false,
+                finish: 0,
             },
         )
     }
@@ -183,6 +185,7 @@ impl Scene {
             refuge: refuge_art,
             window_light,
             interior,
+            finish,
         } = art;
         let root = directory.canonicalize()?;
         let p: Project = read(&root, Path::new("ProjectSettings/Project.json"))?;
@@ -229,6 +232,9 @@ impl Scene {
             else {
                 continue;
             };
+            if finish >= 3 && decoration.model.ends_with("AbetoDetalle.glb") {
+                decoration.model.set_file_name("AbetoRefugioFino.glb");
+            }
             if interior && decoration.model.ends_with("Refugio.glb") {
                 decoration.model.set_file_name("RefugioHabitable.glb");
             }
@@ -380,26 +386,46 @@ impl Scene {
                 light_blockers.push([rebase(blocker.min), rebase(blocker.max)]);
             }
             for lamp in &item.lamps {
+                let porch = finish >= 2 && super::refuge_art::is_refuge(&item.model);
                 let [r, g, b] = lamp.color;
                 let [dx, dy, dz] = lamp.offset;
                 lights.push([
                     [
                         x + dx,
                         y + dy,
-                        z + dz,
-                        if polished {
+                        z + dz + if porch { 0.21 } else { 0.0 },
+                        if porch {
+                            lamp.radius * 1.28
+                        } else if polished {
                             lamp.radius * 1.49
                         } else {
                             lamp.radius
                         },
                     ],
-                    [r, g, b, lamp.intensity * if polished { 17.5 } else { 8.0 }],
+                    [
+                        r,
+                        if porch { g * 1.11 } else { g },
+                        if porch { b * 1.15 } else { b },
+                        lamp.intensity
+                            * if porch {
+                                7.8
+                            } else if polished {
+                                17.5
+                            } else {
+                                8.0
+                            },
+                    ],
                 ]);
                 if polished {
                     // Broad warm fill reaches the landing without leaking through the house.
                     lights.push([
                         [x + dx, y + 1.23, z + dz + 0.65, 6.8],
-                        [1.0, 0.57, 0.30, lamp.intensity * 1.8],
+                        [
+                            1.0,
+                            0.57,
+                            0.30,
+                            lamp.intensity * if porch { 2.1 } else { 1.8 },
+                        ],
                     ]);
                 }
             }
@@ -420,10 +446,19 @@ impl Scene {
         };
         let start = Instant::now();
         let prop_atlas = pbr_props
-            .then(|| props_pbr::build(groups.iter().flatten().map(|d| d.model.as_path())))
+            .then(|| {
+                props_pbr::build(
+                    groups.iter().flatten().map(|d| d.model.as_path()),
+                    finish >= 1,
+                )
+            })
             .transpose()?;
         let prop_preparation_ms = if pbr_props { ms(start) } else { 0.0 };
         let (prop_slots, prop_maps, prop_tiles) = prop_atlas.map_or((None, None, 0), |atlas| {
+            if fab_local && finish>=1 {
+                println!("{}",serde_json::json!({"type":"nieves_refuge_atlas","hero_regions":atlas.wide,
+                    "occupied_cells":atlas.tiles,"atlas_bytes":atlas.maps.iter().map(Vec::len).sum::<usize>()}));
+            }
             (Some(atlas.slots), Some(atlas.maps), atlas.tiles)
         });
         let mut trail = a.snow_trail;
@@ -644,6 +679,21 @@ impl Scene {
             read_decode_ms,
             assemble_ms: ms(start),
         })
+    }
+
+    pub(super) fn refuge_finish_camera(&self) -> Result<super::Walk, AnyError> {
+        let [x, z] = self.refuge_position;
+        let p = [x - 0.08, z + 17.0];
+        let floor = self
+            .floor(p)
+            .ok_or("invalid refuge comparison camera floor")?;
+        let target = [x + 0.78, z + 2.62];
+        let target_floor = self.floor(target).ok_or("invalid refuge exposure target")?;
+        let mut walk = super::Walk::new(p, p, floor);
+        walk.face(target);
+        let d = (p[0] - target[0]).hypot(p[1] - target[1]);
+        walk.set_photo_pose(2.46, ((floor + 2.46 - target_floor - 1.95) / d).atan());
+        Ok(walk)
     }
 
     pub(super) fn fab_contact_camera(&self, entry: bool) -> Result<super::Walk, AnyError> {
@@ -948,7 +998,11 @@ fn flatten(
                 } else if let Some(slot) = slot {
                     let [u, v] = model.uvs[i];
                     mesh.uvs.push([u, v, f32::from(slot)]);
-                    interior_kind.unwrap_or(17.0)
+                    if refuge && part.material_name.as_deref() == Some("Warm enamel lamp") {
+                        38.0
+                    } else {
+                        interior_kind.unwrap_or(17.0)
+                    }
                 } else {
                     9.0
                 };

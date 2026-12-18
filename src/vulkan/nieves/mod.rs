@@ -75,6 +75,8 @@ struct Options {
     pbr_props: bool,
     fab_local: bool,
     fab_contact_classic: bool,
+    refuge_finish: u8,
+    refuge_finish_shot: bool,
     fab_contact_shot: Option<bool>,
     fab_fracture: bool,
     fab_fracture_shot: Option<Option<u32>>,
@@ -294,10 +296,32 @@ impl Options {
         let mut pbr_props = true;
         let mut fab_local = false;
         let mut fab_contact_classic = false;
+        let mut refuge_finish = 4;
+        let mut refuge_finish_shot = false;
         let mut fab_contact_shot = None;
         let mut fab_fracture = false;
         let mut fab_fracture_shot = None;
         while let Some(flag) = args.next() {
+            if flag == "--refuge-finish" {
+                refuge_finish = match args.next().as_deref().and_then(|v| v.to_str()) {
+                    Some("baseline") => 0,
+                    Some("detail") => 1,
+                    Some("light") => 2,
+                    Some("foliage") => 3,
+                    Some("final") => 4,
+                    _ => {
+                        return Err(
+                            "--refuge-finish needs baseline, detail, light, foliage or final"
+                                .into(),
+                        );
+                    }
+                };
+                continue;
+            }
+            if flag == "--refuge-finish-shot" {
+                refuge_finish_shot = true;
+                continue;
+            }
             if flag == "--fab-contact-shot" {
                 let arg = args
                     .next()
@@ -1192,6 +1216,8 @@ impl Options {
             pbr_props,
             fab_local,
             fab_contact_classic,
+            refuge_finish,
+            refuge_finish_shot,
             fab_contact_shot,
             fab_fracture,
             fab_fracture_shot,
@@ -1411,6 +1437,11 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
     }
     let manual = options.cycles.is_none();
     let polished = manual && options.polished;
+    let finish = if polished && options.pbr_props && !options.refuge_classic {
+        options.refuge_finish
+    } else {
+        0
+    };
     let mut scene = Scene::load_variant(
         &options.directory,
         options.per_pixel,
@@ -1421,6 +1452,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
             refuge: !options.refuge_classic,
             window_light: !options.refuge_no_window_light,
             interior: options.refuge_interior,
+            finish,
         },
     )?;
     if options.fab_fracture
@@ -1725,6 +1757,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         }),
                     )?;
                     gpu.set_winter_contact_look(snow_contact);
+                    gpu.set_winter_refuge_finish(finish >= 2, finish >= 4);
                     gpu.set_winter_deep_relief(deep_relief);
                     gpu.set_winter_sole_polish(sole_polish);
                     if options.snow_banks {
@@ -1832,6 +1865,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             walk.face([x, z + 2.20]);
                         } else if options.fracture_preview.is_some() {
                             walk.face(fracture_lab::Lab::anchor(&scene, 0));
+                        }
+                        if options.refuge_finish_shot {
+                            walk = scene.refuge_finish_camera()?;
                         }
                         if let Some(entry) = options.fab_contact_shot {
                             walk = scene.fab_contact_camera(entry)?;

@@ -19,9 +19,9 @@ vec3 shadeWinterProp(vec3 p,vec3 n,vec3 uv,vec3 view,vec3 sun,float direct,bool 
     float exposedSky=n.y;
     int code=int(round(uv.z));
     int slot=code % 64;
-    int wrap=code / 64;
+    int wrap=(code / 64) % 9;
     vec2 edge=vec2(float(slot % 8),float(slot / 8))*0.125;
-    const float scale=224.0/2048.0;
+    float scale=(code>=576?480.0:224.0)/2048.0;
     vec2 sampleUV=edge+16.0/2048.0+scale*vec2(propWrap(uv.x,wrap % 3),propWrap(uv.y,wrap / 3));
     vec2 tx=dFdx(uv.xy)*scale, ty=dFdy(uv.xy)*scale;
     vec4 surface=textureGrad(characterSurface,sampleUV,tx,ty);

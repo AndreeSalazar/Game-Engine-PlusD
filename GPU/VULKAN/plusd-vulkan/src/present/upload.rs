@@ -411,6 +411,7 @@ impl<W> Present<W> {
             winter_foot_fill: [0.0; super::winter::FOOT_COUNT],
             winter_weather: [0.0; 4],
             winter_contact_look: false,
+            winter_refuge_finish: [false; 2],
             winter_deep_relief: false,
             winter_sole_polish: false,
             fracture_poses: None,
@@ -511,6 +512,13 @@ impl<W> Present<W> {
     pub fn set_winter_snow_seed(&mut self, seed: Option<u32>) {
         if let Some(t) = self.terrain.as_mut() {
             t.winter_snow_seed = seed;
+        }
+    }
+
+    /// Lighting and display finishing are independent for same-camera comparison.
+    pub fn set_winter_refuge_finish(&mut self, light: bool, display: bool) {
+        if let Some(t) = self.terrain.as_mut() {
+            t.winter_refuge_finish = [light, display];
         }
     }
 
