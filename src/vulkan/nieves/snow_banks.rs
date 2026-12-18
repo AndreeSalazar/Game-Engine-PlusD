@@ -9,7 +9,8 @@ use plusd_vulkan::Present;
 use plusd_window::Window;
 
 const LAYER: usize = 823;
-const MATERIAL: f32 = 30.0;
+const MATERIAL_CLASSIC: f32 = 30.0;
+const MATERIAL_POWDER: f32 = 31.0;
 const WIND: [f32; 2] = [0.88, 0.48];
 const AXIAL: usize = 36;
 const ACROSS: usize = 22;
@@ -86,6 +87,29 @@ impl Bank {
         self.peak * body * body * lobes * edge * edge * (3.0 - 2.0 * edge)
     }
 
+    fn powder_shape(self, u: f32, v: f32) -> f32 {
+        // Clumped ridges across the flank with a low, ragged skirt. A wide
+        // footprint keeps the accumulation from reading like a solid pebble.
+        let meander = 0.09 * (7.1 * u + self.phase).sin();
+        let body = self.shape(u, v + meander * (1.0 - v * v));
+        let rib = 0.89
+            + 0.14 * (9.7 * u - 6.1 * v + self.phase).sin()
+            + 0.07 * (18.1 * u + 9.7 * v + self.phase * 0.81).sin();
+        let trail = (1.0 - ((u - 0.16) / 0.81).powi(2) - ((v - 0.03) / 0.88).powi(2)).max(0.0);
+        let feather = ((1.0 - u.abs()).min(1.0 - v.abs()) * 8.0).clamp(0.0, 1.0);
+        let tongue = |a: f32, b: f32, width: f32| {
+            (1.0 - ((u - a) / 0.37).powi(2) - ((v - b + 0.16 * (u - a)) / width).powi(2))
+                .max(0.0)
+                .powi(2)
+        };
+        // Two shallow lobes vary the contact contour instead of tracing an oval.
+        let scallops = 0.14 * tongue(0.24, 0.48, 0.28) + 0.10 * tongue(0.49, -0.45, 0.26);
+        (0.86 * body * rib + self.peak * (0.24 * trail.powi(3) + scallops))
+            * feather
+            * feather
+            * (3.0 - 2.0 * feather)
+    }
+
     fn bounds(self) -> [[f32; 2]; 2] {
         let radius = [
             self.half[0] * WIND[0] + self.half[1] * WIND[1],
@@ -102,6 +126,7 @@ fn build(
     scene: &Scene,
     sector: usize,
     preserve_cover: bool,
+    classic: bool,
 ) -> Result<(Mesh, [[f32; 2]; 2]), AnyError> {
     let banks = banks(scene, sector);
     let [lo, hi] = banks[1..].iter().fold(banks[0].bounds(), |[lo, hi], bank| {
@@ -122,7 +147,11 @@ fn build(
     let mut mesh = Mesh {
         vertices: Vec::with_capacity(banks.len() * vertices_per_bank),
         indices: Vec::with_capacity(banks.len() * AXIAL * ACROSS * 6),
-        ..Mesh::default()
+        uvs: if classic {
+            Vec::new()
+        } else {
+            Vec::with_capacity(banks.len() * vertices_per_bank)
+        },
     };
     for bank in banks {
         let mut rise = vec![0.0; vertices_per_bank];
@@ -139,16 +168,21 @@ fn build(
                     .floor([px, pz])
                     .ok_or("snow bank missed its sector floor")?;
                 let path = scene.packed_snow([px, pz]);
-                let density = field.material(scene, cover, [px, floor, pz], path)[0];
+                let coat = field.material(scene, cover, [px, floor, pz], path);
                 let guard = cover.map_or(1.0, |p| {
                     p.iter()
                         .map(|patch| patch.drift_feather([px, pz]))
                         .fold(1.0, f32::min)
                 });
                 let cut = (1.0 - 0.94 * path) * guard;
-                let lift = bank.shape(u, v) * (0.64 + 0.36 * density) * cut;
+                let profile = if classic {
+                    bank.shape(u, v)
+                } else {
+                    bank.powder_shape(u, v)
+                };
+                let lift = profile * (0.64 + 0.36 * coat[0]) * cut;
                 rise[z * stride + x] = lift;
-                samples.push(([px, floor, pz], density));
+                samples.push(([px, floor, pz], path, coat));
             }
         }
         for z in 0..=ACROSS {
@@ -175,10 +209,19 @@ fn build(
                     samples[top].0[1] - samples[bottom].0[1],
                 );
                 let [hx, hz] = world_slope(rise[right] - rise[left], rise[top] - rise[bottom]);
-                let ([px, y, pz], density) = samples[i];
+                let ([px, y, pz], path, coat) = samples[i];
+                let material = if classic {
+                    MATERIAL_CLASSIC
+                } else {
+                    MATERIAL_POWDER
+                };
                 // Vertex shader reconstructs the normal from the two gradients.
                 mesh.vertices
-                    .push([px, y - SINK, pz, dx, dz, hx, MATERIAL, hz, rise[i], density]);
+                    .push([px, y - SINK, pz, dx, dz, hx, material, hz, rise[i], coat[0]]);
+                if !classic {
+                    let [catch, scour] = if scene.snow_drifts { coat } else { [0.0; 2] };
+                    mesh.uvs.push([path, catch, scour]);
+                }
                 if x < AXIAL && z < ACROSS {
                     let a = base + i as u32;
                     let d = a + stride as u32;
@@ -203,9 +246,10 @@ impl Detail {
         scene: &Scene,
         sector: usize,
         preserve_cover: bool,
+        classic: bool,
     ) -> Result<Self, AnyError> {
         let start = std::time::Instant::now();
-        let (mesh, bounds) = build(scene, sector, preserve_cover)?;
+        let (mesh, bounds) = build(scene, sector, preserve_cover, classic)?;
         let build_ms = super::scene::ms(start);
         let triangles = mesh.indices.len() / 3;
         let peak = mesh
@@ -213,11 +257,17 @@ impl Detail {
             .iter()
             .map(|v| (v[8] - SINK).max(0.0))
             .fold(0.0, f32::max);
-        gpu.load_world_layer(LAYER, &mesh.vertices, &mesh.indices)?;
+        gpu.load_world_layer_with_uv(
+            LAYER,
+            &mesh.vertices,
+            &mesh.indices,
+            (!classic).then_some(&mesh.uvs),
+        )?;
         println!(
             "{}",
             serde_json::json!({"type":"nieves_snow_banks_mesh","sector":sector,
             "triangles":triangles,"vertices":mesh.vertices.len(),"max_relief_m":peak,"build_ms":build_ms,
+            "finish":if classic {"classic"} else {"powder"},
             "geometry_bytes":mesh.vertices.len()*17*4+mesh.indices.len()*4,"texture_bytes":0})
         );
         Ok(Self {
@@ -252,7 +302,7 @@ pub(super) fn camera(scene: &Scene, far: bool) -> Result<Walk, AnyError> {
     let (p, height, pitch) = if far {
         ([x + 5.6, z + 40.0], 6.8, 0.10)
     } else {
-        ([x + 1.0, z + 6.0], 1.12, 0.155)
+        ([x + 0.2, z + 3.0], 0.98, 0.26)
     };
     let mut walk = Walk::new(
         scene.targets[0].map(|v| v as f32),
@@ -280,6 +330,8 @@ mod tests {
             for sign in [-1., 1.] {
                 assert_eq!(bank.shape(q, sign), 0.0);
                 assert_eq!(bank.shape(sign, q), 0.0);
+                assert_eq!(bank.powder_shape(q, sign), 0.0);
+                assert_eq!(bank.powder_shape(sign, q), 0.0);
             }
         }
         assert!(bank.shape(-0.23, 0.0) > 0.50);
@@ -291,8 +343,17 @@ mod tests {
             .join("projects/Test 3D World/Labs/Nieves");
         let scene = Scene::load(&path, true, false, false, true, true, true).unwrap();
         for sector in 0..2 {
-            let (mesh, bounds) = build(&scene, sector, false).unwrap();
-            let (replay, _) = build(&scene, sector, false).unwrap();
+            let (mesh, bounds) = build(&scene, sector, false, false).unwrap();
+            let (replay, _) = build(&scene, sector, false, false).unwrap();
+            let (classic, _) = build(&scene, sector, false, true).unwrap();
+            assert_eq!(classic.indices, mesh.indices);
+            assert_ne!(
+                classic.vertices.iter().map(|v| v[8]).collect::<Vec<_>>(),
+                mesh.vertices.iter().map(|v| v[8]).collect::<Vec<_>>()
+            );
+            assert_eq!(mesh.uvs, replay.uvs);
+            assert_eq!(mesh.vertices.len(), mesh.uvs.len());
+            assert!(mesh.uvs.iter().flatten().all(|v| (0.0..=1.0).contains(v)));
             assert_eq!(mesh.vertices, replay.vertices);
             assert_eq!(mesh.indices, replay.indices);
             assert_eq!(mesh.indices.len() / 3, 3168);

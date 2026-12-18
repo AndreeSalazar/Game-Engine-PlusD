@@ -65,14 +65,21 @@ try {
             $shots[$name]=[Drawing.Bitmap]::new($png)
         }
     }
+    $classicPath=Join-Path $dir 'near-classic.png'
+    $classic=Run-Nieves 'near-classic' @('--snow-banks','--snow-banks-classic','--snow-banks-shot','near','--capture',$classicPath)
+    $shots['near-classic']=[Drawing.Bitmap]::new($classicPath)
     $stats=[ordered]@{
+        finish_delta=(Compare-Pixels $shots['near-classic'] $shots['near-on'])
+        classic_mesh=($classic.rows|Where-Object type -eq nieves_snow_banks_mesh)
         near_delta=(Compare-Pixels $shots['near-off'] $shots['near-on'])
         far_delta=(Compare-Pixels $shots['far-off'] $shots['far-on'])
         mesh=($records['near-on']|Where-Object type -eq nieves_snow_banks_mesh)
         drawn_near=($records['near-on']|Where-Object type -eq nieves_snow_banks_draw).drawn_triangles
         drawn_far=($records['far-on']|Where-Object type -eq nieves_snow_banks_draw).drawn_triangles
     }
-    if ($stats.mesh.texture_bytes -ne 0 -or $stats.mesh.geometry_bytes -gt 163840 -or
+    if ($stats.mesh.finish -ne 'powder' -or $stats.classic_mesh.finish -ne 'classic' -or
+        $stats.finish_delta.changed -lt 250 -or $stats.classic_mesh.geometry_bytes -ne $stats.mesh.geometry_bytes -or
+        $stats.mesh.texture_bytes -ne 0 -or $stats.mesh.geometry_bytes -gt 163840 -or
         $stats.mesh.max_relief_m -lt 0.20 -or $stats.drawn_near -ne 3168 -or $stats.drawn_far -ne 0 -or
         $stats.near_delta.changed -lt 300 -or $stats.far_delta.max_rgb_delta -gt 1) {
         throw "No pasaron el presupuesto, la forma o el descarte: $($stats|ConvertTo-Json -Depth 5)"
@@ -81,10 +88,11 @@ try {
         $env:PLUSD_VK_VALIDATION=$null;$env:VK_LAYER_VALIDATE_SYNC=$null
         $env:PLUSD_GPU_TIMINGS='1';$env:PLUSD_VK_FRAMES='240'
         $ordinal=0
-        $stats['perf']=@(foreach($mode in 'off','on','on','off') {
+        $stats['perf']=@(foreach($mode in 'classic','powder','powder','classic') {
             $ordinal++
-            $flag=if($mode -eq 'on'){'--snow-banks'}else{'--snow-banks-off'}
-            $run=Run-Nieves "perf-$ordinal-$mode" @($flag)
+            $flags=@('--snow-banks')
+            if($mode -eq 'classic'){$flags+='--snow-banks-classic'}
+            $run=Run-Nieves "perf-$ordinal-$mode" $flags
             if($run.scene.Count -lt 3){throw "No hay suficientes muestras GPU para $mode"}
             $sample=$run.scene|Select-Object -Skip 1|Measure-Object -Average
             [ordered]@{mode=$mode;scene_shadow_gpu_mean_ms=$sample.Average;windows_after_warmup=$sample.Count}

@@ -602,11 +602,29 @@ impl<W> Present<W> {
         vertices: &[[f32; 10]],
         indices: &[u32],
     ) -> Result<(), Error> {
+        self.load_world_layer_with_uv(id, vertices, indices, None)
+    }
+
+    /// Reuse the packed vertex UV channels for a material payload when available.
+    pub fn load_world_layer_with_uv(
+        &mut self,
+        id: usize,
+        vertices: &[[f32; 10]],
+        indices: &[u32],
+        material_uv: Option<&[[f32; 3]]>,
+    ) -> Result<(), Error> {
         let terrain = self
             .terrain
             .as_mut()
             .ok_or(Error::Unsupported("capa sin terreno"))?;
-        let mesh = Mesh::new(&self.device, terrain.memory, vertices, indices, (0, 0))?;
+        let mesh = Mesh::new_with_uv(
+            &self.device,
+            terrain.memory,
+            vertices,
+            material_uv,
+            indices,
+            (0, 0),
+        )?;
         self.sync.wait()?;
         terrain.layers.insert(id, mesh);
         if terrain.eyes.as_ref().is_some_and(|(layer, _)| *layer == id) {

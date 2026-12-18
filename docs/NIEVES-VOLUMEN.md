@@ -3,6 +3,7 @@
 ```powershell
 .\tools\NievesVentisca.cmd --forecast 17
 .\tools\NievesVentisca.cmd --forecast 17 --snow-banks-off
+.\tools\NievesVentisca.cmd --forecast 17 --snow-banks-classic
 ```
 
 El refugio y el relé tienen dos depósitos generados cerca de cada hito. Las
@@ -11,8 +12,15 @@ se forman con el perfil de terreno y la retención del material. No dependen
 de la cámara para colocarse ni se generan texturas de mayor resolución.
 Las zonas apartadas conservan la acumulación visual anterior.
 
-- Rust construye la malla al entrar en el sector. Los bordes se entierran para
-  unirla con el piso, y el aporte baja en el sendero y junto a las huellas profundas.
+- Rust construye la malla al entrar en el sector. En el acabado por defecto
+  hay crestas desiguales, una falda baja con lóbulos y el mismo material del piso
+  al pie. Reutiliza canales del vértice para la compactación, el depósito y la
+  erosión, sin modificar el tamaño del vértice. Los bordes siguen enterrados;
+  el perfil llega casi tangente al suelo en vez de rematar con una arista.
+- El polvo grueso cambia la normal en tres escalas. El shader filtra el grano
+  que no alcanza a verse, mezcla la rugosidad del polvo por espesor y reduce el
+  reflejo brillante de la cresta. `--snow-banks-classic` restaura el perfil y
+  el material anterior, no solo el color.
 - Vulkan anima el espesor y la normal con la nieve reciente, tanto en la escena
   como en las sombras. El volumen se atenúa entre 15 y 27 m de la cámara.
   Fuera de 29 m de los límites de los depósitos se omite la capa en ambos pases.
@@ -26,8 +34,10 @@ pwsh -NoProfile -File tools/validation/nieves-costura-nieve.ps1 -Drifts -Banks -
 ```
 
 La comparación congela el frente, la cámara y la animación de los abetos.
-Lejos salieron PNG idénticos y cero triángulos de la capa. Cerca, el depósito
-principal alcanzó 43 cm geométricos sobre el suelo. Rust preparó la malla del
-refugio en 0,23 ms, sin contar la transferencia. En la prueba corta a 1600 × 900
-en RTX 3060, escena y sombras costaron 13,03–13,24 ms con la capa frente a
-12,91–13,35 ms sin ella. Los rangos se solaparon; no es un benchmark de cuadro completo.
+Compara tres acabados cerca (sin montículo, clásico y polvo) y exige que el
+acabado se descarte en la toma lejana. El modo `-Perf` alterna clásico y
+polvo para medir escena y sombras, no el cuadro completo. A 1600 × 900
+en RTX 3060, los promedios de cada ejecución corta fueron 13,58 y 14,09 ms
+para el clásico, y 13,89 y 13,84 ms para el acabado de polvo. Lejos, los PNG
+con y sin los montículos fueron idénticos. El nuevo perfil midió 46 cm de
+relieve máximo y no cambió los 153.752 bytes de geometría.

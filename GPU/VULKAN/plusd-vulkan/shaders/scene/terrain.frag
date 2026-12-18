@@ -182,6 +182,7 @@ void main() {
         color=shadeWinterSurface(vec3(local_xz.x,altitude,local_xz.y),
             normalize(surface_normal),-direction,sun,direct,clamp(tint.r,0.0,1.0),
             abs(material_uv.z-27.0)<0.25?vec2(0):clamp(tint.gb,0.0,1.0),
+            abs(material_uv.z-31.0)<0.25?material_uv.x:0.0,
             isinf(clock_data.waterLevel)&&clock_data.waterLevel>0.0,sceneLight.rgb,localDirect);
         sceneLight.rgb+=localDirect;
     } else if(surface_type==15.0) {

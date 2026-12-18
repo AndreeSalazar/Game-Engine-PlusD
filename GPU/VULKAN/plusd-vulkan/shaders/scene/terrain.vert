@@ -112,19 +112,33 @@ void main() {
     vec3 point=position;
     vec3 n=normal;
     float kind=material;
-    if(material==30.0) {
+    if(material==30.0 || material==31.0) {
         // cam from the visible scene, not the light-space camera of the shadow pass.
         vec2 delta=point.xz-probeData.winterSkyCamera[0].xz;
         float d=max(0.001,length(delta));
         float t=clamp((d-15.0)/12.0,0.0,1.0);
         float dose=mix(0.51,1.0,smoothstep(0.0,27.0,probeData.winterWeather.y));
         float fade=dose*(1.0-t*t*(3.0-2.0*t));
-        vec2 slope=normal.xy+fade*vec2(normal.z,base_color.x);
-        slope-=base_color.y*dose*(6.0*t*(1.0-t)/12.0)*(delta/d);
-        point.y+=base_color.y*fade;
+        float lift=base_color.y*fade;
+        vec2 liftSlope=fade*vec2(normal.z,base_color.x)
+                      -base_color.y*dose*(6.0*t*(1.0-t)/12.0)*(delta/d);
+        vec2 slope=normal.xy+liftSlope;
+        if(material==31.0){
+            // Preserve the bound skirt, but start with a tangent that matches
+            // the ground along the join. The shadow pass uses this same shape.
+            float raw=lift-0.065;
+            float s=clamp(abs(raw)/0.11,0.0,1.0);
+            float soft=raw*s*(2.0-s);
+            point.y+=0.065+soft;
+            slope=normal.xy+liftSlope*(4.0*s-3.0*s*s);
+            tint=atlas_uv;
+            material_uv=vec3(max(soft,0.0),0.0,31.0);
+        }else{
+            point.y+=lift;
+            tint=vec3(0.0,base_color.z,0.0);
+            material_uv.z=30.0;
+        }
         n=normalize(vec3(-slope.x,1.0,-slope.y));
-        tint=vec3(0.0,base_color.z,0.0);
-        material_uv.z=30.0;
         kind=16.0;
     }
     if(material==27.0) {

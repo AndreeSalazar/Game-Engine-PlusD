@@ -1,6 +1,18 @@
+// Filtered noise and analytic slope, so unresolved powder cannot glitter in motion.
+vec3 snowPowderNoise(vec2 p,vec2 frequency,float footprint){
+    vec2 i=floor(p),t=fract(p),f=t*t*(3.0-2.0*t);
+    vec2 g=6.0*t*(1.0-t);
+    float a=hash(i),b=hash(i+vec2(1,0)),c=hash(i+vec2(0,1)),d=hash(i+1.0);
+    float ab=mix(a,b,f.x),cd=mix(c,d,f.x);
+    float weight=1.0-smoothstep(0.3,1.0,footprint*max(frequency.x,frequency.y));
+    return weight*vec3(mix(ab,cd,f.y)-0.5,
+                       vec2(mix(b-a,d-c,f.y)*g.x,(cd-ab)*g.y)*frequency);
+}
+
 // Nieves replaces the four ground/pier image slots only in its own scene.
 vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
-                        float compacted, vec2 catchment, bool polished, out vec3 indirect, out vec3 localDirect) {
+                        float compacted, vec2 catchment, float moundDepth,
+                        bool polished, out vec3 indirect, out vec3 localDirect) {
     vec2 snowUV=point.xz/3.0;
     vec2 rockUV=point.xz/4.0;
     vec4 snow=texture(groundSurface,snowUV);
@@ -130,6 +142,23 @@ vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
             wet*=1.0-0.46*bank;
         }
     }
+    // Share the ground colour and material at the foot; only the thick part
+    // trades the crust normal and narrow reflection for loose grains.
+    float looseBank=smoothstep(0.012,0.19,moundDepth);
+    vec2 grainSlope=vec2(0.0);
+    float pixel=max(length(dFdx(point.xz)),length(dFdy(point.xz)));
+    if(looseBank>0.0) {
+        vec2 wind=winterWindAxis(), crossWind=vec2(-wind.y,wind.x);
+        vec2 q=vec2(dot(point.xz,wind),dot(point.xz,crossWind));
+        vec2 clumpFreq=vec2(2.6,4.4), ribFreq=vec2(8.5,15.0), grainFreq=vec2(36.0,49.0);
+        vec3 clump=snowPowderNoise(q*clumpFreq+vec2(6.1,-3.4),clumpFreq,pixel);
+        vec3 rib=snowPowderNoise(q*ribFreq,ribFreq,pixel);
+        vec3 grain=snowPowderNoise(q*grainFreq+vec2(1.7,4.5),grainFreq,pixel);
+        vec2 g=clump.yz*0.0160+rib.yz*0.0070+grain.yz*0.0021;
+        grainSlope=wind*g.x+crossWind*g.y;
+        icy*=1.0+looseBank*(0.12*clump.x+0.15*rib.x+0.08*grain.x);
+        stone*=1.0-0.9*looseBank;
+    }
     vec3 albedo=mix(icy,rockAlbedo,stone);
 
     vec3 axis=abs(n.x)<0.98?vec3(1,0,0):vec3(0,0,1);
@@ -138,9 +167,9 @@ vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
     vec2 tilt=mix(snow.rg,rock.rg,stone)*2.0-1.0;
     // The normal mips lose amplitude naturally; fade high frequencies at long range.
     float nearDetail=1.0-smoothstep(23.0,112.0,length(clock_data.eye.xyz-point));
-    tilt*=mix(0.63,1.0,stone)*nearDetail*(1.0-0.40*windScour);
+    tilt*=mix(0.63,1.0,stone)*nearDetail*(1.0-0.40*windScour)*(1.0-0.66*looseBank);
     vec3 bent=normalize(n*sqrt(max(0.025,1.0-dot(tilt,tilt)))+T*tilt.x+B*tilt.y
-        -vec3(debrisSlope.x,0.0,debrisSlope.y));
+        -vec3(debrisSlope.x+grainSlope.x*looseBank,0.0,debrisSlope.y+grainSlope.y*looseBank));
 
     if(polished && probeData.winterContactLook.x>0.5) {
         vec3 shaped=detailNormal(bent,driftRelief,dFdx(point),dFdy(point));
@@ -148,11 +177,11 @@ vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
     }
     float ao=mix(snow.b,rock.b,stone);
     float roughness=clamp(mix(mix(snow.a,0.68,compacted),rock.a,stone)-wet*0.20,0.35,0.96);
-    roughness=clamp(roughness+0.16*powder-0.12*scour,0.32,0.99);
+    roughness=mix(clamp(roughness+0.16*powder-0.12*scour,0.32,0.99),0.985,looseBank);
     vec3 skyTint=mix(vec3(0.24,0.30,0.40),vec3(0.58,0.67,0.80),0.5+0.5*n.y);
     indirect=albedo*skyTint*skyLight()*ao*(1.0-contacts.x)*(1.0-0.13*print)*(1.0-0.54*debrisContact)*(1.0-0.22*scour);
     float ndotl=max(dot(bent,sun),0.0);
-    float spec=min(dielectricSpec(bent,view,sun,roughness),0.6);
+    float spec=min(dielectricSpec(bent,view,sun,roughness),0.6)*(1.0-0.80*looseBank);
     localDirect=sampleLocalLights(point,polished?normalize(mix(n,bent,0.35)):bent,
                                  view,albedo,roughness,false);
     return indirect+(albedo+vec3(spec))*ndotl*direct*keyLight()*(1.0-0.23*debrisContact)+localDirect;
