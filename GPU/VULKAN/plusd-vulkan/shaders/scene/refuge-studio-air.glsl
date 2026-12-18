@@ -11,6 +11,7 @@ vec3 refugeStudioAir(vec3 color,vec3 origin,vec3 ray,float depth){
     float end=min(depth,min(hi.x,min(hi.y,hi.z)));
     if(end<=start) return color;
     float ds=(end-start)/3.0;
+    bool focus=refugeStudioFocus();
     float total=0.0;
     for(int i=0;i<3;++i){
         vec3 q=p+ray*(start+(float(i)+0.5)*ds);
@@ -18,8 +19,11 @@ vec3 refugeStudioAir(vec3 color,vec3 origin,vec3 ray,float depth){
         vec2 stretch=vec2(0.66,0.39)+vec2(0.28,0.34)*fall;
         vec2 footprint=abs(q.xz-refugeStudioCenter.xz)/stretch;
         float cone=1.0-smoothstep(0.49,1.0,max(footprint.x,footprint.y));
+        if(focus){
+            cone=refugeStudioBeam(q)*smoothstep(0.60,1.20,q.y);
+        }
         float density=0.62+0.53*winterSkyNoise(q.xz*3.1+q.y*vec2(2.4,-1.8));
         total+=cone*density*(0.78-0.20*smoothstep(0.4,2.3,fall));
     }
-    return mix(color,refugeStudioColor*0.77,1.0-exp(-ds*total*0.32));
+    return mix(color,refugeStudioColor*(focus?0.61:0.77),1.0-exp(-ds*total*(focus?0.215:0.32)));
 }

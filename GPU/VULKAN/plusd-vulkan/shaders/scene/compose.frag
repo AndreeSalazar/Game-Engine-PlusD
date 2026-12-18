@@ -115,7 +115,7 @@ vec3 bloomHalo(ivec2 pixel,ivec2 size,float exposure,bool practicalOnly,bool stu
 #include "materials/piel-difusion.glsl"
 
 bool staticSurface(float layer) {
-    return layer == 0.0 || layer == 7.0 || layer == 8.0 || layer == 9.0 || layer == 11.0 || layer == 14.0 || layer == 15.0 || layer == 16.0 || layer == 17.0;
+    return layer == 0.0 || layer == 7.0 || layer == 8.0 || layer == 9.0 || layer == 11.0 || layer == 14.0 || layer == 15.0 || layer == 16.0 || layer == 17.0 || layer == 434.0;
 }
 
 // Reproject to texel centres. Weight only historical samples of the same surface.

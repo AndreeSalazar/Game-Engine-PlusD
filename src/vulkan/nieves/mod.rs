@@ -151,6 +151,8 @@ struct Options {
     studio_walk: bool,
     cup_shot: Option<CupShot>,
     corner_shot: Option<CornerShot>,
+    focus_shot: Option<refuge_room::FocusView>,
+    focus_flat: bool,
     night_cycle: bool,
     solar_hour: Option<f32>,
     day_length: f32,
@@ -404,6 +406,8 @@ impl Options {
         let mut studio_walk = false;
         let mut cup_shot = None;
         let mut corner_shot = None;
+        let mut focus_shot = None;
+        let mut focus_flat = false;
         let mut night_cycle = false;
         let mut solar_hour = None;
         let mut day_length = 360.0;
@@ -453,6 +457,26 @@ impl Options {
             }
             if flag == "--art-surface-mask" {
                 art_mask = true;
+                continue;
+            }
+            if flag == "--focus-flat" {
+                focus_flat = true;
+                continue;
+            }
+            if flag == "--focus-shot" {
+                focus_shot = Some(
+                    match args.next().and_then(|s| s.into_string().ok()).as_deref() {
+                        Some("entry") => refuge_room::FocusView::Entry,
+                        Some("desk") => refuge_room::FocusView::Desk,
+                        Some("return") => refuge_room::FocusView::Return,
+                        _ => return Err("--focus-shot expects entry|desk|return".into()),
+                    },
+                );
+                art_studio = true;
+                art_shot = true;
+                night_shot = true;
+                refuge_interior = true;
+                service_no_bloom = true;
                 continue;
             }
             if flag == "--corner-shot" {
@@ -1580,6 +1604,8 @@ impl Options {
             studio_walk,
             cup_shot,
             corner_shot,
+            focus_shot,
+            focus_flat,
             night_cycle,
             solar_hour,
             day_length,
@@ -1869,6 +1895,11 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         })
         .map(service::Replay::new);
     let night_active = options.night_cycle || options.solar_hour.is_some() || options.night_shot;
+    let studio_detail = night_active && !options.studio_legacy && !options.art_plain;
+    let studio_focus = studio_detail
+        && !options.focus_flat
+        && options.cup_shot.is_none()
+        && options.corner_shot.is_none();
     let mut solar_elapsed = 0.0_f64;
     let mut studio_walk_start: Option<[f32; 2]> = None;
     let mut studio_walk_displacement = 0.0_f32;
@@ -2610,7 +2641,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             }
                             service::ReplayAction::Studio => {
                                 let room = room.as_mut().ok_or("studio shot requires room")?;
-                                *walk = if let Some(shot) = options.corner_shot {
+                                *walk = if let Some(view) = options.focus_shot {
+                                    room.focus_camera(&scene, view)?
+                                } else if let Some(shot) = options.corner_shot {
                                     room.corner_camera(&scene, shot.moved, shot.warm, shot.side)?
                                 } else if let Some(shot) = &options.cup_shot {
                                     room.cup_camera(&scene, shot.moved(), shot.side())?
@@ -3243,7 +3276,8 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             index,
                             service_link.stage(service_now),
                             !options.service_no_bloom,
-                            !options.studio_legacy && !options.art_plain && night_active,
+                            studio_detail,
+                            studio_focus,
                         ));
                         if let Some(walk) = &state.walk
                             && let Some(cue) = service_link.arrival(
@@ -3292,9 +3326,16 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             .as_ref()
                             .zip(state.walk.as_ref())
                             .filter(|_| index == 0)
-                            .map_or(0.0, |(r, w)| r.adaptation_weight(w.view().0));
+                            .map_or(0.0, |(r, w)| {
+                                let powered = studio_focus
+                                    && service_link.stage(service_now)
+                                        == plusd_game::SignalStage::Online;
+                                r.adaptation_weight(w.view().0, powered)
+                            });
                         let target_ev = light.target_ev(weight);
-                        let ev = if options.corner_shot.is_some() {
+                        let ev = if options.focus_shot.is_some() {
+                            -0.36
+                        } else if options.corner_shot.is_some() {
                             target_ev
                         } else {
                             eye_response.update(frame_start, target_ev)
@@ -3329,6 +3370,14 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         Ok(Some(rgba)) => {
                             if let Some(replay) = &service_replay {
                                 println!("{}", replay.report(&service_link, frames, index)?);
+                            }
+                            if let Some((view, room)) = options.focus_shot.zip(room.as_ref()) {
+                                println!(
+                                    "{}",
+                                    json!({"type":"nieves_focus","view":view.name(),
+                                    "inside":state.walk.as_ref().is_some_and(|w| room.inside(w.position())),
+                                    "directed":studio_focus,"farol":room.lamp_gain()})
+                                );
                             }
                             if let Some((shot, room)) = options.corner_shot.zip(room.as_ref()) {
                                 println!(
@@ -3938,6 +3987,10 @@ mod tests {
         )
         .unwrap();
         let mesh = scene.props(0).unwrap().mesh;
+        assert!(
+            mesh.vertices.iter().filter(|v| v[6] == 434.0).count() >= 96,
+            "authored paper must keep a distinct surface ID"
+        );
         let origin = scene.refuge_position;
         let y0 = scene.floor(origin).unwrap();
         let mut count = 0;

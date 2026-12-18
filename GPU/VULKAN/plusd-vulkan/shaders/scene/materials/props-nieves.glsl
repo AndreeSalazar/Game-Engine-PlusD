@@ -26,6 +26,9 @@ vec3 shadeWinterProp(vec3 p,vec3 n,vec3 uv,vec3 view,vec3 sun,float direct,bool 
     vec2 tx=dFdx(uv.xy)*scale, ty=dFdy(uv.xy)*scale;
     vec4 surface=textureGrad(characterSurface,sampleUV,tx,ty);
     vec3 albedo=textureGrad(characterColor,sampleUV,tx,ty).rgb*tint;
+    // The authored work map is uncoated paper, not a plastic diffuser.
+    bool deskPaper=surface_type==434.0 && refugeStudioFocus() && refugeStudioReady();
+    if(deskPaper) albedo*=0.53+0.07*scanGrain(p,geo,84.0);
     vec2 slope=surface.rg*2.0-1.0;
 
     vec3 dx=dFdx(p), dy=dFdy(p);
@@ -51,6 +54,7 @@ vec3 shadeWinterProp(vec3 p,vec3 n,vec3 uv,vec3 view,vec3 sun,float direct,bool 
         float wear=scanGrain(p,geo,92.0);
         rough=mix(0.29,0.49,smoothstep(0.36,0.72,wear));
     }
+    if(deskPaper) rough=0.97;
     float absorption=1.0;
     if(scan) {
         float h=(uv.z-float(code))*2.4-0.06;
@@ -93,6 +97,6 @@ vec3 shadeWinterProp(vec3 p,vec3 n,vec3 uv,vec3 view,vec3 sun,float direct,bool 
     float lobe=min(dielectricSpec(n,view,sun,rough)/(0.04+0.96*grazing),4.0);
     vec3 skyTint=mix(vec3(0.19,0.20,0.25),vec3(0.45,0.51,0.60),0.5+0.5*n.y);
     indirect=(diffuse*skyTint+f0*metal*0.08)*skyLight()*mix(1.0,0.43,refugeInterior(p))*absorption;
-    localDirect=sampleLocalLights(p,n,view,diffuse,rough,false);
-    return indirect+(diffuse+fresnel*lobe)*max(dot(n,sun),0.0)*direct*keyLight()+localDirect;
+    localDirect=sampleLocalLightsWithSpec(p,n,view,diffuse,rough,false,deskPaper?0.0:1.0);
+    return indirect+(diffuse+fresnel*lobe*(deskPaper?0.0:1.0))*max(dot(n,sun),0.0)*direct*keyLight()+localDirect;
 }

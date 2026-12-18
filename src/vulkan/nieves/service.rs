@@ -253,6 +253,7 @@ impl Layout {
         stage: SignalStage,
         bloom: bool,
         studio_detail: bool,
+        studio_focus: bool,
     ) -> [[f32; 4]; GUIDES + 1] {
         let mut out = [[0.0; 4]; GUIDES + 1];
         let lamps = &self.guides[sector];
@@ -264,7 +265,11 @@ impl Layout {
             },
             if bloom { 0.0 } else { 1.0 },
             lamps.len() as f32,
-            if studio_detail { 2.0 } else { 1.0 },
+            if studio_detail {
+                if studio_focus { 3.0 } else { 2.0 }
+            } else {
+                1.0
+            },
         ];
         for (slot, &[x, y, z]) in out[1..].iter_mut().zip(lamps) {
             *slot = [x, y, z, 4.0];

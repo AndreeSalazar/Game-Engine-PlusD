@@ -200,6 +200,14 @@ void main() {
                 // Mark the path without competing for the highest value in the shot.
                 on*=mix(vec3(0.42,0.245,0.30),vec3(0.44,0.245,0.33),probeData.winterNight.z);
             }
+            if(surface_type==427.0 && refugeStudioFocus()){
+                // Three meter rows retain their own value even in monochrome.
+                float bars=1.0-smoothstep(0.13,0.24,abs(fract(uv.y*3.0)-0.5));
+                float limit=step(uv.x,0.86-0.18*floor(uv.y*3.0));
+                float face=smoothstep(0.03,0.16,edge);
+                on=mix(vec3(0.09,0.24,0.20),vec3(0.88,1.40,1.27),bars*limit*face);
+                on*=0.78+0.22*max(0.0,dot(n,-direction));
+            }
             vec3 emit=stage>=1.5?on:stage>=0.5?start:idle;
             sceneLight.rgb=tint*ambient*0.29+emit;
             color=sceneLight.rgb;
@@ -218,7 +226,8 @@ void main() {
         bool lamp=surface_type==429.0;
         bool powered=refugeStudioReady();
         float facing=lamp?mix(0.45,1.0,max(-surface_normal.y,0.0)):1.0;
-        color=powered?(lamp?refugeStudioColor*(2.45*facing):vec3(1.6,0.095,0.018)):tint*0.15;
+        float diffuser=refugeStudioFocus()?1.89:2.45;
+        color=powered?(lamp?refugeStudioColor*(diffuser*facing):vec3(1.6,0.095,0.018)):tint*0.15;
         sceneLight.rgb=color;
     } else if(surface_type==433.0) {
         vec3 p=vec3(local_xz.x,altitude,local_xz.y);
@@ -249,10 +258,19 @@ void main() {
         vec3 frost=vec3(1.85,0.96,0.47)*(0.82+0.16*groundNoise(vec2(p.x+p.z,p.y)*23.0));
         color=frost;
         sceneLight.rgb=frost;
-    } else if(surface_type==17.0 || surface_type==36.0 || surface_type==432.0) {
+    } else if(surface_type==17.0 || surface_type==36.0 || surface_type==432.0 || surface_type==434.0) {
         color=shadeWinterProp(vec3(local_xz.x,altitude,local_xz.y),
             normalize(surface_normal),material_uv,-direction,sun,direct,surface_type==36.0,sceneLight.rgb,localDirect);
         sceneLight.rgb+=localDirect;
+        if(surface_type==434.0 && refugeStudioFocus() && refugeStudioReady()){
+            // Roll off the brightest response of the aged paper smoothly,
+            // preserving the ink and hue. Do not compress unrelated pixels.
+            float y=dot(color,vec3(0.2126,0.7152,0.0722));
+            float shoulder=0.29+0.19*(1.0-exp(-max(0.0,y-0.29)/0.19));
+            float ratio=min(1.0,shoulder/max(y,0.00001));
+            sceneLight.rgb*=ratio;
+            color*=ratio;
+        }
     } else if(surface_type==16.0) {
         vec3 coverage;
         color=shadeWinterSurface(vec3(local_xz.x,altitude,local_xz.y),

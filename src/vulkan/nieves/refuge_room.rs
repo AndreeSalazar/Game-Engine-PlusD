@@ -48,6 +48,22 @@ pub(super) struct Draft {
     pub(super) opening: f32,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum FocusView {
+    Entry,
+    Desk,
+    Return,
+}
+impl FocusView {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Entry => "entry",
+            Self::Desk => "desk",
+            Self::Return => "return",
+        }
+    }
+}
+
 pub(super) struct Room {
     origin: [f32; 3],
     door: f32,
@@ -368,7 +384,7 @@ impl Room {
         Ok(walk)
     }
 
-    pub(super) fn adaptation_weight(&self, eye: [f32; 3]) -> f32 {
+    pub(super) fn adaptation_weight(&self, eye: [f32; 3], powered: bool) -> f32 {
         // Use the same threshold envelope as sound, but not the current wind profile.
         let [x, z] = self.local([eye[0], eye[2]]);
         let smooth = |a: f32, b: f32, v: f32| {
@@ -379,7 +395,10 @@ impl Room {
             * (1.0 - smooth(2.28, 3.20, z.abs()))
             * smooth(0.42, 0.87, eye[1] - self.origin[1])
             * (1.0 - smooth(3.1, 3.55, eye[1] - self.origin[1]));
-        inner * (0.22 + 0.78 * self.lamp)
+        // The energized radio bay keeps a reference value even if the amber
+        // lantern is switched off. Avoid lifting all dark surfaces at once.
+        let source = 0.22 + 0.78 * self.lamp;
+        inner * if powered { source.max(0.69) } else { source }
     }
 
     pub(super) fn night_camera(&mut self, scene: &Scene, open: bool) -> Result<Walk, AnyError> {
@@ -405,6 +424,39 @@ impl Room {
         shot.face(scene.origins[0]);
         shot.set_photo_pose(1.35, 0.08);
         Ok(shot)
+    }
+
+    pub(super) fn focus_camera(
+        &mut self,
+        scene: &Scene,
+        view: FocusView,
+    ) -> Result<Walk, AnyError> {
+        self.night_camera(scene, true)?;
+        let entry = self.world_xz([1.12, 3.24]);
+        let mut walk = Walk::new(
+            entry,
+            entry,
+            self.floor(scene, entry).ok_or("missing approach floor")?,
+        );
+        walk.set_photo_pose(1.51, 0.0);
+        if view != FocusView::Entry {
+            let mut obstacles = Vec::new();
+            self.obstacles(&mut obstacles);
+            let mut route = vec![[1.10, 2.09], [1.18, 0.33]];
+            if view == FocusView::Return {
+                route.push([0.79, 1.96]);
+            }
+            for local in route {
+                let goal = self.world_xz(local);
+                if !(0..115)
+                    .any(|_| walk.guide(goal, 1.0 / 60.0, &obstacles, |p| self.floor(scene, p)))
+                {
+                    return Err("focus route was blocked at the threshold or desk".into());
+                }
+            }
+        }
+        self.aim(&mut walk, self.world([1.97, 1.59, -1.20]), 1.51);
+        Ok(walk)
     }
 
     pub(super) fn studio_camera(&self, scene: &Scene) -> Result<Walk, AnyError> {
@@ -717,6 +769,15 @@ mod tests {
         }
         assert!(!room.inside(walk.position()));
         assert!(walk.position()[1] > 4.75);
+    }
+
+    #[test]
+    fn a_powered_plafon_does_not_lift_the_entire_room_when_the_farol_is_off() {
+        let mut room = Room::at([0.0; 3]);
+        room.lamp = 0.0;
+        assert!(room.adaptation_weight([1.30, 1.65, 0.40], true) > 0.65);
+        assert!(room.adaptation_weight([1.30, 1.65, 0.40], false) < 0.25);
+        assert_eq!(room.adaptation_weight([1.30, 1.65, 3.50], true), 0.0);
     }
 
     #[test]

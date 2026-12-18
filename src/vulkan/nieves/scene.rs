@@ -1008,6 +1008,8 @@ fn flatten(
         };
         let enamel =
             slot.is_some() && refuge && part.material_name.as_deref() == Some("Forest enamel");
+        let paper =
+            slot.is_some() && refuge && part.material_name.as_deref() == Some("Weathered maps");
         let mut rebuilt_cup = false;
         let triangles = model
             .indices
@@ -1076,7 +1078,13 @@ fn flatten(
                 } else if let Some(slot) = slot {
                     let [u, v] = model.uvs[i];
                     mesh.uvs.push([u, v, f32::from(slot)]);
-                    if refuge && part.material_name.as_deref() == Some("Warm enamel lamp") {
+                    if paper
+                        && (x - 1.96).abs() < 0.31
+                        && (z + 1.01).abs() < 0.25
+                        && (1.40..1.435).contains(&y)
+                    {
+                        434.0
+                    } else if refuge && part.material_name.as_deref() == Some("Warm enamel lamp") {
                         38.0
                     } else {
                         interior_kind.unwrap_or(17.0)

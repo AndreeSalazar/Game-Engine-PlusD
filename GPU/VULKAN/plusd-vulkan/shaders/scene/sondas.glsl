@@ -118,9 +118,12 @@ vec3 sampleLocalLightsWithSpec(vec3 point, vec3 normal, vec3 view, vec3 albedo,
                      *(mod(probeData.winterMoonClock.w,8.0)>=4.0?0.24:1.0))*edge*edge*lambert/(0.48+d2));
         }
     }
+    bool focus=roomActive && refugeStudioReady() && refugeStudioFocus();
     if(indoors>0.02 && refugeStudioReady()){
+        float beam=focus?refugeStudioBeam(q):1.0;
         if(refugeStudioDetail()){
-            sum+=refugeStudioBounce(q,normal,albedo)*indoors;
+            float roomFill=focus?mix(0.30,0.87,beam):1.0;
+            sum+=refugeStudioBounce(q,normal,albedo)*indoors*roomFill;
         }
         vec3 towards=refugeStudioCenter-q;
         float d2=dot(towards,towards);
@@ -128,6 +131,12 @@ vec3 sampleLocalLightsWithSpec(vec3 point, vec3 normal, vec3 view, vec3 albedo,
             float d=sqrt(d2);
             vec3 l=towards/max(d,0.09);
             float hood=smoothstep(0.12,0.75,l.y);
+            if(focus){
+                // A low outer lobe retains a readable secondary shadow on the
+                // tool case while the task light concentrates on the receiver.
+                float task=1.0-smoothstep(0.50,1.33,length((q-vec3(1.86,1.48,-1.18))*vec3(1.0,0.48,1.48)));
+                hood*=mix(0.47,0.72,beam)+0.98*beam*task;
+            }
             float vis=1.0;
             if(q.y<1.40){
                 vec3 dir=-l;
@@ -151,7 +160,7 @@ vec3 sampleLocalLightsWithSpec(vec3 point, vec3 normal, vec3 view, vec3 albedo,
                     vec2 uv=abs(emitter-refugeStudioCenter.xz)/vec2(0.63,0.41);
                     float shine=1.0-smoothstep(0.36,2.45,max(uv.x,uv.y));
                     float sheen=shine*vis*(1.0-smoothstep(0.27,0.68,roughness));
-                    sum+=refugeStudioColor*smoothstep(0.55,0.93,normal.y)*(0.20*sheen);
+                    sum+=refugeStudioColor*smoothstep(0.55,0.93,normal.y)*((focus?0.13:0.20)*sheen);
                 }
             }
         }
@@ -169,8 +178,18 @@ vec3 sampleLocalLightsWithSpec(vec3 point, vec3 normal, vec3 view, vec3 albedo,
             visibility*=1.0-0.91*refugeCaseOcclusion(local,refugeLampCenter,vec3(0.09,0.13,0.085));
         float reach=max(0.0,1.0-d2/32.0);
         // Warm room fill is broad and modest. Only direct light casts a silhouette.
-        float f=0.12+0.88*facing*visibility;
-        sum+=vec3(1.0,0.61,0.30)*albedo*(gain*f*reach*reach*7.2/(0.72+d2));
+        float f=(focus?0.070:0.12)+0.88*facing*visibility;
+        float localWarm=focus?mix(0.62,0.98,1.0-smoothstep(0.62,2.42,d2)):1.0;
+        sum+=vec3(1.0,0.61,0.30)*albedo*(gain*f*reach*reach*7.2*localWarm/(0.72+d2));
+    }
+    // A little warm light returns from the porch through the real aperture.
+    // Keep it low enough to locate the exit without competing with the radio.
+    if(focus && q.z>1.05 && q.z<2.65 && q.y<0.82 && indoors>0.02){
+        float leaf=clamp((1.0-probeData.refugeDoor.z)/0.93,0.0,1.0);
+        float along=smoothstep(1.09,2.25,q.z);
+        float left=1.68-1.45*leaf;
+        float band=smoothstep(left-0.12,left+0.12,q.x)*(1.0-smoothstep(1.57,1.78,q.x));
+        sum+=albedo*vec3(1.0,0.58,0.29)*(leaf*along*band*max(normal.y,0.0)*0.37*indoors);
     }
     if(dot(probeData.winterMoonClock.xyz,probeData.winterMoonClock.xyz)>0.5 &&
        roomActive && probeData.refugeOriginLamp.w>0.0001){
