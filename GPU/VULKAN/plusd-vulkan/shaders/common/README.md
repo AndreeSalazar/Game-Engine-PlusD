@@ -6,7 +6,7 @@ este README describe el criterio, no layouts futuros como si ya estuvieran
 implementados.
 
 La iluminación de escena actual pertenece a `scene/sondas.glsl` y se compila en
-`scene/terrain.frag`. Su bloque `SceneProbeData` usa el set 0, binding 5:
+`scene/terrain.frag`. Su bloque `SceneProbeData` usa el set 0, binding 7:
 
 | Campo | Tamaño | Uso |
 | --- | ---: | --- |
@@ -15,12 +15,17 @@ La iluminación de escena actual pertenece a `scene/sondas.glsl` y se compila en
 | `probes[16]` | 768 B | posición/radio, dirección/fuerza y color lineal |
 | `blockers[16]` | 512 B | cajas AABB de visibilidad de sondas |
 | `pointLights[8]` | 256 B | posición/radio y RGB lineal/lúmenes |
-| **Total** | **1600 B** | bloque `std140`, todo en `vec4` |
+| `winterOrigins` | 16 B | origen XZ de las dos rejillas de contacto |
+| `winterContacts[256]` | 4096 B | 128 sellos de contacto y deriva |
+| `winterCells[256]` | 4096 B | hasta ocho índices de sello por celda, empaquetados en bytes |
+| `winterFootBounds` | 16 B | límites XZ de las huellas activas |
+| `winterFeet[32]` | 512 B | hasta 16 huellas temporales de Nieves |
+| **Total** | **10 336 B** | bloque `std140`, vectores de 16 B |
 
 La cámara y el ciclo de luz viajan en push constants del shader de escena. El
 binding 0 conserva la paleta de vértices; los bindings 1–4 son mapas de suelo y
-muelle. Las luces puntuales aún son específicas de Costa y no forman un set de
-iluminación reutilizable por todos los pipelines.
+muelle (o nieve y roca en Nieves). Las luces puntuales se comparten entre
+Costa y Nieves; sólo el perfil pulido de Nieves consulta contactos y huellas.
 
 Al promover código aquí, registra quién lo consume, su layout Vulkan, tamaño,
 etapas y alineación. No declares descriptores de `scene`, `water` o `shadow`

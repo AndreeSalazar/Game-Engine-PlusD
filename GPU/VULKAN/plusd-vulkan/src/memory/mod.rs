@@ -37,6 +37,27 @@ pub(crate) struct Buffer {
 }
 
 impl Buffer {
+    pub(crate) fn read_idle(&self, data: &mut [u8]) -> Result<(), Error> {
+        // SAFETY: this readback allocation is host-coherent, and the caller
+        // waits for its submission fence before mapping its full logical range.
+        unsafe {
+            let mapped = self
+                .device
+                .map_memory(
+                    self.memory,
+                    0,
+                    data.len() as u64,
+                    vk::MemoryMapFlags::empty(),
+                )
+                .map_err(Error::Vulkan)?;
+            mapped
+                .cast::<u8>()
+                .copy_to_nonoverlapping(data.as_mut_ptr(), data.len());
+            self.device.unmap_memory(self.memory);
+        }
+        Ok(())
+    }
+
     pub(crate) fn upload(
         device: &ash::Device,
         memory_info: MemoryInfo,

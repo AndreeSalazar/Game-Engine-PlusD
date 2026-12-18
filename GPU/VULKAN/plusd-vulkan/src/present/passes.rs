@@ -147,6 +147,28 @@ impl<W> Present<W> {
                     command,
                     &vk::DependencyInfo::default().buffer_memory_barriers(&dependency),
                 );
+                if let Some(marks) = &t.winter_footprints {
+                    let offset = (crate::pipeline::FOOT_WORD * 4) as u64;
+                    let mut packet = [0.0_f32; 4 + super::winter::FOOT_COUNT * 8];
+                    let mut bounds = [f32::MAX, f32::MAX, -f32::MAX, -f32::MAX];
+                    for [center, style] in marks.iter().filter(|m| m[1][2] > 0.0) {
+                        for (i, v) in [center[0], center[2]].into_iter().enumerate() {
+                            bounds[i] = bounds[i].min(v - 0.22);
+                            bounds[i + 2] = bounds[i + 2].max(v + 0.22);
+                        }
+                        debug_assert!(style[2] <= 1.0);
+                    }
+                    packet[..4].copy_from_slice(&bounds);
+                    packet[4..].copy_from_slice(marks.as_flattened().as_flattened());
+                    let bytes = bytemuck::cast_slice(&packet);
+                    self.device
+                        .cmd_update_buffer(command, buffer, offset, bytes);
+                    let barrier = [dependency[0].offset(offset).size(bytes.len() as u64)];
+                    self.device.cmd_pipeline_barrier2(
+                        command,
+                        &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
+                    );
+                }
             }
             // Reconstruct up from right and sun in the composite.
             let eye = std::array::from_fn::<_, 3, _>(|i| cam[0][i] + sun[i] * 400.0);
@@ -189,7 +211,12 @@ impl<W> Present<W> {
             if let Some(timer) = &self.timer {
                 timer.mark(command, 1);
             }
-            let level = t.water_level.unwrap_or(f32::NEG_INFINITY);
+            // Positive infinity is a winter atmosphere tag, not a water plane.
+            let level = t.water_level.unwrap_or(if t.winter_footprints.is_some() {
+                f32::INFINITY
+            } else {
+                f32::NEG_INFINITY
+            });
             if let (Some(target), Some(pipeline)) = (&t.frame.planar, &t.planar_pipeline)
                 && cam[0][1] > level + 0.02
                 && self.daylight[0] & 0x0400_0000 == 0

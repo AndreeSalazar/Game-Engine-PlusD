@@ -199,6 +199,20 @@ void main() {
             surfaceMotion=vec4((oldWind-wind)*vec3(camera.right_focal.x,-camera.up_near.x,camera.forward_far.x),1.0);
         }
     }
+    float flex=material==17.0?atlas_uv.z-round(atlas_uv.z):0.0;
+    if(flex>0.0){
+        float phase=dot(point.xz,vec2(0.39,0.24));
+        vec2 wind=vec2(0.88,0.48)*flex;
+        float now=sin(phase+camera.seconds*1.6)+0.24*sin(phase*2.1+camera.seconds*3.2);
+        point.xz+=wind*now;
+        if(camera.up_near.w>=0.0){
+            float old=sin(phase+camera.previous_seconds*1.6)
+                     +0.24*sin(phase*2.1+camera.previous_seconds*3.2);
+            vec3 move=vec3(wind.x,0,wind.y)*(old-now);
+            surfaceMotion=vec4(dot(move,camera.right_focal.xyz),-dot(move,camera.up_near.xyz),
+                               dot(move,camera.forward_far.xyz),1.0);
+        }
+    }
     vec3 delta = point - camera.eye_aspect.xyz;
     float depth = dot(delta, camera.forward_far.xyz);
     float near_plane = camera.up_near.w;

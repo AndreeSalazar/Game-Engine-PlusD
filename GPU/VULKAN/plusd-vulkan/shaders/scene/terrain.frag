@@ -98,6 +98,7 @@ float dielectricSpec(vec3 n, vec3 view, vec3 sun, float roughness) {
 #include "materials/muelle.glsl"
 #include "materials/vegetacion.glsl"
 #include "materials/suelo.glsl"
+#include "materials/winter-look.glsl"
 #include "materials/nieve.glsl"
 #include "materials/props-nieves.glsl"
 
@@ -153,14 +154,16 @@ void main() {
     } else if(surface_type==16.0) {
         color=shadeWinterSurface(vec3(local_xz.x,altitude,local_xz.y),
             normalize(surface_normal),-direction,sun,direct,clamp(tint.r,0.0,1.0),
-            sceneLight.rgb,localDirect);
+            isinf(clock_data.waterLevel)&&clock_data.waterLevel>0.0,sceneLight.rgb,localDirect);
         sceneLight.rgb+=localDirect;
     } else if(surface_type==15.0) {
         vec3 n=normalize(surface_normal);
         vec3 point=vec3(local_xz.x,altitude,local_xz.y);
         float detail=groundNoise(point.xz*22.0);
         vec3 albedo=tint*mix(0.87,1.04,detail);
-        sceneLight.rgb=albedo*vec3(0.53,0.62,0.75)*skyLight();
+        float occlusion=isinf(clock_data.waterLevel)&&clock_data.waterLevel>0.0
+            ?winterContacts(point).x:0.0;
+        sceneLight.rgb=albedo*vec3(0.53,0.62,0.75)*skyLight()*(1.0-occlusion);
         float spec=dielectricSpec(n,-direction,sun,0.73);
         localDirect=sampleLocalLights(point,n,-direction,albedo,0.73,false);
         color=sceneLight.rgb+(albedo+vec3(spec))*max(dot(n,sun),0.0)*direct*keyLight()+localDirect;

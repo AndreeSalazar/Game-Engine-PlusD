@@ -101,7 +101,7 @@ un aumento claro del coste. El arranque, los saltos y las pruebas no
 sustituyen la revisión visual. Evidencia local:
 `No incluye/Evidencia/Nieves-ash/2026-12-18/materiales-pbr/`.
 
-### Qué falta para una escena de referencia
+### Lista previa al recorrido pulido
 
 1. **Refugio, roca y abetos:** materiales GLB por píxel y máscaras de follaje,
    empezando por tres superficies (madera, metal y agujas), sin rehacer los assets.
@@ -167,3 +167,64 @@ tres puntos del sendero hasta el exterior del refugio, a 1600 × 900:
 cuadros, con validación Vulkan. No sustituye la revisión visual del farol
 desde ambos lados de la pared. Los datos se guardaron en
 `No incluye/Evidencia/Nieves-ash/2026-12-18/recorrido-exterior/`.
+
+### Recorrido pulido (predeterminado)
+
+El refugio tiene una vuelta exterior. **E** cruza al sector de la Torre; no
+es una vista del destino a través de la abertura. Se reutilizan los cuatro
+abetos (grupos, escala, giro, tono y viento en las copas), los cinco mapas
+y los props versionados. No requiere Fab ni agrega personajes. La nieve
+compactada se distingue de las orillas con variación a dos escalas y roca
+proyectada por los lados de las pendientes. El cielo procedural y la bruma
+por distancia se activan sólo en este perfil nativo.
+
+La rejilla de 10 m sólo consulta los contactos que tocan cada celda del
+suelo. Se atenúa la luz indirecta al pie de los objetos y se simula
+acumulación de nieve en sus bordes; no cambia el mapa de sombras. El
+farol conserva su bloqueador y un relleno suave ilumina el escalón.
+Hay hasta 16 huellas temporales, que se limpian al cruzar, y viento y
+seis crujidos sintetizados con dos tipos de nieve. Sin dispositivo de
+salida se puede caminar igual. `--mute` desactiva el audio.
+
+Desde la raíz de PlusD:
+
+```powershell
+pwsh -NoProfile -File .\tools\validation\nieves-look.ps1 -Audio
+```
+
+El script compara el encuadre original y pulido (`--capture <png>`),
+hace A/B del mismo paseo en orden invertido y valida la ruta completa
+Refugio → marco → Torre (`--tour-check`). `-Audio` exige salida de audio
+y verifica que los pasos se mezclen. Las capturas son sólo del cuadro del
+juego y no cuentan para medir tiempos. `--look original` conserva la
+apariencia anterior. `--cycles` conserva el benchmark de teletransporte
+y no mide el perfil visual nuevo.
+
+Límites: contactos y huellas no desplazan la geometría; el follaje sigue
+siendo opaco y estilizado. No hay interiores ni streaming de caminata
+continua por todo el Atlas.
+
+### Resultado del paseo A/B, 2026-12-18
+
+RTX 3060, 1600 × 900, cinco workers. Dos corridas de 362 cuadros por
+perfil, en orden invertido:
+
+| Perfil | p95 entre presentaciones | p99 entre presentaciones |
+| --- | ---: | ---: |
+| Original | 12,71–12,95 ms | 12,79–13,22 ms |
+| Pulido | 13,50–14,04 ms | 13,66–14,43 ms |
+
+El recorrido completo, con validación Vulkan y audio, llegó a los 14
+puntos en 1762 cuadros: p95 **13,55 ms**, p99 **13,86 ms**, pico **18,62 ms**.
+El dispositivo completó 187 voces de pasos antes de cerrar y no reportó
+voces descartadas ni errores. La primera llegada a la torre tardó
+95,65 ms desde la petición al primer cuadro enviado a presentación.
+Son métricas de software, no de tiempo de escaneo de pantalla.
+
+El abeto detallado tiene unos 28 mil triángulos frente a 7,7–8,1 mil de
+los otros abetos. Clonarlo en el bosque subía el paseo a más de 17 ms de
+p95. Se conserva el ejemplar de detalle junto al refugio y el bosque
+reutiliza los tres modelos livianos. Las sombras siguen siendo el mayor
+coste GPU del paseo: aproximadamente 6,6–7,0 ms por cuadro, de media en
+bloques de 60. Capturas y registros:
+`No incluye/Evidencia/Nieves-ash/2026-12-18/acabado-recorrido/`.

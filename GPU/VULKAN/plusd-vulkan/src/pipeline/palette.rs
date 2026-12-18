@@ -7,7 +7,9 @@ pub(crate) const MAX_LOCAL_LIGHTS: usize = 8;
 pub(crate) const PROBE_BLOCKER_WORD: usize = (4 + MAX_PROBES * 3) * 4;
 pub(crate) const LOCAL_LIGHT_WORD: usize = PROBE_BLOCKER_WORD + MAX_PROBE_BLOCKERS * 8;
 // Prior pose, field counts, irradiance probes, visibility boxes, and point lights.
-pub(crate) const SCENE_UNIFORM_BYTES: usize = (LOCAL_LIGHT_WORD + MAX_LOCAL_LIGHTS * 8) * 4;
+pub(crate) const WINTER_WORD: usize = LOCAL_LIGHT_WORD + MAX_LOCAL_LIGHTS * 8;
+pub(crate) const FOOT_WORD: usize = WINTER_WORD + 4 + 128 * 8 + 2 * 16 * 16 * 2;
+pub(crate) const SCENE_UNIFORM_BYTES: usize = (FOOT_WORD + 4 + 16 * 8) * 4;
 
 pub(super) struct PaletteSet {
     device: ash::Device,

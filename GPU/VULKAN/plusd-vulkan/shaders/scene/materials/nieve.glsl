@@ -1,6 +1,6 @@
 // Nieves replaces the four ground/pier image slots only in its own scene.
 vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
-                        float compacted, out vec3 indirect, out vec3 localDirect) {
+                        float compacted, bool polished, out vec3 indirect, out vec3 localDirect) {
     vec2 snowUV=point.xz/3.0;
     vec2 rockUV=point.xz/4.0;
     vec4 snow=texture(groundSurface,snowUV);
@@ -9,7 +9,33 @@ vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
     float exposed=smoothstep(0.12,0.40,1.0-n.y+patchNoise*0.11);
     float stone=max(exposed,compacted*0.65);
     vec3 icy=texture(groundColor,snowUV).rgb*mix(1.0,0.81,compacted);
-    vec3 albedo=mix(icy,texture(pierColor,rockUV).rgb,stone);
+    vec3 rockAlbedo=texture(pierColor,rockUV).rgb;
+    vec2 contacts=vec2(0);
+    float print=0.0;
+    if(polished){
+        float broad=groundNoise(point.xz*0.073);
+        float breakup=groundNoise(point.xz*0.27+vec2(7,-4));
+        float edge=groundNoise(point.xz*1.45);
+        compacted=smoothstep(0.18,0.84,compacted+(edge-0.5)*0.22);
+        exposed=smoothstep(0.10,0.46,1.0-n.y+(broad-0.42)*0.26);
+        contacts=winterContacts(point);
+        print=bootMarks(point);
+        // Side projections prevent the steep banks from stretching a top-down texture.
+        vec2 sideUV=(abs(n.x)>abs(n.z)?point.zy:point.xy)/4.0;
+        vec2 sideDx=dFdx(sideUV),sideDy=dFdy(sideUV);
+        float side=smoothstep(0.24,0.65,1.0-n.y);
+        if(side>0.0){
+            rockAlbedo=mix(rockAlbedo,textureGrad(pierColor,sideUV,sideDx,sideDy).rgb,side);
+        }
+        vec2 rotated=mat2(0.80,0.60,-0.60,0.80)*point.xz/8.7+vec2(0.34,0.57);
+        vec3 broadSnow=texture(groundColor,rotated).rgb;
+        icy=mix(icy,broadSnow,0.48)*mix(0.88,1.11,0.52*broad+0.48*breakup);
+        vec3 packed=icy*vec3(0.57,0.66,0.73)*mix(0.88,1.08,edge);
+        icy=mix(icy,packed,0.78*compacted+0.22*print*(1.0-compacted));
+        icy*=1.0-0.27*print;
+        stone=exposed*(1.0-0.72*contacts.y);
+    }
+    vec3 albedo=mix(icy,rockAlbedo,stone);
 
     vec3 axis=abs(n.x)<0.98?vec3(1,0,0):vec3(0,0,1);
     vec3 T=normalize(axis-n*dot(axis,n));
@@ -23,9 +49,10 @@ vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
     float ao=mix(snow.b,rock.b,stone);
     float roughness=clamp(mix(mix(snow.a,0.68,compacted),rock.a,stone),0.45,0.96);
     vec3 skyTint=mix(vec3(0.24,0.30,0.40),vec3(0.58,0.67,0.80),0.5+0.5*n.y);
-    indirect=albedo*skyTint*skyLight()*ao;
+    indirect=albedo*skyTint*skyLight()*ao*(1.0-contacts.x)*(1.0-0.13*print);
     float ndotl=max(dot(bent,sun),0.0);
     float spec=min(dielectricSpec(bent,view,sun,roughness),0.6);
-    localDirect=sampleLocalLights(point,bent,view,albedo,roughness,false);
+    localDirect=sampleLocalLights(point,polished?normalize(mix(n,bent,0.35)):bent,
+                                 view,albedo,roughness,false);
     return indirect+(albedo+vec3(spec))*ndotl*direct*keyLight()+localDirect;
 }

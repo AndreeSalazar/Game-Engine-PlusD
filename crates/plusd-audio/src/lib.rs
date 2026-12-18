@@ -30,6 +30,7 @@ struct Voice {
     clip: usize,
     phase: u64,
     gain: f32,
+    looped: bool,
 }
 
 impl Mixer {
@@ -47,6 +48,14 @@ impl Mixer {
     }
 
     pub fn play(&mut self, clip: usize, gain: f32) -> Result<(), &'static str> {
+        self.start(clip, gain, false)
+    }
+
+    pub fn play_looped(&mut self, clip: usize, gain: f32) -> Result<(), &'static str> {
+        self.start(clip, gain, true)
+    }
+
+    fn start(&mut self, clip: usize, gain: f32, looped: bool) -> Result<(), &'static str> {
         validate_play(clip, self.clips.len(), gain)?;
         let slot = self
             .voices
@@ -57,6 +66,7 @@ impl Mixer {
             clip,
             phase: 0,
             gain,
+            looped,
         });
         Ok(())
     }
@@ -72,15 +82,24 @@ impl Mixer {
             let clip = &self.clips[voice.clip];
             let index = (voice.phase / rate) as usize;
             let a = clip.frames[index];
-            let b = clip.frames.get(index + 1).copied().unwrap_or(a);
+            let b = clip
+                .frames
+                .get(index + 1)
+                .copied()
+                .unwrap_or_else(|| if voice.looped { clip.frames[0] } else { a });
             let fraction = (voice.phase % rate) as f32 / self.output_rate as f32;
             for (channel, sample) in result.iter_mut().enumerate() {
                 *sample += (a[channel] + (b[channel] - a[channel]) * fraction) * voice.gain;
             }
             voice.phase += u64::from(clip.sample_rate);
-            if voice.phase / rate >= clip.frames.len() as u64 {
-                *slot = None;
-                self.completed += 1;
+            let end = clip.frames.len() as u64 * rate;
+            if voice.phase >= end {
+                if voice.looped {
+                    voice.phase %= end;
+                } else {
+                    *slot = None;
+                    self.completed += 1;
+                }
             }
         }
         result.map(|sample| (sample * self.master_gain).clamp(-1.0, 1.0))
@@ -121,6 +140,16 @@ mod tests {
         assert_eq!(mixer.next_frame(), [0.5, -0.5]);
         assert_eq!(mixer.next_frame(), [0.0, 0.0]);
         assert_eq!(mixer.completed_voices(), 1);
+    }
+
+    #[test]
+    fn looping_interpolates_across_the_seam_without_completing() {
+        let clip = Clip::from_stereo_pcm(2, vec![[0.0; 2], [1.0; 2]]).unwrap();
+        let mut mixer = Mixer::new(vec![clip], 4, 1.0).unwrap();
+        mixer.play_looped(0, 1.0).unwrap();
+        let frames: Vec<_> = (0..6).map(|_| mixer.next_frame()[0]).collect();
+        assert_eq!(frames, [0.0, 0.5, 1.0, 0.5, 0.0, 0.5]);
+        assert_eq!(mixer.completed_voices(), 0);
     }
 
     #[test]

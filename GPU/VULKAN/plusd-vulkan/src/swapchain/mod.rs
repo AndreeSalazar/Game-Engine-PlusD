@@ -90,6 +90,8 @@ pub(crate) struct Swapchain {
     views: Vec<vk::ImageView>,
     format: vk::Format,
     extent: vk::Extent2D,
+    #[cfg(feature = "preview")]
+    pub(crate) capture_supported: bool,
 }
 
 impl Swapchain {
@@ -150,6 +152,23 @@ impl Swapchain {
             capabilities.supported_composite_alpha
         };
 
+        #[cfg(feature = "preview")]
+        let capture_supported = capabilities
+            .supported_usage_flags
+            .contains(vk::ImageUsageFlags::TRANSFER_SRC)
+            && matches!(
+                format,
+                vk::Format::B8G8R8A8_SRGB | vk::Format::R8G8B8A8_SRGB
+            );
+        #[cfg(feature = "preview")]
+        let usage = vk::ImageUsageFlags::COLOR_ATTACHMENT
+            | if capture_supported {
+                vk::ImageUsageFlags::TRANSFER_SRC
+            } else {
+                vk::ImageUsageFlags::empty()
+            };
+        #[cfg(not(feature = "preview"))]
+        let usage = vk::ImageUsageFlags::COLOR_ATTACHMENT;
         let info = vk::SwapchainCreateInfoKHR::default()
             .surface(surface.raw)
             .min_image_count(count)
@@ -157,7 +176,7 @@ impl Swapchain {
             .image_color_space(color_space)
             .image_extent(extent)
             .image_array_layers(1)
-            .image_usage(vk::ImageUsageFlags::COLOR_ATTACHMENT)
+            .image_usage(usage)
             .image_sharing_mode(vk::SharingMode::EXCLUSIVE)
             .pre_transform(capabilities.current_transform)
             .composite_alpha(composite_alpha)
@@ -203,6 +222,8 @@ impl Swapchain {
             views,
             format,
             extent,
+            #[cfg(feature = "preview")]
+            capture_supported,
         })
     }
 

@@ -47,6 +47,7 @@ wgpu-game = [
 ]
 vulkan-preview = [
     "plusd-vulkan/preview",
+    "dep:plusd-audio",
     "dep:plusd-host-port",
     "dep:plusd-animation",
     "dep:plusd-assets",

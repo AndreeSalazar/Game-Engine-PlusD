@@ -14,7 +14,7 @@ use std::{
 use crate::{atlas_workers::PageWorkers, nieves_fixture as fixture, paged_terrain::PageWindow};
 
 pub(super) type AnyError = Box<dyn Error>;
-use super::props_pbr;
+use super::{look, props_pbr};
 
 #[derive(Deserialize)]
 struct Project {
@@ -55,12 +55,21 @@ struct Decoration {
     #[serde(default)]
     lamps: Vec<Lamp>,
     #[serde(default)]
+    contacts: Vec<AuthoredContact>,
+    #[serde(default)]
     light_blockers: Vec<LightBlocker>,
 }
 #[derive(Deserialize)]
 struct LightBlocker {
     min: [f32; 3],
     max: [f32; 3],
+}
+#[derive(Deserialize)]
+struct AuthoredContact {
+    offset: [f32; 3],
+    radii: [f32; 2],
+    height_fade: f32,
+    strength: f32,
 }
 #[derive(Deserialize)]
 struct Lamp {
@@ -79,6 +88,9 @@ pub(super) struct Scene {
     pub(super) lights: Vec<[[f32; 4]; 2]>,
     pub(super) light_blockers: Vec<[[f32; 4]; 2]>,
     pub(super) obstacles: Vec<super::walk::Obstacle>,
+    pub(super) origins: [[f32; 2]; 2],
+    pub(super) contacts: [Vec<plusd_vulkan::WinterContact>; 2],
+    polished: bool,
     pub(super) spawn: [f32; 2],
     terrain: Terrace,
     vertex_maps: Option<[Texture; 2]>,
@@ -120,6 +132,7 @@ impl Scene {
         per_pixel: bool,
         pbr_props: bool,
         fab_local: bool,
+        polished: bool,
     ) -> Result<Self, AnyError> {
         let root = directory.canonicalize()?;
         let p: Project = read(&root, Path::new("ProjectSettings/Project.json"))?;
@@ -177,6 +190,15 @@ impl Scene {
             }
             groups[index].push(decoration);
         }
+        // The detailed specimen already stands by the refuge. Do not multiply
+        // its 28k triangles across both groves and all shadow cascades.
+        let tree_styles = ["Abeto.glb", "AbetoJoven.glb", "AbetoViento.glb"].map(|n| {
+            groups
+                .iter()
+                .flatten()
+                .find(|d| d.model.ends_with(n))
+                .map(|d| d.model.clone())
+        });
         for (index, tree) in fixture::TREES.into_iter().enumerate() {
             let model = groups[index]
                 .iter()
@@ -184,11 +206,24 @@ impl Scene {
                 .ok_or("missing Nieves benchmark tree")?
                 .model
                 .clone();
-            for position in fixture::extra_trees(ends[index]) {
+            let locations: Vec<_> = if polished {
+                look::planted_trees(ends[index]).collect()
+            } else {
+                fixture::extra_trees(ends[index]).collect()
+            };
+            for (i, position) in locations.into_iter().enumerate() {
+                let model = if polished {
+                    tree_styles[(i + i / 8 + index * 2) % tree_styles.len()]
+                        .clone()
+                        .unwrap_or_else(|| model.clone())
+                } else {
+                    model.clone()
+                };
                 groups[index].push(Decoration {
-                    model: model.clone(),
+                    model,
                     position,
                     lamps: Vec::new(),
+                    contacts: Vec::new(),
                     light_blockers: Vec::new(),
                 });
             }
@@ -204,13 +239,19 @@ impl Scene {
                 model: portal.clone(),
                 position,
                 lamps: Vec::new(),
+                contacts: Vec::new(),
                 light_blockers: Vec::new(),
             });
         }
         let mut lights = Vec::new();
         let mut light_blockers = Vec::new();
         let mut obstacles = Vec::new();
-        for item in groups.iter().flatten() {
+        let mut contacts: [Vec<_>; 2] = Default::default();
+        for (sector, item) in groups
+            .iter()
+            .enumerate()
+            .flat_map(|(i, g)| g.iter().map(move |d| (i, d)))
+        {
             let [x, z] = item.position;
             // Exterior proxies follow the plinth and tower footing in make-winter-station.py.
             let footprint = if item.model.ends_with("Refugio.glb") {
@@ -225,6 +266,28 @@ impl Scene {
                     min: [x - dx, z - dz],
                     max: [x + dx, z + dz],
                 });
+            }
+            if polished {
+                let y = terrain
+                    .atlas_ground_at(x.into(), z.into())
+                    .ok_or("invalid contact height")?;
+                let name = item
+                    .model
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("");
+                let variation = look::variation(name, item.position, true);
+                contacts[sector].extend(look::contact(name, item.position, y, variation));
+                contacts[sector].extend(item.contacts.iter().map(|contact| {
+                    let [dx, dy, dz] = contact.offset;
+                    plusd_vulkan::WinterContact {
+                        center: [x + dx, y + dy, z + dz],
+                        radii: contact.radii,
+                        height_fade: contact.height_fade.max(0.52),
+                        strength: contact.strength,
+                        drift: 0.66,
+                    }
+                }));
             }
             if item.lamps.is_empty() && item.light_blockers.is_empty() {
                 continue;
@@ -247,9 +310,25 @@ impl Scene {
                 let [r, g, b] = lamp.color;
                 let [dx, dy, dz] = lamp.offset;
                 lights.push([
-                    [x + dx, y + dy, z + dz, lamp.radius],
-                    [r, g, b, lamp.intensity * 8.0],
+                    [
+                        x + dx,
+                        y + dy,
+                        z + dz,
+                        if polished {
+                            lamp.radius * 1.49
+                        } else {
+                            lamp.radius
+                        },
+                    ],
+                    [r, g, b, lamp.intensity * if polished { 17.5 } else { 8.0 }],
                 ]);
+                if polished {
+                    // Broad warm fill reaches the landing without leaking through the house.
+                    lights.push([
+                        [x + dx, y + 1.23, z + dz + 0.65, 6.8],
+                        [1.0, 0.57, 0.30, lamp.intensity * 1.8],
+                    ]);
+                }
             }
         }
         let mut snow = load_png(&asset(&root, &a.snow_textures[0])?)?;
@@ -274,7 +353,22 @@ impl Scene {
         let (prop_slots, prop_maps, prop_tiles) = prop_atlas.map_or((None, None, 0), |atlas| {
             (Some(atlas.slots), Some(atlas.maps), atlas.tiles)
         });
+        let mut trail = a.snow_trail;
+        if polished {
+            trail.extend(look::REFUGE_TRAIL);
+            trail.extend(look::TOWER_TRAIL.map(|[ax, az, bx, bz]| {
+                [
+                    ax + ends[1][0],
+                    az + ends[1][1],
+                    bx + ends[1][0],
+                    bz + ends[1][1],
+                ]
+            }));
+        }
         Ok(Self {
+            origins: ends,
+            contacts,
+            polished,
             prop_maps,
             prop_slots,
             prop_tiles,
@@ -292,9 +386,13 @@ impl Scene {
             terrain,
             vertex_maps,
             surface_maps,
-            trail: a.snow_trail,
+            trail,
             groups,
         })
+    }
+
+    pub(super) fn packed_snow(&self, p: [f32; 2]) -> f32 {
+        trail_weight(p, &self.trail)
     }
 
     pub(super) fn floor(&self, [x, z]: [f32; 2]) -> Option<f32> {
@@ -403,15 +501,43 @@ impl Scene {
                 .ok_or("invalid Nieves prop height")?;
             let model = &prepared[&item.model];
             let base = mesh.vertices.len() as u32;
+            let name = item
+                .model
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("");
+            let style = look::variation(name, item.position, self.polished);
+            let (sin, cos) = style.turn.sin_cos();
+            let turn = |x: f32, z: f32| [cos * x - sin * z, sin * x + cos * z];
             mesh.vertices.extend(model.vertices.iter().map(|v| {
                 let mut out = *v;
-                out[0] += x;
-                out[1] += y;
-                out[2] += z;
+                let [dx, dz] = turn(v[0] * style.scale[0], v[2] * style.scale[2]);
+                let [nx, nz] = turn(v[3] / style.scale[0], v[5] / style.scale[2]);
+                let ny = v[4] / style.scale[1];
+                let len = nx.hypot(ny).hypot(nz).max(0.0001);
+                out[..6].copy_from_slice(&[
+                    x + dx,
+                    y + v[1] * style.scale[1] - style.sink,
+                    z + dz,
+                    nx / len,
+                    ny / len,
+                    nz / len,
+                ]);
+                for t in &mut out[7..] {
+                    *t *= style.tint;
+                }
                 out
             }));
             mesh.indices.extend(model.indices.iter().map(|v| v + base));
-            mesh.uvs.extend(&model.uvs);
+            mesh.uvs
+                .extend(model.uvs.iter().zip(&model.vertices).map(|(uv, v)| {
+                    let mut a = *uv;
+                    if style.pine {
+                        // Leave the integer material ID untouched; only the crown can sway.
+                        a[2] += 0.19 * (v[1] * 0.11).clamp(0.0, 1.0).powi(2);
+                    }
+                    a
+                }));
         }
         Ok(Props {
             mesh,

@@ -15,6 +15,10 @@ mod passes;
 mod static_sectors;
 #[cfg(feature = "preview")]
 mod upload;
+#[cfg(feature = "preview")]
+mod winter;
+#[cfg(feature = "preview")]
+pub use winter::{WinterContact, WinterLook};
 
 use ash::vk;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
@@ -41,6 +45,7 @@ struct Terrain {
     shadow_pipeline: Pipeline,
     planar_pipeline: Option<Pipeline>,
     water_level: Option<f32>,
+    winter_footprints: Option<[[[f32; 4]; 2]; winter::FOOT_COUNT]>,
     _palette: crate::memory::Buffer,
     previous_pose: crate::memory::Buffer,
     _material_maps: Vec<FrameImage>,
@@ -256,6 +261,8 @@ pub struct Present<W> {
     #[cfg(feature = "preview")]
     external_images: Vec<FrameImage>,
     #[cfg(feature = "preview")]
+    capture: Option<crate::memory::Buffer>,
+    #[cfg(feature = "preview")]
     actor_walk: [f32; 7],
     #[cfg(feature = "preview")]
     replay: bool,
@@ -331,6 +338,8 @@ impl<W> Present<W> {
             pipeline,
             #[cfg(feature = "preview")]
             external_images: Vec::new(),
+            #[cfg(feature = "preview")]
+            capture: None,
             #[cfg(feature = "preview")]
             material_view: 0,
             #[cfg(feature = "preview")]
@@ -411,6 +420,48 @@ impl<W> Present<W> {
     #[cfg(feature = "preview")]
     pub fn draw_terrain(&mut self, color: [f32; 4], view: TerrainView) -> Result<(), Error> {
         self.draw_frame(color, Some(view.pack(self.swapchain.extent())?), false)
+    }
+
+    /// Copies only the rendered game frame, not desktop pixels. Not for timed runs.
+    #[cfg(feature = "preview")]
+    pub fn capture_terrain_rgba(
+        &mut self,
+        color: [f32; 4],
+        view: TerrainView,
+    ) -> Result<Vec<u8>, Error> {
+        if !self.swapchain.capture_supported || self.size.contains(&0) {
+            return Err(Error::Unsupported(
+                "swapchain RGBA8 transfer-source capture",
+            ));
+        }
+        let t = self
+            .terrain
+            .as_ref()
+            .ok_or(Error::Unsupported("capture without terrain"))?;
+        let [width, height] = self.extent();
+        let camera = view.pack(self.swapchain.extent())?;
+        let mut pixels = vec![0; width as usize * height as usize * 4];
+        self.sync.wait()?;
+        self.capture = Some(crate::memory::Buffer::upload(
+            &self.device,
+            t.memory,
+            &pixels,
+            vk::BufferUsageFlags::TRANSFER_DST,
+        )?);
+        let frame = self.draw_frame(color, Some(camera), false);
+        if frame.is_ok() || matches!(frame, Err(Error::OutOfDate)) {
+            self.sync.wait()?;
+            let buffer = self.capture.take().expect("capture buffer");
+            frame?;
+            buffer.read_idle(&mut pixels)?;
+            if self.swapchain.format() == vk::Format::B8G8R8A8_SRGB {
+                for p in pixels.as_chunks_mut::<4>().0 {
+                    p.swap(0, 2);
+                }
+            }
+            return Ok(pixels);
+        }
+        frame.map(|_| pixels)
     }
 
     /// Instala una imagen RGBA8 sRGB externa para presentarla con draw.
@@ -704,18 +755,85 @@ impl<W> Present<W> {
             self.device.cmd_end_rendering(command);
         }
 
-        // SAFETY: la imagen ya se usó como attachment y se transfiere a
-        // presentación; el command buffer sigue grabando.
+        let (layout, stage, access) = (
+            vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+            vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
+            vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
+        );
+        #[cfg(feature = "preview")]
+        let (layout, stage, access) = if let Some(buffer) = &self.capture {
+            let image = self.swapchain.image(image);
+            let copy_layout = vk::ImageLayout::TRANSFER_SRC_OPTIMAL;
+            let ready = [vk::ImageMemoryBarrier2::default()
+                .old_layout(layout)
+                .new_layout(copy_layout)
+                .src_stage_mask(stage)
+                .src_access_mask(access)
+                .dst_stage_mask(vk::PipelineStageFlags2::COPY)
+                .dst_access_mask(vk::AccessFlags2::TRANSFER_READ)
+                .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                .image(image)
+                .subresource_range(range)];
+            let size = self.swapchain.extent();
+            let region = [vk::BufferImageCopy::default()
+                .image_subresource(
+                    vk::ImageSubresourceLayers::default()
+                        .aspect_mask(vk::ImageAspectFlags::COLOR)
+                        .layer_count(1),
+                )
+                .image_extent(vk::Extent3D {
+                    width: size.width,
+                    height: size.height,
+                    depth: 1,
+                })];
+            let host = [vk::BufferMemoryBarrier2::default()
+                .src_stage_mask(vk::PipelineStageFlags2::COPY)
+                .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
+                .dst_stage_mask(vk::PipelineStageFlags2::HOST)
+                .dst_access_mask(vk::AccessFlags2::HOST_READ)
+                .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                .buffer(buffer.raw)
+                .size(vk::WHOLE_SIZE)];
+            // SAFETY: this image was acquired with TRANSFER_SRC usage; the tightly
+            // packed host-visible buffer has width*height*4 bytes and lives through the fence.
+            unsafe {
+                self.device.cmd_pipeline_barrier2(
+                    command,
+                    &vk::DependencyInfo::default().image_memory_barriers(&ready),
+                );
+                self.device.cmd_copy_image_to_buffer(
+                    command,
+                    image,
+                    copy_layout,
+                    buffer.raw,
+                    &region,
+                );
+                self.device.cmd_pipeline_barrier2(
+                    command,
+                    &vk::DependencyInfo::default().buffer_memory_barriers(&host),
+                );
+            }
+            (
+                copy_layout,
+                vk::PipelineStageFlags2::COPY,
+                vk::AccessFlags2::TRANSFER_READ,
+            )
+        } else {
+            (layout, stage, access)
+        };
+        // SAFETY: the acquired image is transitioning from its last use to presentation.
         unsafe {
             let to_present = [vk::ImageMemoryBarrier2::default()
-                .old_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
+                .old_layout(layout)
                 .new_layout(vk::ImageLayout::PRESENT_SRC_KHR)
                 .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
                 .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
                 .image(self.swapchain.image(image))
                 .subresource_range(range)
-                .src_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
-                .src_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE)];
+                .src_stage_mask(stage)
+                .src_access_mask(access)];
             self.device.cmd_pipeline_barrier2(
                 command,
                 &vk::DependencyInfo::default().image_memory_barriers(&to_present),

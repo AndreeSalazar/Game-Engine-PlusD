@@ -181,6 +181,26 @@ vec3 resolveHistory(ivec2 pixel, ivec2 size, vec4 scene, vec4 surface, vec3 posi
     return mix(resolved,bounded,temporal);
 }
 
+float winterSkyNoise(vec2 p){
+    vec2 cell=floor(p), blend=fract(p);
+    blend=blend*blend*(3.0-2.0*blend);
+    vec4 h=fract((cell.x+vec4(0,1,0,1))*0.1031+(cell.y+vec4(0,0,1,1))*0.11369);
+    h=fract(h*(h+17.17)*(h+31.32));
+    return mix(mix(h.x,h.y,blend.x),mix(h.z,h.w,blend.x),blend.y);
+}
+
+vec3 winterSky(vec3 ray,vec3 up,vec3 sun,vec3 right){
+    float y=dot(ray,up);
+    vec3 across=normalize(cross(up,right));
+    vec2 samplePos=vec2(dot(ray,right),dot(ray,across))/max(0.32,0.60+y);
+    float n=0.68*winterSkyNoise(samplePos*vec2(3.1,5.3)+vec2(3,8))
+           +0.32*winterSkyNoise(samplePos*vec2(7.3,11.2)+vec2(1,4));
+    float cloud=smoothstep(0.48,0.78,n)*smoothstep(-0.04,0.25,y);
+    float sunGlow=pow(max(dot(ray,sun),0.0),9.0)*0.08;
+    vec3 blue=mix(vec3(0.52,0.63,0.75),vec3(0.22,0.37,0.56),smoothstep(-0.07,0.75,y));
+    return mix(blue,vec3(0.68,0.74,0.80),cloud*0.75)+sunGlow;
+}
+
 void main(){
  ivec2 pixel=ivec2(gl_FragCoord.xy), size=textureSize(sceneHDR,0);
  if(settings.oldLens.y>=2.0){
@@ -207,6 +227,9 @@ void main(){
  vec3 worldUp=fogWorldUp(settings.fogUp);
  float eyeHeight=settings.oldLens.z;
  float sea=settings.oldLens.w;
+ if(isinf(sea)&&sea>0.0&&center.w==0.0)
+    scene.rgb=color=winterSky(normalize(vec3(slope,1)),worldUp,sun,
+        vec3(settings.rightX,settings.rightY,settings.rightZ));
  vec3 direction=position/max(length(position),0.001);
  float altitude=eyeHeight+dot(position,worldUp);
  float haze=coastalFog(eyeHeight,altitude,length(position),sea,settings.lightDir);

@@ -63,6 +63,10 @@ impl Walk {
         )
     }
 
+    pub(super) fn face(&mut self, target: [f32; 2]) {
+        self.yaw = (self.point[0] - target[0]).atan2(self.point[1] - target[1]);
+    }
+
     pub(super) fn position(&self) -> [f32; 2] {
         self.point
     }

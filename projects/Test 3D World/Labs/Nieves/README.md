@@ -49,6 +49,10 @@ Abre `tools\NievesVulkan.cmd` desde Windows. Para medir, añade
 itinerario Refugio ↔ Torre y conserva dos sectores en GPU. Camina con
 **WASD**; **clic** captura el ratón, **Esc** lo libera y **F6** alterna la
 altura de ojos con una vista alta. **E** conserva el salto de laboratorio.
+Sigue el sendero alrededor del refugio y cruza el marco para continuar a la
+torre. La ruta nativa tiene bruma, nieve pisada, contacto bajo los objetos,
+pinos con viento y crujidos al caminar; no requiere descargar recursos.
+Para medir este paseo, usa `tools/validation/nieves-look.ps1`.
 El lanzador `tools\NievesVulkanFab.cmd` añade los tres escaneos locales si
 ya están en `Assets/Imported/Fab/`. Añade `-VertexSnow` o `-VertexProps`
 para comparar cada material con su control por vértice en ash.

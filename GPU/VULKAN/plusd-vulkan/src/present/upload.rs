@@ -103,6 +103,10 @@ impl<W> Present<W> {
 
     /// Nieves uses the four terrain image slots for snow color/surface and rock color/surface.
     /// Each map contains the tightly packed 512x512 through 1x1 RGBA mip levels.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Terrain, winter lighting and two optional atlases"
+    )]
     pub fn set_winter_scene(
         &mut self,
         vertices: &[[f32; 10]],
@@ -111,6 +115,7 @@ impl<W> Present<W> {
         lamp_blockers: &[[[f32; 4]; 2]],
         maps: Option<[&[u8]; 4]>,
         prop_atlases: Option<[&[u8]; 2]>,
+        look: Option<super::WinterLook<'_>>,
     ) -> Result<(), Error> {
         self.install_material_surface(
             vertices,
@@ -124,6 +129,7 @@ impl<W> Present<W> {
             prop_atlases.map(|a| a[1]),
             maps,
             !lamp_blockers.is_empty(),
+            look,
         )
     }
 
@@ -157,6 +163,7 @@ impl<W> Present<W> {
             character_surface_atlas,
             None,
             false,
+            None,
         )
     }
 
@@ -177,9 +184,14 @@ impl<W> Present<W> {
         character_surface_atlas: Option<&[u8]>,
         terrain_maps: Option<[&[u8]; 4]>,
         shadow_local_lights: bool,
+        winter: Option<super::WinterLook<'_>>,
     ) -> Result<(), Error> {
         let mut scene_uniform = irradiance::pack(probes, blockers, local_lights)?;
         scene_uniform[15] = f32::from(shadow_local_lights);
+        let polished = winter.is_some();
+        if let Some(look) = winter {
+            super::winter::pack(&mut scene_uniform, look)?;
+        }
         if words.len() < 9 || words.len() > 16_000_000 {
             return Err(Error::Unsupported("tamaño de paleta"));
         }
@@ -393,6 +405,7 @@ impl<W> Present<W> {
             shadow_pipeline,
             planar_pipeline,
             water_level,
+            winter_footprints: polished.then_some([[[0.0; 4]; 2]; super::winter::FOOT_COUNT]),
             _palette: palette,
             previous_pose,
             _material_maps: maps,
@@ -402,6 +415,17 @@ impl<W> Present<W> {
             memory,
         }));
         Ok(())
+    }
+
+    /// Snapshot of recent boot marks; submitted with the frame, never mapped while in use.
+    pub fn set_winter_footprints(&mut self, marks: &[[[f32; 4]; 2]; super::winter::FOOT_COUNT]) {
+        if let Some(target) = self
+            .terrain
+            .as_mut()
+            .and_then(|t| t.winter_footprints.as_mut())
+        {
+            *target = *marks;
+        }
     }
 
     pub fn load_world_layer(

@@ -8,6 +8,21 @@ pub struct Clip {
 }
 
 impl Clip {
+    /// Creates an owned, finite stereo PCM clip (each channel in [-1,1]).
+    pub fn from_stereo_pcm(sample_rate: u32, frames: Vec<[f32; 2]>) -> Result<Self, &'static str> {
+        if sample_rate == 0
+            || frames.is_empty()
+            || frames.len() > MAX_WAV_BYTES / core::mem::size_of::<[f32; 2]>()
+            || frames.iter().flatten().any(|s| !(-1.0..=1.0).contains(s))
+        {
+            return Err("invalid stereo PCM clip");
+        }
+        Ok(Self {
+            sample_rate,
+            frames,
+        })
+    }
+
     pub fn from_wav(bytes: &[u8]) -> Result<Self, &'static str> {
         if bytes.len() < 12
             || bytes.len() > MAX_WAV_BYTES

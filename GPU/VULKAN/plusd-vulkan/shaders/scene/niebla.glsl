@@ -1,7 +1,12 @@
 // Integrated sea-level haze plus a thinner background aerosol term.
 // Below the reference level the dense layer has constant extinction.
 float coastalFog(float eyeHeight, float hitHeight, float distance, float sea, uint weather) {
-    if (isinf(sea)) return 1.0-exp(-distance*0.00085);
+    if (isinf(sea)) {
+        if(sea<0.0) return 1.0-exp(-distance*0.00085);
+        float lowLayer=exp(-max(0.0,0.5*(hitHeight-eyeHeight))*0.021);
+        float depth=max(distance-12.0,0.0);
+        return 1.0-exp(-depth*(0.0020+0.0041*lowLayer));
+    }
 
     float rain = float(weather>>27)/5.0;
     float falloff = mix(0.081,0.044,rain);
@@ -20,6 +25,7 @@ float coastalFog(float eyeHeight, float hitHeight, float distance, float sea, ui
 }
 
 vec3 coastalAirlight(vec3 ambient, vec3 sunColor, float alignment, float sunElevation, float sea) {
+    if(isinf(sea)&&sea>0.0) return vec3(0.48,0.61,0.76)*ambient;
     vec3 light = vec3(0.59,0.71,0.79)*ambient;
     if (!isinf(sea)) {
         float towardSun = pow(max(alignment,0.0),10.0);
@@ -31,7 +37,11 @@ vec3 coastalAirlight(vec3 ambient, vec3 sunColor, float alignment, float sunElev
 
 vec3 hazeSky(vec3 radiance, vec3 direction, float eyeHeight, float sea, uint weather,
              vec3 ambient, vec3 sunlight, vec3 sun) {
-    if (isinf(sea)) return radiance;
+    if (isinf(sea)) {
+        if(sea<0.0) return radiance;
+        vec3 horizon=coastalAirlight(ambient,sunlight,dot(direction,sun),sun.y,sea);
+        return mix(radiance,horizon,0.83*(1.0-smoothstep(-0.08,0.36,direction.y)));
+    }
 
     const float distance = 2000.0;
     float origin = max(eyeHeight,sea);

@@ -36,6 +36,7 @@ struct Counters {
 struct Play {
     clip: usize,
     gain: f32,
+    looped: bool,
 }
 
 pub struct Output {
@@ -101,12 +102,20 @@ impl Output {
     }
 
     pub fn play(&mut self, clip: usize, gain: f32) -> Result<(), &'static str> {
+        self.enqueue(clip, gain, false)
+    }
+
+    pub fn play_looped(&mut self, clip: usize, gain: f32) -> Result<(), &'static str> {
+        self.enqueue(clip, gain, true)
+    }
+
+    fn enqueue(&mut self, clip: usize, gain: f32, looped: bool) -> Result<(), &'static str> {
         validate_play(clip, self.clip_count, gain)?;
         if self.counters.stopped.load(Relaxed) {
             return Err("audio stream stopped");
         }
         self.commands
-            .push(Play { clip, gain })
+            .push(Play { clip, gain, looped })
             .map_err(|_| "audio command queue is full")
     }
 
@@ -143,7 +152,12 @@ fn stream<T: SizedSample + FromSample<f32>>(
                 let Ok(command) = commands.pop() else {
                     break;
                 };
-                if mixer.play(command.clip, command.gain).is_err() {
+                let result = if command.looped {
+                    mixer.play_looped(command.clip, command.gain)
+                } else {
+                    mixer.play(command.clip, command.gain)
+                };
+                if result.is_err() {
                     dropped += 1;
                 }
             }

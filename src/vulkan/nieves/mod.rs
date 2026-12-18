@@ -1,8 +1,11 @@
 //! Native Nieves app. CPU pages/GLBs are prepared off the presentation thread.
 mod bench;
+mod look;
 mod materials;
 mod props_pbr;
 mod scene;
+mod sound;
+mod tracks;
 mod walk;
 
 use plusd_scene::View;
@@ -26,6 +29,19 @@ use scene::{AnyError, Ground, Props, Scene, ms};
 use walk::Walk;
 
 const REFUGE_ROUTE: [[f32; 2]; 3] = [[-1.2, 15.0], [-2.0, 7.0], [-9.2, 6.0]];
+const TOUR_REFUGE: [[f32; 2]; 10] = [
+    [-1.2, 15.0],
+    [-2.0, 7.0],
+    [-9.2, 6.0],
+    [-15.2, 6.2],
+    [-16.0, 1.5],
+    [-16.0, -3.8],
+    [-9.5, -4.0],
+    [-5.0, -0.5],
+    [-2.0, 7.0],
+    [-0.25, 13.4],
+];
+const TOUR_TOWER: [[f32; 2]; 4] = [[-1., 10.], [1., -5.], [4., -17.], [8., -20.]];
 
 struct Options {
     directory: PathBuf,
@@ -36,6 +52,11 @@ struct Options {
     resident: bool,
     cache_ground: bool,
     walk_check: bool,
+    tour_check: bool,
+    polished: bool,
+    mute: bool,
+    sound_check: bool,
+    capture: Option<PathBuf>,
 }
 impl Options {
     fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Self, AnyError> {
@@ -47,6 +68,11 @@ impl Options {
         let mut resident = false;
         let mut cache_ground = true;
         let mut walk_check = false;
+        let mut tour_check = false;
+        let mut polished = true;
+        let mut mute = false;
+        let mut sound_check = false;
+        let mut capture = None;
         let mut per_pixel = true;
         let mut pbr_props = true;
         let mut fab_local = false;
@@ -55,8 +81,17 @@ impl Options {
                 fab_local = true;
                 continue;
             }
-            if flag == "--walk-check" {
+            if flag == "--walk-check" || flag == "--tour-check" {
                 walk_check = true;
+                tour_check |= flag == "--tour-check";
+                continue;
+            }
+            if flag == "--mute" {
+                mute = true;
+                continue;
+            }
+            if flag == "--sound-check" {
+                sound_check = true;
                 continue;
             }
             let value = args.next().ok_or("missing Nieves option value")?;
@@ -73,15 +108,29 @@ impl Options {
                 (Some("--surface"),Some("vertex"))=>per_pixel=false,
                 (Some("--prop-material"),Some("pbr"))=>pbr_props=true,
                 (Some("--prop-material"),Some("vertex"))=>pbr_props=false,
-                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check]".into())
+                (Some("--look"),Some("original"))=>polished=false,
+                (Some("--look"),Some("polished"))=>polished=true,
+                (Some("--capture"),Some(_)) if capture.is_none()=>capture=Some(PathBuf::from(value)),
+                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>]".into())
             }
         }
         if walk_check && cycles.is_some() {
             return Err("--walk-check is separate from --cycles".into());
         }
+        if sound_check && (!walk_check || mute || !polished) {
+            return Err("--sound-check requires a polished guided walk with sound enabled".into());
+        }
+        if capture.is_some() && (walk_check || cycles.is_some()) {
+            return Err("--capture is a separate static camera run".into());
+        }
         Ok(Self {
             directory,
             walk_check,
+            capture,
+            tour_check,
+            polished,
+            mute,
+            sound_check,
             cycles,
             per_pixel,
             pbr_props,
@@ -167,11 +216,13 @@ struct Runtime {
     gpu: Present<Window>,
     eye: [f32; 3],
     walk: Option<Walk>,
+    tracks: Option<tracks::Tracks>,
+    sound: Option<sound::Sound>,
     cache_ground: bool,
     eyes: [Option<[f32; 3]>; 2],
 }
 impl Runtime {
-    fn draw(&mut self) -> Result<(), plusd_vulkan::Error> {
+    fn draw(&mut self, capture: bool) -> Result<Option<Vec<u8>>, plusd_vulkan::Error> {
         let View {
             eye,
             right,
@@ -181,15 +232,18 @@ impl Runtime {
             let (eye, yaw, pitch) = self.walk.as_ref().map_or((self.eye, 0.0, 0.13), Walk::view);
             View::from_eye(eye, yaw, pitch)
         };
-        self.gpu.draw_terrain(
-            [0.31, 0.43, 0.62, 1.0],
-            TerrainView {
-                basis: [eye, right, up, forward],
-                focal: 1.5,
-                near: 0.1,
-                far: 520.0,
-            },
-        )
+        let color = [0.31, 0.43, 0.62, 1.0];
+        let view = TerrainView {
+            basis: [eye, right, up, forward],
+            focal: 1.5,
+            near: 0.1,
+            far: 520.0,
+        };
+        if capture {
+            self.gpu.capture_terrain_rgba(color, view).map(Some)
+        } else {
+            self.gpu.draw_terrain(color, view).map(|()| None)
+        }
     }
 
     fn load_props(
@@ -250,7 +304,14 @@ impl Runtime {
         }
         if self.walk.is_some() {
             let point = target.map(|v| v as f32);
-            self.walk = Some(Walk::new(point, point, self.eye[1] - 7.5));
+            let mut walk = Walk::new(point, point, self.eye[1] - 7.5);
+            if let Some(tracks) = &mut self.tracks {
+                tracks.clear();
+                if index == 1 {
+                    walk.face([point[0] + 8.0, point[1] - 40.0]);
+                }
+            }
+            self.walk = Some(walk);
         }
         Ok(Arrival {
             index,
@@ -273,18 +334,20 @@ impl Runtime {
 
 pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> {
     let options = Options::parse(args)?;
+    let manual = options.cycles.is_none();
+    let polished = manual && options.polished;
     let mut scene = Scene::load(
         &options.directory,
         options.per_pixel,
         options.pbr_props,
         options.fab_local,
+        polished,
     )?;
     let mut prop_maps = scene.prop_maps.take();
     let mut surface_maps = scene.surface_maps.take();
     let scene = Arc::new(scene);
     let worker_limit = atlas_workers::configured_count()?;
     let workers = PageWorkers::new(worker_limit)?;
-    let manual = options.cycles.is_none();
     let mut position = if manual {
         scene.targets[0]
     } else {
@@ -348,6 +411,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         .unwrap_or(0);
     let mut finished = false;
     let mut checkpoint = 0;
+    let mut portal_crossed = false;
     let mut walk_last = None;
     let mut walk_gaps: Vec<f64> = Vec::new();
     plusd_window::run(
@@ -380,6 +444,10 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         prop_atlas
                             .as_ref()
                             .map(|maps| maps.each_ref().map(Vec::as_slice)),
+                        polished.then(|| plusd_vulkan::WinterLook {
+                            origins: scene.origins,
+                            contacts: scene.contacts.each_ref().map(Vec::as_slice),
+                        }),
                     )?;
                     eprintln!(
                         "Nieves ash props: {} material tiles | {} local scans | atlas CPU {:.2} ms",
@@ -401,10 +469,28 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     } else {
                         None
                     };
+                    let sound = if polished
+                        && !options.mute
+                        && (!options.walk_check || options.sound_check)
+                        && options.capture.is_none()
+                    {
+                        match sound::Sound::open() {
+                            Ok(sound) => Some(sound),
+                            Err(err) if options.sound_check => return Err(err),
+                            Err(err) => {
+                                eprintln!("Nieves sound unavailable: {err}");
+                                None
+                            }
+                        }
+                    } else {
+                        None
+                    };
                     let mut state = Runtime {
                         gpu,
                         eye: ground.eye,
                         walk,
+                        tracks: polished.then(tracks::Tracks::default),
+                        sound,
                         cache_ground: options.cache_ground,
                         eyes,
                     };
@@ -511,24 +597,69 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         }
                     }
                     if let Some(walk) = &mut state.walk {
+                        let from = walk.position();
                         if options.walk_check {
-                            if checkpoint < REFUGE_ROUTE.len()
-                                && walk.guide(
-                                    REFUGE_ROUTE[checkpoint],
-                                    1.0 / 60.0,
-                                    &scene.obstacles,
-                                    |p| scene.floor(p),
-                                )
-                            {
-                                checkpoint += 1;
+                            let destination = if !options.tour_check {
+                                REFUGE_ROUTE.get(checkpoint).copied()
+                            } else if index == 0 {
+                                TOUR_REFUGE.get(checkpoint).copied()
+                            } else {
+                                TOUR_TOWER
+                                    .get(checkpoint - TOUR_REFUGE.len())
+                                    .map(|p| std::array::from_fn(|a| p[a] + scene.origins[1][a]))
+                            };
+                            if let Some(goal) = destination {
+                                if walk
+                                    .guide(goal, 1.0 / 60.0, &scene.obstacles, |p| scene.floor(p))
+                                {
+                                    checkpoint += 1;
+                                }
+                            } else if options.tour_check && !portal_crossed {
+                                pending = Some(enqueue(
+                                    &requests,
+                                    loaded,
+                                    state.eyes,
+                                    1,
+                                    Instant::now(),
+                                )?);
+                                portal_crossed = true;
                             }
                         } else {
                             walk.frame(Instant::now(), &scene.obstacles, |p| scene.floor(p));
                         }
+                        if let Some(tracks) = &mut state.tracks {
+                            let now = Instant::now();
+                            if let Some(packed) = tracks.step(from, walk.position(), now, &scene)
+                                && let Some(sound) = &mut state.sound
+                            {
+                                sound.foot(packed);
+                            }
+                            state.gpu.set_winter_footprints(&tracks.snapshot(now));
+                        }
                     }
                     window.pre_present_notify();
-                    match state.draw() {
-                        Ok(()) => {}
+                    match state.draw(options.capture.is_some() && frames >= 32) {
+                        Ok(Some(rgba)) => {
+                            let path = options.capture.as_ref().expect("capture path");
+                            let file = std::fs::OpenOptions::new()
+                                .write(true)
+                                .create_new(true)
+                                .open(path)?;
+                            let [w, h] = state.gpu.extent();
+                            use image::ImageEncoder;
+                            let mut writer = std::io::BufWriter::new(file);
+                            image::codecs::png::PngEncoder::new(&mut writer).write_image(
+                                &rgba,
+                                w,
+                                h,
+                                image::ExtendedColorType::Rgba8,
+                            )?;
+                            std::io::Write::flush(&mut writer)?;
+                            eprintln!("Nieves captured {w}x{h}: {}", path.display());
+                            window.request_exit();
+                            return Ok(());
+                        }
+                        Ok(None) => {}
                         Err(plusd_vulkan::Error::OutOfDate) => {
                             state.gpu.recreate()?;
                             window.request_redraw();
@@ -563,28 +694,53 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         if let Some(last) = walk_last.replace(now) {
                             walk_gaps.push((now - last).as_secs_f64() * 1000.0);
                         }
-                        if checkpoint == REFUGE_ROUTE.len() {
+                        let goal = if options.tour_check {
+                            TOUR_REFUGE.len() + TOUR_TOWER.len()
+                        } else {
+                            REFUGE_ROUTE.len()
+                        };
+                        if checkpoint == goal {
                             let walk = state.walk.as_ref().ok_or("missing Nieves walk camera")?;
-                            let rank = (walk_gaps.len() * 95).div_ceil(100);
                             walk_gaps.sort_unstable_by(f64::total_cmp);
+                            let percentile = |p: usize| {
+                                (walk_gaps.len() * p)
+                                    .div_ceil(100)
+                                    .checked_sub(1)
+                                    .map(|i| walk_gaps[i])
+                            };
                             println!(
                                 "{}",
                                 json!({
-                                    "type":"nieves_walk_check","api":"vulkan-ash","route":"refuge_path",
+                                    "type":"nieves_walk_check","api":"vulkan-ash",
+                                    "route":if options.tour_check {"refuge_portal_tower"} else {"refuge_path"},
+                                    "look":if polished {"polished"} else {"original"},
+                                    "steps":state.tracks.as_ref().map(|t|t.steps),
+                                    "sound":state.sound.as_ref().map(|s| {
+                                        let stats=s.stats();
+                                        json!({ "callbacks":stats.callbacks,"signal_frames":stats.signal_frames,
+                                            "completed_voices":stats.completed_voices,"dropped_voices":stats.dropped_voices,
+                                            "stream_errors":stats.stream_errors })
+                                    }),
                                     "start_m":scene.spawn,"end_m":walk.position(),"checkpoints":checkpoint,
                                     "frames_presented":frames,"resolution":ready_size,
                                     "lamp_blockers":scene.light_blockers.len(),
-                                    "frame_gap_p95_ms":rank.checked_sub(1).map(|i|walk_gaps[i]),
+                                    "frame_gap_p95_ms":percentile(95),"frame_gap_p99_ms":percentile(99),
+                                    "frame_gap_max_ms":walk_gaps.last(),
                                 })
                             );
                             window.request_exit();
                             return Ok(());
                         }
-                        if frames > 720 {
+                        if frames > if options.tour_check { 2200 } else { 720 } {
                             return Err("Nieves walking check did not reach the refuge".into());
                         }
                     }
-                    if manual && !options.walk_check && limit > 0 && frames >= limit {
+                    if manual
+                        && options.capture.is_none()
+                        && !options.walk_check
+                        && limit > 0
+                        && frames >= limit
+                    {
                         eprintln!("Nieves ash: {frames} frames presented");
                         window.request_exit();
                         return Ok(());
@@ -660,10 +816,26 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
 mod tests {
     use super::*;
     #[test]
+    fn polish_keeps_both_fixtures_and_places_contact_and_paths() {
+        let p =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("projects/Test 3D World/Labs/Nieves");
+        let scene = Scene::load(&p, true, true, false, true).unwrap();
+        assert_eq!(scene.counts, [43, 43]);
+        assert!(scene.contacts.iter().all(|stamps| stamps.len() >= 43));
+        assert_eq!(scene.lights.len(), 2);
+        assert_eq!(scene.packed_snow([-15.2, 6.2]), 1.0);
+        assert_eq!(scene.packed_snow([1028.0, -33.0]), 1.0);
+        assert_eq!(scene.packed_snow([-30.0, 6.2]), 0.0);
+        let tree = look::variation("Abeto.glb", [12.0, 10.0], true);
+        let neighbor = look::variation("Abeto.glb", [14.0, 11.0], true);
+        assert!(tree.pine && tree.sink > 0.0 && tree.scale != neighbor.scale);
+    }
+
+    #[test]
     fn real_nieves_has_two_disjoint_dense_sectors_and_paged_ground() {
         let p =
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("projects/Test 3D World/Labs/Nieves");
-        let scene = Scene::load(&p, true, true, false).unwrap();
+        let scene = Scene::load(&p, true, true, false, false).unwrap();
         assert_eq!(scene.counts, [43, 43]);
         assert_eq!(scene.light_blockers.len(), 1);
         assert_eq!(scene.obstacles.len(), 2);

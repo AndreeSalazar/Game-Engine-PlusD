@@ -22,6 +22,11 @@ layout(set=0,binding=7,std140) uniform SceneProbeData {
     IrradianceProbe probes[16];
     ProbeBlocker blockers[16];
     ScenePointLight pointLights[8];
+    vec4 winterOrigins;
+    vec4 winterContacts[256];
+    uvec4 winterCells[256];
+    vec4 winterFootBounds;
+    vec4 winterFeet[32];
 } probeData;
 
 bool probeVisible(vec3 origin, vec3 receiver) {
