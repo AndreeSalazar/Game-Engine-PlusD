@@ -234,6 +234,8 @@ impl Lab {
             "type": "nieves_proximity", "sector": index, "phase": p.bands.phase().label(),
             "render_resident": self.displayed == Some(index), "changed": p.changed,
             "cut_variation":self.cut_variation[index],
+            "layout":self.wall.as_ref().and_then(|w| w.asset(index).look()),
+            "material":self.wall.as_ref().map(|w| format!("{:?}", w.asset(index).material())),
             "preparations": p.prepared_count, "installed": site.is_some(),
             "moving": site.map_or(0, Structure::moving), "sleeping": site.map_or(0, Structure::sleeping),
             "collider": if self.displayed != Some(index) || p.bands.phase() == Phase::Distant { "none" }
@@ -759,6 +761,10 @@ impl Lab {
                 "look":asset.look(),"material":format!("{:?}",asset.material()),
                 "effective_seed":seed,"pattern":format!("{digest:016x}")})
             );
+            if let Some(p) = &mut self.proximity {
+                let [x, y, z] = Self::origin(scene, index)?;
+                p[index].coarse = Some(asset.intact_bounds([x, y, z + 2.20]));
+            }
             walls[index] = asset;
             self.generations[index] = generation;
             self.topology_dirty = true;

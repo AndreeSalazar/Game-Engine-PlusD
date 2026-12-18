@@ -87,6 +87,7 @@ struct Options {
     fracture_wall_baked: bool,
     collapse_demo: bool,
     collapse_varied: bool,
+    collapse_chaos: bool,
     collapse_generation: Option<u32>,
     collapse_wake: bool,
     fracture_cells: bool,
@@ -172,6 +173,7 @@ impl Options {
         let mut fracture_wall_baked = false;
         let mut collapse_demo = false;
         let mut collapse_varied = false;
+        let mut collapse_chaos = false;
         let mut collapse_generation = None;
         let mut collapse_wake = false;
         let mut fracture_cells = false;
@@ -332,6 +334,11 @@ impl Options {
             }
             if flag == "--collapse-wake" {
                 collapse_wake = true;
+                continue;
+            }
+            if flag == "--collapse-chaos" {
+                collapse_varied = true;
+                collapse_chaos = true;
                 continue;
             }
             if flag == "--collapse-varied" {
@@ -502,7 +509,7 @@ impl Options {
                     weather_at=Some(value.parse().ok().filter(|n|*n<=plusd_game::WINTER_DEMO_SECONDS)
                         .ok_or("--weather-at requires whole seconds in 0..=64")?);
                 }
-                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--capture-yaw <deg>] [--solid-lab [--solid-mode tension|compression|spin|rotated-tension] [--solid-strain <fraction>] [--solid-mesh coarse|fine|mirrored] [--solid-notch] [--solid-cutaway] [--solid-stress|--solid-mises] [--solid-frame <0..600>|--solid-check] [--solid-export <json>]] [--beam-lab [--beam-force <N>] [--beam-spread <N/m>] [--beam-point <fraction>] [--beam-material timber|stone|steel] [--beam-uniform-material] [--beam-dynamic|--beam-pulse] [--beam-stress] [--beam-frame <0..600>|--beam-check]] [--fracture-lab|--fracture-check] [--fracture-wall|--fracture-wall-baked|--collapse-demo] [--fracture-material brick|stone|wood] [--collapse-no-snow] [--collapse-varied] [--collapse-generation 0..=999] [--collapse-wake] [--fracture-cells|--fracture-volume] [--structural-load [--structural-stress <Pa>] [--structural-pressure <Pa>] [--structural-overlay] [--structural-control]] [--fracture-seed <u32|random>] [--fracture-no-live-cut] [--fracture-hit left|center|right|high] [--fracture-power 0.25..=8] [--fracture-preview intact|broken|impact|--fracture-frame 0..=600] [--no-fracture-fx] [--fracture-boxes|--fracture-flat] [--forecast 0..=9999] [--snow-load 1..=4] [--eyes-off|--eyes-stats] [--torch]".into())
+                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--capture-yaw <deg>] [--solid-lab [--solid-mode tension|compression|spin|rotated-tension] [--solid-strain <fraction>] [--solid-mesh coarse|fine|mirrored] [--solid-notch] [--solid-cutaway] [--solid-stress|--solid-mises] [--solid-frame <0..600>|--solid-check] [--solid-export <json>]] [--beam-lab [--beam-force <N>] [--beam-spread <N/m>] [--beam-point <fraction>] [--beam-material timber|stone|steel] [--beam-uniform-material] [--beam-dynamic|--beam-pulse] [--beam-stress] [--beam-frame <0..600>|--beam-check]] [--fracture-lab|--fracture-check] [--fracture-wall|--fracture-wall-baked|--collapse-demo] [--fracture-material brick|stone|wood] [--collapse-no-snow] [--collapse-varied|--collapse-chaos] [--collapse-generation 0..=999] [--collapse-wake] [--fracture-cells|--fracture-volume] [--structural-load [--structural-stress <Pa>] [--structural-pressure <Pa>] [--structural-overlay] [--structural-control]] [--fracture-seed <u32|random>] [--fracture-no-live-cut] [--fracture-hit left|center|right|high] [--fracture-power 0.25..=8] [--fracture-preview intact|broken|impact|--fracture-frame 0..=600] [--no-fracture-fx] [--fracture-boxes|--fracture-flat] [--forecast 0..=9999] [--snow-load 1..=4] [--eyes-off|--eyes-stats] [--torch]".into())
             }
         }
         if walk_check && cycles.is_some() {
@@ -617,7 +624,9 @@ impl Options {
             return Err("--rubble-roles requires --fracture-proximity".into());
         }
         if (fracture_save.is_some()
-            && (!fracture_proximity || collapse_varied || random_seed_selected))
+            && (!fracture_proximity
+                || random_seed_selected
+                || (collapse_varied && (!collapse_chaos || fracture_seed.is_none()))))
             || (fracture_restore_check && (fracture_save.is_none() || fracture_check))
             || (fracture_restore_far && !fracture_restore_check)
         {
@@ -653,7 +662,9 @@ impl Options {
                 "--collapse-wake is a diagnostic for collapse captures at frame 60 or later".into(),
             );
         }
-        if collapse_generation.is_some() && (!collapse_varied || capture.is_none()) {
+        if collapse_generation.is_some()
+            && (!collapse_varied || capture.is_none() && !(collapse_chaos && fracture_check))
+        {
             return Err("--collapse-generation needs a varied collapse capture".into());
         }
         if (collapse_no_snow || fracture_material.is_some()) && !collapse_demo {
@@ -728,6 +739,7 @@ impl Options {
             fracture_wall_baked,
             collapse_demo,
             collapse_varied,
+            collapse_chaos,
             collapse_generation,
             collapse_wake,
             fracture_cells,
@@ -1100,14 +1112,13 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     random_wall_seed()?
                 };
                 eprintln!("Nieves varied collapse session seed: {seed}");
-                lab.set_variety(
-                    fracture_asset::Variety::load(
-                        &options.directory,
-                        seed,
-                        options.fracture_material,
-                    )?,
-                    options.collapse_generation.unwrap_or(0),
+                let mut recipe = fracture_asset::Variety::load(
+                    &options.directory,
+                    seed,
+                    options.fracture_material,
                 )?;
+                recipe.chaos = options.collapse_chaos;
+                lab.set_variety(recipe, options.collapse_generation.unwrap_or(0))?;
             } else {
                 lab.wall = Some(if options.fracture_wall_baked {
                     fracture_lab::WallSet::Fixed(fracture_asset::Asset::load(&options.directory)?)

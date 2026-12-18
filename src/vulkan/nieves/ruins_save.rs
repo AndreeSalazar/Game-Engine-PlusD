@@ -1,6 +1,6 @@
 //! File I/O and binding of persisted ruins to a Nieves scene.
 use super::super::fracture_asset;
-use super::{AnyError, Lab, MAX_LIVE_CUTS, Scene, Structure};
+use super::{AnyError, Lab, MAX_LIVE_CUTS, Scene, Structure, WallSet};
 use plusd_destruction::RigidCheckpoint;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -21,7 +21,16 @@ struct Save {
     materials: u64,
     #[serde(default)]
     cut_variation: [u32; 2],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    layout: Option<Layout>,
     ruins: [Option<Ruin>; 2],
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Layout {
+    seed: u32,
+    generations: [u32; 2],
 }
 
 #[derive(Serialize, Deserialize)]
@@ -71,8 +80,7 @@ fn digest(bytes: &[u8]) -> u64 {
 }
 
 impl Lab {
-    fn base_keys(&self) -> Result<[[u64; 2]; 2], AnyError> {
-        let wall = self.wall.as_ref().ok_or("ruins save needs a wall")?;
+    fn base_keys(wall: &WallSet) -> Result<[[u64; 2]; 2], AnyError> {
         let key = |i| -> Result<[u64; 2], AnyError> {
             let asset = wall.asset(i);
             Ok([
@@ -92,9 +100,13 @@ impl Lab {
         let mut save = Save {
             format: FORMAT.into(),
             scene_seed: scene.seed,
-            base: self.base_keys()?,
+            base: Self::base_keys(wall)?,
             materials: self.profiles.checkpoint_signature(),
             cut_variation: self.cut_variation,
+            layout: self.variety.as_ref().filter(|r| r.chaos).map(|r| Layout {
+                seed: r.seed,
+                generations: self.generations,
+            }),
             ruins: [None, None],
         };
         for (i, p) in proximity.iter().enumerate() {
@@ -143,13 +155,27 @@ impl Lab {
             Err(e) => return Err(e.into()),
         };
         let save = decode(file)?;
-        if save.scene_seed != scene.seed
-            || save.base != self.base_keys()?
-            || save.materials != self.profiles.checkpoint_signature()
-        {
-            return Err("ruins save belongs to a different Nieves scene or wall recipe".into());
+        const MISMATCH: &str = "ruins save belongs to a different Nieves scene or wall recipe";
+        if save.scene_seed != scene.seed || save.materials != self.profiles.checkpoint_signature() {
+            return Err(MISMATCH.into());
         }
-        let wall = self.wall.as_ref().ok_or("ruins save needs a wall")?;
+        let regenerated = match (&save.layout, self.variety.as_ref()) {
+            (Some(layout), Some(recipe)) if recipe.chaos && recipe.seed == layout.seed => {
+                Some(WallSet::Generated([
+                    recipe.generate(0, layout.generations[0])?,
+                    recipe.generate(1, layout.generations[1])?,
+                ]))
+            }
+            (None, None) => None,
+            _ => return Err(MISMATCH.into()),
+        };
+        let wall = regenerated
+            .as_ref()
+            .or(self.wall.as_ref())
+            .ok_or("ruins save needs a wall")?;
+        if save.base != Self::base_keys(wall)? {
+            return Err(MISMATCH.into());
+        }
         let mut ready = [None, None];
         for (i, ruin) in save.ruins.into_iter().enumerate() {
             let Some(mut ruin) = ruin else { continue };
@@ -174,6 +200,10 @@ impl Lab {
             .as_mut()
             .ok_or("ruins save needs proximity")?;
         self.cut_variation = save.cut_variation;
+        if let (Some(layout), Some(wall)) = (save.layout, regenerated) {
+            self.generations = layout.generations;
+            self.wall = Some(wall);
+        }
         for (i, ready) in ready.into_iter().enumerate() {
             if let Some((site, mesh, cuts)) = ready {
                 self.role_dirty[i] = site.moving() > 0;

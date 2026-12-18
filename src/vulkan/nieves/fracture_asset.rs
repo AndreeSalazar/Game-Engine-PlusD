@@ -636,7 +636,28 @@ pub(super) struct Variety {
     exterior: Point,
     material: Option<Material>,
     pub seed: u32,
+    pub chaos: bool,
 }
+
+// Seeded shuffle bags guarantee a full catalogue per block and no repeat at bag boundaries.
+fn shuffled_choice<const N: usize>(key: u32, generation: u32) -> usize {
+    let bag = |epoch: u32| {
+        let mut order: [usize; N] = std::array::from_fn(|i| i);
+        let mut code = mix_seed(key ^ epoch.wrapping_mul(0x9e37_79b9));
+        for j in (1..N).rev() {
+            code = mix_seed(code ^ j as u32);
+            order.swap(j, (code as usize) % (j + 1));
+        }
+        order
+    };
+    let epoch = generation / N as u32;
+    let mut order = bag(epoch);
+    if epoch > 0 && order[0] == bag(epoch - 1)[N - 1] {
+        order.swap(0, 1);
+    }
+    order[generation as usize % N]
+}
+
 fn wall_source(project: &Path) -> Result<(Recipe, Vec<Face>, Point), AnyError> {
     let root = project.canonicalize()?;
     let folder = root.join("Assets/Fracture");
@@ -665,27 +686,44 @@ impl Variety {
             exterior,
             material,
             seed,
+            chaos: false,
         })
     }
     pub(super) fn generate(&self, index: usize, generation: u32) -> Result<Asset, AnyError> {
         let site_key = mix_seed(self.seed ^ (index as u32).wrapping_mul(0x9e37_79b9));
-        let class = site_key.wrapping_add(generation) % 4;
-        let surface = self.material.map(Surface::from).unwrap_or_else(|| {
-            [Surface::Brick, Surface::Stone, Surface::Wood]
-                [((site_key.rotate_right(8) % 3 + generation % 3) % 3) as usize]
-        });
-        let family = ["cresta", "rampa", "bajo", "contrafuerte"][class as usize];
+        let class = if self.chaos {
+            shuffled_choice::<6>(site_key, generation)
+        } else {
+            (site_key.wrapping_add(generation) % 4) as usize
+        };
+        let surface_index = if self.chaos {
+            shuffled_choice::<3>(site_key ^ 0x27d4_eb2d, generation)
+        } else {
+            ((site_key.rotate_right(8) % 3 + generation % 3) % 3) as usize
+        };
+        let surface = self
+            .material
+            .map(Surface::from)
+            .unwrap_or([Surface::Brick, Surface::Stone, Surface::Wood][surface_index]);
+        let family = ["cresta", "rampa", "bajo", "contrafuerte", "pilar", "punta"][class];
         let key = mix_seed(site_key ^ generation.wrapping_mul(0x9e37_79b9));
         let b = bounds(self.source.iter().flat_map(|f| &f.points));
-        for attempt in 0..6u32 {
+        for attempt in 0..if self.chaos { 18u32 } else { 6u32 } {
             let seed = mix_seed(key.wrapping_add(attempt.wrapping_mul(0xc2b2_ae35)));
             let sample =
                 |n: u32| (mix_seed(seed ^ n.wrapping_mul(0x85eb_ca6b)) >> 8) as f32 / 16_777_216.0;
-            let width = mix(3.90, 5.40, sample(1));
+            let width = match (self.chaos, class) {
+                (true, 4) => mix(2.30, 3.05, sample(1)),
+                (true, 2) => mix(4.90, 5.40, sample(1)),
+                _ => mix(3.90, 5.40, sample(1)),
+            };
             let height = match class {
                 0 => mix(2.22, 2.86, sample(2)),
                 1 => mix(2.00, 2.53, sample(2)),
+                2 if self.chaos => mix(1.06, 1.32, sample(2)),
                 2 => mix(1.35, 1.69, sample(2)),
+                4 => mix(2.66, 3.15, sample(2)),
+                5 => mix(2.57, 3.02, sample(2)),
                 _ => mix(1.91, 2.46, sample(2)),
             };
             let thick = mix(0.24, 0.50, sample(3));
@@ -723,6 +761,14 @@ impl Variety {
                     height * 0.72,
                 ),
                 2 => clip_convex(&mut hull, [dir * 0.46, 1.0, 0.0], height + half * 0.18),
+                4 => {
+                    clip_convex(&mut hull, [dir, 0.28, 0.0], half + 0.12);
+                    clip_convex(&mut hull, [-dir * 0.64, 1.0, 0.0], height * 0.92);
+                }
+                5 => {
+                    clip_convex(&mut hull, [height * 0.76 / half, 1.0, 0.0], height * 0.97);
+                    clip_convex(&mut hull, [-height * 0.68 / half, 1.0, 0.0], height);
+                }
                 _ => {
                     clip_convex(
                         &mut hull,
@@ -742,11 +788,31 @@ impl Variety {
             for f in &mut hull {
                 f.interior = false;
             }
-            let color = surface
-                .exterior(self.exterior)
-                .map(|c| (c * mix(0.83, 1.16, sample(7))).min(1.0));
-            let count = 13 + usize::try_from(seed % 24).unwrap_or(0);
+            let base = if self.chaos {
+                match surface {
+                    Surface::Brick => [0.60, 0.195, 0.106],
+                    Surface::Stone => [0.23, 0.32, 0.41],
+                    Surface::Wood => [0.48, 0.30, 0.113],
+                    Surface::Steel => [0.23, 0.28, 0.33],
+                }
+            } else {
+                surface.exterior(self.exterior)
+            };
+            let color = base.map(|c| (c * mix(0.83, 1.16, sample(7))).min(1.0));
+            let count = if self.chaos {
+                match surface {
+                    Surface::Brick => 24 + (seed % 15) as usize,
+                    Surface::Stone => 13 + (seed % 7) as usize,
+                    Surface::Wood => 16 + (seed % 10) as usize,
+                    Surface::Steel => 14 + (seed % 4) as usize,
+                }
+            } else {
+                13 + (seed % 24) as usize
+            };
             if let Ok(mut asset) = procedural(&hull, color, surface, seed, count) {
+                if self.chaos && asset.rigid_hulls().is_none() {
+                    continue;
+                }
                 let bounds = bounds(hull.iter().flat_map(|f| &f.points));
                 asset.look = Some(WallLook {
                     generation,
@@ -1463,6 +1529,58 @@ impl Asset {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chaos_shuffles_complete_bags_without_immediate_repeats() {
+        for key in 0..64 {
+            let order: Vec<_> = (0..48).map(|i| shuffled_choice::<6>(key, i)).collect();
+            assert!(order.windows(2).all(|w| w[0] != w[1]));
+            for sample in order.chunks_exact(6) {
+                let mut sample = sample.to_vec();
+                sample.sort_unstable();
+                assert_eq!(sample, [0, 1, 2, 3, 4, 5]);
+            }
+            let materials: Vec<_> = (0..48).map(|i| shuffled_choice::<3>(key, i)).collect();
+            assert!(materials.windows(2).all(|w| w[0] != w[1]));
+            assert!(materials.chunks_exact(3).all(|w| w[0] != w[2]));
+        }
+    }
+
+    #[test]
+    fn chaos_wall_changes_material_dimensions_and_keeps_convex_proxies() {
+        let project =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("projects/Test 3D World/Labs/Nieves");
+        let mut recipe = Variety::load(&project, 21, None).unwrap();
+        recipe.chaos = true;
+        let walls: Vec<_> = (0..6).map(|g| recipe.generate(0, g).unwrap()).collect();
+        let mut families = std::collections::BTreeSet::new();
+        for (i, wall) in walls.iter().enumerate() {
+            assert!(families.insert(wall.look().unwrap().family));
+            assert!(wall.rigid_hulls().is_some());
+            wall.validate().unwrap();
+            if i > 0 {
+                assert_ne!(walls[i - 1].material(), wall.material());
+            }
+        }
+        let repeat = recipe.generate(0, 3).unwrap();
+        assert_eq!(walls[3].signature(), repeat.signature());
+        assert_ne!(
+            walls[0].look().unwrap().size_m,
+            walls[5].look().unwrap().size_m
+        );
+        for seed in [0, 1, 17, 72, 201, 56789, u32::MAX] {
+            recipe.seed = seed;
+            for g in 0..6 {
+                let wall = recipe
+                    .generate(g as usize % 2, g)
+                    .unwrap_or_else(|e| panic!("chaos seed {seed} generation {g}: {e}"));
+                assert!(
+                    wall.rigid_hulls().is_some(),
+                    "chaos seed {seed} generation {g}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn support_area_clips_the_real_faces_not_their_bounding_rectangles() {
