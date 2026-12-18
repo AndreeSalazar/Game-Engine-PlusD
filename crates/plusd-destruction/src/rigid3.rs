@@ -508,6 +508,64 @@ fn correct(c: &Contact, bodies: &mut [Body], density: &[f32; MAX_PIECES]) {
 }
 
 impl Structure {
+    /// A free rectangular fragment with its final world pose already assigned.
+    /// The caller uses the same rest bounds, translation and quaternion to draw it.
+    pub fn free_rigid_block(
+        bounds: Bounds,
+        material: super::Material,
+        profiles: super::Profiles,
+        rotation_z: f32,
+        vertical_m_s: f32,
+        spin_rad_s: f32,
+    ) -> Option<Self> {
+        if !rotation_z.is_finite()
+            || !(-24.0..=24.0).contains(&vertical_m_s)
+            || !(-45.0..=45.0).contains(&spin_rad_s)
+            || (0..3).any(|i| {
+                !(-1.0e6..=1.0e6).contains(&bounds.min[i])
+                    || !(-1.0e6..=1.0e6).contains(&bounds.max[i])
+                    || !(0.02..=30.0).contains(&(bounds.max[i] - bounds.min[i]))
+            })
+        {
+            return None;
+        }
+        let (sin, cos) = (0.5 * rotation_z).sin_cos();
+        Some(
+            Self {
+                bodies: vec![super::Body {
+                    piece: super::Piece {
+                        id: 0,
+                        original: bounds,
+                        material,
+                        free_prop: false,
+                        tone: 0.5,
+                        dynamic: true,
+                        chipped: false,
+                        translation: [0.0; 3],
+                        roll: 0.0,
+                    },
+                    anchored: false,
+                    volume: bounds.volume(),
+                    velocity: [0.0, vertical_m_s, 0.0],
+                    spin: 0.0,
+                    orientation: [0.0, 0.0, sin, cos],
+                    angular: [0.0, 0.0, spin_rad_s],
+                    quiet: 0,
+                    sleep_on: None,
+                    hull: None,
+                }],
+                bonds: Vec::new(),
+                profiles,
+                allow_chips: false,
+                impact_seed: None,
+                tumble: false,
+                rigid3: None,
+                support: None,
+            }
+            .with_rigid3(),
+        )
+    }
+
     pub fn with_rigid3(mut self) -> Self {
         self.tumble = false;
         self.rigid3 = Some(RigidState::new(&self.bodies));

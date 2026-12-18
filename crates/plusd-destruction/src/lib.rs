@@ -1,5 +1,6 @@
 //! Seeded fracture and fixed-step rigid bodies with box and convex prism proxies.
 //! Renderer-independent: a piece has a stable ID, material, bounds and translation.
+pub mod beam;
 mod geometry;
 mod materials;
 mod prism;

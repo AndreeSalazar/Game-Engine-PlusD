@@ -1,4 +1,5 @@
 //! Native Nieves app. CPU pages/GLBs are prepared off the presentation thread.
+mod beam_lab;
 mod bench;
 mod fracture_asset;
 mod fracture_data;
@@ -73,6 +74,9 @@ struct Options {
     weather_at: Option<u32>,
     snow_off: bool,
     capture_yaw: Option<f32>,
+    beam: Option<beam_lab::Config>,
+    beam_frame: Option<u32>,
+    beam_check: bool,
     fracture_lab: bool,
     fracture_wall: bool,
     fracture_wall_baked: bool,
@@ -132,6 +136,17 @@ impl Options {
         let mut snow_off = false;
         let mut capture_yaw = None;
         let mut fracture_lab = false;
+        let mut beam_mode = false;
+        let mut beam_frame = None;
+        let mut beam_check = false;
+        let mut beam_force = None;
+        let mut beam_spread = None;
+        let mut beam_at = None;
+        let mut beam_surface = None;
+        let mut beam_overlay = false;
+        let mut beam_notch = true;
+        let mut beam_dynamic = false;
+        let mut beam_pulse = false;
         let mut fracture_wall = false;
         let mut fracture_wall_baked = false;
         let mut collapse_demo = false;
@@ -186,6 +201,31 @@ impl Options {
             }
             if flag == "--weather-demo" {
                 weather_demo = true;
+                continue;
+            }
+            if flag == "--beam-lab" {
+                beam_mode = true;
+                continue;
+            }
+            if flag == "--beam-check" {
+                beam_check = true;
+                continue;
+            }
+            if flag == "--beam-stress" {
+                beam_overlay = true;
+                continue;
+            }
+            if flag == "--beam-dynamic" {
+                beam_dynamic = true;
+                continue;
+            }
+            if flag == "--beam-pulse" {
+                beam_dynamic = true;
+                beam_pulse = true;
+                continue;
+            }
+            if flag == "--beam-uniform-material" {
+                beam_notch = false;
                 continue;
             }
             if flag == "--fracture-lab" || flag == "--fracture-check" {
@@ -286,6 +326,26 @@ impl Options {
                 (Some("--look"),Some("original"))=>polished=false,
                 (Some("--look"),Some("polished"))=>polished=true,
                 (Some("--capture"),Some(_)) if capture.is_none()=>capture=Some(PathBuf::from(value)),
+                (Some("--beam-frame"),Some(value)) if beam_frame.is_none() => {
+                    beam_frame=Some(value.parse::<u32>().ok().filter(|f|*f<=600).ok_or("--beam-frame needs 0..=600")?);
+                }
+                (Some("--beam-force"),Some(value)) if beam_force.is_none() => {
+                    beam_force=Some(value.parse::<f64>().ok().filter(|f|(0.0..=8000.0).contains(f)).ok_or("--beam-force needs 0..=8000 N")?);
+                }
+                (Some("--beam-spread"),Some(value)) if beam_spread.is_none() => {
+                    beam_spread=Some(value.parse::<f64>().ok().filter(|f|(0.0..=2000.0).contains(f)).ok_or("--beam-spread needs 0..=2000 N/m")?);
+                }
+                (Some("--beam-point"),Some(value)) if beam_at.is_none() => {
+                    beam_at=Some(value.parse::<f64>().ok().filter(|f|(0.1..=1.0).contains(f)).ok_or("--beam-point needs 0.1..=1.0 of the span")?);
+                }
+                (Some("--beam-material"),Some(value)) if beam_surface.is_none() => {
+                    beam_surface=Some(match value{
+                        "timber"=>beam_lab::Surface::Timber,
+                        "stone"=>beam_lab::Surface::Stone,
+                        "steel"=>beam_lab::Surface::Steel,
+                        _=>return Err("--beam-material needs timber, stone or steel".into()),
+                    });
+                }
                 (Some("--fracture-preview"),Some("intact"))=>{fracture_lab=true;fracture_preview=Some(FracturePreview::Intact);}
                 (Some("--fracture-preview"),Some("broken"))=>{fracture_lab=true;fracture_preview=Some(FracturePreview::Broken);}
                 (Some("--fracture-preview"),Some("impact"))=>{fracture_lab=true;fracture_preview=Some(FracturePreview::Impact);}
@@ -342,7 +402,7 @@ impl Options {
                     weather_at=Some(value.parse().ok().filter(|n|*n<=plusd_game::WINTER_DEMO_SECONDS)
                         .ok_or("--weather-at requires whole seconds in 0..=64")?);
                 }
-                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--capture-yaw <deg>] [--fracture-lab|--fracture-check] [--fracture-wall|--fracture-wall-baked|--collapse-demo] [--fracture-material brick|stone|wood] [--collapse-no-snow] [--collapse-varied] [--collapse-generation 0..=999] [--collapse-wake] [--fracture-cells|--fracture-volume] [--structural-load [--structural-stress <Pa>] [--structural-pressure <Pa>] [--structural-overlay] [--structural-control]] [--fracture-seed <u32|random>] [--fracture-no-live-cut] [--fracture-hit left|center|right|high] [--fracture-power 0.25..=8] [--fracture-preview intact|broken|impact|--fracture-frame 0..=600] [--no-fracture-fx] [--fracture-boxes|--fracture-flat] [--forecast 0..=9999] [--snow-load 1..=4] [--eyes-off|--eyes-stats] [--torch]".into())
+                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--capture-yaw <deg>] [--beam-lab [--beam-force <N>] [--beam-spread <N/m>] [--beam-point <fraction>] [--beam-material timber|stone|steel] [--beam-uniform-material] [--beam-dynamic|--beam-pulse] [--beam-stress] [--beam-frame <0..600>|--beam-check]] [--fracture-lab|--fracture-check] [--fracture-wall|--fracture-wall-baked|--collapse-demo] [--fracture-material brick|stone|wood] [--collapse-no-snow] [--collapse-varied] [--collapse-generation 0..=999] [--collapse-wake] [--fracture-cells|--fracture-volume] [--structural-load [--structural-stress <Pa>] [--structural-pressure <Pa>] [--structural-overlay] [--structural-control]] [--fracture-seed <u32|random>] [--fracture-no-live-cut] [--fracture-hit left|center|right|high] [--fracture-power 0.25..=8] [--fracture-preview intact|broken|impact|--fracture-frame 0..=600] [--no-fracture-fx] [--fracture-boxes|--fracture-flat] [--forecast 0..=9999] [--snow-load 1..=4] [--eyes-off|--eyes-stats] [--torch]".into())
             }
         }
         if walk_check && cycles.is_some() {
@@ -365,6 +425,28 @@ impl Options {
         }
         if capture_yaw.is_some() && capture.is_none() {
             return Err("--capture-yaw requires --capture".into());
+        }
+        if !beam_mode
+            && (beam_frame.is_some()
+                || beam_check
+                || beam_force.is_some()
+                || beam_spread.is_some()
+                || beam_at.is_some()
+                || beam_surface.is_some()
+                || beam_overlay
+                || !beam_notch
+                || beam_dynamic)
+        {
+            return Err("beam options require --beam-lab".into());
+        }
+        if beam_mode
+            && (fracture_lab
+                || cycles.is_some()
+                || walk_check
+                || beam_frame.is_some() != capture.is_some()
+                || (beam_check && capture.is_some()))
+        {
+            return Err("beam lab is separate from fracture, tour and cycles; captures require --beam-frame".into());
         }
         if fracture_frame.is_some() {
             if fracture_preview.is_some() || capture.is_none() {
@@ -472,6 +554,18 @@ impl Options {
             eyes_off,
             eyes_stats,
             torch,
+            beam: beam_mode.then_some(beam_lab::Config {
+                force_n: beam_force.unwrap_or(1800.),
+                spread_n_m: beam_spread.unwrap_or(0.),
+                at: beam_at.unwrap_or(1.),
+                surface: beam_surface.unwrap_or_default(),
+                overlay: beam_overlay,
+                notch: beam_notch,
+                dynamic: beam_dynamic,
+                pulse: beam_pulse,
+            }),
+            beam_frame,
+            beam_check,
             fracture_lab,
             fracture_wall,
             fracture_wall_baked,
@@ -891,6 +985,13 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
     } else {
         None
     };
+    let mut beam = options
+        .beam
+        .map(|c| beam_lab::Lab::new(&scene, c))
+        .transpose()?;
+    let mut beam_shot_ready = false;
+    let mut beam_clock = None;
+    let mut beam_gaps = Vec::with_capacity(280);
     let mut torch = options.torch;
     let mut fracture_check = options
         .fracture_check
@@ -955,7 +1056,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         eyes[0] = Some(ground.eye);
                     }
                     let walk = if manual {
-                        let start = if options.fracture_preview.is_some() {
+                        let start = if options.beam.is_some() {
+                            beam_lab::Lab::camera(&scene).0
+                        } else if options.fracture_preview.is_some() {
                             fracture_lab::Lab::test_point(&scene, 0, 7.2)
                         } else {
                             scene.spawn
@@ -965,7 +1068,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             start,
                             scene.floor(start).ok_or("invalid Nieves walking spawn")?,
                         );
-                        if options.fracture_preview.is_some() {
+                        if options.beam.is_some() {
+                            walk.face(beam_lab::Lab::camera(&scene).1);
+                        } else if options.fracture_preview.is_some() {
                             walk.face(fracture_lab::Lab::anchor(&scene, 0));
                         }
                         if let Some(yaw) = options.capture_yaw {
@@ -1045,7 +1150,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     runtime = Some(state);
                     if manual {
                         window.set_title(
-                            if options.structural_pressure_pa.is_some() {
+                            if options.beam.is_some(){
+                                "PlusD | Nieves - Viga FEM | R: carga y descarga | B: reiniciar | F9: tensiones"
+                            } else if options.structural_pressure_pa.is_some() {
                                 "PlusD | Nieves - Presion | R: aplicar carga | B: rehacer | F9: mapa de cargas"
                             } else if options.structural_load.is_some() {
                                 "PlusD | Nieves - Estructura | R: quitar apoyo | B: rehacer | F9: mapa de cargas"
@@ -1116,7 +1223,32 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     }
                     if let Some(walk) = &mut state.walk {
                         let from = walk.position();
-                        if let Some(lab) = &mut lab {
+                        if let Some(beam) = &mut beam {
+                            if let Some(frame) = options.beam_frame {
+                                if !beam_shot_ready {
+                                    beam.toggle_load();
+                                    for _ in 0..frame * 2 {
+                                        beam.step(&scene, from)?;
+                                    }
+                                    println!("{}", beam.data());
+                                    beam_shot_ready = true;
+                                }
+                            } else if options.beam_check {
+                                if frames == 0 {
+                                    beam.toggle_load();
+                                }
+                                for _ in 0..2 {
+                                    beam.step(&scene, from)?;
+                                }
+                            } else {
+                                beam.advance(&scene, from, Instant::now())?;
+                                collision_view.clear();
+                                collision_view.extend_from_slice(&scene.obstacles);
+                                beam.obstacles(&scene, from, &mut collision_view);
+                                walk.frame(Instant::now(), &collision_view, |p| scene.floor(p));
+                            }
+                            beam.upload(&mut state.gpu)?;
+                        } else if let Some(lab) = &mut lab {
                             lab.stream(&mut state.gpu, &scene, index, from)?;
                             if let Some(stage) = options.fracture_preview
                                 && !fracture_preview_ready
@@ -1311,6 +1443,25 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     }
                     frames = frames.saturating_add(1);
                     let now = Instant::now();
+                    if options.beam_check {
+                        if let Some(old) = beam_clock.replace(now)
+                            && frames > 20
+                        {
+                            beam_gaps.push((now - old).as_secs_f64() * 1000.0);
+                        }
+                        if frames >= 300 {
+                            beam_gaps.sort_unstable_by(f64::total_cmp);
+                            let p95 = beam_gaps
+                                .get((beam_gaps.len() * 95).div_ceil(100).saturating_sub(1));
+                            println!(
+                                "{}",
+                                json!({"type":"nieves_beam_check","frames":frames,"resolution":ready_size,
+                                "p95_ms":p95,"worst_ms":beam_gaps.last(),"result":beam.as_ref().expect("beam check fixture").data()})
+                            );
+                            window.request_exit();
+                            return Ok(());
+                        }
+                    }
                     let arrived = arrival.take();
                     if let Some(run) = &mut run {
                         match run.frame(now, pending.is_some(), arrived.as_ref()) {
@@ -1476,6 +1627,18 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             walk.key(key, pressed, repeat);
                             if pressed
                                 && !repeat
+                                && let Some(beam) = &mut beam
+                            {
+                                if matches!(key, Key::R) {
+                                    beam.toggle_load();
+                                } else if matches!(key, Key::F9) {
+                                    beam.toggle_overlay();
+                                } else if matches!(key, Key::B) {
+                                    beam.reset(walk.position())?;
+                                }
+                            }
+                            if pressed
+                                && !repeat
                                 && let Some(lab) = &mut lab
                             {
                                 if matches!(key, Key::F9) && options.structural_load.is_some() {
@@ -1505,6 +1668,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         if pressed
                             && !repeat
                             && matches!(key, Key::E)
+                            && options.beam.is_none()
                             && pending.is_none()
                             && arrival.is_none()
                         {

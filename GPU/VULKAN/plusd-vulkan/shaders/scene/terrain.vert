@@ -111,14 +111,15 @@ void main() {
     vec3 point=position;
     vec3 n=normal;
     float kind=material;
-    if(material>=40.0 && material<296.0){
+    if(material>=40.0 && material<360.0){
+        bool deformableBeam=material>=296.0;
         bool detailCap=material>=232.0;
         bool bakedCap=material>=168.0;
         bool detailed=!bakedCap && material>=104.0;
-        int piece=int(material)-(detailCap?232:(bakedCap?168:(detailed?104:40)));
+        int piece=int(material)-(deformableBeam?296:(detailCap?232:(bakedCap?168:(detailed?104:40))));
         vec4 pose=probeData.fracturePoses[piece];
         bool chipped=pose.w==2.0 || pose.w==4.0;
-        bool valid=detailCap?pose.w==4.0:(bakedCap?pose.w==3.0:(chipped==detailed));
+        bool valid=deformableBeam?pose.w==1.0:(detailCap?pose.w==4.0:(bakedCap?pose.w==3.0:(chipped==detailed)));
         if(pose.w<0.5 || !valid){gl_Position=vec4(2,2,0,1);return;}
         material_uv=position;
         vec4 pivot3=probeData.fractureRigid[piece*2];
@@ -142,6 +143,15 @@ void main() {
         float code=fract(material)*4.0;
         float family=floor(code);
         bool inside=bakedCap || fract(code)>0.25;
+        if(deformableBeam){
+            vec4 loadVisual=probeData.fractureRolls[piece];
+            if(loadVisual.w>0.5){
+                float r=loadVisual.x;
+                tint=r<0.7?mix(vec3(0.035,0.26,0.32),vec3(0.98,0.58,0.03),r/0.7)
+                    :mix(vec3(0.98,0.58,0.03),vec3(1.0,0.038,0.015),clamp((r-0.7)/0.3,0.0,1.0));
+            }
+            inside=fract(code)>0.25;
+        }
         kind=family==3.0?(inside?25.0:24.0):(inside?21.0:18.0)+family;
     }
     if(material==3.0 && motion.data[1]>0u && uint(gl_VertexIndex)>=motion.data[0]){

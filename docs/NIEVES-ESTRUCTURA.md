@@ -52,6 +52,6 @@ En la RTX 3060 a 1600 × 900, el recorrido rodeó los escombros sin quitar colis
 
 ## Límites y siguiente ensayo
 
-El modelo aún no resuelve flexión, deformación continua, grietas a través del volumen por tensión interna, ni fuerzas de un escombro que realimenten las juntas intactas. Usa gravedad, presión vertical de prueba, juntas discretas y parámetros de escena, no tablas de resistencia de ingeniería. El siguiente ensayo debe ser una viga en voladizo con flexión y un valor de referencia, antes de trasladarlo a edificios completos.
+El modelo aún no resuelve flexión, deformación continua, grietas a través del volumen por tensión interna, ni fuerzas de un escombro que realimenten las juntas intactas. Usa gravedad, presión vertical de prueba, juntas discretas y parámetros de escena, no tablas de resistencia de ingeniería. La [viga FEM de Nieves](NIEVES-VIGA.md) añade ese ensayo de flexión y vibración en un modo independiente, todavía no en edificios completos.
 
 Referencias: [Bullo, *Lectures on Network Systems*, red de resortes y matriz de rigidez](https://www.control.eng.osaka-cu.ac.jp/teaching/mas2024/Bullo_LecturesNetworkSystems.pdf#page=99), [SideFX, restricciones entre cuerpos rígidos](https://www.sidefx.com/docs/houdini/destruction/constraints.html) y [bibliografía de física de PlusD](FISICA-PRO-REFERENCIAS.md). Es una implementación propia, no una reproducción de las entrañas de Houdini.
