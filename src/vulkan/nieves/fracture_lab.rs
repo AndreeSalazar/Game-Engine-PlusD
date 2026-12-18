@@ -18,6 +18,43 @@ const SPAWN_M: f32 = 17.0;
 const RETAIN_M: f32 = 26.0;
 const TARGET_X: f32 = -0.85;
 
+pub(super) enum WallSet {
+    Fixed(super::fracture_asset::Asset),
+    Generated([super::fracture_asset::Asset; 2]),
+}
+impl WallSet {
+    fn asset(&self, index: usize) -> &super::fracture_asset::Asset {
+        match self {
+            Self::Fixed(a) => a,
+            Self::Generated(a) => &a[index],
+        }
+    }
+    fn procedural(&self) -> bool {
+        matches!(self, Self::Generated(_))
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) enum HitPosition {
+    #[default]
+    Route,
+    Left,
+    Center,
+    Right,
+    High,
+}
+impl HitPosition {
+    pub(super) fn offsets(self) -> [f32; 2] {
+        match self {
+            Self::Route => [TARGET_X, 0.87],
+            Self::Left => [-1.75, 0.87],
+            Self::Center => [0.0, 0.87],
+            Self::Right => [1.75, 0.87],
+            Self::High => [0.0, 1.65],
+        }
+    }
+}
+
 struct ChipMesh {
     vertices: Vec<[f32; 10]>,
     indices: Vec<u32>,
@@ -31,7 +68,10 @@ pub(super) struct Lab {
     pub use_eyes: bool,
     pub use_chips: bool,
     pub profiles: Profiles,
-    pub wall: Option<super::fracture_asset::Asset>,
+    pub wall: Option<WallSet>,
+    pub impact_power: f32,
+    pub preview_hit: HitPosition,
+    last_impact: Option<[f32; 3]>,
     chip_mesh: Option<ChipMesh>,
     chip_uploaded: bool,
     clock: Option<Instant>,
@@ -50,6 +90,9 @@ impl Default for Lab {
             use_chips: true,
             profiles: Profiles::default(),
             wall: None,
+            impact_power: 5.5,
+            preview_hit: HitPosition::Route,
+            last_impact: None,
             chip_mesh: None,
             chip_uploaded: false,
             clock: None,
@@ -92,8 +135,14 @@ impl Lab {
 
     fn build(&self, scene: &Scene, index: usize) -> Result<Structure, AnyError> {
         let origin = Self::origin(scene, index)?;
-        if let Some(wall) = &self.wall {
-            return wall.structure([origin[0], origin[1], origin[2] + 2.20], self.profiles);
+        if let Some(set) = &self.wall {
+            let wall = set.asset(index);
+            let body = wall.structure([origin[0], origin[1], origin[2] + 2.20], self.profiles)?;
+            return Ok(if set.procedural() {
+                body.with_impact_field(wall.signature().0)
+            } else {
+                body
+            });
         }
         Structure::shelter_with_profiles(
             scene.seed.wrapping_add((index as u32 + 1) * 7411),
@@ -238,7 +287,9 @@ impl Lab {
                 self.sites[index] = Some(self.build(scene, index)?);
                 self.generated += 1;
             }
-            if let Some(wall) = &self.wall {
+            if let Some(set) = &self.wall {
+                let wall = set.asset(index);
+                let (seed, digest) = wall.signature();
                 let [x, y, z] = Self::origin(scene, index)?;
                 let (vertices, indices) = wall.mesh([x, y, z + 2.20], self.profiles, false);
                 gpu.load_world_layer(LAYER, &vertices, &indices)?;
@@ -256,7 +307,8 @@ impl Lab {
                     "{}",
                     serde_json::json!({"type":"nieves_glb_wall","sector":index,
                     "pieces":pieces,"intact_joints":joints,"triangles":indices.len()/3,
-                    "interior_faces":wall.interior_count()})
+                    "interior_faces":wall.interior_count(),"procedural":set.procedural(),
+                    "effective_seed":seed,"pattern":format!("{digest:016x}")})
                 );
             } else {
                 self.chip_mesh =
@@ -396,7 +448,13 @@ impl Lab {
                 "center_m":p.bounds().center(),"offset_m":p.translation})
             })
             .collect();
-        serde_json::json!({"type":"nieves_impact_frame","frame":frame,"fps":60,"physics_ticks":ticks,
+        let pattern = self.displayed.zip(self.wall.as_ref()).map(|(index, set)| {
+            let (seed, digest) = set.asset(index).signature();
+            serde_json::json!({"sector":index,"procedural":set.procedural(),"effective_seed":seed,
+                "pattern":format!("{digest:016x}")})
+        });
+        serde_json::json!({"type":"nieves_impact_frame","wall":pattern,
+            "impact_point_m":self.last_impact,"impact_power":self.impact_power,"frame":frame,"fps":60,"physics_ticks":ticks,
             "seconds":f64::from(ticks)/f64::from(STEP_HZ),"contacts_accumulated":self.contacts,
             "bonds_broken":report.broken_bonds,"detached":report.detached,
             "particle_candidates":if effects && report.cue.is_some() && ticks < STEP_HZ*5/2 {plusd_vulkan::FractureBurst::CANDIDATES} else {0},
@@ -468,7 +526,8 @@ impl Lab {
             return BreakReport::default();
         };
         let point = std::array::from_fn(|i| eye[i] + ray[i] * (distance - 0.22).max(0.0));
-        let report = site.fracture(point, 5.5);
+        self.last_impact = Some(point);
+        let report = site.fracture(point, self.impact_power);
         if let Some(cue) = report.cue {
             self.burst = Some((cue, Instant::now()));
         }
@@ -476,12 +535,15 @@ impl Lab {
     }
 
     pub fn hit_test(&mut self, scene: &Scene, index: usize, ground: f32) -> BreakReport {
-        let [x, z] = Self::test_point(scene, index, 2.85);
+        let [x, z] = Self::anchor(scene, index);
+        let [dx, dy] = self.preview_hit.offsets();
+        let point = [x + dx, ground + dy, z + 2.85];
+        self.last_impact = Some(point);
         let report = self
             .displayed
             .and_then(|i| self.sites[i].as_mut())
             .map_or(BreakReport::default(), |site| {
-                site.fracture([x, ground + 0.87, z], 5.5)
+                site.fracture(point, self.impact_power)
             });
         if let Some(cue) = report.cue {
             self.burst = Some((cue, Instant::now()));

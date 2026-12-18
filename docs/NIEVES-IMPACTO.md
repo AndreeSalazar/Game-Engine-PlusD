@@ -35,7 +35,7 @@ El cuadro 0 es el instante de liberación; cada cuadro posterior avanza
 dos ticks de 120 Hz. Es una reproducción de cámara fija y no modifica
 el límite ni el paso físico del juego.
 
-`-Step 6` guarda solo muestras. `-NoParticles` apaga los efectos GPU.
+`-Step 6` guarda solo muestras. `-Seed`, `-Hit` y `-Power` comparan [variantes del impacto](NIEVES-PROCEDURAL.md). `-NoParticles` apaga los efectos GPU.
 `-Flat` conserva las piezas importadas sin el desconchado diagonal.
 Ambos permiten comparar el mismo impacto sin cambiar los contactos.
 `pwsh -NoProfile -File tools/validation/nieves-impact.ps1` compara

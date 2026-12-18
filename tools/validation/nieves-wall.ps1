@@ -21,7 +21,7 @@ try {
     $env:PLUSD_VK_VALIDATION = '1'
     $env:VK_LAYER_VALIDATE_SYNC = '1'
     function Invoke-Nieves($tag, [string[]]$flags) {
-        $log = @(& $exe --nieves $project --fracture-wall @flags 2>&1 |
+        $log = @(& $exe --nieves $project --fracture-wall-baked @flags 2>&1 |
             Tee-Object (Join-Path $out "$tag.log"))
         if ($LASTEXITCODE -or ($log -match 'Validation Error|VUID-|SYNC-HAZARD')) {
             $log | Out-Host

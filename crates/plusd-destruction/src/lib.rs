@@ -73,6 +73,7 @@ pub struct Structure {
     bonds: Vec<Bond>,
     profiles: Profiles,
     allow_chips: bool,
+    impact_seed: Option<u32>,
 }
 
 /// A prefractured piece with a conservative collision proxy and real mesh volume.
@@ -170,7 +171,14 @@ impl Structure {
             bonds,
             profiles,
             allow_chips: false,
+            impact_seed: None,
         })
+    }
+
+    /// Enable a local, reproducible irregular stress field for a generated structure.
+    pub fn with_impact_field(mut self, seed: u32) -> Self {
+        self.impact_seed = Some(seed);
+        self
     }
 
     pub fn pieces(&self) -> impl ExactSizeIterator<Item = Piece> + '_ {
@@ -214,11 +222,33 @@ impl Structure {
         if !point.iter().all(|v| v.is_finite()) || !(0.05..=8.0).contains(&energy) {
             return BreakReport::default();
         }
+        let field = self.impact_seed;
+        let weight = |id: usize| -> f32 {
+            let Some(seed) = field else {
+                return 1.0;
+            };
+            let mut v = seed ^ (id as u32).wrapping_mul(0x9e37_79b9);
+            v = (v ^ (v >> 16)).wrapping_mul(0x7feb_352d);
+            v = (v ^ (v >> 15)).wrapping_mul(0x846c_a68b);
+            0.79 + 0.42 * ((v ^ (v >> 16)) >> 24) as f32 / 255.0
+        };
+        let axes = if field.is_some() {
+            [1.72, 0.89, 1.12]
+        } else {
+            [1.0; 3]
+        };
         let mut near = [false; MAX_PIECES];
         let mut newly_chipped = 0;
         for (id, body) in self.bodies.iter_mut().enumerate() {
             let b = body.piece.bounds();
-            let score = energy / (0.75 + b.distance_sq(point));
+            let distance2 = if field.is_some() {
+                (0..3)
+                    .map(|i| (point[i] - point[i].clamp(b.min[i], b.max[i])).powi(2) * axes[i])
+                    .sum()
+            } else {
+                b.distance_sq(point)
+            };
+            let score = energy * weight(id) / (0.75 + distance2);
             let profile = self.profiles.for_material(body.piece.material);
             near[id] = score >= profile.cohesion;
             if self.allow_chips
@@ -246,10 +276,13 @@ impl Structure {
             let a = self.bodies[link.a].piece.bounds().center();
             let b = self.bodies[link.b].piece.bounds().center();
             let distance2 = (0..3)
-                .map(|i| ((a[i] + b[i]) * 0.5 - point[i]).powi(2))
+                .map(|i| ((a[i] + b[i]) * 0.5 - point[i]).powi(2) * axes[i])
                 .sum::<f32>();
             if link.intact
-                && (near[link.a] || near[link.b] || energy / (1.3 + distance2) > link.strength)
+                && (near[link.a]
+                    || near[link.b]
+                    || energy * weight(link.a + MAX_PIECES * link.b) / (1.3 + distance2)
+                        > link.strength)
             {
                 link.intact = false;
                 report.broken_bonds += 1;

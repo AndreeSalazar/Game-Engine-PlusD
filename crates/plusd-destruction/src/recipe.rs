@@ -136,5 +136,6 @@ pub(super) fn shelter(seed: u32, origin: [f32; 3], profiles: Profiles) -> Struct
         bonds,
         profiles,
         allow_chips: true,
+        impact_seed: None,
     }
 }

@@ -5,14 +5,14 @@ Add-Type -AssemblyName System.Drawing
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $export = Join-Path $repo 'tools/NievesImpacto.ps1'
 # The same entry point the user runs. Sample early, middle and late frames.
-$series = & $export -First 0 -Last 150 -Step 6 -ValidateVulkan
+$series = & $export -First 0 -Last 150 -Step 6 -Baked -ValidateVulkan
 if ($LASTEXITCODE) { throw 'Export failed' }
 $series = @($series)[-1]
-$noFx = & $export -First 12 -Last 12 -NoParticles -ValidateVulkan
+$noFx = & $export -First 12 -Last 12 -NoParticles -Baked -ValidateVulkan
 $noFx = @($noFx)[-1]
-$flat = & $export -First 12 -Last 12 -NoParticles -Flat -ValidateVulkan
+$flat = & $export -First 12 -Last 12 -NoParticles -Flat -Baked -ValidateVulkan
 $flat = @($flat)[-1]
-$repeat = & $export -First 12 -Last 12 -ValidateVulkan
+$repeat = & $export -First 12 -Last 12 -Baked -ValidateVulkan
 $repeat = @($repeat)[-1]
 $rows = @(Get-Content -LiteralPath "$series/timeline.jsonl" | ForEach-Object {$_ | ConvertFrom-Json})
 if ($rows.Count -ne 26 -or $rows[0].contacts_accumulated -ne 0 -or

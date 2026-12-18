@@ -74,6 +74,10 @@ struct Options {
     capture_yaw: Option<f32>,
     fracture_lab: bool,
     fracture_wall: bool,
+    fracture_wall_baked: bool,
+    fracture_seed: Option<u32>,
+    fracture_hit: Option<fracture_lab::HitPosition>,
+    fracture_power: Option<f32>,
     fracture_check: bool,
     fracture_preview: Option<FracturePreview>,
     fracture_frame: Option<u32>,
@@ -107,6 +111,10 @@ impl Options {
         let mut capture_yaw = None;
         let mut fracture_lab = false;
         let mut fracture_wall = false;
+        let mut fracture_wall_baked = false;
+        let mut fracture_seed = None;
+        let mut fracture_hit = None;
+        let mut fracture_power = None;
         let mut fracture_check = false;
         let mut fracture_preview = None;
         let mut fracture_frame = None;
@@ -148,9 +156,10 @@ impl Options {
                 fracture_check |= flag == "--fracture-check";
                 continue;
             }
-            if flag == "--fracture-wall" {
+            if flag == "--fracture-wall" || flag == "--fracture-wall-baked" {
                 fracture_lab = true;
                 fracture_wall = true;
+                fracture_wall_baked |= flag == "--fracture-wall-baked";
                 continue;
             }
             if flag == "--eyes-off" {
@@ -201,6 +210,27 @@ impl Options {
                 (Some("--fracture-preview"),Some("intact"))=>{fracture_lab=true;fracture_preview=Some(FracturePreview::Intact);}
                 (Some("--fracture-preview"),Some("broken"))=>{fracture_lab=true;fracture_preview=Some(FracturePreview::Broken);}
                 (Some("--fracture-preview"),Some("impact"))=>{fracture_lab=true;fracture_preview=Some(FracturePreview::Impact);}
+                (Some("--fracture-seed"),Some(value)) if fracture_seed.is_none() => {
+                    fracture_seed=Some(if value=="random" {
+                        let ns=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos();
+                        let seed=(ns^(ns>>32)^(ns>>64)) as u32;
+                        eprintln!("Nieves fracture seed: {seed}");
+                        seed
+                    } else {
+                        value.parse().map_err(|_|"--fracture-seed requires a u32 or random")?
+                    });
+                }
+                (Some("--fracture-hit"),Some(value)) if fracture_hit.is_none() => {
+                    use fracture_lab::HitPosition::*;
+                    fracture_hit=Some(match value {
+                        "left"=>Left,"center"=>Center,"right"=>Right,"high"=>High,
+                        _=>return Err("--fracture-hit must be left, center, right or high".into()),
+                    });
+                }
+                (Some("--fracture-power"),Some(value)) if fracture_power.is_none() => {
+                    fracture_power=Some(value.parse().ok().filter(|v|(0.25..=8.0).contains(v))
+                        .ok_or("--fracture-power requires 0.25..=8.0")?);
+                }
                 (Some("--fracture-frame"),Some(value)) if fracture_frame.is_none() => {
                     fracture_lab=true;
                     fracture_frame=Some(value.parse::<u32>().ok().filter(|n|*n<=180)
@@ -216,7 +246,7 @@ impl Options {
                     weather_at=Some(value.parse().ok().filter(|n|*n<=plusd_game::WINTER_DEMO_SECONDS)
                         .ok_or("--weather-at requires whole seconds in 0..=64")?);
                 }
-                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--capture-yaw <deg>] [--fracture-lab|--fracture-check] [--fracture-wall] [--fracture-preview intact|broken|impact|--fracture-frame 0..=180] [--no-fracture-fx] [--fracture-boxes|--fracture-flat] [--forecast 0..=9999] [--snow-load 1..=4] [--eyes-off|--eyes-stats] [--torch]".into())
+                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--capture-yaw <deg>] [--fracture-lab|--fracture-check] [--fracture-wall|--fracture-wall-baked] [--fracture-seed <u32|random>] [--fracture-hit left|center|right|high] [--fracture-power 0.25..=8] [--fracture-preview intact|broken|impact|--fracture-frame 0..=180] [--no-fracture-fx] [--fracture-boxes|--fracture-flat] [--forecast 0..=9999] [--snow-load 1..=4] [--eyes-off|--eyes-stats] [--torch]".into())
             }
         }
         if walk_check && cycles.is_some() {
@@ -267,6 +297,17 @@ impl Options {
         if (eyes_off || eyes_stats || torch) && !fracture_lab {
             return Err("eye rule switches are for the fracture lab".into());
         }
+        if fracture_seed.is_some() && (!fracture_wall || fracture_wall_baked) {
+            return Err("--fracture-seed is for the generated wall".into());
+        }
+        if fracture_hit.is_some() && (!fracture_wall || fracture_preview.is_none()) {
+            return Err("--fracture-hit is for wall captures; in-game aim the camera".into());
+        }
+        if fracture_power.is_some() && (!fracture_wall || fracture_check) {
+            return Err(
+                "--fracture-power is for free play and captures, not the walking check".into(),
+            );
+        }
         if fracture_flat && !fracture_wall {
             return Err("--fracture-flat is only for the imported wall".into());
         }
@@ -288,6 +329,10 @@ impl Options {
             torch,
             fracture_lab,
             fracture_wall,
+            fracture_wall_baked,
+            fracture_seed,
+            fracture_hit,
+            fracture_power,
             fracture_check,
             fracture_preview,
             fracture_frame,
@@ -618,7 +663,17 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         lab.use_chips = !options.fracture_boxes && !options.fracture_flat;
         lab.profiles = fracture_data::load(&options.directory)?;
         if options.fracture_wall {
-            lab.wall = Some(fracture_asset::Asset::load(&options.directory)?);
+            lab.wall = Some(if options.fracture_wall_baked {
+                fracture_lab::WallSet::Fixed(fracture_asset::Asset::load(&options.directory)?)
+            } else {
+                fracture_lab::WallSet::Generated(fracture_asset::Asset::generate_pair(
+                    &options.directory,
+                    scene.seed,
+                    options.fracture_seed,
+                )?)
+            });
+            lab.impact_power = options.fracture_power.unwrap_or(5.5);
+            lab.preview_hit = options.fracture_hit.unwrap_or_default();
         }
         Some(lab)
     } else {
@@ -851,7 +906,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                         .floor(fracture_lab::Lab::anchor(&scene, index))
                                         .ok_or("preview floor")?;
                                     let report = lab.hit_test(&scene, index, y);
-                                    if report.detached == 0 {
+                                    if report.detached == 0 && options.fracture_power.is_none() {
                                         return Err("capture did not fracture".into());
                                     }
                                     println!(

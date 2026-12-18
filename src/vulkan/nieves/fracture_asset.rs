@@ -264,33 +264,133 @@ fn cook(source_path: &Path, recipe: Recipe) -> Result<Asset, AnyError> {
             if cell.is_empty() {
                 continue;
             }
-            let b = bounds(cell.iter().flat_map(|f| &f.points));
-            let faces: Vec<_> = cell
-                .into_iter()
-                .map(|f| Polygon {
-                    points: f.points,
-                    normal: f.normal,
-                    inside: f.interior,
-                })
-                .collect();
-            if !welded_closed(faces.iter().map(|f| f.points.as_slice())) {
-                return Err(
-                    "a slice did not close cleanly; try another seed or simpler mesh".into(),
-                );
-            }
-            fragments.push(Fragment {
-                min: b.min,
-                max: b.max,
-                volume: signed_volume(&faces, b.center()),
-                faces,
-                anchored: row == 0,
-            });
+            append_fragment(&mut fragments, cell, row == 0)?;
         }
     }
-    let before: Vec<_> = source
+    finish(
+        &source,
+        exterior,
+        b,
+        fragments,
+        recipe.seed,
+        recipe.material,
+    )
+}
+
+fn append_fragment(
+    fragments: &mut Vec<Fragment>,
+    cell: Vec<Face>,
+    anchored: bool,
+) -> Result<(), AnyError> {
+    let b = bounds(cell.iter().flat_map(|f| &f.points));
+    let faces: Vec<_> = cell
         .into_iter()
         .map(|f| Polygon {
             points: f.points,
+            normal: f.normal,
+            inside: f.interior,
+        })
+        .collect();
+    if !welded_closed(faces.iter().map(|f| f.points.as_slice())) {
+        return Err("a slice did not close cleanly".into());
+    }
+    fragments.push(Fragment {
+        min: b.min,
+        max: b.max,
+        volume: signed_volume(&faces, b.center()),
+        faces,
+        anchored,
+    });
+    Ok(())
+}
+
+fn mix_seed(mut v: u32) -> u32 {
+    v = (v ^ (v >> 16)).wrapping_mul(0x7feb_352d);
+    v = (v ^ (v >> 15)).wrapping_mul(0x846c_a68b);
+    v ^ (v >> 16)
+}
+
+/// Deterministic hierarchical cuts. Bounds of sibling cells never overlap in volume,
+/// which is required by the current translation-only collision solver.
+fn split_chunk(
+    fragments: &mut Vec<Fragment>,
+    cell: Vec<Face>,
+    seed: u32,
+    budget: usize,
+) -> Result<(), AnyError> {
+    let b = bounds(cell.iter().flat_map(|f| &f.points));
+    let ext = [b.max[0] - b.min[0], b.max[1] - b.min[1]];
+    if budget <= 1 || ext[0].max(ext[1]) < 0.38 {
+        return append_fragment(fragments, cell, b.min[1] < 0.00025);
+    }
+    let sample = |shift| ((seed >> shift) & 255_u32) as f32 / 255.0;
+    let a = if ext[0] > ext[1] * mix(0.59, 1.68, sample(8)) {
+        0
+    } else {
+        1
+    };
+    let ratio = if budget > 6 {
+        mix(0.30, 0.70, sample(0))
+    } else {
+        mix(0.35, 0.65, sample(0))
+    };
+    let edge = mix(b.min[a], b.max[a], ratio);
+    let mut low = cell.clone();
+    let mut high = cell;
+    range(&mut low, a, b.min[a], edge);
+    range(&mut high, a, edge, b.max[a]);
+    if low.is_empty() || high.is_empty() {
+        return Err("empty procedural cell".into());
+    }
+    let portion = (budget as f32 * ratio + (sample(16) - 0.5) * 1.6).round() as usize;
+    let portion = portion.clamp(1, budget - 1);
+    split_chunk(fragments, low, mix_seed(seed ^ 0xa53b_9dc1), portion)?;
+    split_chunk(
+        fragments,
+        high,
+        mix_seed(seed ^ 0x475b_75a1),
+        budget - portion,
+    )
+}
+
+fn mix(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+
+fn procedural(
+    source: &[Face],
+    exterior: Point,
+    material: Surface,
+    requested: u32,
+    budget: usize,
+) -> Result<Asset, AnyError> {
+    let b = bounds(source.iter().flat_map(|f| &f.points));
+    // Some seeds hit a near-coincident source edge. Retry reproducibly instead of
+    // returning invalid pieces, falling back to the fixed cache or hanging.
+    for attempt in 0..12u32 {
+        let seed = mix_seed(requested.wrapping_add(attempt.wrapping_mul(0x9e37_79b9)));
+        let mut fragments = Vec::with_capacity(budget);
+        if split_chunk(&mut fragments, source.to_vec(), seed, budget).is_ok()
+            && let Ok(asset) = finish(source, exterior, b, fragments, seed, material)
+        {
+            return Ok(asset);
+        }
+    }
+    Err("procedural fracture could not produce a valid wall for this mesh".into())
+}
+
+fn finish(
+    source: &[Face],
+    exterior: Point,
+    b: Bounds,
+    fragments: Vec<Fragment>,
+    seed: u32,
+    material: Surface,
+) -> Result<Asset, AnyError> {
+    let before: Vec<_> = source
+        .iter()
+        .map(|f| Polygon {
+            points: f.points.clone(),
             normal: f.normal,
             inside: false,
         })
@@ -310,8 +410,8 @@ fn cook(source_path: &Path, recipe: Recipe) -> Result<Asset, AnyError> {
     }
     let result = Asset {
         version: 1,
-        seed: recipe.seed,
-        material: recipe.material,
+        seed,
+        material,
         exterior,
         fragments,
         joints,
@@ -319,6 +419,7 @@ fn cook(source_path: &Path, recipe: Recipe) -> Result<Asset, AnyError> {
     result.validate()?;
     Ok(result)
 }
+
 fn read(path: &Path, max: u64) -> Result<Vec<u8>, AnyError> {
     let mut bytes = Vec::new();
     std::fs::File::open(path)?
@@ -358,6 +459,46 @@ pub(crate) fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), AnyErr
     Ok(())
 }
 impl Asset {
+    pub(super) fn generate_pair(
+        project: &Path,
+        world_seed: u32,
+        seed_override: Option<u32>,
+    ) -> Result<[Asset; 2], AnyError> {
+        let root = project.canonicalize()?;
+        let folder = root.join("Assets/Fracture");
+        let src = folder.join("Muro.glb").canonicalize()?;
+        let spec = folder.join("Muro.recipe.json").canonicalize()?;
+        if !src.starts_with(&root) || !spec.starts_with(&root) {
+            return Err("procedural fracture inputs must stay inside the project".into());
+        }
+        let recipe: Recipe = serde_json::from_slice(&read(&spec, 8192)?)?;
+        if recipe.version != 1
+            || !(2..=6).contains(&recipe.rows)
+            || !(2..=8).contains(&recipe.columns)
+        {
+            return Err("recipe v1 needs 2..=6 rows and 2..=8 columns".into());
+        }
+        let (faces, exterior) = source(&src)?;
+        let base = seed_override.unwrap_or(world_seed ^ recipe.seed);
+        let build = |index: u32| {
+            let key = mix_seed(base ^ index.wrapping_mul(0xa24b_aed5));
+            let cells = recipe.rows * recipe.columns;
+            let budget = (cells + usize::try_from(key % 7).unwrap_or(0)).clamp(8, 48);
+            procedural(&faces, exterior, recipe.material, key, budget)
+        };
+        Ok([build(0)?, build(1)?])
+    }
+
+    pub(super) fn signature(&self) -> (u32, u64) {
+        let mut digest = 0xcbf2_9ce4_8422_2325_u64;
+        for f in &self.fragments {
+            for x in f.min.into_iter().chain(f.max) {
+                digest = (digest ^ u64::from(x.to_bits())).wrapping_mul(0x100_0000_01b3);
+            }
+        }
+        (self.seed, digest)
+    }
+
     pub(super) fn load(project: &Path) -> Result<Self, AnyError> {
         let root = project.canonicalize()?;
         let path = root
@@ -591,6 +732,43 @@ mod tests {
             [serde_json::to_vec(&asset).unwrap(), vec![b'\n']].concat()
         );
     }
+    #[test]
+    fn procedural_seeds_change_real_geometry_and_reproduce() {
+        let project = Path::new(ROOT).parent().unwrap().parent().unwrap();
+        let [a, b] = Asset::generate_pair(project, 5, Some(21)).unwrap();
+        let [again, again_b] = Asset::generate_pair(project, 5, Some(21)).unwrap();
+        assert_eq!(a.signature(), again.signature());
+        assert_eq!(b.signature(), again_b.signature());
+        assert_ne!(a.signature().1, b.signature().1);
+        let mut signatures = std::collections::HashSet::new();
+        for seed in 0..32 {
+            for wall in Asset::generate_pair(project, 5, Some(seed)).unwrap() {
+                assert!(signatures.insert(wall.signature().1));
+                assert!((8..=48).contains(&wall.fragments.len()));
+                assert!(wall.joints.len() > wall.fragments.len());
+            }
+        }
+        let bodies = |x: f32, y: f32, power: f32| {
+            let mut solid = a
+                .structure([0.0; 3], Profiles::default())
+                .unwrap()
+                .with_impact_field(a.seed);
+            let report = solid.fracture([x, y, 0.65], power);
+            let ids = solid
+                .pieces()
+                .filter(|p| p.dynamic)
+                .map(|p| p.id)
+                .collect::<Vec<_>>();
+            (report, ids)
+        };
+        let left = bodies(-1.75, 0.87, 5.5);
+        let right = bodies(1.75, 0.87, 5.5);
+        assert!(!left.1.is_empty() && !right.1.is_empty());
+        assert_ne!(left.1, right.1);
+        assert_eq!(left, bodies(-1.75, 0.87, 5.5));
+        assert!(bodies(-1.75, 0.87, 2.0).0.broken_bonds < left.0.broken_bonds);
+    }
+
     #[test]
     fn diagonal_finish_keeps_closed_meshes_inside_the_original_proxies() {
         let asset = cooked();

@@ -32,12 +32,14 @@ $dir = 'projects/Test 3D World/Labs/Nieves/Assets/Fracture'
 cargo run --release --offline --locked --no-default-features --features vulkan-preview --bin plusd-vulkan -- --cook-fracture "$dir/Muro.glb" "$dir/Muro.recipe.json" "$dir/Muro.nuevo.json"
 ```
 
-El comando no sobrescribe archivos. Nieves carga `Muro.baked.json`;
-sustitúyelo por la variante validada para cambiar el muro del laboratorio.
+El comando no sobrescribe archivos. La ruta fija
+`--fracture-wall-baked` carga `Muro.baked.json`. La ruta habitual
+`--fracture-wall` usa el GLB y la receta directamente: consulta la
+[fractura por semillas](NIEVES-PROCEDURAL.md).
 La herramienta resuelve la pose estática y corta las caras del GLB con
 planos alineados a los ejes. Las filas quedan desfasadas por la semilla.
 Valida el cierre de las piezas y comprueba que el volumen total se
-conserva. El juego no abre el GLB ni ejecuta cortes durante el impacto:
+conserva. Ninguna de las rutas abre el GLB ni ejecuta cortes durante el impacto:
 la GPU recibe la geometría preparada y las poses; la CPU comprueba las
 uniones y simula colisiones con el terreno, el jugador y otras piezas.
 
