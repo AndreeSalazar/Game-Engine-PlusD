@@ -49,6 +49,7 @@ vec3 sampleIrradiance(vec3 point, vec3 normal, vec3 ambient) {
 #include "refuge-room.glsl"
 #include "refuge-lamp.glsl"
 #include "refuge-studio.glsl"
+#include "refuge-studio-detail.glsl"
 
 // Isotropic practical lights use a finite-radius quadratic window and inverse-square
 // falloff. Their radiance is stored with the indirect channel so sun shadows do not
@@ -113,6 +114,9 @@ vec3 sampleLocalLightsWithSpec(vec3 point, vec3 normal, vec3 view, vec3 albedo,
         }
     }
     if(indoors>0.02 && refugeStudioReady()){
+        if(refugeStudioDetail()){
+            sum+=refugeStudioBounce(q,normal,albedo)*indoors;
+        }
         vec3 towards=refugeStudioCenter-q;
         float d2=dot(towards,towards);
         if(towards.y>0.018 && d2<11.5){

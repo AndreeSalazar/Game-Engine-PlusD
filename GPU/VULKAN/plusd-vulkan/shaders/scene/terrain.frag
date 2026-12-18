@@ -204,6 +204,16 @@ void main() {
             sceneLight.rgb=tint*ambient*0.29+emit;
             color=sceneLight.rgb;
         }
+    } else if(surface_type==431.0) {
+        if(!refugeStudioDetail()) discard;
+        vec3 p=vec3(local_xz.x,altitude,local_xz.y);
+        vec3 n=normalize(surface_normal);
+        vec3 l=normalize(refugeStudioCenter-(p-probeData.refugeOriginLamp.xyz));
+        float rim=pow(1.0-max(0.0,dot(n,-direction)),2.0);
+        float hit=max(0.0,dot(n,l));
+        vec3 lit=refugeStudioReady()?refugeStudioColor*(0.32*hit*hit*rim+0.052*hit):vec3(0);
+        color=tint*skyLight()*0.14+lit;
+        sceneLight.rgb=color;
     } else if(surface_type==429.0 || surface_type==430.0) {
         bool lamp=surface_type==429.0;
         bool powered=refugeStudioReady();
@@ -463,6 +473,13 @@ void main() {
         return;
     }
 #endif
+    if(surface_type==32.0 && refugeStudioDetail() && refugeStudioReady()){
+        vec3 q=vec3(local_xz.x,altitude,local_xz.y)-probeData.refugeOriginLamp.xyz;
+        float contact=refugeStudioContact(q,normalize(surface_normal));
+        vec3 blocked=min(color,sceneLight.rgb)*contact;
+        sceneLight.rgb-=blocked;
+        color-=blocked;
+    }
     float distance=length(ray);
     float origin=clock_data.eye.y;
 #ifdef PLUSD_PLANAR

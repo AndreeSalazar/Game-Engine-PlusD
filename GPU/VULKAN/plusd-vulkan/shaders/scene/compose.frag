@@ -82,7 +82,7 @@ vec3 resolveEdges(ivec2 p, ivec2 size, vec4 center, float depth, out float thinE
 
 // Compact HDR bloom for the native preview. Suppress isolated hot samples
 // with luminance weighting and gather at two screen-space scales.
-vec3 bloomHalo(ivec2 pixel,ivec2 size,float exposure,bool practicalOnly){
+vec3 bloomHalo(ivec2 pixel,ivec2 size,float exposure,bool practicalOnly,bool studio){
     vec3 halo=vec3(0.0);
     float total=0.0;
     for(int i=0;i<16;++i){
@@ -97,8 +97,17 @@ vec3 bloomHalo(ivec2 pixel,ivec2 size,float exposure,bool practicalOnly){
         float y=dot(light,vec3(0.2126,0.7152,0.0722));
         float w=(i<8?1.0:0.45)/(1.0+y);
         bool practical=sampleHDR.a==38.0 || sampleHDR.a==28.0 || (sampleHDR.a>=425.0 && sampleHDR.a<=427.0);
-        if(!practicalOnly || practical)
+        bool tube=sampleHDR.a==429.0;
+        bool diode=sampleHDR.a==430.0;
+        if(studio && (tube || diode)){
+            // Near ring only: protect dark gaps in the diffuser and keep the
+            // low-luminance, saturated red diode visible without lowering
+            // the threshold for every red surface in the room.
+            float signal=diode?light.r:y;
+            if(i<8) halo+=light*smoothstep(diode?0.60:0.72,diode?1.22:1.32,signal)*w*(diode?0.30:0.68);
+        }else if(!practicalOnly || practical){
             halo+=light*(max(y-(practicalOnly?0.75:0.85),0.0)/max(y,0.001))*w;
+        }
         total+=w;
     }
     return halo/max(total,0.001);
@@ -406,7 +415,8 @@ void main(){
  bool refugeDisplay=probeData.winterSkyCamera[2].w>0.5;
  float exposure=exp2(settings.exposure-(refugeDisplay?0.08:0.0));
  color=max(color*exposure,vec3(0));
- if(effects && probeData.serviceLights[0].y<0.5) color+=(refugeDisplay?0.076:0.12)*bloomHalo(pixel,size,exposure,refugeDisplay);
+ if(effects && probeData.serviceLights[0].y<0.5) color+=(refugeDisplay?0.076:0.12)*bloomHalo(pixel,size,exposure,refugeDisplay,
+                          refugeDisplay && refugeStudioDetail() && refugeStudioReady());
  // The luminance shoulder protects white snow from clipping without clipping
  // RGB channels independently. Keep warm practicals warm and cool only near-neutrals.
  if(refugeDisplay){

@@ -380,6 +380,23 @@ impl Room {
         Ok(shot)
     }
 
+    pub(super) fn studio_walk(
+        &self,
+        scene: &Scene,
+        walk: &mut Walk,
+        t: f32,
+        obstacles: &mut Vec<Obstacle>,
+    ) {
+        obstacles.clear();
+        self.obstacles(obstacles);
+        let p = self.world_xz([
+            -0.83 + 1.20 * (t * 1.84).sin(),
+            1.53 - 1.65 * t.min(1.67) / 1.67,
+        ]);
+        walk.guide(p, 1.0 / 60.0, obstacles, |p| self.floor(scene, p));
+        self.aim(walk, self.world([2.11, 1.71, -1.29]), 1.62);
+    }
+
     pub(super) fn art_camera(&mut self, scene: &Scene, close: bool) -> Result<Walk, AnyError> {
         let _ = self.night_camera(scene, true)?;
         let local = if close { [3.45, 8.28] } else { [6.70, 14.6] };

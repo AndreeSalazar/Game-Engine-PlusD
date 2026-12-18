@@ -142,6 +142,33 @@ impl Layout {
                     [0.19, 0.78, 0.90],
                 );
             }
+            // Recessed supply box at the ceiling and keyed plugs at both ends.
+            box_mesh(
+                mesh,
+                [sx - 1.27, 3.215 + (sy - 2.91), sz + 0.24],
+                [0.128, 0.058, 0.135],
+                431.0,
+                [0.20, 0.23, 0.22],
+            );
+            for (offset, sag, radius) in [(-0.08, 0.38, 0.021), (0.065, 0.27, 0.016)] {
+                let z = sz + 0.24 + offset;
+                for (cx, cy) in [(sx - 1.27, sy + 0.238), (sx - 0.28, sy + 0.134)] {
+                    box_mesh(
+                        mesh,
+                        [cx, cy, z],
+                        [0.037, 0.033, 0.031],
+                        431.0,
+                        [0.15, 0.17, 0.15],
+                    );
+                }
+                cable_mesh(
+                    mesh,
+                    [sx - 1.27, sy + 0.213, z],
+                    [sx - 0.28, sy + 0.116, z],
+                    sag,
+                    radius,
+                );
+            }
             let [x, y, z] = self.receiver;
             box_mesh(
                 mesh,
@@ -225,6 +252,7 @@ impl Layout {
         sector: usize,
         stage: SignalStage,
         bloom: bool,
+        studio_detail: bool,
     ) -> [[f32; 4]; GUIDES + 1] {
         let mut out = [[0.0; 4]; GUIDES + 1];
         let lamps = &self.guides[sector];
@@ -236,7 +264,7 @@ impl Layout {
             },
             if bloom { 0.0 } else { 1.0 },
             lamps.len() as f32,
-            1.0,
+            if studio_detail { 2.0 } else { 1.0 },
         ];
         for (slot, &[x, y, z]) in out[1..].iter_mut().zip(lamps) {
             *slot = [x, y, z, 4.0];
@@ -406,6 +434,10 @@ impl Replay {
             cpu: Vec::with_capacity(180),
             last: None,
         }
+    }
+
+    pub(super) fn studio_walk_time(&self) -> Option<f32> {
+        self.settled.then_some(self.gaps.len() as f32 / 60.0)
     }
 
     pub(super) fn ready(&self) -> bool {
@@ -605,6 +637,43 @@ mod tests {
             Some(Cue::RadioClear)
         );
         assert_eq!(link.arrival(layout, 0, true, &walk, 7.0), None);
+    }
+}
+
+fn cable_mesh(mesh: &mut Mesh, a: [f32; 3], b: [f32; 3], sag: f32, radius: f32) {
+    const SIDES: u32 = 8;
+    const SECTIONS: u32 = 14;
+    let head = mesh.vertices.len() as u32;
+    let dx = b[0] - a[0];
+    for row in 0..=SECTIONS {
+        let t = row as f32 / SECTIONS as f32;
+        let cy = a[1] + (b[1] - a[1]) * t - sag * 4.0 * t * (1.0 - t);
+        let dy = b[1] - a[1] - sag * 4.0 * (1.0 - 2.0 * t);
+        let len = dx.hypot(dy);
+        for side in 0..SIDES {
+            let angle = std::f32::consts::TAU * side as f32 / SIDES as f32;
+            let (sin, cos) = angle.sin_cos();
+            let n = [-dy / len * cos, dx / len * cos, sin];
+            mesh.vertices.push([
+                a[0] + dx * t + radius * n[0],
+                cy + radius * n[1],
+                a[2] + radius * sin,
+                n[0],
+                n[1],
+                n[2],
+                431.0,
+                0.020,
+                0.026,
+                0.028,
+            ]);
+            mesh.uvs.push([t, side as f32 / SIDES as f32, 0.0]);
+            if row < SECTIONS {
+                let i = head + row * SIDES + side;
+                let j = head + row * SIDES + (side + 1) % SIDES;
+                mesh.indices
+                    .extend([i, j, i + SIDES, j, j + SIDES, i + SIDES]);
+            }
+        }
     }
 }
 

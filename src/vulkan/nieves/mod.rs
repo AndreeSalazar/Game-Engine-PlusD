@@ -97,6 +97,8 @@ struct Options {
     service_shot: Option<service::Shot>,
     service_wav: Option<PathBuf>,
     service_no_bloom: bool,
+    studio_legacy: bool,
+    studio_walk: bool,
     night_cycle: bool,
     solar_hour: Option<f32>,
     day_length: f32,
@@ -346,6 +348,8 @@ impl Options {
         let mut service_shot = None;
         let mut service_wav = None;
         let mut service_no_bloom = false;
+        let mut studio_legacy = false;
+        let mut studio_walk = false;
         let mut night_cycle = false;
         let mut solar_hour = None;
         let mut day_length = 360.0;
@@ -378,12 +382,15 @@ impl Options {
                 service_no_bloom = true;
                 continue;
             }
-            if flag == "--art-shot" || flag == "--art-studio-shot" {
-                art_studio = flag == "--art-studio-shot";
+            if matches!(
+                flag.to_str(),
+                Some("--art-shot" | "--art-studio-shot" | "--art-studio-bloom-shot")
+            ) {
+                art_studio = flag != "--art-shot";
                 art_shot = true;
                 night_shot = true;
                 refuge_interior = true;
-                service_no_bloom = true;
+                service_no_bloom |= flag != "--art-studio-bloom-shot";
                 continue;
             }
             if flag == "--art-close" {
@@ -392,6 +399,14 @@ impl Options {
             }
             if flag == "--art-surface-mask" {
                 art_mask = true;
+                continue;
+            }
+            if flag == "--studio-walk" {
+                studio_walk = true;
+                continue;
+            }
+            if flag == "--studio-legacy" {
+                studio_legacy = true;
                 continue;
             }
             if flag == "--night-plain-art" {
@@ -1468,6 +1483,8 @@ impl Options {
             service_shot,
             service_wav,
             service_no_bloom,
+            studio_legacy,
+            studio_walk,
             night_cycle,
             solar_hour,
             day_length,
@@ -1758,6 +1775,8 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         .map(service::Replay::new);
     let night_active = options.night_cycle || options.solar_hour.is_some() || options.night_shot;
     let mut solar_elapsed = 0.0_f64;
+    let mut studio_walk_start: Option<[f32; 2]> = None;
+    let mut studio_walk_displacement = 0.0_f32;
     let mut solar_frame = None;
     let mut eye_response = night::Eye::default();
     let mut valley_floor = [0.0; 2];
@@ -2477,7 +2496,19 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         && let Some(walk) = &mut state.walk
                     {
                         match replay.step(&scene, &mut service_link, walk, index, frames)? {
-                            service::ReplayAction::None => {}
+                            service::ReplayAction::None => {
+                                if options.art_studio
+                                    && options.studio_walk
+                                    && let Some(t) = replay.studio_walk_time()
+                                    && let Some(room) = &room
+                                {
+                                    let [x, z] = *studio_walk_start.get_or_insert(walk.position());
+                                    room.studio_walk(&scene, walk, t, &mut collision_view);
+                                    let [a, b] = walk.position();
+                                    studio_walk_displacement =
+                                        studio_walk_displacement.max((a - x).hypot(b - z));
+                                }
+                            }
                             service::ReplayAction::Studio => {
                                 *walk = room
                                     .as_ref()
@@ -3099,6 +3130,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             index,
                             service_link.stage(service_now),
                             !options.service_no_bloom,
+                            !options.studio_legacy && !options.art_plain && night_active,
                         ));
                         if let Some(walk) = &state.walk
                             && let Some(cue) = service_link.arrival(
@@ -3191,7 +3223,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                     "eye_ev":ev,"storm":storm,"door_open":opening>0.5,
                                     "valley_fog":!options.night_fog_off,"bloom":!options.service_no_bloom,
                                     "practical_pools":!options.night_legacy_lights,"color_script":!options.art_plain,
-                                    "snow_mask":options.art_mask && options.art_shot})
+                                    "snow_mask":options.art_mask && options.art_shot,"studio_detail":!options.studio_legacy && !options.art_plain,
+                                    "studio_walk":options.art_studio && options.studio_walk,
+                                    "studio_walk_displacement_m":studio_walk_displacement})
                                 );
                             }
                             if let Some(detail) = &bank_detail {
