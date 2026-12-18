@@ -31,3 +31,11 @@ transiciones de sector y bloom desactivado. Una toma adicional sin capa
 baja valida por separado que la bruma atenúa la baliza distante. El p95
 es de ese encuadre,
 no de una caminata completa.
+
+Las balizas iluminan hacia abajo y dejan manchas turquesa sobre el camino.
+El farol del porche conserva sus oclusores y refuerza el ámbar de los
+escalones, mientras que el haz interior sigue la abertura de la hoja.
+La intensidad se añade solo al anochecer; no se sube la exposición general.
+`pwsh -File tools/validation/nieves-light-pools.ps1` compara la misma toma
+sin bloom ni cambio de clima, comprueba la nieve iluminada y vigila que
+el fondo conserve su nivel.

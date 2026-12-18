@@ -84,10 +84,22 @@ impl Light {
         ]
     }
 
-    pub(super) fn packet(self, base: f32, weather: f32, travel: f32, fog: bool) -> [[f32; 4]; 2] {
+    pub(super) fn packet(
+        self,
+        base: f32,
+        weather: f32,
+        travel: f32,
+        fog: bool,
+        pools: bool,
+    ) -> [[f32; 4]; 2] {
         [
             [self.night, base, weather, travel],
-            [self.moon[0], self.moon[1], self.moon[2], f32::from(fog)],
+            [
+                self.moon[0],
+                self.moon[1],
+                self.moon[2],
+                f32::from(fog) + 2.0 * f32::from(pools),
+            ],
         ]
     }
 

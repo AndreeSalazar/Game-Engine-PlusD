@@ -55,6 +55,14 @@ vec3 sampleIrradiance(vec3 point, vec3 normal, vec3 ambient) {
 vec3 sampleLocalLightsWithSpec(vec3 point, vec3 normal, vec3 view, vec3 albedo,
                                float roughness, bool twoSided, float specWeight) {
     vec3 sum = vec3(0.0);
+    float nightPools=probeData.winterMoonClock.w>=2.0?smoothstep(0.24,0.94,probeData.winterNight.x):0.0;
+    bool roomActive=dot(probeData.refugeDoor.zw,probeData.refugeDoor.zw)>0.5;
+    vec3 q=point-probeData.refugeOriginLamp.xyz;
+    // A warm pool on the landing. Preserve the authored fixture positions and occluders.
+    float landing=roomActive && nightPools>0.0
+        ?smoothstep(2.50,2.96,q.z)*(1.0-smoothstep(4.8,7.15,q.z))
+           *(1.0-smoothstep(2.1,3.85,abs(q.x-1.1)))*(1.0-smoothstep(0.64,1.53,q.y))
+        :0.0;
     for (int i = 0; i < 8; ++i) {
         if (i >= int(probeData.header.z)) break;
         ScenePointLight light = probeData.pointLights[i];
@@ -75,6 +83,11 @@ vec3 sampleLocalLightsWithSpec(vec3 point, vec3 normal, vec3 view, vec3 albedo,
         float edge = 1.0 - distanceSquared / radiusSquared;
         float irradiance = light.colorLumens.w * edge * edge
                          / (12.566371 * max(distanceSquared, 0.25));
+        if(landing>0.0){
+            vec3 emitter=light.positionRadius.xyz-probeData.refugeOriginLamp.xyz;
+            bool porch=abs(emitter.x-0.96)<0.25&&emitter.z>2.8&&emitter.z<4.0;
+            if(porch) irradiance*=1.0+1.95*nightPools*landing;
+        }
         float specular = clamp(dielectricSpec(shadingNormal, view, direction, roughness), 0.0, 1.5);
         sum += (albedo * 0.318309886 + vec3(specular * specWeight))
              * light.colorLumens.rgb * (irradiance * ndl);
@@ -89,8 +102,12 @@ vec3 sampleLocalLightsWithSpec(vec3 point, vec3 normal, vec3 view, vec3 albedo,
             float d2=dot(delta,delta);
             if(d2>bulb.w*bulb.w || d2<0.025) continue;
             float edge=1.0-d2/(bulb.w*bulb.w);
-            float lambert=max(0.0,dot(normal,delta*inversesqrt(d2)));
-            sum+=albedo*vec3(0.15,0.80,0.62)*(0.44*edge*edge*lambert/(0.48+d2));
+            float invD=inversesqrt(d2);
+            float lambert=max(0.0,dot(normal,delta*invD));
+            // The hood directs the extra light towards the snow, not into the sky.
+            float under=smoothstep(-0.08,0.56,delta.y*invD);
+            vec3 poolColor=vec3(0.15,0.80,0.62)+nightPools*vec3(0.18,0.20,0.21);
+            sum+=albedo*poolColor*((0.44+2.15*nightPools*under*(1.0-0.66*landing))*edge*edge*lambert/(0.48+d2));
         }
     }
     float gain=indoors*probeData.refugeOriginLamp.w;
@@ -108,11 +125,11 @@ vec3 sampleLocalLightsWithSpec(vec3 point, vec3 normal, vec3 view, vec3 albedo,
         sum+=vec3(1.0,0.61,0.30)*albedo*(gain*f*reach*reach*7.2/(0.72+d2));
     }
     if(dot(probeData.winterMoonClock.xyz,probeData.winterMoonClock.xyz)>0.5 &&
-       dot(probeData.refugeDoor.zw,probeData.refugeDoor.zw)>0.5 && probeData.refugeOriginLamp.w>0.0001){
-        vec3 q=point-probeData.refugeOriginLamp.xyz;
+       roomActive && probeData.refugeOriginLamp.w>0.0001){
         float opening=clamp((1.0-probeData.refugeDoor.z)/0.93,0.0,1.0);
-        if(q.z>2.63 && q.z<8.1 && abs(q.x-1.0)<3.1 && opening>0.01){
-            vec3 src=vec3(0.98,1.78,1.71);
+        float reach=8.10+nightPools*0.70;
+        if(q.z>2.63 && q.z<reach && abs(q.x-1.0)<3.1 && opening>0.01){
+            vec3 src=vec3(0.98,1.78+0.13*nightPools,1.71+0.19*nightPools);
             vec3 delta=q-src;
             vec3 seam=src+delta*((2.64-src.z)/delta.z);
             float left=1.68-1.45*opening;
@@ -121,8 +138,9 @@ vec3 sampleLocalLightsWithSpec(vec3 point, vec3 normal, vec3 view, vec3 albedo,
                 *smoothstep(0.47,0.58,seam.y)*(1.0-smoothstep(2.47,2.63,seam.y));
             float d2=dot(delta,delta);
             float facing=max(0.0,dot(normal,-delta*inversesqrt(d2)));
-            float fall=1.0-smoothstep(2.8,8.10,q.z);
-            sum+=albedo*vec3(1.0,0.53,0.23)*(1.80*gate*fall*facing*probeData.refugeOriginLamp.w/(0.78+d2));
+            float fall=1.0-smoothstep(2.8,reach,q.z);
+            sum+=albedo*vec3(1.0,0.53,0.23)
+                *((1.80+4.20*nightPools)*gate*fall*facing*probeData.refugeOriginLamp.w/(0.78+d2));
         }
     }
     return sum;

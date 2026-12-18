@@ -103,6 +103,7 @@ struct Options {
     night_shot: bool,
     night_door_closed: bool,
     night_fog_off: bool,
+    night_legacy_lights: bool,
     service_off: bool,
     refuge_door_wav: Option<PathBuf>,
     fab_contact_shot: Option<bool>,
@@ -346,6 +347,7 @@ impl Options {
         let mut night_shot = false;
         let mut night_door_closed = false;
         let mut night_fog_off = false;
+        let mut night_legacy_lights = false;
         let mut service_off = false;
         let mut refuge_door_wav = None;
         let mut fab_contact_shot = None;
@@ -364,6 +366,10 @@ impl Options {
                 night_shot = true;
                 refuge_interior = true;
                 service_no_bloom = true;
+                continue;
+            }
+            if flag == "--night-legacy-lights" {
+                night_legacy_lights = true;
                 continue;
             }
             if flag == "--night-fog-off" {
@@ -1438,6 +1444,7 @@ impl Options {
             night_shot,
             night_door_closed,
             night_fog_off,
+            night_legacy_lights,
             service_off,
             refuge_door_wav,
             fab_contact_shot,
@@ -3098,6 +3105,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             storm,
                             travel,
                             !options.night_fog_off,
+                            !options.night_legacy_lights,
                         ));
                         night_report = Some((light.hour, light.night, ev, storm));
                     }
@@ -3122,7 +3130,8 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                     "{}",
                                     json!({"type":"nieves_night","hour":hour,"night":night,
                                     "eye_ev":ev,"storm":storm,"door_open":opening>0.5,
-                                    "valley_fog":!options.night_fog_off,"bloom":!options.service_no_bloom})
+                                    "valley_fog":!options.night_fog_off,"bloom":!options.service_no_bloom,
+                                    "practical_pools":!options.night_legacy_lights})
                                 );
                             }
                             if let Some(detail) = &bank_detail {

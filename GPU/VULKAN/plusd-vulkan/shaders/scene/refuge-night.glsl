@@ -31,7 +31,7 @@ vec3 winterNightSky(vec3 sky, vec3 ray){
 
 vec3 winterNightDepth(vec3 color,vec3 origin,vec3 ray,float endM,float room){
     float storm=probeData.winterNight.z,night=probeData.winterNight.x;
-    if(probeData.winterMoonClock.w<0.5 || endM<3.0 || room>0.98) return color;
+    if(mod(probeData.winterMoonClock.w,2.0)<0.5 || endM<3.0 || room>0.98) return color;
     float cap=probeData.winterNight.y+2.1+4.0*storm;
     if(origin.y>cap && ray.y>=0.0) return color;
     float a=3.0,b=min(endM,128.0);
