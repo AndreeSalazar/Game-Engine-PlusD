@@ -5,6 +5,16 @@ pub(super) const ROOF_POWDER: &str = "Soft wind-packed roof powder";
 pub(super) const GLAZING: &str = "Deep amber glazing";
 pub(super) const WINDOW_KIND: f32 = 28.0;
 pub(super) const ROOF_SNOW_KIND: f32 = 29.0;
+pub(super) const WOOD_KIND: f32 = 32.0;
+
+pub(super) fn wood_tone(material: Option<&str>) -> Option<[f32; 3]> {
+    match material? {
+        "Larch siding" => Some([0.206, 0.115, 0.061]),
+        "Sun-worn larch" => Some([0.244, 0.154, 0.082]),
+        "Damp larch" => Some([0.16, 0.094, 0.054]),
+        _ => None,
+    }
+}
 
 pub(super) const WINDOWS: [[f32; 3]; 2] = [[-2.48, 1.86, 2.83], [2.93, 1.86, 2.83]];
 

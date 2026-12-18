@@ -108,6 +108,7 @@ struct Options {
     burial_clean: bool,
     snow_foley_export: Option<PathBuf>,
     refuge_classic: bool,
+    refuge_wood_classic: bool,
     refuge_shot: bool,
     refuge_no_window_light: bool,
     capture_yaw: Option<f32>,
@@ -210,6 +211,7 @@ impl Options {
         let mut burial_clean = false;
         let mut snow_foley_export = None;
         let mut refuge_classic = false;
+        let mut refuge_wood_classic = false;
         let mut refuge_shot = false;
         let mut refuge_no_window_light = false;
         let mut capture_yaw = None;
@@ -514,6 +516,10 @@ impl Options {
                 ground_snow = flag == "--ground-snow";
                 continue;
             }
+            if flag == "--refuge-wood-classic" {
+                refuge_wood_classic = true;
+                continue;
+            }
             if flag == "--snow-banks-classic" {
                 snow_banks_classic = true;
                 continue;
@@ -684,7 +690,7 @@ impl Options {
                     weather_at=Some(value.parse().ok().filter(|n|*n<=3600)
                         .ok_or("--weather-at requires whole seconds in 0..=3600")?);
                 }
-                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-dynamic] [--weather-at <seconds>] [--cloud-motion-off] [--sky-shot] [--ground-snow|--ground-snow-off] [--spindrift-shot open|sheltered] [--snow-drifts|--snow-drifts-off] [--snow-drifts-shot refuge|valley] [--snow-banks|--snow-banks-off] [--snow-banks-classic] [--snow-banks-shot near|far] [--snow-off] [--snow-contact-off] [--deep-snow|--deep-snow-flat|--deep-snow-classic|--deep-snow-shot|--deep-snow-overhead|--deep-snow-seam|--deep-snow-roundtrip|--deep-snow-fixed|--deep-snow-mixed-seam|--deep-snow-impact|--deep-snow-impact-base] [--capture-yaw <deg>] [--refuge-classic|--refuge-no-window-light] [--refuge-shot] [--snow-surface auto|powder|crust] [--snow-burial-shot <0..64> [--snow-burial-close sheltered|open] [--snow-burial-clean]] [--snow-foley-export <wav>] [--solid-lab [--solid-mode tension|compression|spin|rotated-tension] [--solid-strain <fraction>] [--solid-mesh coarse|fine|mirrored] [--solid-notch] [--solid-cutaway] [--solid-stress|--solid-mises] [--solid-frame <0..600>|--solid-check] [--solid-export <json>]] [--beam-lab [--beam-force <N>] [--beam-spread <N/m>] [--beam-point <fraction>] [--beam-material timber|stone|steel] [--beam-uniform-material] [--beam-dynamic|--beam-pulse] [--beam-stress] [--beam-frame <0..600>|--beam-check]] [--fracture-lab|--fracture-check] [--fracture-wall|--fracture-wall-baked|--collapse-demo] [--fracture-material brick|stone|wood] [--collapse-no-snow] [--collapse-varied|--collapse-chaos] [--collapse-generation 0..=999] [--collapse-wake] [--fracture-cells|--fracture-volume] [--structural-load [--structural-stress <Pa>] [--structural-pressure <Pa>] [--structural-overlay] [--structural-control]] [--fracture-seed <u32|random>] [--fracture-no-live-cut] [--fracture-hit left|center|right|high] [--fracture-power 0.25..=8] [--fracture-preview intact|broken|impact|--fracture-frame 0..=600] [--no-fracture-fx] [--fracture-boxes|--fracture-flat] [--forecast 0..=9999] [--snow-load 1..=4] [--wind-scale 0.5..=3] [--eyes-off|--eyes-stats] [--torch]".into())
+                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-dynamic] [--weather-at <seconds>] [--cloud-motion-off] [--sky-shot] [--ground-snow|--ground-snow-off] [--spindrift-shot open|sheltered] [--snow-drifts|--snow-drifts-off] [--snow-drifts-shot refuge|valley] [--snow-banks|--snow-banks-off] [--snow-banks-classic] [--snow-banks-shot near|far] [--snow-off] [--snow-contact-off] [--deep-snow|--deep-snow-flat|--deep-snow-classic|--deep-snow-shot|--deep-snow-overhead|--deep-snow-seam|--deep-snow-roundtrip|--deep-snow-fixed|--deep-snow-mixed-seam|--deep-snow-impact|--deep-snow-impact-base] [--capture-yaw <deg>] [--refuge-classic|--refuge-wood-classic|--refuge-no-window-light] [--refuge-shot] [--snow-surface auto|powder|crust] [--snow-burial-shot <0..64> [--snow-burial-close sheltered|open] [--snow-burial-clean]] [--snow-foley-export <wav>] [--solid-lab [--solid-mode tension|compression|spin|rotated-tension] [--solid-strain <fraction>] [--solid-mesh coarse|fine|mirrored] [--solid-notch] [--solid-cutaway] [--solid-stress|--solid-mises] [--solid-frame <0..600>|--solid-check] [--solid-export <json>]] [--beam-lab [--beam-force <N>] [--beam-spread <N/m>] [--beam-point <fraction>] [--beam-material timber|stone|steel] [--beam-uniform-material] [--beam-dynamic|--beam-pulse] [--beam-stress] [--beam-frame <0..600>|--beam-check]] [--fracture-lab|--fracture-check] [--fracture-wall|--fracture-wall-baked|--collapse-demo] [--fracture-material brick|stone|wood] [--collapse-no-snow] [--collapse-varied|--collapse-chaos] [--collapse-generation 0..=999] [--collapse-wake] [--fracture-cells|--fracture-volume] [--structural-load [--structural-stress <Pa>] [--structural-pressure <Pa>] [--structural-overlay] [--structural-control]] [--fracture-seed <u32|random>] [--fracture-no-live-cut] [--fracture-hit left|center|right|high] [--fracture-power 0.25..=8] [--fracture-preview intact|broken|impact|--fracture-frame 0..=600] [--no-fracture-fx] [--fracture-boxes|--fracture-flat] [--forecast 0..=9999] [--snow-load 1..=4] [--wind-scale 0.5..=3] [--eyes-off|--eyes-stats] [--torch]".into())
             }
         }
         if walk_check && cycles.is_some() {
@@ -1063,6 +1069,7 @@ impl Options {
             burial_clean,
             snow_foley_export,
             refuge_classic,
+            refuge_wood_classic,
             refuge_shot,
             refuge_no_window_light,
             capture_yaw,
@@ -1314,6 +1321,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         !options.refuge_no_window_light,
     )?;
     scene.snow_drifts = options.snow_drifts;
+    scene.refuge_wood &= !options.refuge_wood_classic;
     if options.deep_snow {
         scene.drift_patches = Some([
             if options.burial_shot.is_some() {
@@ -2789,6 +2797,47 @@ mod tests {
         let tree = look::variation("Abeto.glb", [12.0, 10.0], true);
         let neighbor = look::variation("Abeto.glb", [14.0, 11.0], true);
         assert!(tree.pine && tree.sink > 0.0 && tree.scale != neighbor.scale);
+    }
+
+    #[test]
+    fn refuge_wood_changes_material_coordinates_not_geometry() {
+        let p =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("projects/Test 3D World/Labs/Nieves");
+        let mut scene = Scene::load(&p, true, true, false, true, true, true).unwrap();
+        let polished = scene.props(0).unwrap();
+        assert!(
+            scene
+                .props(1)
+                .unwrap()
+                .mesh
+                .vertices
+                .iter()
+                .all(|v| v[6] != refuge_art::WOOD_KIND)
+        );
+        scene.refuge_wood = false;
+        let old = scene.props(0).unwrap();
+        assert_eq!(polished.mesh.indices, old.mesh.indices);
+        assert_eq!(polished.mesh.vertices.len(), old.mesh.vertices.len());
+        let mut wood = 0;
+        for (i, (a, b)) in old
+            .mesh
+            .vertices
+            .iter()
+            .zip(&polished.mesh.vertices)
+            .enumerate()
+        {
+            assert_eq!(&a[..6], &b[..6]);
+            if b[6] == refuge_art::WOOD_KIND {
+                wood += 1;
+                assert_eq!(a[6], 17.0);
+                let [x, y, z] = polished.mesh.uvs[i];
+                assert!(x.abs() < 4.25 && (0.35..4.9).contains(&y) && z.abs() < 3.0);
+            } else {
+                assert_eq!(a, b);
+                assert_eq!(old.mesh.uvs[i], polished.mesh.uvs[i]);
+            }
+        }
+        assert!(wood > 500);
     }
 
     #[test]

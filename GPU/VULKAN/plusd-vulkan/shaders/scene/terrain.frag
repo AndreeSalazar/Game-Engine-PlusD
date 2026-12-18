@@ -102,6 +102,7 @@ float dielectricSpec(vec3 n, vec3 view, vec3 sun, float roughness) {
 #include "materials/winter-look.glsl"
 #include "materials/nieve.glsl"
 #include "materials/props-nieves.glsl"
+#include "materials/refugio-madera.glsl"
 
 #include "atmosfera.glsl"
 #include "niebla.glsl"
@@ -174,6 +175,10 @@ void main() {
         float curtain=smoothstep(0.20,0.87,0.54+0.26*sin(uv.x*18.0+0.41)+0.12*frost);
         color=tint*(0.82+0.61*clear+0.21*curtain)+vec3(0.13,0.19,0.29)*(1.0-clear)*frost;
         sceneLight.rgb=color;
+    } else if(surface_type==32.0) {
+        color=shadeRefugeWood(vec3(local_xz.x,altitude,local_xz.y),normalize(surface_normal),
+                              material_uv,-direction,sun,direct,sceneLight.rgb,localDirect);
+        sceneLight.rgb+=localDirect;
     } else if(surface_type==17.0) {
         color=shadeWinterProp(vec3(local_xz.x,altitude,local_xz.y),
             normalize(surface_normal),material_uv,-direction,sun,direct,sceneLight.rgb,localDirect);

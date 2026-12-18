@@ -103,6 +103,7 @@ pub(super) struct Scene {
     pub(super) prop_preparation_ms: f64,
     prop_slots: Option<props_pbr::Slots>,
     pub(super) refuge_art: bool,
+    pub(super) refuge_wood: bool,
     pub(super) refuge_position: [f32; 2],
     pub(super) relay_position: [f32; 2],
     trail: Vec<[f32; 4]>,
@@ -398,6 +399,7 @@ impl Scene {
             prop_maps,
             prop_slots,
             refuge_art,
+            refuge_wood: refuge_art && polished && pbr_props,
             refuge_position,
             relay_position,
             prop_tiles,
@@ -559,6 +561,7 @@ impl Scene {
                         model,
                         slots,
                         self.refuge_art && path.ends_with("Refugio.glb"),
+                        self.refuge_wood && path.ends_with("Refugio.glb"),
                     )?,
                 ))
             })
@@ -711,6 +714,7 @@ fn flatten(
     model: &plusd_assets::Model,
     slots: Option<&[u16]>,
     refuge: bool,
+    weathered_wood: bool,
 ) -> Result<Mesh, AnyError> {
     use super::refuge_art as art;
     if slots.is_some_and(|slots| slots.len() != model.parts.len()) {
@@ -740,6 +744,11 @@ fn flatten(
             continue;
         }
         let window = refuge && part.material_name.as_deref() == Some(art::GLAZING);
+        let wood = if weathered_wood && slot.is_some() {
+            art::wood_tone(part.material_name.as_deref())
+        } else {
+            None
+        };
         let m = pose.get(part.node).ok_or("invalid Nieves GLB node")?;
         let first = part.indices.start as usize;
         let last = part.indices.end as usize;
@@ -772,6 +781,8 @@ fn flatten(
                     } else {
                         [0.82, 0.34, 0.115]
                     }
+                } else if let Some(tone) = wood {
+                    tone
                 } else {
                     std::array::from_fn(|j| part.color[j] * tex[j] + part.emissive[j] * 0.35)
                 };
@@ -783,6 +794,10 @@ fn flatten(
                             .push([(x - center) / 1.49 + 0.5, (y - 1.94) / 0.91 + 0.5, 0.0]);
                     }
                     art::WINDOW_KIND
+                } else if wood.is_some() {
+                    // Existing material payload, but in metres before the instance transform.
+                    mesh.uvs.push([x, y, z]);
+                    art::WOOD_KIND
                 } else if let Some(slot) = slot {
                     let [u, v] = model.uvs[i];
                     mesh.uvs.push([u, v, f32::from(slot)]);
