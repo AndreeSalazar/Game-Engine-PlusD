@@ -77,6 +77,9 @@ struct Options {
     fracture_wall: bool,
     fracture_wall_baked: bool,
     collapse_demo: bool,
+    collapse_varied: bool,
+    collapse_generation: Option<u32>,
+    collapse_wake: bool,
     collapse_no_snow: bool,
     fracture_material: Option<plusd_destruction::Material>,
     fracture_no_live_cut: bool,
@@ -95,6 +98,13 @@ struct Options {
     eyes_stats: bool,
     torch: bool,
 }
+fn random_wall_seed() -> Result<u32, AnyError> {
+    let ns = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos();
+    Ok((ns ^ (ns >> 32) ^ (ns >> 64)) as u32)
+}
+
 impl Options {
     fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Self, AnyError> {
         let directory = args
@@ -118,6 +128,10 @@ impl Options {
         let mut fracture_wall = false;
         let mut fracture_wall_baked = false;
         let mut collapse_demo = false;
+        let mut collapse_varied = false;
+        let mut collapse_generation = None;
+        let mut collapse_wake = false;
+        let mut random_seed_selected = false;
         let mut collapse_no_snow = false;
         let mut fracture_material = None;
         let mut fracture_no_live_cut = false;
@@ -169,6 +183,14 @@ impl Options {
                 collapse_demo = true;
                 fracture_wall = true;
                 fracture_lab = true;
+                continue;
+            }
+            if flag == "--collapse-wake" {
+                collapse_wake = true;
+                continue;
+            }
+            if flag == "--collapse-varied" {
+                collapse_varied = true;
                 continue;
             }
             if flag == "--collapse-no-snow" {
@@ -240,10 +262,14 @@ impl Options {
                         _=>return Err("--fracture-material needs brick, stone or wood".into()),
                     });
                 }
+                (Some("--collapse-generation"),Some(value)) if collapse_generation.is_none() => {
+                    collapse_generation=Some(value.parse().ok().filter(|n|(0..=999).contains(n))
+                        .ok_or("--collapse-generation requires 0..=999")?);
+                }
                 (Some("--fracture-seed"),Some(value)) if fracture_seed.is_none() => {
                     fracture_seed=Some(if value=="random" {
-                        let ns=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos();
-                        let seed=(ns^(ns>>32)^(ns>>64)) as u32;
+                        random_seed_selected=true;
+                        let seed=random_wall_seed()?;
                         eprintln!("Nieves fracture seed: {seed}");
                         seed
                     } else {
@@ -263,8 +289,8 @@ impl Options {
                 }
                 (Some("--fracture-frame"),Some(value)) if fracture_frame.is_none() => {
                     fracture_lab=true;
-                    fracture_frame=Some(value.parse::<u32>().ok().filter(|n|*n<=180)
-                        .ok_or("--fracture-frame requires 0..=180 at 60 fps")?);
+                    fracture_frame=Some(value.parse::<u32>().ok().filter(|n|*n<=600)
+                        .ok_or("--fracture-frame requires 0..=600 at 60 fps")?);
                 }
                 (Some("--forecast"),Some(value))=>forecast=Some(value.parse().ok().filter(|n|*n<=9999).ok_or("forecast must be in 0..=9999")?),
                 (Some("--snow-load"),Some(value))=>snow_load=value.parse().ok().filter(|n|(1..=4).contains(n)).ok_or("snow-load must be in 1..=4")?,
@@ -276,7 +302,7 @@ impl Options {
                     weather_at=Some(value.parse().ok().filter(|n|*n<=plusd_game::WINTER_DEMO_SECONDS)
                         .ok_or("--weather-at requires whole seconds in 0..=64")?);
                 }
-                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--capture-yaw <deg>] [--fracture-lab|--fracture-check] [--fracture-wall|--fracture-wall-baked|--collapse-demo] [--fracture-material brick|stone|wood] [--collapse-no-snow] [--fracture-seed <u32|random>] [--fracture-no-live-cut] [--fracture-hit left|center|right|high] [--fracture-power 0.25..=8] [--fracture-preview intact|broken|impact|--fracture-frame 0..=180] [--no-fracture-fx] [--fracture-boxes|--fracture-flat] [--forecast 0..=9999] [--snow-load 1..=4] [--eyes-off|--eyes-stats] [--torch]".into())
+                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--capture-yaw <deg>] [--fracture-lab|--fracture-check] [--fracture-wall|--fracture-wall-baked|--collapse-demo] [--fracture-material brick|stone|wood] [--collapse-no-snow] [--collapse-varied] [--collapse-generation 0..=999] [--collapse-wake] [--fracture-seed <u32|random>] [--fracture-no-live-cut] [--fracture-hit left|center|right|high] [--fracture-power 0.25..=8] [--fracture-preview intact|broken|impact|--fracture-frame 0..=600] [--no-fracture-fx] [--fracture-boxes|--fracture-flat] [--forecast 0..=9999] [--snow-load 1..=4] [--eyes-off|--eyes-stats] [--torch]".into())
             }
         }
         if walk_check && cycles.is_some() {
@@ -327,6 +353,20 @@ impl Options {
         if (eyes_off || eyes_stats || torch) && !fracture_lab {
             return Err("eye rule switches are for the fracture lab".into());
         }
+        if collapse_varied && !collapse_demo {
+            return Err("--collapse-varied needs --collapse-demo".into());
+        }
+        collapse_varied |= collapse_demo
+            && (random_seed_selected
+                || fracture_seed.is_none() && capture.is_none() && !fracture_check);
+        if collapse_wake && (!collapse_demo || fracture_frame.is_none_or(|n| n < 60)) {
+            return Err(
+                "--collapse-wake is a diagnostic for collapse captures at frame 60 or later".into(),
+            );
+        }
+        if collapse_generation.is_some() && (!collapse_varied || capture.is_none()) {
+            return Err("--collapse-generation needs a varied collapse capture".into());
+        }
         if (collapse_no_snow || fracture_material.is_some()) && !collapse_demo {
             return Err("material and new snow controls require --collapse-demo".into());
         }
@@ -372,6 +412,9 @@ impl Options {
             fracture_wall,
             fracture_wall_baked,
             collapse_demo,
+            collapse_varied,
+            collapse_generation,
+            collapse_wake,
             collapse_no_snow,
             fracture_material,
             fracture_no_live_cut,
@@ -711,42 +754,59 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         lab.snow_reactive = options.collapse_demo && !options.collapse_no_snow;
         lab.profiles = fracture_data::load(&options.directory)?;
         if options.fracture_wall {
-            lab.wall = Some(if options.fracture_wall_baked {
-                fracture_lab::WallSet::Fixed(fracture_asset::Asset::load(&options.directory)?)
+            if options.collapse_varied {
+                let seed = if let Some(seed) = options.fracture_seed {
+                    seed
+                } else {
+                    random_wall_seed()?
+                };
+                eprintln!("Nieves varied collapse session seed: {seed}");
+                lab.set_variety(
+                    fracture_asset::Variety::load(
+                        &options.directory,
+                        seed,
+                        options.fracture_material,
+                    )?,
+                    options.collapse_generation.unwrap_or(0),
+                )?;
             } else {
-                let assets = if options.collapse_demo {
-                    if let Some(material) = options.fracture_material {
+                lab.wall = Some(if options.fracture_wall_baked {
+                    fracture_lab::WallSet::Fixed(fracture_asset::Asset::load(&options.directory)?)
+                } else {
+                    let assets = if options.collapse_demo {
+                        if let Some(material) = options.fracture_material {
+                            fracture_asset::Asset::generate_pair_for_material(
+                                &options.directory,
+                                scene.seed,
+                                options.fracture_seed,
+                                Some(material),
+                            )?
+                        } else {
+                            let [brick, _] = fracture_asset::Asset::generate_pair_for_material(
+                                &options.directory,
+                                scene.seed,
+                                options.fracture_seed,
+                                Some(plusd_destruction::Material::Masonry),
+                            )?;
+                            let [_, stone] = fracture_asset::Asset::generate_pair_for_material(
+                                &options.directory,
+                                scene.seed,
+                                options.fracture_seed,
+                                Some(plusd_destruction::Material::Stone),
+                            )?;
+                            [brick, stone]
+                        }
+                    } else {
                         fracture_asset::Asset::generate_pair_for_material(
                             &options.directory,
                             scene.seed,
                             options.fracture_seed,
-                            Some(material),
+                            None,
                         )?
-                    } else {
-                        let [brick, _] = fracture_asset::Asset::generate_pair_for_material(
-                            &options.directory,
-                            scene.seed,
-                            options.fracture_seed,
-                            Some(plusd_destruction::Material::Masonry),
-                        )?;
-                        let [_, stone] = fracture_asset::Asset::generate_pair_for_material(
-                            &options.directory,
-                            scene.seed,
-                            options.fracture_seed,
-                            Some(plusd_destruction::Material::Stone),
-                        )?;
-                        [brick, stone]
-                    }
-                } else {
-                    fracture_asset::Asset::generate_pair_for_material(
-                        &options.directory,
-                        scene.seed,
-                        options.fracture_seed,
-                        None,
-                    )?
-                };
-                fracture_lab::WallSet::Generated(assets)
-            });
+                    };
+                    fracture_lab::WallSet::Generated(assets)
+                });
+            }
             lab.impact_power = options.fracture_power.unwrap_or(5.5);
             lab.preview_hit = options.fracture_hit.unwrap_or_default();
         }
@@ -1008,13 +1068,19 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                         lab.simulated_tick(&scene, from);
                                     }
                                     if let Some(frame) = options.fracture_frame {
+                                        let wake = if options.collapse_wake {
+                                            Some(lab.wake_probe(&scene, from)?)
+                                        } else {
+                                            None
+                                        };
                                         println!(
                                             "{}",
                                             lab.frame_data(
                                                 frame,
                                                 ticks,
                                                 report,
-                                                options.fracture_fx
+                                                options.fracture_fx,
+                                                wake
                                             )
                                         );
                                     }
@@ -1195,7 +1261,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 print_eyes(&state.gpu)?;
                             }
                             let check = fracture_check.as_ref().expect("fracture probe");
-                            let lab = lab.as_ref().expect("fracture lab");
+                            let lab = lab.as_mut().expect("fracture lab");
                             let (pieces, bonds, dynamic) = lab.counts();
                             walk_gaps.sort_unstable_by(f64::total_cmp);
                             let i = (walk_gaps.len() * 95).div_ceil(100).saturating_sub(1);
@@ -1209,6 +1275,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 "push_m":check.push_m,"push_changed_bonds":false,
                                 "imported_wall":options.fracture_wall,"mesh_cuts":lab.active_cut_count(),
                                 "collapse_demo":options.collapse_demo,"snow_marks":lab.snow_mark_count(),
+                                "sleeping":lab.rest_counts().0,"moving":lab.rest_counts().1,
                                 "walk_route":if check.detour {"detour"}else{"breach"},
                                 "rolled_deg":lab.rolled_deg(),"angular_contacts":lab.angular_contacts,"rubble_transfers":lab.transfers,
                                 "worst_frame_ms":walk_gaps.last(),"impact_frame_ms":impact_frame_gaps.first(),
@@ -1216,6 +1283,15 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 "impact_cpu_submit_ms":impact_submit.first(),
                                 "fracture_fx":check.report.cue.map(|c|format!("{:?}",c.debris))})
                             );
+                            if options.collapse_varied {
+                                let walk =
+                                    state.walk.as_ref().ok_or("missing rebuild check camera")?;
+                                if !lab.set_reset(&mut state.gpu, &scene, walk)? {
+                                    return Err(
+                                        "verified walk did not leave room to rebuild".into()
+                                    );
+                                }
+                            }
                             window.request_exit();
                             return Ok(());
                         }

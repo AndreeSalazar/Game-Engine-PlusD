@@ -89,6 +89,8 @@ pub(super) struct Asset {
     exterior: Point,
     fragments: Vec<Fragment>,
     joints: Vec<[usize; 2]>,
+    #[serde(skip)]
+    look: Option<WallLook>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -460,6 +462,7 @@ fn finish(
         exterior,
         fragments,
         joints,
+        look: None,
     };
     result.validate()?;
     Ok(result)
@@ -527,7 +530,146 @@ impl LiveCut {
     }
 }
 
+#[derive(Clone, Debug, Serialize)]
+pub(super) struct WallLook {
+    pub generation: u32,
+    pub family: &'static str,
+    size_m: Point,
+}
+pub(super) struct Variety {
+    source: Vec<Face>,
+    exterior: Point,
+    material: Option<Material>,
+    pub seed: u32,
+}
+fn wall_source(project: &Path) -> Result<(Recipe, Vec<Face>, Point), AnyError> {
+    let root = project.canonicalize()?;
+    let folder = root.join("Assets/Fracture");
+    let src = folder.join("Muro.glb").canonicalize()?;
+    let spec = folder.join("Muro.recipe.json").canonicalize()?;
+    if !src.starts_with(&root) || !spec.starts_with(&root) {
+        return Err("procedural fracture inputs must stay inside the project".into());
+    }
+    let recipe: Recipe = serde_json::from_slice(&read(&spec, 8192)?)?;
+    if recipe.version != 1 || !(2..=6).contains(&recipe.rows) || !(2..=8).contains(&recipe.columns)
+    {
+        return Err("recipe v1 needs 2..=6 rows and 2..=8 columns".into());
+    }
+    let (faces, exterior) = source(&src)?;
+    Ok((recipe, faces, exterior))
+}
+impl Variety {
+    pub(super) fn load(
+        project: &Path,
+        seed: u32,
+        material: Option<Material>,
+    ) -> Result<Self, AnyError> {
+        let (_, source, exterior) = wall_source(project)?;
+        Ok(Self {
+            source,
+            exterior,
+            material,
+            seed,
+        })
+    }
+    pub(super) fn generate(&self, index: usize, generation: u32) -> Result<Asset, AnyError> {
+        let site_key = mix_seed(self.seed ^ (index as u32).wrapping_mul(0x9e37_79b9));
+        let class = site_key.wrapping_add(generation) % 4;
+        let surface = self.material.map(Surface::from).unwrap_or_else(|| {
+            [Surface::Brick, Surface::Stone, Surface::Wood]
+                [((site_key.rotate_right(8) % 3 + generation % 3) % 3) as usize]
+        });
+        let family = ["cresta", "rampa", "bajo", "contrafuerte"][class as usize];
+        let key = mix_seed(site_key ^ generation.wrapping_mul(0x9e37_79b9));
+        let b = bounds(self.source.iter().flat_map(|f| &f.points));
+        for attempt in 0..6u32 {
+            let seed = mix_seed(key.wrapping_add(attempt.wrapping_mul(0xc2b2_ae35)));
+            let sample =
+                |n: u32| (mix_seed(seed ^ n.wrapping_mul(0x85eb_ca6b)) >> 8) as f32 / 16_777_216.0;
+            let width = mix(3.90, 5.40, sample(1));
+            let height = match class {
+                0 => mix(2.22, 2.86, sample(2)),
+                1 => mix(2.00, 2.53, sample(2)),
+                2 => mix(1.35, 1.69, sample(2)),
+                _ => mix(1.91, 2.46, sample(2)),
+            };
+            let thick = mix(0.24, 0.50, sample(3));
+            let dims = [width, height, thick];
+            let scale: Point = std::array::from_fn(|i| dims[i] / (b.max[i] - b.min[i]));
+            let mut hull = self.source.clone();
+            for f in &mut hull {
+                for p in &mut f.points {
+                    for i in 0..3 {
+                        p[i] *= scale[i];
+                    }
+                }
+                let n: Point = std::array::from_fn(|i| f.normal[i] / scale[i]);
+                let len = dot(n, n).sqrt();
+                f.normal = n.map(|v| v / len);
+            }
+            let half = width * 0.5;
+            let dir = if sample(4) > 0.5 { 1.0 } else { -1.0 };
+            match class {
+                0 => {
+                    clip_convex(
+                        &mut hull,
+                        [height * mix(0.43, 0.62, sample(5)) / half, 1.0, 0.0],
+                        height * 0.99,
+                    );
+                    clip_convex(
+                        &mut hull,
+                        [-height * mix(0.35, 0.56, sample(6)) / half, 1.0, 0.0],
+                        height * 0.93,
+                    );
+                }
+                1 => clip_convex(
+                    &mut hull,
+                    [dir * height * mix(0.35, 0.49, sample(5)) / half, 1.0, 0.0],
+                    height * 0.72,
+                ),
+                2 => clip_convex(&mut hull, [dir * 0.46, 1.0, 0.0], height + half * 0.18),
+                _ => {
+                    clip_convex(
+                        &mut hull,
+                        [1.0, mix(0.33, 0.65, sample(5)), 0.0],
+                        half * 0.96,
+                    );
+                    clip_convex(
+                        &mut hull,
+                        [-1.0, mix(0.34, 0.63, sample(6)), 0.0],
+                        half * 0.98,
+                    );
+                }
+            }
+            if !welded_closed(hull.iter().map(|f| f.points.as_slice())) {
+                continue;
+            }
+            for f in &mut hull {
+                f.interior = false;
+            }
+            let color = surface
+                .exterior(self.exterior)
+                .map(|c| (c * mix(0.83, 1.16, sample(7))).min(1.0));
+            let count = 13 + usize::try_from(seed % 24).unwrap_or(0);
+            if let Ok(mut asset) = procedural(&hull, color, surface, seed, count) {
+                let bounds = bounds(hull.iter().flat_map(|f| &f.points));
+                asset.look = Some(WallLook {
+                    generation,
+                    family,
+                    size_m: sub(bounds.max, bounds.min),
+                });
+                return Ok(asset);
+            }
+        }
+        Err("could not generate a closed variant of the wall".into())
+    }
+}
+
 impl Asset {
+    pub(super) fn look(&self) -> Option<&WallLook> {
+        self.look.as_ref()
+    }
+
     /// Slice the actual hull in its rest coordinates; GPU translation is applied later.
     /// A shared axis plane keeps both physics boxes disjoint before they move.
     pub(super) fn prepare_cut(
@@ -650,21 +792,7 @@ impl Asset {
         seed_override: Option<u32>,
         material: Option<Material>,
     ) -> Result<[Asset; 2], AnyError> {
-        let root = project.canonicalize()?;
-        let folder = root.join("Assets/Fracture");
-        let src = folder.join("Muro.glb").canonicalize()?;
-        let spec = folder.join("Muro.recipe.json").canonicalize()?;
-        if !src.starts_with(&root) || !spec.starts_with(&root) {
-            return Err("procedural fracture inputs must stay inside the project".into());
-        }
-        let recipe: Recipe = serde_json::from_slice(&read(&spec, 8192)?)?;
-        if recipe.version != 1
-            || !(2..=6).contains(&recipe.rows)
-            || !(2..=8).contains(&recipe.columns)
-        {
-            return Err("recipe v1 needs 2..=6 rows and 2..=8 columns".into());
-        }
-        let (faces, exterior) = source(&src)?;
+        let (recipe, faces, exterior) = wall_source(project)?;
         let surface = material.map(Surface::from).unwrap_or(recipe.material);
         let exterior = surface.exterior(exterior);
         let base = seed_override.unwrap_or(world_seed ^ recipe.seed);
@@ -981,6 +1109,30 @@ mod tests {
             .sum::<u32>();
         let [a, b] = [target.id, created].map(|id| sim.pieces().nth(id).unwrap());
         assert!(contacts > 0 && a.dynamic && b.dynamic && a.translation != b.translation);
+    }
+
+    #[test]
+    fn rebuilt_variety_changes_the_intact_silhouette_and_replays() {
+        let project = Path::new(ROOT).parent().unwrap().parent().unwrap();
+        let input = Variety::load(project, 2026, None).unwrap();
+        let mut shapes = std::collections::HashSet::new();
+        for revision in 0..16 {
+            for sector in 0..2 {
+                let wall = input.generate(sector, revision).unwrap();
+                let other = input.generate(sector, revision).unwrap();
+                assert_eq!(wall.signature(), other.signature());
+                assert!(shapes.insert(wall.signature().1));
+                let look = wall.look().unwrap();
+                assert_eq!(look.generation, revision);
+                assert_eq!(wall.validate().ok(), Some(()));
+                if revision > 0 {
+                    let previous = input.generate(sector, revision - 1).unwrap();
+                    assert_ne!(look.family, previous.look().unwrap().family);
+                    assert_ne!(look.size_m, previous.look().unwrap().size_m);
+                    assert_ne!(wall.material(), previous.material());
+                }
+            }
+        }
     }
 
     #[test]

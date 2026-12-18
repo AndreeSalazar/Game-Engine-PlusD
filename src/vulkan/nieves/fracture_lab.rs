@@ -66,6 +66,9 @@ pub(super) struct Lab {
     revisions: [Option<super::fracture_asset::Asset>; 2],
     split_counts: [usize; 2],
     topology_dirty: bool,
+    poses_dirty: bool,
+    variety: Option<super::fracture_asset::Variety>,
+    generations: [u32; 2],
     pub live_cut: bool,
     pub last_cut: Option<serde_json::Value>,
     displayed: Option<usize>,
@@ -98,6 +101,9 @@ impl Default for Lab {
             revisions: [None, None],
             split_counts: [0; 2],
             topology_dirty: false,
+            poses_dirty: true,
+            variety: None,
+            generations: [0; 2],
             live_cut: true,
             last_cut: None,
             displayed: None,
@@ -156,22 +162,46 @@ impl Lab {
         Ok([x, y, z])
     }
 
+    pub fn set_variety(
+        &mut self,
+        input: super::fracture_asset::Variety,
+        generation: u32,
+    ) -> Result<(), AnyError> {
+        let walls = [
+            input.generate(0, generation)?,
+            input.generate(1, generation)?,
+        ];
+        self.wall = Some(WallSet::Generated(walls));
+        self.variety = Some(input);
+        self.generations = [generation; 2];
+        Ok(())
+    }
+    fn build_wall(
+        &self,
+        scene: &Scene,
+        index: usize,
+        wall: &super::fracture_asset::Asset,
+        generated: bool,
+    ) -> Result<Structure, AnyError> {
+        let [x, y, z] = Self::origin(scene, index)?;
+        let body = wall.structure([x, y, z + 2.20], self.profiles)?;
+        let body = if generated {
+            body.with_impact_field(wall.signature().0)
+        } else {
+            body
+        };
+        Ok(if self.collapse {
+            body.with_tumble().with_material_spall()
+        } else {
+            body
+        })
+    }
+
     fn build(&self, scene: &Scene, index: usize) -> Result<Structure, AnyError> {
-        let origin = Self::origin(scene, index)?;
         if let Some(set) = &self.wall {
-            let wall = set.asset(index);
-            let body = wall.structure([origin[0], origin[1], origin[2] + 2.20], self.profiles)?;
-            let body = if set.procedural() {
-                body.with_impact_field(wall.signature().0)
-            } else {
-                body
-            };
-            return Ok(if self.collapse {
-                body.with_tumble().with_material_spall()
-            } else {
-                body
-            });
+            return self.build_wall(scene, index, set.asset(index), set.procedural());
         }
+        let origin = Self::origin(scene, index)?;
         Structure::shelter_with_profiles(
             scene.seed.wrapping_add((index as u32 + 1) * 7411),
             origin,
@@ -351,6 +381,7 @@ impl Lab {
             if let Some(set) = &self.wall {
                 let (seed, digest) = set.asset(index).signature();
                 let procedural = set.procedural();
+                let look = set.asset(index).look().cloned();
                 let wall = self.revisions[index]
                     .as_ref()
                     .unwrap_or_else(|| set.asset(index));
@@ -365,13 +396,14 @@ impl Lab {
                     serde_json::json!({"type":"nieves_glb_wall","sector":index,
                     "pieces":pieces,"intact_joints":joints,"triangles":triangles,
                     "interior_faces":interior,"procedural":procedural,"mesh_cuts":self.split_counts[index],
-                    "effective_seed":seed,"pattern":format!("{digest:016x}")})
+                    "look":look,"effective_seed":seed,"pattern":format!("{digest:016x}")})
                 );
             } else {
                 self.chip_mesh =
                     self.render_structure(gpu, self.sites[index].as_ref().expect("site built"))?;
             }
             self.displayed = Some(index);
+            self.poses_dirty = true;
             self.upload(gpu, scene)?;
         }
         Ok(())
@@ -386,7 +418,17 @@ impl Lab {
         let Some(index) = self.displayed else {
             return Ok(false);
         };
-        let next = self.build(scene, index)?;
+        let generation = self.generations[index].wrapping_add(1);
+        let variant = self
+            .variety
+            .as_ref()
+            .map(|v| v.generate(index, generation))
+            .transpose()?;
+        let next = if let Some(asset) = &variant {
+            self.build_wall(scene, index, asset, true)?
+        } else {
+            self.build(scene, index)?
+        };
         let player = avatar(scene, walk.position());
         if next.pieces().any(|p| p.bounds().overlaps(player)) {
             return Ok(false);
@@ -397,6 +439,21 @@ impl Lab {
         self.chip_uploaded = false;
         self.sites[index] = Some(next);
         self.topology_dirty = self.revisions[index].take().is_some();
+        self.poses_dirty = true;
+        if let Some(asset) = variant
+            && let Some(WallSet::Generated(walls)) = &mut self.wall
+        {
+            let (seed, digest) = asset.signature();
+            println!(
+                "{}",
+                serde_json::json!({"type":"nieves_wall_rebuilt","sector":index,
+                "look":asset.look(),"material":format!("{:?}",asset.material()),
+                "effective_seed":seed,"pattern":format!("{digest:016x}")})
+            );
+            walls[index] = asset;
+            self.generations[index] = generation;
+            self.topology_dirty = true;
+        }
         self.split_counts[index] = 0;
         self.snow[index] = super::rubble::RubbleSnow::default();
         self.last_cut = None;
@@ -416,6 +473,7 @@ impl Lab {
             return;
         };
         if site.moving() > 0 {
+            self.poses_dirty = true;
             let obstacles = [avatar(scene, player)];
             let result = site.step(|p| scene.floor(p), &obstacles);
             self.contacts = self.contacts.saturating_add(result.contacts);
@@ -452,6 +510,10 @@ impl Lab {
             && let Some(index) = self.displayed
         {
             self.reload_wall_meshes(gpu, scene, index)?;
+            self.poses_dirty = true;
+        }
+        if !self.poses_dirty {
+            return Ok(());
         }
         let mut poses = [[0.0; 4]; MAX_PIECES];
         let mut rolls = [[0.0; 4]; MAX_PIECES];
@@ -492,6 +554,7 @@ impl Lab {
         if self.collapse {
             gpu.set_fracture_rolls(&rolls);
         }
+        self.poses_dirty = false;
         Ok(())
     }
 
@@ -538,20 +601,64 @@ impl Lab {
         self.peak_roll.to_degrees()
     }
 
+    pub fn rest_counts(&self) -> (usize, usize) {
+        self.displayed
+            .and_then(|i| self.sites[i].as_ref())
+            .map_or((0, 0), |site| (site.sleeping(), site.moving()))
+    }
+
+    pub fn wake_probe(
+        &mut self,
+        scene: &Scene,
+        player: [f32; 2],
+    ) -> Result<serde_json::Value, AnyError> {
+        let index = self.displayed.ok_or("missing active collapse")?;
+        let site = self.sites[index]
+            .as_mut()
+            .ok_or("missing collapse physics")?;
+        let previous = site.sleeping();
+        let p = site
+            .pieces()
+            .filter(|p| site.is_sleeping(p.id))
+            .min_by(|a, b| a.bounds().min[2].total_cmp(&b.bounds().min[2]))
+            .ok_or("no resting debris to push; choose a later capture frame")?;
+        let before = p.translation;
+        let impulse = Impulse::new([0.0, 0.0, -1.0], 430.0).ok_or("invalid wake impulse")?;
+        if !site.push(p.id, impulse) || site.is_sleeping(p.id) {
+            return Err("sleeping debris did not wake on push".into());
+        }
+        self.poses_dirty = true;
+        for _ in 0..12 {
+            self.simulated_tick(scene, player);
+        }
+        let site = self.sites[index]
+            .as_ref()
+            .ok_or("missing completed wake probe")?;
+        let after = site
+            .pieces()
+            .nth(p.id)
+            .ok_or("reawakened body was lost")?
+            .translation;
+        Ok(
+            serde_json::json!({"id":p.id,"sleeping_before":previous,"woke":true,"probe_ticks":12,
+            "offset_before":before,"offset_after":after,"sleeping_after":site.is_sleeping(p.id)}),
+        )
+    }
+
     pub fn frame_data(
         &self,
         frame: u32,
         ticks: u32,
         report: BreakReport,
         effects: bool,
+        wake: Option<serde_json::Value>,
     ) -> serde_json::Value {
-        let parts: Vec<_> = self
-            .displayed
-            .and_then(|i| self.sites[i].as_ref())
-            .into_iter()
-            .flat_map(Structure::pieces)
-            .map(|p| {
-                serde_json::json!({"id":p.id,"detached":p.dynamic,
+        let site = self.displayed.and_then(|i| self.sites[i].as_ref());
+        let parts:Vec<_>=site.into_iter().flat_map(Structure::pieces).map(|p|{
+            let motion=if !p.dynamic {"attached"}
+                else if site.is_some_and(|s|s.is_sleeping(p.id)) {"resting"}
+                else {"dynamic"};
+            serde_json::json!({"id":p.id,"motion":motion,"detached":p.dynamic,
                 "center_m":p.bounds().center(),"offset_m":p.translation,"roll_deg":p.roll.to_degrees(),
                 "material":format!("{:?}",p.material),"chipped":p.chipped})
             })
@@ -559,14 +666,15 @@ impl Lab {
         let pattern = self.displayed.zip(self.wall.as_ref()).map(|(index, set)| {
             let (seed, digest) = set.asset(index).signature();
             serde_json::json!({"sector":index,"procedural":set.procedural(),"effective_seed":seed,
-                "pattern":format!("{digest:016x}")})
+                "look":set.asset(index).look(),"pattern":format!("{digest:016x}")})
         });
         serde_json::json!({"type":"nieves_impact_frame","wall":pattern,
             "mesh_cut":self.last_cut,"mesh_cuts":self.active_cut_count(),"impact_point_m":self.last_impact,"impact_power":self.impact_power,"frame":frame,"fps":60,"physics_ticks":ticks,
             "seconds":f64::from(ticks)/f64::from(STEP_HZ),"contacts_accumulated":self.contacts,
             "bonds_broken":report.broken_bonds,"detached":report.detached,
             "peak_roll_deg":self.rolled_deg(),"angular_contacts":self.angular_contacts,"rubble_transfers":self.transfers,
-            "snow_marks":self.snow_mark_count(),
+            "snow_marks":self.snow_mark_count(),"sleeping":self.rest_counts().0,
+            "moving":self.rest_counts().1,"wake_probe":wake,
             "particle_candidates":if effects && report.cue.is_some() && ticks < STEP_HZ*5/2 {plusd_vulkan::FractureBurst::CANDIDATES} else {0},
             "pieces":parts})
     }
@@ -624,7 +732,9 @@ impl Lab {
         if let Some((id, _)) = hit
             && let Some(impulse) = Impulse::new([ray[0], 0.0, ray[2]], 430.0)
         {
-            return site.push(id, impulse);
+            let moved = site.push(id, impulse);
+            self.poses_dirty |= moved;
+            return moved;
         }
         false
     }
@@ -645,6 +755,7 @@ impl Lab {
             return BreakReport::default();
         };
         let mut report = site.fracture(point, self.impact_power);
+        self.poses_dirty |= report.detached > 0 || report.chipped > 0;
         let parent = site.pieces().nth(target).filter(|p| p.dynamic);
         if self.live_cut
             && self.split_counts[index] < MAX_LIVE_CUTS

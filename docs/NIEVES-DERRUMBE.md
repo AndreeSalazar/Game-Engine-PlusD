@@ -8,7 +8,7 @@ Acércate al muro a la derecha del refugio. **R** golpea donde apuntas,
 **P** empuja escombros sueltos, **B** recompone el muro y **F8** enciende
 la linterna. Con **E** pasas del muro de ladrillo al de piedra.
 `--fracture-material wood` prueba madera; también acepta `brick` y `stone`.
-Sin semilla explícita, cada sitio usa la semilla del mundo.
+Sin semilla explícita, este lanzador abre el [modo de ruinas variado](NIEVES-RUINAS.md), con semilla nueva y cuerpos que pasan a reposo. La semilla numérica mantiene la referencia del laboratorio salvo que actives `--collapse-varied`.
 
 - **Cuerpos:** giran alrededor de Z, el eje que sale de la cara del
   muro. Los contactos pueden frenarlos, cambiarles el giro y pasar

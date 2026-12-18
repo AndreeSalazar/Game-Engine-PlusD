@@ -1,6 +1,37 @@
 //! Single-axis rigid-body tumble for the wall demo. Translation is swept against
 //! conservative rotated boxes. Angular sweeps keep those boxes out of other bodies.
-use super::{Body, Bounds, DT, EPS, Piece, StepStats, Structure, sweep_axis, terrain_support};
+use super::{
+    Body, Bounds, DT, EPS, Piece, SleepSupport, StepStats, Structure, sweep_axis, terrain_support,
+};
+
+const REST_TICKS: u8 = 42;
+const SUPPORT_GAP: f32 = 0.016;
+const WAKE_COLLISION_SPEED: f32 = 0.85;
+const WAKE_COLLISION_DELTA: f32 = 0.24;
+
+fn footprint_overlap(upper: Bounds, lower: Bounds) -> bool {
+    upper.overlap_on(lower, 0) && upper.overlap_on(lower, 2)
+}
+
+fn stable_body(body: &Body) -> bool {
+    !body.piece.dynamic || body.sleep_on.is_some()
+}
+
+fn rests_on(upper: Bounds, lower: Bounds) -> bool {
+    footprint_overlap(upper, lower) && (upper.min[1] - lower.max[1]).abs() <= SUPPORT_GAP
+}
+
+fn support_for(world: &Structure, id: usize, b: Bounds, floor: f32) -> Option<SleepSupport> {
+    if (b.min[1] - floor).abs() <= SUPPORT_GAP {
+        return Some(SleepSupport::Terrain);
+    }
+    world
+        .bodies
+        .iter()
+        .enumerate()
+        .find(|(j, other)| *j != id && stable_body(other) && rests_on(b, other.piece.bounds()))
+        .map(|(j, _)| SleepSupport::Body(j))
+}
 
 pub(super) fn bounds(piece: Piece) -> Bounds {
     let mut b = piece.original.translated(piece.translation);
@@ -19,7 +50,9 @@ pub(super) fn bounds(piece: Piece) -> Bounds {
 
 fn low_corner_x(p: Piece) -> f32 {
     let (s, c) = p.roll.sin_cos();
-    if s.abs() < 0.005 || c.abs() < 0.005 {
+    // Contact switches corners on crossing an axis; avoid tiny flips around
+    // flat rest feeding gravity back into the projected angular motion.
+    if s.abs() < 0.019 || c.abs() < 0.019 {
         return 0.0;
     }
     let hx = (p.original.max[0] - p.original.min[0]) * 0.5;
@@ -72,12 +105,24 @@ impl Structure {
         ground: impl Fn([f32; 2]) -> Option<f32>,
         obstacles: &[Bounds],
     ) -> StepStats {
+        // Terrain is static within this solver. For piles, lose sleep when a
+        // supporting proxy is displaced/released; wake propagates upwards.
+        for i in 0..self.bodies.len() {
+            if let Some(SleepSupport::Body(j)) = self.bodies[i].sleep_on
+                && (!stable_body(&self.bodies[j])
+                    || !rests_on(self.bodies[i].piece.bounds(), self.bodies[j].piece.bounds()))
+            {
+                self.bodies[i].wake();
+            }
+        }
+
         let mut out = StepStats::default();
         for i in 0..self.bodies.len() {
-            if !self.bodies[i].piece.dynamic || self.bodies[i].quiet >= 30 {
+            if !self.bodies[i].piece.dynamic || self.bodies[i].sleep_on.is_some() {
                 continue;
             }
             out.moving += 1;
+            let previous = self.bodies[i].piece;
             self.bodies[i].velocity[1] = (self.bodies[i].velocity[1] - 9.81 * DT).max(-18.0);
             let mut grounded = false;
             for axis in [0, 2, 1] {
@@ -144,33 +189,42 @@ impl Structure {
                     }
                     if self.bodies[j].piece.dynamic {
                         let relative = v - self.bodies[j].velocity[axis];
-                        if relative * v.signum() > 0.30 {
+                        let receiver_asleep = self.bodies[j].sleep_on.is_some();
+                        let closing_speed = relative * v.signum();
+                        if closing_speed > 0.30 {
                             let mass = |p: &Body| {
                                 p.volume * self.profiles.for_material(p.piece.material).density
                             };
                             let a = mass(&self.bodies[i]);
                             let m = mass(&self.bodies[j]);
                             let change = (1.0 + bounce) * relative * a / (a + m);
-                            next_v = v - (1.0 + bounce) * relative * m / (a + m);
-                            let other_arm = if axis < 2 {
-                                contact_arm(other, b, axis)
-                            } else {
-                                0.0
-                            };
-                            let receiver = &mut self.bodies[j];
-                            receiver.velocity[axis] =
-                                (receiver.velocity[axis] + change).clamp(-12.0, 12.0);
-                            receiver.quiet = 0;
-                            if add_spin(receiver, axis, change, other_arm) {
-                                out.angular_contacts += 1;
+                            // Gravity's support impulses and minor brushes treat a sleeping
+                            // proxy as static. A sufficiently strong hit moves it again.
+                            if !receiver_asleep
+                                || (closing_speed >= WAKE_COLLISION_SPEED
+                                    && change.abs() >= WAKE_COLLISION_DELTA)
+                            {
+                                next_v = v - (1.0 + bounce) * relative * m / (a + m);
+                                let other_arm = if axis < 2 {
+                                    contact_arm(other, b, axis)
+                                } else {
+                                    0.0
+                                };
+                                let receiver = &mut self.bodies[j];
+                                receiver.velocity[axis] =
+                                    (receiver.velocity[axis] + change).clamp(-12.0, 12.0);
+                                receiver.wake();
+                                if add_spin(receiver, axis, change, other_arm) {
+                                    out.angular_contacts += 1;
+                                }
+                                out.transfers += 1;
                             }
-                            out.transfers += 1;
                         }
                     }
                 }
                 let body = &mut self.bodies[i];
                 body.velocity[axis] = next_v;
-                if add_spin(body, axis, next_v - v, arm) {
+                if (next_v - v).abs() >= 0.32 && add_spin(body, axis, next_v - v, arm) {
                     out.angular_contacts += 1;
                 }
                 if axis == 1 && v < 0.0 {
@@ -185,7 +239,12 @@ impl Structure {
             }
             let b = self.bodies[i].piece.bounds();
             let floor = terrain_support(b, &ground);
-            grounded |= (b.min[1] - floor).abs() < 0.018 && self.bodies[i].velocity[1].abs() < 0.35;
+            let support = support_for(self, i, b, floor);
+            grounded |= support.is_some() && self.bodies[i].velocity[1].abs() < 0.35;
+            let body_support = match support {
+                Some(SleepSupport::Body(j)) => Some(self.bodies[j].piece.bounds()),
+                _ => None,
+            };
             let mut part = self.bodies[i].piece;
             {
                 let body = &mut self.bodies[i];
@@ -206,7 +265,10 @@ impl Structure {
                         - std::f32::consts::PI;
                     part.translation = self.bodies[i].piece.translation;
                     let candidate = part.bounds();
-                    let candidate_floor = terrain_support(candidate, &ground);
+                    let mut candidate_floor = terrain_support(candidate, &ground);
+                    if let Some(lower) = body_support.filter(|&b| footprint_overlap(candidate, b)) {
+                        candidate_floor = candidate_floor.max(lower.max[1]);
+                    }
                     if grounded && candidate_floor.is_finite() {
                         // Roll over the contact edge rather than rotating through the terrain.
                         part.translation[1] +=
@@ -227,12 +289,42 @@ impl Structure {
                     self.bodies[i].spin *= 0.23;
                 }
             }
+            // Debounce only genuine support. Airborne bodies that happen to
+            // reach a slow apex cannot be frozen, and a previous support
+            // cannot pin a piece that rolled out of reach during this tick.
+            let current = self.bodies[i].piece;
+            let moved2 = current
+                .translation
+                .iter()
+                .zip(previous.translation)
+                .map(|(a, b)| (a - b).powi(2))
+                .sum::<f32>();
+            let roll_delta = current.roll - previous.roll;
+            let moved_angle = roll_delta.sin().abs();
+            let settled = self.bodies[i].velocity.iter().all(|v| v.abs() < 0.095)
+                && moved2 < (0.105 * DT).powi(2)
+                && moved_angle < 0.0018;
+            let final_support = if settled {
+                let hull = current.bounds();
+                if hull == b {
+                    support
+                } else {
+                    support_for(self, i, hull, terrain_support(hull, &ground))
+                }
+            } else {
+                None
+            };
             let body = &mut self.bodies[i];
             if body.spin.abs() < 0.009 {
                 body.spin = 0.0;
             }
-            if grounded && body.spin.abs() < 0.12 && body.velocity.iter().all(|v| v.abs() < 0.10) {
+            if let Some(support) = final_support {
                 body.quiet = body.quiet.saturating_add(1);
+                if body.quiet >= REST_TICKS {
+                    body.sleep_on = Some(support);
+                    body.velocity = [0.0; 3];
+                    body.spin = 0.0;
+                }
             } else {
                 body.quiet = 0;
             }
@@ -245,6 +337,108 @@ impl Structure {
 mod tests {
     use super::*;
     use crate::{CookedPiece, Material, Profiles};
+    fn dormant_fixture(a: [f32; 3], b: [f32; 3]) -> Structure {
+        let plate = |center| CookedPiece {
+            bounds: Bounds::from_center(center, [0.25, 0.25, 0.24]),
+            volume: 0.12,
+            anchored: true,
+        };
+        let mut site = Structure::from_cooked(
+            &[plate(a), plate(b)],
+            &[],
+            Material::Timber,
+            Profiles::default(),
+            [0.0; 3],
+        )
+        .unwrap()
+        .with_tumble();
+        for body in &mut site.bodies {
+            body.piece.dynamic = true;
+            body.anchored = false;
+        }
+        site
+    }
+
+    #[test]
+    fn rubble_falls_before_sleeping_and_keeps_its_pose_and_proxy() {
+        let mut site = dormant_fixture([0.0, 1.65, 0.0], [3.0, 0.25, 0.0]);
+        // An unsupported low instantaneous speed is not a sleeping state.
+        for _ in 0..12 {
+            site.step(|_| Some(0.0), &[]);
+            assert!(!site.is_sleeping(0));
+        }
+        assert!(site.pieces().next().unwrap().translation[1] < 0.0);
+        for _ in 0..500 {
+            site.step(|_| Some(0.0), &[]);
+        }
+        assert_eq!(site.sleeping(), 2);
+        assert_eq!(site.moving(), 0);
+        let snapshot = site.pieces().collect::<Vec<_>>();
+        assert!(snapshot.iter().all(|p| p.dynamic));
+        for _ in 0..180 {
+            assert_eq!(site.step(|_| Some(0.0), &[]).contacts, 0);
+        }
+        assert_eq!(site.pieces().collect::<Vec<_>>(), snapshot);
+        assert!(!site.is_sleeping(999));
+        // Direct point hits wake settled pieces even when no bonds remain.
+        site.fracture(snapshot[0].bounds().center(), 4.0);
+        assert!(!site.is_sleeping(0) && site.is_sleeping(1));
+    }
+
+    #[test]
+    fn weak_contact_does_not_wake_but_strong_contact_moves_a_sleeper() {
+        let mut site = dormant_fixture([0.0, 0.25, 0.0], [0.535, 0.25, 0.0]);
+        for _ in 0..75 {
+            site.step(|_| Some(0.0), &[]);
+        }
+        assert_eq!(site.sleeping(), 2);
+        let stationary = site.pieces().nth(1).unwrap();
+        site.bodies[0].wake();
+        site.bodies[0].velocity[0] = 0.60;
+        for _ in 0..105 {
+            site.step(|_| Some(0.0), &[]);
+        }
+        assert!(site.is_sleeping(1));
+        assert_eq!(site.pieces().nth(1).unwrap(), stationary);
+        // The source did reach the sleeping collision proxy.
+        assert!((site.bodies[0].piece.bounds().max[0] - stationary.bounds().min[0]).abs() < 0.005);
+        let impulse = crate::Impulse::new([1.0, 0.0, 0.0], 210.0).unwrap();
+        assert!(site.push(0, impulse) && !site.is_sleeping(0));
+        assert!(site.step(|_| Some(0.0), &[]).transfers > 0);
+        assert!(!site.is_sleeping(1));
+        assert!(site.pieces().nth(1).unwrap().translation[0] > 0.0);
+    }
+
+    #[test]
+    fn piled_rubble_sleeps_and_loses_support_when_its_base_wakes() {
+        let mut site = dormant_fixture([0.0, 0.25, 0.0], [0.0, 0.75, 0.0]);
+        for _ in 0..80 {
+            site.step(|_| Some(0.0), &[]);
+        }
+        assert!(site.is_sleeping(0));
+        assert!(
+            !site.is_sleeping(1),
+            "upper must debounce on stable base first"
+        );
+        for _ in 0..75 {
+            site.step(|_| Some(0.0), &[]);
+        }
+        assert_eq!(site.sleeping(), 2);
+        assert!(matches!(
+            site.bodies[1].sleep_on,
+            Some(SleepSupport::Body(0))
+        ));
+        let push = crate::Impulse::new([1.0, 0.0, 0.0], 530.0).unwrap();
+        assert!(site.push(0, push));
+        site.step(|_| Some(0.0), &[]);
+        assert!(!site.is_sleeping(1));
+        for _ in 0..820 {
+            site.step(|_| Some(0.0), &[]);
+        }
+        assert_eq!(site.sleeping(), 2);
+        assert!(site.pieces().nth(1).unwrap().translation[1] < -0.45);
+    }
+
     #[test]
     fn rolled_proxy_and_contacts_settle_without_entering_ground() {
         let box_at = |x, y| CookedPiece {
@@ -269,6 +463,7 @@ mod tests {
             changed |= s.pieces().any(|p| p.roll.abs() > 0.30);
         }
         assert!(changed && torques > 0);
+        assert!(s.sleeping() > 0 && s.moving() == 0);
         assert!(s.pieces().all(|p| p.bounds().min[1] >= -0.003));
     }
     #[test]

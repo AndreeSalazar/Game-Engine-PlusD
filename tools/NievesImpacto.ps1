@@ -1,13 +1,16 @@
 [CmdletBinding()]
 param(
-    [ValidateRange(0,180)][int]$First = 0,
-    [ValidateRange(0,180)][int]$Last = 30,
-    [ValidateRange(1,180)][int]$Step = 1,
+    [ValidateRange(0,600)][int]$First = 0,
+    [ValidateRange(0,600)][int]$Last = 30,
+    [ValidateRange(1,600)][int]$Step = 1,
     [UInt32]$Seed,
     [ValidateSet('left','center','right','high')][string]$Hit,
     [ValidateRange(0.25,8.0)][double]$Power,
     [switch]$Baked,
     [switch]$Collapse,
+    [switch]$Varied,
+    [switch]$Wake,
+    [ValidateRange(0,999)][int]$Generation,
     [switch]$NoSnow,
     [ValidateSet('brick','stone','wood')][string]$Material,
     [switch]$NoParticles,
@@ -43,6 +46,9 @@ try {
     }
     if ($NoParticles) { $flags += '--no-fracture-fx' }
     if ($Material) { $flags += @('--fracture-material',$Material) }
+    if ($Varied) { $flags += '--collapse-varied' }
+    if ($Wake) { $flags += '--collapse-wake' }
+    if ($PSBoundParameters.ContainsKey('Generation')) { $flags += @('--collapse-generation',[string]$Generation) }
     if ($NoSnow) { $flags += '--collapse-no-snow' }
     if ($NoLiveCut) { $flags += '--fracture-no-live-cut' }
     if ($Flat) { $flags += '--fracture-flat' }

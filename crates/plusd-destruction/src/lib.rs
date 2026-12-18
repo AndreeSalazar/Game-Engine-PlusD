@@ -13,6 +13,7 @@ pub use plusd_physics::{Bounds, Impulse};
 pub const MAX_PIECES: usize = 64;
 pub const STEP_HZ: u32 = 120;
 const DT: f32 = 1.0 / STEP_HZ as f32;
+const LEGACY_SLEEP_TICKS: u8 = 30;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Piece {
     pub id: usize,
@@ -40,6 +41,20 @@ struct Body {
     velocity: [f32; 3],
     spin: f32,
     quiet: u8,
+    sleep_on: Option<SleepSupport>,
+}
+
+impl Body {
+    fn wake(&mut self) {
+        self.quiet = 0;
+        self.sleep_on = None;
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SleepSupport {
+    Terrain,
+    Body(usize),
 }
 
 #[derive(Clone, Copy)]
@@ -151,6 +166,7 @@ impl Structure {
                 velocity: [0.0; 3],
                 spin: 0.0,
                 quiet: 0,
+                sleep_on: None,
             });
         }
         let mut bonds: Vec<Bond> = Vec::with_capacity(links.len());
@@ -246,7 +262,7 @@ impl Structure {
             child.piece.free_prop = false;
             child.anchored = false;
             child.volume = part.volume;
-            child.quiet = 0;
+            child.wake();
             child.velocity[axis] += side * separation * other_volume / total;
             child
         };
@@ -268,10 +284,33 @@ impl Structure {
         self.bonds.iter().filter(|b| b.intact).count()
     }
 
+    /// A sleeping body remains detached, rendered, pickable and collidable.
+    pub fn is_sleeping(&self, id: usize) -> bool {
+        self.bodies
+            .get(id)
+            .is_some_and(|b| self.body_is_sleeping(b))
+    }
+
+    pub fn sleeping(&self) -> usize {
+        self.bodies
+            .iter()
+            .filter(|b| self.body_is_sleeping(b))
+            .count()
+    }
+
+    fn body_is_sleeping(&self, b: &Body) -> bool {
+        b.piece.dynamic
+            && if self.tumble {
+                b.sleep_on.is_some()
+            } else {
+                b.quiet >= LEGACY_SLEEP_TICKS
+            }
+    }
+
     pub fn moving(&self) -> usize {
         self.bodies
             .iter()
-            .filter(|b| b.piece.dynamic && b.quiet < 30)
+            .filter(|b| b.piece.dynamic && !self.body_is_sleeping(b))
             .count()
     }
 
@@ -291,7 +330,7 @@ impl Structure {
         b.velocity = std::array::from_fn(|i| (b.velocity[i] + dv[i]).clamp(-9.0, 9.0));
         b.piece.dynamic = true;
         b.anchored = false;
-        b.quiet = 0;
+        b.wake();
         true
     }
 
@@ -343,7 +382,7 @@ impl Structure {
                 body.anchored = false;
             }
             if near[id] && body.piece.dynamic {
-                body.quiet = 0;
+                body.wake();
                 Self::kick(body, point, 0.55 * energy);
                 if self.tumble {
                     tumble::kick(body, point, energy * 0.55);
@@ -454,7 +493,7 @@ impl Structure {
         }
         let mut stats = StepStats::default();
         for i in 0..self.bodies.len() {
-            if !self.bodies[i].piece.dynamic || self.bodies[i].quiet >= 30 {
+            if !self.bodies[i].piece.dynamic || self.bodies[i].quiet >= LEGACY_SLEEP_TICKS {
                 continue;
             }
             stats.moving += 1;
@@ -506,7 +545,7 @@ impl Structure {
             if settled && b.velocity.iter().all(|v| v.abs() < 0.065) {
                 b.quiet = b.quiet.saturating_add(1);
             } else {
-                b.quiet = 0;
+                b.wake();
             }
         }
         stats
