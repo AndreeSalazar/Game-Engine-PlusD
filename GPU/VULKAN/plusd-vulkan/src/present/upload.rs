@@ -784,7 +784,7 @@ impl<W> Present<W> {
         }
     }
 
-    pub fn set_refuge_room(&mut self, packet: [[f32; 4]; 3]) {
+    pub fn set_refuge_room(&mut self, packet: [[f32; 4]; 4]) {
         if let Some(t) = self.terrain.as_mut() {
             t.refuge_room = Some(packet);
         }

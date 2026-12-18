@@ -74,6 +74,27 @@ enum FracturePreview {
     Impact,
 }
 
+enum CupShot {
+    Home,
+    HomeControl,
+    Moved,
+    Control,
+    Side,
+    SideControl,
+}
+
+impl CupShot {
+    fn moved(&self) -> bool {
+        !matches!(self, Self::Home | Self::HomeControl)
+    }
+    fn side(&self) -> bool {
+        matches!(self, Self::Side | Self::SideControl)
+    }
+    fn shadows(&self) -> bool {
+        !matches!(self, Self::Control | Self::SideControl | Self::HomeControl)
+    }
+}
+
 struct Options {
     directory: PathBuf,
     cycles: Option<u16>,
@@ -99,6 +120,7 @@ struct Options {
     service_no_bloom: bool,
     studio_legacy: bool,
     studio_walk: bool,
+    cup_shot: Option<CupShot>,
     night_cycle: bool,
     solar_hour: Option<f32>,
     day_length: f32,
@@ -350,6 +372,7 @@ impl Options {
         let mut service_no_bloom = false;
         let mut studio_legacy = false;
         let mut studio_walk = false;
+        let mut cup_shot = None;
         let mut night_cycle = false;
         let mut solar_hour = None;
         let mut day_length = 360.0;
@@ -399,6 +422,28 @@ impl Options {
             }
             if flag == "--art-surface-mask" {
                 art_mask = true;
+                continue;
+            }
+            if flag == "--cup-shot" {
+                cup_shot = Some(
+                    match args.next().and_then(|s| s.into_string().ok()).as_deref() {
+                        Some("home") => CupShot::Home,
+                        Some("moved") => CupShot::Moved,
+                        Some("control") => CupShot::Control,
+                        Some("side") => CupShot::Side,
+                        Some("side-control") => CupShot::SideControl,
+                        Some("home-control") => CupShot::HomeControl,
+                        _ => return Err(
+                            "--cup-shot expects home|moved|control|side|side-control|home-control"
+                                .into(),
+                        ),
+                    },
+                );
+                art_studio = true;
+                art_shot = true;
+                night_shot = true;
+                refuge_interior = true;
+                service_no_bloom = true;
                 continue;
             }
             if flag == "--studio-walk" {
@@ -1485,6 +1530,7 @@ impl Options {
             service_no_bloom,
             studio_legacy,
             studio_walk,
+            cup_shot,
             night_cycle,
             solar_hour,
             day_length,
@@ -1922,6 +1968,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
     let mut index = 0;
     let mut ready_size = None;
     let mut frames = 0u32;
+    let mut capture_written = false;
     let limit = std::env::var("PLUSD_VK_FRAMES")
         .ok()
         .and_then(|v| v.parse::<u32>().ok())
@@ -2401,6 +2448,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     window.request_redraw();
                 }
                 Event::RedrawRequested => {
+                    if capture_written {
+                        return Ok(());
+                    }
                     let Some(state) = runtime.as_mut() else {
                         return Ok(());
                     };
@@ -2510,10 +2560,12 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 }
                             }
                             service::ReplayAction::Studio => {
-                                *walk = room
-                                    .as_ref()
-                                    .ok_or("studio shot requires room")?
-                                    .studio_camera(&scene)?;
+                                let room = room.as_mut().ok_or("studio shot requires room")?;
+                                *walk = if let Some(shot) = &options.cup_shot {
+                                    room.cup_camera(&scene, shot.moved(), shot.side())?
+                                } else {
+                                    room.studio_camera(&scene)?
+                                };
                             }
                             service::ReplayAction::Art => {
                                 *walk = room
@@ -2828,7 +2880,10 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         } else if let Some(room) = &mut room
                             && index == 0
                         {
-                            room.frame(walk.position(), options.refuge_interior_check);
+                            room.frame(
+                                walk.position(),
+                                options.refuge_interior_check || options.cup_shot.is_some(),
+                            );
                             collision_view.clear();
                             collision_view.extend_from_slice(&scene.obstacles);
                             room.obstacles(&mut collision_view);
@@ -3085,7 +3140,10 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         detail.select(&mut state.gpu, walk.position())?;
                     }
                     if let Some(room) = &mut room {
-                        state.gpu.set_refuge_room(room.packet(index == 0));
+                        state.gpu.set_refuge_room(room.packet(
+                            index == 0,
+                            options.cup_shot.as_ref().is_none_or(CupShot::shadows),
+                        ));
                         state
                             .gpu
                             .set_refuge_route(room.route_packet(&scene, index == 0));
@@ -3212,6 +3270,14 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             if let Some(replay) = &service_replay {
                                 println!("{}", replay.report(&service_link, frames, index)?);
                             }
+                            if let Some((shot, room)) = options.cup_shot.as_ref().zip(room.as_ref())
+                            {
+                                println!(
+                                    "{}",
+                                    json!({"type":"nieves_cup","moved":shot.moved(),
+                                    "side":shot.side(),"area_shadow":shot.shadows(),"offset_m":room.cup_shift()})
+                                );
+                            }
                             if let Some((hour, night, ev, storm)) = night_report {
                                 let opening = room
                                     .as_ref()
@@ -3265,6 +3331,8 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 image::ExtendedColorType::Rgba8,
                             )?;
                             std::io::Write::flush(&mut writer)?;
+                            // A queued Win32 redraw may arrive before request_exit is handled.
+                            capture_written = true;
                             eprintln!("Nieves captured {w}x{h}: {}", path.display());
                             window.request_exit();
                             return Ok(());
@@ -3782,6 +3850,58 @@ mod tests {
         let tree = look::variation("Abeto.glb", [12.0, 10.0], true);
         let neighbor = look::variation("Abeto.glb", [14.0, 11.0], true);
         assert!(tree.pine && tree.sink > 0.0 && tree.scale != neighbor.scale);
+    }
+
+    #[test]
+    fn refuge_cup_marks_an_entire_authored_mesh_and_no_other_enamel() {
+        let p =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("projects/Test 3D World/Labs/Nieves");
+        let scene = Scene::load_variant(
+            &p,
+            true,
+            true,
+            false,
+            true,
+            scene::Art {
+                refuge: true,
+                window_light: true,
+                interior: true,
+                finish: 0,
+            },
+        )
+        .unwrap();
+        let mesh = scene.props(0).unwrap().mesh;
+        let origin = scene.refuge_position;
+        let y0 = scene.floor(origin).unwrap();
+        let mut count = 0;
+        let mut bounds = [f32::INFINITY, f32::NEG_INFINITY];
+        for tri in mesh.indices.as_chunks::<3>().0 {
+            let v = std::array::from_fn::<_, 3, _>(|i| mesh.vertices[tri[i] as usize]);
+            if v.iter().any(|p| p[6] == refuge_art::CUP_KIND) {
+                assert!(v.iter().all(|p| p[6] == refuge_art::CUP_KIND));
+                assert!(refuge_art::cup_triangle(v.map(|p| [
+                    p[0] - origin[0],
+                    p[1] - y0,
+                    p[2] - origin[1]
+                ])));
+                for p in v {
+                    bounds[0] = bounds[0].min(p[1] - y0);
+                    bounds[1] = bounds[1].max(p[1] - y0);
+                }
+                count += 1;
+            }
+        }
+        assert_eq!(count, (refuge_art::CUP_SIDES * 20) as usize);
+        assert!(bounds[0] < 1.411 && bounds[1] > 1.533);
+        assert!(
+            scene
+                .props(1)
+                .unwrap()
+                .mesh
+                .vertices
+                .iter()
+                .all(|v| v[6] != refuge_art::CUP_KIND)
+        );
     }
 
     #[test]

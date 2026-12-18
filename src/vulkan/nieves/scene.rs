@@ -708,6 +708,14 @@ impl Scene {
         })
     }
 
+    pub(super) fn has_refuge_cup(&self) -> bool {
+        self.refuge_art
+            && self
+                .prop_slots
+                .as_ref()
+                .is_some_and(|slots| slots.keys().any(|p| p.ends_with("RefugioHabitable.glb")))
+    }
+
     pub(super) fn snow_mold_camera(&self) -> Result<super::Walk, AnyError> {
         let [x, z] = self.refuge_position;
         let p = [x + 10.35, z + 8.8];
@@ -988,19 +996,44 @@ fn flatten(
         let first = part.indices.start as usize;
         let last = part.indices.end as usize;
         let mut remap = HashMap::new();
-        for &index in model
+        let transform = |p: [f32; 3], w: f32| -> [f32; 3] {
+            std::array::from_fn(|j| m[0][j] * p[0] + m[1][j] * p[1] + m[2][j] * p[2] + m[3][j] * w)
+        };
+        let enamel =
+            slot.is_some() && refuge && part.material_name.as_deref() == Some("Forest enamel");
+        let mut rebuilt_cup = false;
+        let triangles = model
             .indices
             .get(first..last)
-            .ok_or("invalid Nieves GLB part")?
-        {
+            .ok_or("invalid Nieves GLB part")?;
+        let (triangles, remainder) = triangles.as_chunks::<3>();
+        if !remainder.is_empty() {
+            return Err("Nieves GLB part has incomplete triangles".into());
+        }
+        let corners = triangles.iter().flat_map(|triangle| {
+            let cup = enamel
+                && art::cup_triangle(std::array::from_fn(|j| {
+                    let [x, y, z, ..] = model.vertices[triangle[j] as usize];
+                    transform([x, y, z], 1.0)
+                }));
+            triangle.iter().map(move |&i| (i, cup))
+        });
+        for (index, cup) in corners {
             let i = index as usize;
+            if cup {
+                if !rebuilt_cup {
+                    art::append_cup(
+                        &mut mesh,
+                        slot.expect("enamel atlas slot"),
+                        model.uvs[i],
+                        part.color,
+                    );
+                    rebuilt_cup = true;
+                }
+                continue;
+            }
             let mapped = *remap.entry(i).or_insert_with(|| {
                 let [x, y, z, nx, ny, nz] = model.vertices[i];
-                let transform = |p: [f32; 3], w: f32| -> [f32; 3] {
-                    std::array::from_fn(|j| {
-                        m[0][j] * p[0] + m[1][j] * p[1] + m[2][j] * p[2] + m[3][j] * w
-                    })
-                };
                 let [x, y, z] = transform([x, y, z], 1.0);
                 let [nx, ny, nz] = transform([nx, ny, nz], 0.0);
                 let len = nx.hypot(ny).hypot(nz).max(0.0001);

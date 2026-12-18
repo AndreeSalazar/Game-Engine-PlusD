@@ -8,6 +8,7 @@ const DOOR: [f32; 2] = [0.23, 2.64];
 const OPEN: f32 = 1.50;
 const LID: [f32; 2] = [1.01, -1.34];
 const CHEST: [f32; 3] = [-2.05, 1.04, -1.0];
+const CUP_TRAVEL: f32 = -0.46;
 const MAP: [f32; 3] = [1.96, 1.42, -1.01];
 const LANTERN: [f32; 3] = [2.52, 1.66, -1.25];
 const ENTRY: [f32; 2] = [1.01, 4.8];
@@ -18,6 +19,7 @@ pub(super) enum Use {
     Door,
     Chest,
     Lantern,
+    Cup,
     Map,
 }
 impl Use {
@@ -26,6 +28,7 @@ impl Use {
             Self::Door => "puerta",
             Self::Chest => "baúl",
             Self::Lantern => "farol",
+            Self::Cup => "taza",
             Self::Map => "mapa",
         }
     }
@@ -53,6 +56,9 @@ pub(super) struct Room {
     lamp: f32,
     lamp_on: bool,
     reading_map: bool,
+    cup: f32,
+    cup_enabled: bool,
+    cup_moved: bool,
     tick: Option<std::time::Instant>,
     walls: [Obstacle; 9],
 }
@@ -61,7 +67,9 @@ impl Room {
     pub(super) fn new(scene: &Scene) -> Result<Self, AnyError> {
         let [x, z] = scene.refuge_position;
         let floor = scene.floor([x, z]).ok_or("missing refuge floor")?;
-        Ok(Self::at([x, floor, z]))
+        let mut room = Self::at([x, floor, z]);
+        room.cup_enabled = scene.has_refuge_cup();
+        Ok(room)
     }
 
     fn at([x, y, z]: [f32; 3]) -> Self {
@@ -79,6 +87,9 @@ impl Room {
             lamp: 1.0,
             lamp_on: true,
             reading_map: false,
+            cup: 0.0,
+            cup_enabled: true,
+            cup_moved: false,
             tick: None,
             walls: [
                 block([-4.0, -2.58, 4.0, -2.40]),
@@ -203,6 +214,7 @@ impl Room {
         }
         self.chest = approach(self.chest, if self.chest_open { 1.14 } else { 0.0 }, 3.4);
         self.lamp = approach(self.lamp, if self.lamp_on { 1.0 } else { 0.0 }, 5.7);
+        self.cup = approach(self.cup, f32::from(self.cup_moved), 2.6);
     }
 
     pub(super) fn frame(&mut self, eye: [f32; 2], scripted: bool) {
@@ -232,6 +244,12 @@ impl Room {
             ),
             (Use::Chest, self.world(CHEST), 0.57, inside),
             (Use::Lantern, self.world(LANTERN), 0.36, inside),
+            (
+                Use::Cup,
+                self.world(self.cup_center()),
+                0.115,
+                inside && self.cup_enabled,
+            ),
             (Use::Map, self.world(MAP), 0.25, inside),
         ]
         .into_iter()
@@ -252,6 +270,7 @@ impl Room {
             Use::Door => self.door_open = !self.door_open,
             Use::Chest => self.chest_open = !self.chest_open,
             Use::Lantern => self.lamp_on = !self.lamp_on,
+            Use::Cup => self.cup_moved = !self.cup_moved,
             Use::Map => self.reading_map = true,
         }
         Some(what)
@@ -429,15 +448,53 @@ impl Room {
         );
     }
 
-    pub(super) fn packet(&self, active: bool) -> [[f32; 4]; 3] {
+    pub(super) fn cup_shift(&self) -> f32 {
+        self.cup * self.cup * (3.0 - 2.0 * self.cup) * CUP_TRAVEL
+    }
+
+    fn cup_center(&self) -> [f32; 3] {
+        let [x, y, z] = super::refuge_art::CUP_CENTER;
+        [x + self.cup_shift(), y, z]
+    }
+
+    pub(super) fn cup_camera(
+        &mut self,
+        scene: &Scene,
+        moved: bool,
+        side: bool,
+    ) -> Result<Walk, AnyError> {
+        let p = self.world_xz(if side { [3.24, 0.35] } else { [2.64, 0.23] });
+        let mut view = Walk::new(
+            p,
+            p,
+            self.floor(scene, p).ok_or("missing cup camera floor")?,
+        );
+        view.set_photo_pose(1.27, 0.0);
+        if moved {
+            self.aim(&mut view, self.world(self.cup_center()), 1.27);
+            if self.interact(&view) != Some(Use::Cup) {
+                return Err("cup interaction was blocked".into());
+            }
+        }
+        self.aim(&mut view, self.world([2.65, 1.416, -1.03]), 1.27);
+        Ok(view)
+    }
+
+    pub(super) fn packet(&self, active: bool, cup_shadow: bool) -> [[f32; 4]; 4] {
         if !active {
-            return [[0.0; 4]; 3];
+            return [[0.0; 4]; 4];
         }
         let [x, y, z] = self.origin;
         [
             [x, y, z, self.lamp],
             [x + DOOR[0], z + DOOR[1], self.door.cos(), self.door.sin()],
             [y + LID[0], z + LID[1], self.chest.cos(), self.chest.sin()],
+            [
+                self.cup_shift(),
+                f32::from(cup_shadow && self.cup_enabled),
+                0.0,
+                0.0,
+            ],
         ]
     }
 
@@ -590,6 +647,30 @@ mod tests {
         }
         assert!(!room.inside(walk.position()));
         assert!(walk.position()[1] > 4.75);
+    }
+
+    #[test]
+    fn cup_can_slide_and_return_without_opening_the_map_or_farol() {
+        let mut room = Room::at([0.0; 3]);
+        let p = [2.64, 0.23];
+        let mut walk = Walk::new(p, p, 0.5);
+        walk.set_photo_pose(1.27, 0.0);
+        room.aim(&mut walk, room.cup_center(), 1.27);
+        assert_eq!(room.interact(&walk), Some(Use::Cup));
+        room.tick(0.06, p);
+        assert!((CUP_TRAVEL..0.0).contains(&room.cup_shift()));
+        for _ in 0..60 {
+            room.tick(1.0 / 60.0, p);
+        }
+        assert_eq!(room.packet(true, true)[3], [CUP_TRAVEL, 1.0, 0.0, 0.0]);
+        assert_eq!(room.packet(false, true)[3], [0.0; 4]);
+        room.aim(&mut walk, room.cup_center(), 1.27);
+        assert_eq!(room.interact(&walk), Some(Use::Cup));
+        for _ in 0..60 {
+            room.tick(1.0 / 60.0, p);
+        }
+        assert_eq!(room.cup_shift(), 0.0);
+        assert!(room.lamp_on && !room.reading_map);
     }
 
     #[test]

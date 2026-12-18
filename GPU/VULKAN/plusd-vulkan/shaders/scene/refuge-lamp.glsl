@@ -38,8 +38,10 @@ float refugeLampVisibility(vec3 receiver, vec3 toLamp, float distanceToLamp) {
                 blocked=max(blocked,lampBox(ray,vec3(1.63+1.28*x,0.92,-0.93-0.52*z),
                                            vec3(0.055,0.412,0.055)));
     }
-    if(receiver.x>2.79 && receiver.z>-1.28 && receiver.y<1.61)
-        blocked=max(blocked,lampBox(ray,vec3(2.88,1.47,-1.01),vec3(0.056,0.062,0.056)));
+    float cupX=2.88+probeData.refugeCup.x;
+    if(abs(receiver.x-cupX)<0.36 && receiver.z>-1.28 && receiver.y<1.61 &&
+       !(abs(receiver.x-cupX)<0.076 && abs(receiver.z+1.01)<0.076 && receiver.y>1.409))
+        blocked=max(blocked,lampBox(ray,vec3(cupX,1.47,-1.01),vec3(0.056,0.062,0.056)));
     if(receiver.z<-2.05 && receiver.x>1.68 && blocked<0.995) {
         for(int row=0;row<3;++row) {
             float y=row==0?0.82:(row==1?1.43:2.02);

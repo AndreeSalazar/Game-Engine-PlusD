@@ -6,6 +6,96 @@ pub(super) const GLAZING: &str = "Deep amber glazing";
 pub(super) const WINDOW_KIND: f32 = 28.0;
 pub(super) const ROOF_SNOW_KIND: f32 = 29.0;
 pub(super) const WOOD_KIND: f32 = 32.0;
+pub(super) const CUP_KIND: f32 = 432.0;
+pub(super) const CUP_CENTER: [f32; 3] = [2.88, 1.47, -1.01];
+
+pub(super) fn cup_triangle(points: [[f32; 3]; 3]) -> bool {
+    // Blender joins the furniture into one node; the enamel also appears
+    // on shelves and the map. Match the whole cup triangle in authored metres.
+    points.iter().all(|p| {
+        p.iter()
+            .zip(CUP_CENTER)
+            .zip([0.078, 0.071, 0.078])
+            .all(|((&value, center), half)| (value - center).abs() <= half)
+    })
+}
+pub(super) const CUP_SIDES: u32 = 32;
+const CUP_PROFILE: [[f32; 3]; 10] = [
+    [0.062, 1.408, 0.76],
+    [0.071, 1.412, 0.93],
+    [0.073, 1.422, 1.0],
+    [0.074, 1.528, 1.0],
+    [0.073, 1.535, 1.16],
+    [0.069, 1.538, 1.24],
+    [0.064, 1.535, 1.06],
+    [0.062, 1.529, 0.87],
+    [0.059, 1.427, 0.34],
+    [0.051, 1.421, 0.26],
+];
+
+pub(super) fn append_cup(mesh: &mut Mesh, slot: u16, uv: [f32; 2], tint: [f32; 3]) {
+    let start = mesh.vertices.len() as u32;
+    let [cx, _, cz] = CUP_CENTER;
+    for (row, &[r, y, ao]) in CUP_PROFILE.iter().enumerate() {
+        let [lo, hi] = [
+            CUP_PROFILE[row.saturating_sub(1)],
+            CUP_PROFILE[(row + 1).min(CUP_PROFILE.len() - 1)],
+        ];
+        let dr = hi[0] - lo[0];
+        let dy = hi[1] - lo[1];
+        let len = dr.hypot(dy);
+        for side in 0..CUP_SIDES {
+            let (sin, cos) = (std::f32::consts::TAU * side as f32 / CUP_SIDES as f32).sin_cos();
+            mesh.vertices.push([
+                cx + r * cos,
+                y,
+                cz + r * sin,
+                dy / len * cos,
+                -dr / len,
+                dy / len * sin,
+                CUP_KIND,
+                tint[0] * ao,
+                tint[1] * ao,
+                tint[2] * ao,
+            ]);
+            mesh.uvs.push([uv[0], uv[1], f32::from(slot)]);
+            if row + 1 < CUP_PROFILE.len() {
+                let i = start + row as u32 * CUP_SIDES + side;
+                let j = start + row as u32 * CUP_SIDES + (side + 1) % CUP_SIDES;
+                mesh.indices
+                    .extend([i, i + CUP_SIDES, j, j, i + CUP_SIDES, j + CUP_SIDES]);
+            }
+        }
+    }
+    // Close the underside and the internal bottom, not the mouth.
+    for (row, sign) in [(0, -1.0), (CUP_PROFILE.len() - 1, 1.0)] {
+        let [_, y, ao] = CUP_PROFILE[row];
+        let center = mesh.vertices.len() as u32;
+        mesh.vertices.push([
+            cx,
+            y,
+            cz,
+            0.0,
+            sign,
+            0.0,
+            CUP_KIND,
+            tint[0] * ao,
+            tint[1] * ao,
+            tint[2] * ao,
+        ]);
+        mesh.uvs.push([uv[0], uv[1], f32::from(slot)]);
+        for side in 0..CUP_SIDES {
+            let i = start + row as u32 * CUP_SIDES + side;
+            let j = start + row as u32 * CUP_SIDES + (side + 1) % CUP_SIDES;
+            mesh.indices.extend(if sign > 0.0 {
+                [center, j, i]
+            } else {
+                [center, i, j]
+            });
+        }
+    }
+}
+
 pub(super) fn is_refuge(p: &std::path::Path) -> bool {
     p.ends_with("Refugio.glb") || p.ends_with("RefugioHabitable.glb")
 }

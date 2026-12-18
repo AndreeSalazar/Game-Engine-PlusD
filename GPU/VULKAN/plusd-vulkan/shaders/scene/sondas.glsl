@@ -130,6 +130,7 @@ vec3 sampleLocalLightsWithSpec(vec3 point, vec3 normal, vec3 view, vec3 albedo,
                 LampRay lamp=LampRay(refugeStudioCenter,dir,signs/max(abs(dir),vec3(0.0001)),d-0.01);
                 vis=1.0-0.94*lampBox(lamp,vec3(2.27,1.36,-1.19),vec3(0.776,0.044,0.374));
             }
+            if(refugeStudioDetail()) vis*=1.0-0.94*refugeCupOcclusion(q);
             float strength=hood*max(0.0,dot(normal,l))*vis*indoors*(1.0-smoothstep(7.0,11.5,d2));
             float gloss=clamp(dielectricSpec(normal,view,l,roughness),0.0,0.88)*specWeight;
             sum+=refugeStudioColor*(albedo*(4.65/(1.05+d2))+vec3(gloss*2.25))*strength;
