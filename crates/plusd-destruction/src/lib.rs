@@ -4,7 +4,7 @@ mod geometry;
 mod materials;
 mod recipe;
 
-pub use geometry::{Face, chipped_faces};
+pub use geometry::{Face, chipped_faces, clip_convex};
 pub use materials::{Debris, Joint, Material, Profile, Profiles};
 use plusd_physics::collision::{CONTACT_EPSILON as EPS, sweep_axis, terrain_support};
 pub use plusd_physics::{Bounds, Impulse};
@@ -34,6 +34,7 @@ impl Piece {
 struct Body {
     piece: Piece,
     anchored: bool,
+    volume: f32,
     velocity: [f32; 3],
     quiet: u8,
 }
@@ -71,6 +72,15 @@ pub struct Structure {
     bodies: Vec<Body>,
     bonds: Vec<Bond>,
     profiles: Profiles,
+    allow_chips: bool,
+}
+
+/// A prefractured piece with a conservative collision proxy and real mesh volume.
+#[derive(Clone, Copy, Debug)]
+pub struct CookedPiece {
+    pub bounds: Bounds,
+    pub volume: f32,
+    pub anchored: bool,
 }
 
 impl Structure {
@@ -84,6 +94,83 @@ impl Structure {
             return None;
         }
         Some(recipe::shelter(seed, origin, profiles))
+    }
+
+    /// Instantiate a validated cooked asset; the renderer owns its triangle data.
+    pub fn from_cooked(
+        parts: &[CookedPiece],
+        links: &[[usize; 2]],
+        material: Material,
+        profiles: Profiles,
+        origin: [f32; 3],
+    ) -> Option<Self> {
+        if !(2..=MAX_PIECES).contains(&parts.len())
+            || links.len() > parts.len() * 8
+            || !origin.iter().all(|v| (-1e6..=1e6).contains(v))
+            || !parts.iter().any(|p| p.anchored)
+        {
+            return None;
+        }
+        let mut bodies = Vec::with_capacity(parts.len());
+        for (id, part) in parts.iter().enumerate() {
+            let bounds = part.bounds.translated(origin);
+            if !(0..3).all(|i| {
+                bounds.min[i].is_finite()
+                    && bounds.max[i].is_finite()
+                    && bounds.max[i] - bounds.min[i] > 0.002
+            }) || !part.volume.is_finite()
+                || part.volume <= 0.0
+                || part.volume > part.bounds.volume() * 1.01
+                || bodies
+                    .iter()
+                    .any(|b: &Body| bounds.overlaps(b.piece.original))
+            {
+                return None;
+            }
+            bodies.push(Body {
+                piece: Piece {
+                    id,
+                    original: bounds,
+                    material,
+                    free_prop: false,
+                    tone: ((id * 43 + 11) % 97) as f32 / 97.0,
+                    dynamic: false,
+                    chipped: false,
+                    translation: [0.0; 3],
+                },
+                anchored: part.anchored,
+                volume: part.volume,
+                velocity: [0.0; 3],
+                quiet: 0,
+            });
+        }
+        let mut bonds: Vec<Bond> = Vec::with_capacity(links.len());
+        for &[a, b] in links {
+            if a >= b || b >= bodies.len() || bonds.iter().any(|link| link.a == a && link.b == b) {
+                return None;
+            }
+            bonds.push(Bond {
+                a,
+                b,
+                strength: profiles.bond(material, material, bodies[a].piece.tone),
+                intact: true,
+            });
+        }
+        let mut supported: Vec<_> = parts.iter().map(|p| p.anchored).collect();
+        for _ in parts {
+            for b in &bonds {
+                if supported[b.a] || supported[b.b] {
+                    supported[b.a] = true;
+                    supported[b.b] = true;
+                }
+            }
+        }
+        supported.into_iter().all(|yes| yes).then_some(Self {
+            bodies,
+            bonds,
+            profiles,
+            allow_chips: false,
+        })
     }
 
     pub fn pieces(&self) -> impl ExactSizeIterator<Item = Piece> + '_ {
@@ -110,7 +197,7 @@ impl Structure {
         if !b.piece.free_prop && !b.piece.dynamic {
             return false;
         }
-        let mass = b.piece.original.volume() * self.profiles.for_material(b.piece.material).density;
+        let mass = b.volume * self.profiles.for_material(b.piece.material).density;
         let Some(dv) = impulse.delta_velocity(mass) else {
             return false;
         };
@@ -134,7 +221,12 @@ impl Structure {
             let score = energy / (0.75 + b.distance_sq(point));
             let profile = self.profiles.for_material(body.piece.material);
             near[id] = score >= profile.cohesion;
-            if near[id] && score >= profile.chip_at && profile.cuts > 0 && !body.piece.chipped {
+            if self.allow_chips
+                && near[id]
+                && score >= profile.chip_at
+                && profile.cuts > 0
+                && !body.piece.chipped
+            {
                 body.piece.chipped = true;
                 newly_chipped += 1;
             }

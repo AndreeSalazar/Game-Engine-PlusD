@@ -111,15 +111,16 @@ void main() {
     vec3 point=position;
     vec3 n=normal;
     float kind=material;
-    if(material>=40.0 && material<168.0){
-        bool detailed=material>=104.0;
-        vec4 pose=probeData.fracturePoses[int(material)-(detailed?104:40)];
-        bool chipped=pose.w>=1.5;
-        if(pose.w<0.5 || chipped!=detailed){gl_Position=vec4(2,2,0,1);return;}
+    if(material>=40.0 && material<232.0){
+        bool bakedCap=material>=168.0;
+        bool detailed=!bakedCap && material>=104.0;
+        vec4 pose=probeData.fracturePoses[int(material)-(bakedCap?168:(detailed?104:40))];
+        bool chipped=pose.w>=1.5 && pose.w<2.5;
+        if(pose.w<0.5 || (bakedCap?pose.w<2.5:chipped!=detailed)){gl_Position=vec4(2,2,0,1);return;}
         point+=pose.xyz;
         // Separate cut faces from the original surface; all remain out of static history.
         float code=fract(material)*4.0;
-        kind=(fract(code)>0.25?21.0:18.0)+floor(code);
+        kind=(bakedCap || fract(code)>0.25?21.0:18.0)+floor(code);
     }
     if(material==3.0 && motion.data[1]>0u && uint(gl_VertexIndex)>=motion.data[0]){
         uint vertex=uint(gl_VertexIndex)-motion.data[0];

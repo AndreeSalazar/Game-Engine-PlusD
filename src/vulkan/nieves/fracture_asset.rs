@@ -1,0 +1,539 @@
+//! Offline convex GLB fracture cooker and bounded runtime asset reader.
+use super::scene::AnyError;
+use plusd_animation::{Node, Transform};
+use plusd_destruction::{
+    Bounds, CookedPiece, Face, MAX_PIECES, Material, Profiles, Structure, clip_convex,
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeMap,
+    ffi::OsString,
+    io::{Read, Write},
+    path::Path,
+};
+
+const LIMIT: u64 = 2 * 1024 * 1024;
+const MAX_SOURCE_FACES: usize = 256;
+type Point = [f32; 3];
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Surface {
+    Brick,
+    Stone,
+    Wood,
+    Steel,
+}
+impl Surface {
+    fn material(self) -> Material {
+        match self {
+            Self::Brick => Material::Masonry,
+            Self::Stone => Material::Stone,
+            Self::Wood => Material::Timber,
+            Self::Steel => Material::Steel,
+        }
+    }
+    fn finish(self) -> f32 {
+        match self {
+            Self::Wood => 0.25,
+            Self::Steel => 0.5,
+            _ => 0.0,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Recipe {
+    version: u32,
+    seed: u32,
+    rows: usize,
+    columns: usize,
+    material: Surface,
+}
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Asset {
+    version: u32,
+    seed: u32,
+    material: Surface,
+    exterior: Point,
+    fragments: Vec<Fragment>,
+    joints: Vec<[usize; 2]>,
+}
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Fragment {
+    min: Point,
+    max: Point,
+    volume: f32,
+    anchored: bool,
+    faces: Vec<Polygon>,
+}
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Polygon {
+    points: Vec<Point>,
+    normal: Point,
+    inside: bool,
+}
+fn sub(a: Point, b: Point) -> Point {
+    std::array::from_fn(|i| a[i] - b[i])
+}
+fn dot(a: Point, b: Point) -> f32 {
+    (0..3).map(|i| a[i] * b[i]).sum()
+}
+fn cross(a: Point, b: Point) -> Point {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+fn bounds<'a>(points: impl Iterator<Item = &'a Point>) -> Bounds {
+    let mut b = Bounds {
+        min: [f32::INFINITY; 3],
+        max: [f32::NEG_INFINITY; 3],
+    };
+    for p in points {
+        for (i, &v) in p.iter().enumerate() {
+            b.min[i] = b.min[i].min(v);
+            b.max[i] = b.max[i].max(v);
+        }
+    }
+    b
+}
+fn signed_volume(faces: &[Polygon], center: Point) -> f32 {
+    faces
+        .iter()
+        .map(|f| {
+            let a = sub(f.points[0], center);
+            f.points[1..]
+                .windows(2)
+                .map(|p| dot(a, cross(sub(p[0], center), sub(p[1], center))))
+                .sum::<f32>()
+        })
+        .sum::<f32>()
+        / 6.0
+}
+fn welded_closed<'a>(faces: impl Iterator<Item = &'a [Point]>) -> bool {
+    let key = |p: Point| p.map(|v| (v * 10_000.0).round() as i32);
+    let mut edges = BTreeMap::new();
+    for points in faces {
+        for i in 0..points.len() {
+            let a = key(points[i]);
+            let b = key(points[(i + 1) % points.len()]);
+            if a == b {
+                continue;
+            }
+            let count = edges
+                .entry(if a < b { (a, b) } else { (b, a) })
+                .or_insert([0, 0]);
+            count[usize::from(a > b)] += 1;
+        }
+    }
+    !edges.is_empty() && edges.values().all(|v| *v == [1, 1])
+}
+fn source(path: &Path) -> Result<(Vec<Face>, Point), AnyError> {
+    let model = plusd_assets::load_glb(path)?;
+    if model.parts.len() != 1 || model.skin.is_some() || !model.clips.is_empty() {
+        return Err("fracture source must be one static opaque GLB primitive".into());
+    }
+    let part = &model.parts[0];
+    if part.texture.is_some() || part.maps.iter().any(Option::is_some) || part.alpha_mask.is_some()
+    {
+        return Err("fracture v1 supports a solid color, not textured or masked GLBs".into());
+    }
+    let indices = &model.indices[part.indices.start as usize..part.indices.end as usize];
+    if indices.len() < 12 || indices.len() > MAX_SOURCE_FACES * 3 {
+        return Err("fracture source needs 4..=256 triangles".into());
+    }
+    let nodes: Vec<_> = model
+        .nodes
+        .iter()
+        .map(|n| Node {
+            parent: n.parent,
+            rest: Transform {
+                translation: n.translation,
+                rotation: n.rotation,
+                scale: n.scale,
+            },
+        })
+        .collect();
+    let pose = plusd_animation::rest_pose(&nodes)?;
+    let m = &pose[part.node];
+    let mut faces = Vec::new();
+    let (triangles, remainder) = indices.as_chunks::<3>();
+    if !remainder.is_empty() {
+        return Err("incomplete source triangle".into());
+    }
+    for tri in triangles {
+        let points: Vec<Point> = tri
+            .iter()
+            .map(|&id| {
+                let [x, y, z, ..] = model.vertices[id as usize];
+                std::array::from_fn(|i| m[0][i] * x + m[1][i] * y + m[2][i] * z + m[3][i])
+            })
+            .collect();
+        if points.iter().flatten().any(|v| !(-50.0..=50.0).contains(v)) {
+            return Err("fracture source exceeds the local 50 m coordinate limit".into());
+        }
+        let n = cross(sub(points[1], points[0]), sub(points[2], points[0]));
+        let len = dot(n, n).sqrt();
+        if len < 1e-6 {
+            return Err("degenerate GLB fracture triangle".into());
+        }
+        faces.push(Face {
+            points,
+            normal: n.map(|x| x / len),
+            interior: false,
+        });
+    }
+    let b = bounds(faces.iter().flat_map(|f| &f.points));
+    if (0..3).any(|i| !(0.08..=16.0).contains(&(b.max[i] - b.min[i])))
+        || !welded_closed(faces.iter().map(|f| f.points.as_slice()))
+        || faces.iter().any(|f| {
+            faces
+                .iter()
+                .flat_map(|g| &g.points)
+                .any(|p| dot(f.normal, sub(*p, f.points[0])) > 0.0001)
+        })
+    {
+        return Err(
+            "fracture source must be closed, convex and outward-wound (0.08–16 m per axis)".into(),
+        );
+    }
+    // Align without resizing: X and Z centered, the lowest point at floor level.
+    let [x, _, z] = b.center();
+    for p in faces.iter_mut().flat_map(|f| &mut f.points) {
+        *p = sub(*p, [x, b.min[1], z]);
+    }
+    Ok((faces, part.color))
+}
+fn partition(count: usize, seed: u32, row: usize, lo: f32, hi: f32) -> Vec<f32> {
+    let mut values = vec![lo];
+    for i in 1..count {
+        let h = seed
+            .wrapping_add((row as u32).wrapping_mul(0x9e37_79b9))
+            .wrapping_add((i as u32).wrapping_mul(0x85eb_ca6b));
+        let h = (h ^ (h >> 16)).wrapping_mul(0x7feb_352d);
+        let variation = ((h >> 24) as f32 / 255.0 - 0.5) * 0.46;
+        let stagger = if row % 2 == 1 { 0.28 } else { 0.0 };
+        values.push(lo + (hi - lo) * (i as f32 + variation + stagger) / count as f32);
+    }
+    values.push(hi);
+    values
+}
+fn range(faces: &mut Vec<Face>, axis: usize, lo: f32, hi: f32) {
+    let spans = bounds(faces.iter().flat_map(|f| &f.points));
+    for (sign, edge, old) in [(-1.0, lo, spans.min[axis]), (1.0, hi, spans.max[axis])] {
+        if (old - edge) * sign > 0.00001 {
+            let mut n = [0.0; 3];
+            n[axis] = sign;
+            clip_convex(faces, n, sign * edge);
+        }
+    }
+}
+fn touches(a: &Fragment, b: &Fragment) -> bool {
+    (0..2).any(|axis| {
+        let gap = (a.min[axis] - b.max[axis])
+            .abs()
+            .min((b.min[axis] - a.max[axis]).abs());
+        gap < 0.0002
+            && (0..3)
+                .filter(|&j| j != axis)
+                .all(|j| a.max[j].min(b.max[j]) - a.min[j].max(b.min[j]) > 0.002)
+    })
+}
+fn cook(source_path: &Path, recipe: Recipe) -> Result<Asset, AnyError> {
+    if recipe.version != 1 || !(2..=6).contains(&recipe.rows) || !(2..=8).contains(&recipe.columns)
+    {
+        return Err("recipe v1 needs 2..=6 rows and 2..=8 columns".into());
+    }
+    let (source, exterior) = source(source_path)?;
+    let b = bounds(source.iter().flat_map(|f| &f.points));
+    let y = partition(recipe.rows, recipe.seed, 0, b.min[1], b.max[1]);
+    let mut fragments = Vec::new();
+    for (row, sy) in y.windows(2).enumerate() {
+        let mut course = source.clone();
+        range(&mut course, 1, sy[0], sy[1]);
+        let x = partition(recipe.columns, recipe.seed, row, b.min[0], b.max[0]);
+        for sx in x.windows(2) {
+            let mut cell = course.clone();
+            range(&mut cell, 0, sx[0], sx[1]);
+            if cell.is_empty() {
+                continue;
+            }
+            let b = bounds(cell.iter().flat_map(|f| &f.points));
+            let faces: Vec<_> = cell
+                .into_iter()
+                .map(|f| Polygon {
+                    points: f.points,
+                    normal: f.normal,
+                    inside: f.interior,
+                })
+                .collect();
+            if !welded_closed(faces.iter().map(|f| f.points.as_slice())) {
+                return Err(
+                    "a slice did not close cleanly; try another seed or simpler mesh".into(),
+                );
+            }
+            fragments.push(Fragment {
+                min: b.min,
+                max: b.max,
+                volume: signed_volume(&faces, b.center()),
+                faces,
+                anchored: row == 0,
+            });
+        }
+    }
+    let before: Vec<_> = source
+        .into_iter()
+        .map(|f| Polygon {
+            points: f.points,
+            normal: f.normal,
+            inside: false,
+        })
+        .collect();
+    let source_volume = signed_volume(&before, b.center());
+    let baked_volume = fragments.iter().map(|f| f.volume).sum::<f32>();
+    if (source_volume - baked_volume).abs() > source_volume * 0.001 {
+        return Err("fracture did not conserve solid volume".into());
+    }
+    let mut joints = Vec::new();
+    for i in 0..fragments.len() {
+        for j in i + 1..fragments.len() {
+            if touches(&fragments[i], &fragments[j]) {
+                joints.push([i, j]);
+            }
+        }
+    }
+    let result = Asset {
+        version: 1,
+        seed: recipe.seed,
+        material: recipe.material,
+        exterior,
+        fragments,
+        joints,
+    };
+    result.validate()?;
+    Ok(result)
+}
+fn read(path: &Path, max: u64) -> Result<Vec<u8>, AnyError> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(max + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > max {
+        return Err("fracture data exceeds its file limit".into());
+    }
+    Ok(bytes)
+}
+pub(crate) fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), AnyError> {
+    let source = args
+        .next()
+        .ok_or("usage: --cook-fracture <source.glb> <recipe.json> <new.baked.json>")?;
+    let recipe = args.next().ok_or("missing fracture recipe JSON")?;
+    let output = args.next().ok_or("missing new cooked JSON output")?;
+    if args.next().is_some() {
+        return Err("unexpected cook argument".into());
+    }
+    let recipe = serde_json::from_slice(&read(Path::new(&recipe), 8192)?)?;
+    let result = cook(Path::new(&source), recipe)?;
+    let bytes = serde_json::to_vec(&result)?;
+    if bytes.len() as u64 + 1 > LIMIT {
+        return Err("cooked fracture exceeds 2 MiB".into());
+    }
+    let mut output = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(output)?;
+    output.write_all(&bytes)?;
+    output.write_all(b"\n")?;
+    println!(
+        "{}",
+        serde_json::json!({"type":"fracture_cooked","parts":result.fragments.len(),
+        "joints":result.joints.len(),"interior_faces":result.interior_count()})
+    );
+    Ok(())
+}
+impl Asset {
+    pub(super) fn load(project: &Path) -> Result<Self, AnyError> {
+        let root = project.canonicalize()?;
+        let path = root
+            .join("Assets/Fracture/Muro.baked.json")
+            .canonicalize()?;
+        if !path.starts_with(&root) {
+            return Err("cooked fracture must stay inside the project".into());
+        }
+        let result: Self = serde_json::from_slice(&read(&path, LIMIT)?)?;
+        result.validate()?;
+        Ok(result)
+    }
+    fn validate(&self) -> Result<(), AnyError> {
+        if self.version != 1
+            || !(2..=MAX_PIECES).contains(&self.fragments.len())
+            || !self.exterior.iter().all(|v| (0.0..=1.0).contains(v))
+            || self.joints.len() > self.fragments.len() * 8
+            || self.joints.iter().any(|&[a, b]| {
+                a >= b
+                    || b >= self.fragments.len()
+                    || !touches(&self.fragments[a], &self.fragments[b])
+            })
+            || self.interior_count() == 0
+        {
+            return Err("invalid cooked fracture header or joints".into());
+        }
+        for f in &self.fragments {
+            if f.faces.is_empty()
+                || f.faces.len() > MAX_SOURCE_FACES + 4
+                || !(0..3).all(|i| {
+                    (-16.001..=16.001).contains(&f.min[i])
+                        && (-16.001..=16.001).contains(&f.max[i])
+                        && f.min[i] < f.max[i]
+                })
+                || f.faces.iter().any(|p| {
+                    !(3..=MAX_SOURCE_FACES).contains(&p.points.len())
+                        || !(0.999..=1.001).contains(&dot(p.normal, p.normal))
+                        || p.points.iter().any(|p| {
+                            (0..3).any(|i| !(f.min[i] - 0.0001..=f.max[i] + 0.0001).contains(&p[i]))
+                        })
+                })
+                || !welded_closed(f.faces.iter().map(|p| p.points.as_slice()))
+            {
+                return Err("invalid cooked fracture mesh".into());
+            }
+            let b = Bounds {
+                min: f.min,
+                max: f.max,
+            };
+            let mesh_bounds = bounds(f.faces.iter().flat_map(|p| &p.points));
+            let volume = signed_volume(&f.faces, b.center());
+            if b != mesh_bounds || volume <= 0.0 || (f.volume - volume).abs() > volume * 0.001 {
+                return Err("cooked fracture bounds or volume disagree with the mesh".into());
+            }
+        }
+        self.structure([0.0; 3], Profiles::default())?;
+        Ok(())
+    }
+    pub(super) fn interior_count(&self) -> usize {
+        self.fragments
+            .iter()
+            .flat_map(|p| &p.faces)
+            .filter(|p| p.inside)
+            .count()
+    }
+    pub(super) fn structure(
+        &self,
+        origin: Point,
+        profiles: Profiles,
+    ) -> Result<Structure, AnyError> {
+        let parts: Vec<_> = self
+            .fragments
+            .iter()
+            .map(|f| CookedPiece {
+                bounds: Bounds {
+                    min: f.min,
+                    max: f.max,
+                },
+                volume: f.volume,
+                anchored: f.anchored,
+            })
+            .collect();
+        Structure::from_cooked(
+            &parts,
+            &self.joints,
+            self.material.material(),
+            profiles,
+            origin,
+        )
+        .ok_or_else(|| "invalid baked fracture support or collision proxies".into())
+    }
+    pub(super) fn mesh(&self, origin: Point, profiles: Profiles) -> (Vec<[f32; 10]>, Vec<u32>) {
+        let (mut vertices, mut indices) = (Vec::new(), Vec::new());
+        let inside = profiles.for_material(self.material.material()).interior;
+        for (id, piece) in self.fragments.iter().enumerate() {
+            for face in &piece.faces {
+                let tint = if face.inside { inside } else { self.exterior };
+                let tag = if face.inside { 168.0 } else { 40.0 };
+                let tag = tag + id as f32 + self.material.finish();
+                let finish = |p: Point| {
+                    [
+                        p[0] + origin[0],
+                        p[1] + origin[1],
+                        p[2] + origin[2],
+                        face.normal[0],
+                        face.normal[1],
+                        face.normal[2],
+                        tag,
+                        tint[0],
+                        tint[1],
+                        tint[2],
+                    ]
+                };
+                let first = vertices.len() as u32;
+                let count = face.points.len() as u32;
+                // A centroid fan preserves collinear boundary subdivisions in cut caps.
+                let center = std::array::from_fn(|i| {
+                    face.points.iter().map(|p| p[i]).sum::<f32>() / count as f32
+                });
+                vertices.push(finish(center));
+                vertices.extend(face.points.iter().map(|&p| finish(p)));
+                for i in 0..count {
+                    indices.extend([first, first + 1 + i, first + 1 + (i + 1) % count]);
+                }
+            }
+        }
+        (vertices, indices)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const ROOT: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/projects/Test 3D World/Labs/Nieves/Assets/Fracture/"
+    );
+    fn cooked() -> Asset {
+        let r = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/projects/Test 3D World/Labs/Nieves/Assets/Fracture/Muro.recipe.json"
+        )))
+        .unwrap();
+        cook(&Path::new(ROOT).join("Muro.glb"), r).unwrap()
+    }
+    #[test]
+    fn authored_wall_rebuilds_and_fractures_real_fragments() {
+        let asset = cooked();
+        assert_eq!(asset.fragments.len(), 20);
+        assert!(asset.interior_count() > 20);
+        let mut s = asset.structure([0.0; 3], Profiles::default()).unwrap();
+        assert_eq!(s.pieces().len(), 20);
+        assert!(s.intact_bonds() > 20);
+        let report = s.fracture([-0.85, 0.87, 0.65], 5.5);
+        assert!(report.detached >= 5 && report.broken_bonds >= 5);
+        assert_eq!(report.chipped, 0);
+        let contacts = (0..240)
+            .map(|_| s.step(|_| Some(0.0), &[]).contacts)
+            .sum::<u32>();
+        assert!(contacts > 0);
+        assert!(s.pieces().any(|p| p.translation[2].abs() > 0.15));
+        assert_eq!(
+            std::fs::read(Path::new(ROOT).join("Muro.baked.json")).unwrap(),
+            [serde_json::to_vec(&asset).unwrap(), vec![b'\n']].concat()
+        );
+    }
+    #[test]
+    fn malformed_cached_asset_cannot_forge_bounds_or_remove_support() {
+        let mut asset = cooked();
+        asset.fragments[0].max[0] += 0.15;
+        assert!(asset.validate().is_err());
+        let mut asset = cooked();
+        asset.fragments[0].faces.pop();
+        assert!(asset.validate().is_err());
+        let mut asset = cooked();
+        asset.joints.clear();
+        assert!(asset.validate().is_err());
+    }
+}

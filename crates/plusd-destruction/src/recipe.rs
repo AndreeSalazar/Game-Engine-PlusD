@@ -15,10 +15,11 @@ pub(super) fn shelter(seed: u32, origin: [f32; 3], profiles: Profiles) -> Struct
     let mut bodies = Vec::new();
     let mut part = |center: [f32; 3], half, material, anchored| {
         let center = std::array::from_fn(|i| center[i] + origin[i]);
+        let bounds = Bounds::from_center(center, half);
         bodies.push(Body {
             piece: Piece {
                 id: bodies.len(),
-                original: Bounds::from_center(center, half),
+                original: bounds,
                 material,
                 free_prop: false,
                 tone: next(),
@@ -27,6 +28,7 @@ pub(super) fn shelter(seed: u32, origin: [f32; 3], profiles: Profiles) -> Struct
                 translation: [0.0; 3],
             },
             anchored,
+            volume: bounds.volume(),
             velocity: [0.0; 3],
             quiet: 0,
         });
@@ -133,5 +135,6 @@ pub(super) fn shelter(seed: u32, origin: [f32; 3], profiles: Profiles) -> Struct
         bodies,
         bonds,
         profiles,
+        allow_chips: true,
     }
 }

@@ -1,7 +1,7 @@
 //! Seeded convex corner clipping. Exposed faces are real triangles, not decals.
 use crate::{Bounds, Material, Profile};
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Face {
     pub points: Vec<[f32; 3]>,
     pub normal: [f32; 3],
@@ -23,7 +23,8 @@ fn normal(v: [f32; 3]) -> [f32; 3] {
     v.map(|x| x / size)
 }
 
-fn clip(faces: &mut Vec<Face>, axis: [f32; 3], offset: f32) {
+/// Clip a closed convex outward-wound mesh to n·p <= offset; generate an interior cap.
+pub fn clip_convex(faces: &mut Vec<Face>, axis: [f32; 3], offset: f32) {
     let mut cap: Vec<[f32; 3]> = Vec::new();
     for face in faces.iter_mut() {
         let input = std::mem::take(&mut face.points);
@@ -131,7 +132,7 @@ pub fn chipped_faces(bounds: Bounds, material: Material, profile: Profile, seed:
         });
         let reach = axis.iter().map(|v| v.abs()).sum::<f32>();
         let depth = profile.depth * (1.0 - i as f32 * 0.12);
-        clip(&mut faces, axis, reach * (1.0 - depth));
+        clip_convex(&mut faces, axis, reach * (1.0 - depth));
     }
     for face in &mut faces {
         face.normal = normal(std::array::from_fn(|i| face.normal[i] / half[i]));

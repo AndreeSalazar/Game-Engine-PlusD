@@ -1,6 +1,8 @@
 //! Native Nieves app. CPU pages/GLBs are prepared off the presentation thread.
 mod bench;
+mod fracture_asset;
 mod fracture_data;
+pub(crate) use fracture_asset::run as cook_fracture;
 mod fracture_lab;
 mod look;
 mod materials;
@@ -71,6 +73,7 @@ struct Options {
     snow_off: bool,
     capture_yaw: Option<f32>,
     fracture_lab: bool,
+    fracture_wall: bool,
     fracture_check: bool,
     fracture_preview: Option<FracturePreview>,
     fracture_fx: bool,
@@ -101,6 +104,7 @@ impl Options {
         let mut snow_off = false;
         let mut capture_yaw = None;
         let mut fracture_lab = false;
+        let mut fracture_wall = false;
         let mut fracture_check = false;
         let mut fracture_preview = None;
         let mut fracture_fx = true;
@@ -138,6 +142,11 @@ impl Options {
             if flag == "--fracture-lab" || flag == "--fracture-check" {
                 fracture_lab = true;
                 fracture_check |= flag == "--fracture-check";
+                continue;
+            }
+            if flag == "--fracture-wall" {
+                fracture_lab = true;
+                fracture_wall = true;
                 continue;
             }
             if flag == "--eyes-off" {
@@ -194,7 +203,7 @@ impl Options {
                     weather_at=Some(value.parse().ok().filter(|n|*n<=plusd_game::WINTER_DEMO_SECONDS)
                         .ok_or("--weather-at requires whole seconds in 0..=64")?);
                 }
-                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--capture-yaw <deg>] [--fracture-lab|--fracture-check] [--fracture-preview intact|broken|impact] [--no-fracture-fx] [--fracture-boxes] [--forecast 0..=9999] [--snow-load 1..=4] [--eyes-off|--eyes-stats] [--torch]".into())
+                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--capture-yaw <deg>] [--fracture-lab|--fracture-check] [--fracture-wall] [--fracture-preview intact|broken|impact] [--no-fracture-fx] [--fracture-boxes] [--forecast 0..=9999] [--snow-load 1..=4] [--eyes-off|--eyes-stats] [--torch]".into())
             }
         }
         if walk_check && cycles.is_some() {
@@ -236,6 +245,11 @@ impl Options {
         if (eyes_off || eyes_stats || torch) && !fracture_lab {
             return Err("eye rule switches are for the fracture lab".into());
         }
+        if fracture_wall && (eyes_stats || fracture_boxes) {
+            return Err(
+                "the imported wall uses its cooked triangles, not the workshop box route".into(),
+            );
+        }
         if eyes_stats && (eyes_off || (!fracture_check && capture.is_none())) {
             return Err(
                 "--eyes-stats requires an enabled eye rule and a diagnostic capture or check"
@@ -248,6 +262,7 @@ impl Options {
             eyes_stats,
             torch,
             fracture_lab,
+            fracture_wall,
             fracture_check,
             fracture_preview,
             fracture_fx,
@@ -575,6 +590,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         lab.use_eyes = !options.eyes_off;
         lab.use_chips = !options.fracture_boxes;
         lab.profiles = fracture_data::load(&options.directory)?;
+        if options.fracture_wall {
+            lab.wall = Some(fracture_asset::Asset::load(&options.directory)?);
+        }
         Some(lab)
     } else {
         None
@@ -812,7 +830,8 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                     println!(
                                         "{}",
                                         json!({"type":"nieves_fracture_preview","chipped":report.chipped,
-                                        "detached":report.detached,"detailed":!options.fracture_boxes})
+                                        "detached":report.detached,"detailed":!options.fracture_boxes,
+                                        "imported_wall":options.fracture_wall})
                                     );
                                     for _ in 0..if stage == FracturePreview::Broken {
                                         520
@@ -991,6 +1010,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 "contacts":lab.contacts,"frames":frames,"p95_ms":walk_gaps.get(i),
                                 "snow_load":options.snow_load,"forecast":forecast,"resolution":ready_size,
                                 "push_m":check.push_m,"push_changed_bonds":false,
+                                "imported_wall":options.fracture_wall,
                                 "fracture_fx":check.report.cue.map(|c|format!("{:?}",c.debris))})
                             );
                             window.request_exit();

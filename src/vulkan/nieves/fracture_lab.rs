@@ -31,6 +31,7 @@ pub(super) struct Lab {
     pub use_eyes: bool,
     pub use_chips: bool,
     pub profiles: Profiles,
+    pub wall: Option<super::fracture_asset::Asset>,
     chip_mesh: Option<ChipMesh>,
     chip_uploaded: bool,
     clock: Option<Instant>,
@@ -48,6 +49,7 @@ impl Default for Lab {
             use_eyes: true,
             use_chips: true,
             profiles: Profiles::default(),
+            wall: None,
             chip_mesh: None,
             chip_uploaded: false,
             clock: None,
@@ -71,7 +73,7 @@ impl Lab {
         [x + TARGET_X, a + z]
     }
 
-    fn build(&self, scene: &Scene, index: usize) -> Result<Structure, AnyError> {
+    fn origin(scene: &Scene, index: usize) -> Result<[f32; 3], AnyError> {
         let [x, z] = Self::anchor(scene, index);
         let mut y = f32::NEG_INFINITY;
         // The shelter's shallow foundation is placed on the highest corner
@@ -85,9 +87,17 @@ impl Lab {
                 );
             }
         }
+        Ok([x, y, z])
+    }
+
+    fn build(&self, scene: &Scene, index: usize) -> Result<Structure, AnyError> {
+        let origin = Self::origin(scene, index)?;
+        if let Some(wall) = &self.wall {
+            return wall.structure([origin[0], origin[1], origin[2] + 2.20], self.profiles);
+        }
         Structure::shelter_with_profiles(
             scene.seed.wrapping_add((index as u32 + 1) * 7411),
-            [x, y, z],
+            origin,
             self.profiles,
         )
         .ok_or_else(|| "invalid shelter recipe".into())
@@ -228,8 +238,24 @@ impl Lab {
                 self.sites[index] = Some(self.build(scene, index)?);
                 self.generated += 1;
             }
-            self.chip_mesh =
-                self.render_structure(gpu, self.sites[index].as_ref().expect("site built"))?;
+            if let Some(wall) = &self.wall {
+                let [x, y, z] = Self::origin(scene, index)?;
+                let (vertices, indices) = wall.mesh([x, y, z + 2.20], self.profiles);
+                gpu.load_world_layer(LAYER, &vertices, &indices)?;
+                let (pieces, joints, _) = self.sites[index]
+                    .as_ref()
+                    .map(|s| (s.pieces().len(), s.intact_bonds(), s.moving()))
+                    .ok_or("cooked wall not built")?;
+                println!(
+                    "{}",
+                    serde_json::json!({"type":"nieves_glb_wall","sector":index,
+                    "pieces":pieces,"intact_joints":joints,"triangles":indices.len()/3,
+                    "interior_faces":wall.interior_count()})
+                );
+            } else {
+                self.chip_mesh =
+                    self.render_structure(gpu, self.sites[index].as_ref().expect("site built"))?;
+            }
             self.displayed = Some(index);
             self.upload(gpu)?;
         }
@@ -290,12 +316,15 @@ impl Lab {
     pub fn upload(&mut self, gpu: &mut Present<Window>) -> Result<(), AnyError> {
         let mut poses = [[0.0; 4]; MAX_PIECES];
         if let Some(site) = self.displayed.and_then(|i| self.sites[i].as_ref()) {
+            let opened = self.wall.is_some() && site.pieces().any(|p| p.dynamic);
             for p in site.pieces() {
                 poses[p.id] = [
                     p.translation[0],
                     p.translation[1],
                     p.translation[2],
-                    if p.chipped && self.use_chips {
+                    if opened {
+                        3.0
+                    } else if p.chipped && self.use_chips {
                         2.0
                     } else {
                         1.0
@@ -442,7 +471,8 @@ impl FractureCheck {
         self.frames += 1;
         let points = |z| Lab::test_point(scene, 0, z);
         let height = |p| scene.floor(p);
-        if self.push_probe.is_none()
+        if lab.wall.is_none()
+            && self.push_probe.is_none()
             && let Some(site) = &mut lab.sites[0]
         {
             let id = site
@@ -475,16 +505,19 @@ impl FractureCheck {
                     if (z - Lab::anchor(scene, 0)[1]) < 2.35 || lab.generated != 1 {
                         return Err("shelter did not stream before blocking the path".into());
                     }
-                    let (id, expected_bonds) = self.push_probe.ok_or("no push probe")?;
-                    let site = lab.sites[0].as_ref().ok_or("no spawned site")?;
-                    let displacement = site.pieces().nth(id).ok_or("no push prop")?.translation[0];
-                    if site.intact_bonds() != expected_bonds || displacement < 0.25 {
-                        return Err(format!(
-                            "push did not move freely or changed bonds: {displacement:.3} m"
-                        )
-                        .into());
+                    if lab.wall.is_none() {
+                        let (id, expected_bonds) = self.push_probe.ok_or("no push probe")?;
+                        let site = lab.sites[0].as_ref().ok_or("no spawned site")?;
+                        let displacement =
+                            site.pieces().nth(id).ok_or("no push prop")?.translation[0];
+                        if site.intact_bonds() != expected_bonds || displacement < 0.25 {
+                            return Err(format!(
+                                "push did not move freely or changed bonds: {displacement:.3} m"
+                            )
+                            .into());
+                        }
+                        self.push_m = Some(displacement);
                     }
-                    self.push_m = Some(displacement);
                     self.blocked_at = Some(walk.position());
                     let ground = scene
                         .floor(Lab::anchor(scene, 0))
