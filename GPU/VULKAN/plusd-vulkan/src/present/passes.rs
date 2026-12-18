@@ -182,6 +182,7 @@ impl<W> Present<W> {
                     // The shader uses only the XYZ of these two basis vectors.
                     sky_packet[2][3] = f32::from(t.winter_refuge_finish[0]);
                     sky_packet[3][3] = f32::from(t.winter_refuge_finish[1]);
+                    sky_packet[4][3] = f32::from(t.refuge_draft);
                     self.device.cmd_update_buffer(
                         command,
                         buffer,

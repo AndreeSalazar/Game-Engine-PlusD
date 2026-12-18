@@ -24,6 +24,9 @@ pub struct Mixer {
     master_gain: f32,
     loop_level: f32,
     loop_target: f32,
+    loop_tone: f32,
+    tone_target: f32,
+    loop_low: [f32; 2],
     completed: u64,
 }
 
@@ -47,6 +50,9 @@ impl Mixer {
             master_gain,
             loop_level: 1.0,
             loop_target: 1.0,
+            loop_tone: 1.0,
+            tone_target: 1.0,
+            loop_low: [0.0; 2],
             completed: 0,
         })
     }
@@ -82,12 +88,22 @@ impl Mixer {
         }
     }
 
+    /// Blend the live loop with a muffled version; one-shots are unaffected.
+    pub fn set_loop_tone(&mut self, tone: f32) {
+        if tone.is_finite() {
+            self.tone_target = tone.clamp(0.0, 1.0);
+        }
+    }
+
     /// Produces one stereo frame at the output sample rate.
     pub fn next_frame(&mut self) -> [f32; 2] {
         let mut result = [0.0; 2];
+        let mut loop_sum = [0.0; 2];
         let rate = u64::from(self.output_rate);
         self.loop_level +=
             (self.loop_target - self.loop_level) * (18.0 / self.output_rate as f32).min(1.0);
+        self.loop_tone +=
+            (self.tone_target - self.loop_tone) * (16.0 / self.output_rate as f32).min(1.0);
         for slot in &mut self.voices {
             let Some(voice) = slot else {
                 continue;
@@ -101,9 +117,13 @@ impl Mixer {
                 .copied()
                 .unwrap_or_else(|| if voice.looped { clip.frames[0] } else { a });
             let fraction = (voice.phase % rate) as f32 / self.output_rate as f32;
-            for (channel, sample) in result.iter_mut().enumerate() {
-                let gain = voice.gain * if voice.looped { self.loop_level } else { 1.0 };
-                *sample += (a[channel] + (b[channel] - a[channel]) * fraction) * gain;
+            let bus = if voice.looped {
+                &mut loop_sum
+            } else {
+                &mut result
+            };
+            for (channel, sample) in bus.iter_mut().enumerate() {
+                *sample += (a[channel] + (b[channel] - a[channel]) * fraction) * voice.gain;
             }
             voice.phase += u64::from(clip.sample_rate);
             let end = clip.frames.len() as u64 * rate;
@@ -115,6 +135,12 @@ impl Mixer {
                     self.completed += 1;
                 }
             }
+        }
+        let alpha = (2600.0 / self.output_rate as f32).min(1.0); // approx. 400 Hz one-pole
+        for (i, v) in result.iter_mut().enumerate() {
+            self.loop_low[i] += (loop_sum[i] - self.loop_low[i]) * alpha;
+            *v += self.loop_level
+                * (self.loop_low[i] + (loop_sum[i] - self.loop_low[i]) * self.loop_tone);
         }
         result.map(|sample| (sample * self.master_gain).clamp(-1.0, 1.0))
     }
@@ -175,6 +201,21 @@ mod tests {
         assert_eq!(mixer.completed_voices(), 1);
     }
 
+    #[test]
+    fn muffled_loop_removes_high_frequency_without_muting_a_one_shot() {
+        let wind = Clip::from_stereo_pcm(24000, vec![[0.5, 0.0], [-0.5, 0.0]]).unwrap();
+        let click = Clip::from_stereo_pcm(24000, vec![[0.0, 0.4]; 2]).unwrap();
+        let mut mixer = Mixer::new(vec![wind, click], 24000, 1.0).unwrap();
+        mixer.play_looped(0, 1.0).unwrap();
+        mixer.set_loop_tone(0.0);
+        for _ in 0..24000 {
+            mixer.next_frame();
+        }
+        mixer.play(1, 1.0).unwrap();
+        let [left, right] = mixer.next_frame();
+        assert!(left.abs() < 0.05);
+        assert_eq!(right, 0.4);
+    }
     #[test]
     fn looping_interpolates_across_the_seam_without_completing() {
         let clip = Clip::from_stereo_pcm(2, vec![[0.0; 2], [1.0; 2]]).unwrap();

@@ -46,6 +46,7 @@ pub struct Output {
     summary: String,
     counters: Arc<Counters>,
     loop_level: Arc<AtomicU32>,
+    loop_tone: Arc<AtomicU32>,
 }
 
 impl Output {
@@ -73,6 +74,7 @@ impl Output {
         let (commands, consumer) = RingBuffer::new(COMMAND_CAPACITY);
         let counters = Arc::new(Counters::default());
         let loop_level = Arc::new(AtomicU32::new(1.0_f32.to_bits()));
+        let loop_tone = Arc::new(AtomicU32::new(1.0_f32.to_bits()));
         macro_rules! output {
             ($sample:ty) => {
                 stream::<$sample>(
@@ -82,6 +84,7 @@ impl Output {
                     consumer,
                     Arc::clone(&counters),
                     Arc::clone(&loop_level),
+                    Arc::clone(&loop_tone),
                 )
             };
         }
@@ -108,6 +111,7 @@ impl Output {
             summary,
             counters,
             loop_level,
+            loop_tone,
         })
     }
 
@@ -116,6 +120,13 @@ impl Output {
         if level.is_finite() {
             self.loop_level
                 .store(level.clamp(0.0, 2.0).to_bits(), Relaxed);
+        }
+    }
+
+    pub fn set_loop_tone(&self, tone: f32) {
+        if tone.is_finite() {
+            self.loop_tone
+                .store(tone.clamp(0.0, 1.0).to_bits(), Relaxed);
         }
     }
 
@@ -160,6 +171,7 @@ fn stream<T: SizedSample + FromSample<f32>>(
     mut commands: Consumer<Play>,
     counters: Arc<Counters>,
     loop_level: Arc<AtomicU32>,
+    loop_tone: Arc<AtomicU32>,
 ) -> Result<cpal::Stream, cpal::Error> {
     let channels = usize::from(config.channels);
     let errors = Arc::clone(&counters);
@@ -167,6 +179,7 @@ fn stream<T: SizedSample + FromSample<f32>>(
         config,
         move |buffer: &mut [T], _| {
             mixer.set_loop_level(f32::from_bits(loop_level.load(Relaxed)));
+            mixer.set_loop_tone(f32::from_bits(loop_tone.load(Relaxed)));
             let mut dropped = 0;
             for _ in 0..COMMAND_CAPACITY {
                 let Ok(command) = commands.pop() else {

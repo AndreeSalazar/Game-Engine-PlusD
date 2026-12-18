@@ -86,6 +86,8 @@ struct Options {
     snow_step_audio: Option<PathBuf>,
     refuge_finish: u8,
     refuge_finish_shot: bool,
+    refuge_draft_shot: Option<u8>,
+    refuge_door_wav: Option<PathBuf>,
     fab_contact_shot: Option<bool>,
     fab_fracture: bool,
     fab_fracture_shot: Option<Option<u32>>,
@@ -314,12 +316,32 @@ impl Options {
         let mut snow_step_audio = None;
         let mut refuge_finish = 4;
         let mut refuge_finish_shot = false;
+        let mut refuge_draft_shot = None;
+        let mut refuge_door_wav = None;
         let mut fab_contact_shot = None;
         let mut fab_fracture = false;
         let mut fab_fracture_shot = None;
         while let Some(flag) = args.next() {
             if flag == "--snow-step-classic" {
                 snow_step_classic = true;
+                continue;
+            }
+            if flag == "--refuge-door-wav" {
+                refuge_door_wav = Some(PathBuf::from(
+                    args.next()
+                        .ok_or("--refuge-door-wav requires a new WAV path")?,
+                ));
+                continue;
+            }
+            if flag == "--refuge-draft-shot" {
+                refuge_draft_shot = Some(match args.next().as_deref().and_then(|v| v.to_str()) {
+                    Some("closed") => 0,
+                    Some("open") => 1,
+                    Some("open-dry") => 2,
+                    _ => return Err("--refuge-draft-shot requires closed, open or open-dry".into()),
+                });
+                refuge_interior = true;
+                ground_snow = true;
                 continue;
             }
             if flag == "--snow-step-audio" {
@@ -1283,6 +1305,8 @@ impl Options {
             snow_step_audio,
             refuge_finish,
             refuge_finish_shot,
+            refuge_draft_shot,
+            refuge_door_wav,
             fab_contact_shot,
             fab_fracture,
             fab_fracture_shot,
@@ -1564,6 +1588,13 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
             },
             deep_snow::Patch::new(&scene, 1, options.collapse_demo),
         ]);
+    }
+    if let Some(path) = &options.refuge_door_wav {
+        return sound::export_door(path, &scene)
+            .map_err(|e| format!("could not export door audio: {e}").into());
+    }
+    if options.refuge_draft_shot.is_some() && options.capture.is_none() {
+        return Err("--refuge-draft-shot requires --capture".into());
     }
     let mut prop_maps = scene.prop_maps.take();
     let mut surface_maps = scene.surface_maps.take();
@@ -1943,6 +1974,22 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         } else if options.fracture_preview.is_some() {
                             walk.face(fracture_lab::Lab::anchor(&scene, 0));
                         }
+                        if let Some(stage) = options.refuge_draft_shot
+                            && let Some(r) = &mut room
+                        {
+                            walk = r.door_camera(&scene)?;
+                            if stage != 0 {
+                                r.aim_door(&mut walk);
+                                if r.interact(&walk) != Some(refuge_room::Use::Door) {
+                                    return Err("door camera failed to open the leaf".into());
+                                }
+                                for _ in 0..40 {
+                                    r.tick(1.0 / 60.0, walk.position());
+                                }
+                                let _ = r.take_cue();
+                                walk = r.door_camera(&scene)?;
+                            }
+                        }
                         if options.snow_step_shot {
                             walk = snow_step_probe::camera(&scene)?;
                         }
@@ -2237,7 +2284,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             if options.ground_snow {
                                 state.gpu.set_winter_ground_force(force);
                             }
-                            if let Some(sound) = &state.sound {
+                            if !(index == 0 && room.is_some())
+                                && let Some(sound) = &state.sound
+                            {
                                 sound.wind_level(gain);
                             }
                             if options.spindrift_shot.is_some() && frames == 0 {
@@ -2669,8 +2718,39 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     {
                         detail.select(&mut state.gpu, walk.position())?;
                     }
-                    if let Some(room) = &room {
+                    if let Some(room) = &mut room {
                         state.gpu.set_refuge_room(room.packet(index == 0));
+                        state
+                            .gpu
+                            .set_refuge_draft(index == 0 && options.refuge_draft_shot != Some(2));
+                        if index == 0
+                            && let Some(walk) = &state.walk
+                        {
+                            let eye = walk.view().0;
+                            let draft = room.draft(eye);
+                            let cue = room.take_cue();
+                            if let Some(sound) = &mut state.sound {
+                                let open_gain = last_weather.map_or(0.63, |sample| {
+                                    spindrift::wind_gain(
+                                        sample.wind_mps,
+                                        spindrift::wake(&scene, eye),
+                                    )
+                                });
+                                sound.wind_profile(draft.gain * open_gain, draft.tone);
+                                if let Some(cue) = cue {
+                                    let p = room.world_xz([0.95, 2.64]);
+                                    sound.door(cue, (eye[0] - p[0]).hypot(eye[2] - p[1]));
+                                }
+                            }
+                            if options.refuge_draft_shot.is_some() && frames == 0 {
+                                println!(
+                                    "{}",
+                                    json!({"type":"nieves_refuge_draft","opening":draft.opening,
+                                    "wind_gain":draft.gain,"tone":draft.tone,"force":last_weather.map_or(0.0,spindrift::force),
+                                    "visual":options.refuge_draft_shot!=Some(2),"eye":eye})
+                                );
+                            }
+                        }
                     }
                     if let Some(rock) = &mut fab_rock {
                         rock.frame(&mut state.gpu, index, Instant::now())?;

@@ -1,11 +1,47 @@
 //! Local procedural snow Foley. Audio callbacks use the engine's bounded mixer.
-use super::snow_surface::{Foley, Landing, foley};
+use super::{
+    refuge_room::DoorCue,
+    snow_surface::{Foley, Landing, foley},
+};
 use plusd_audio::{Clip, Mixer, Output};
 use std::{fs::OpenOptions, io::Write, path::Path};
 
 const RATE: u32 = 24_000;
 const VARIANTS: usize = 3;
 const STEP_VARIANTS: usize = VARIANTS * 3;
+#[cfg(test)]
+const DOOR_VARIANTS: usize = 2;
+fn door_clip(cue: DoorCue) -> usize {
+    1 + STEP_VARIANTS + usize::from(cue == DoorCue::Latch)
+}
+fn door_pcm(cue: DoorCue) -> Vec<[f32; 2]> {
+    let shut = cue == DoorCue::Latch;
+    let mut noise = Noise::new(if shut { 0x17ca4235 } else { 0xace59113 });
+    (0..RATE / 3)
+        .map(|i| {
+            let t = i as f32 / RATE as f32;
+            let (low, high) = noise.bands();
+            let (accent, tail) = if shut {
+                ((t - 0.014).max(0.0), 30.0)
+            } else {
+                (t, 52.0)
+            };
+            let wood = (t * 445.0).sin()
+                * 0.28
+                * (t * 950.0).min(1.0)
+                * (-t * 43.0).exp()
+                * (if shut { 1.0 } else { 0.22 });
+            let snap = ((accent * 6980.0).sin() * 0.38
+                + (accent * 10637.0).sin() * 0.22
+                + (high - low) * 0.40)
+                * (accent * 1900.0).min(1.0)
+                * (-accent * 171.0).exp();
+            let scrape = 0.25 * (high - low) * (t * 35.0).min(1.0) * (-t * tail).exp();
+            let y = wood + snap * 0.49 + scrape;
+            [y * 0.92, y]
+        })
+        .collect()
+}
 
 fn clip_index(surface: Foley, step: usize) -> usize {
     1 + VARIANTS
@@ -117,6 +153,9 @@ fn clips() -> Result<Vec<Clip>, &'static str> {
             .collect();
         out.push(Clip::from_stereo_pcm(RATE, frames)?);
     }
+    for cue in [DoorCue::Unlatch, DoorCue::Latch] {
+        out.push(Clip::from_stereo_pcm(RATE, door_pcm(cue))?);
+    }
     Ok(out)
 }
 
@@ -150,7 +189,17 @@ impl Sound {
     }
 
     pub(super) fn wind_level(&self, gain: f32) {
+        self.wind_profile(gain, 1.0);
+    }
+
+    pub(super) fn wind_profile(&self, gain: f32, tone: f32) {
         self.wind.set_loop_level(gain);
+        self.wind.set_loop_tone(tone);
+    }
+
+    pub(super) fn door(&mut self, cue: DoorCue, distance: f32) {
+        let gain = (0.80 / (1.0 + distance * distance * 0.24)).clamp(0.035, 0.80);
+        let _ = self.wind.play(door_clip(cue), gain);
     }
 
     pub(super) fn foot(&mut self, hardness: f32) {
@@ -218,6 +267,60 @@ pub(super) fn export_landings(
     }
     save_pcm(path, &pcm, voices, "nieves_snow_landing_wav")
 }
+/// Same room state, filter and mechanical sounds as the live path.
+pub(super) fn export_door(
+    path: &Path,
+    scene: &super::Scene,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use super::refuge_room::{Room, Use};
+    let mut room = Room::new(scene).map_err(|e| e.to_string())?;
+    let mut cam = room.door_camera(scene).map_err(|e| e.to_string())?;
+    let eye = cam.view().0;
+    let original = room.draft(eye);
+    let mut mixer = Mixer::new(clips()?, RATE, 0.58)?;
+    mixer.set_loop_level(original.gain * 1.60);
+    mixer.set_loop_tone(original.tone);
+    mixer.play_looped(0, 0.69)?;
+    let mut pcm = Vec::new();
+    let mut cues = Vec::new();
+    let mut open_gain = 0.0_f32;
+    for i in 0..375 {
+        if i == 60 || i == 222 {
+            room.aim_door(&mut cam);
+            if room.interact(&cam) != Some(Use::Door) {
+                return Err("door reference interaction missed".into());
+            }
+        }
+        room.tick(1.0 / 60.0, cam.position());
+        let draft = room.draft(eye);
+        open_gain = open_gain.max(draft.gain);
+        mixer.set_loop_level(draft.gain * 1.60);
+        mixer.set_loop_tone(draft.tone);
+        if let Some(cue) = room.take_cue() {
+            cues.push(cue);
+            mixer.play(door_clip(cue), 0.56)?;
+        }
+        for _ in 0..RATE / 60 {
+            for v in mixer.next_frame() {
+                pcm.extend_from_slice(&((v * 32767.0).round() as i16).to_le_bytes());
+            }
+        }
+    }
+    let sealed = room.draft(eye);
+    if cues != [DoorCue::Unlatch, DoorCue::Latch]
+        || mixer.completed_voices() != 2
+        || sealed.opening != 0.0
+        || open_gain < sealed.gain * 3.0
+    {
+        return Err("door audio comparison did not open and reseal from the same position".into());
+    }
+    println!(
+        "{}",
+        serde_json::json!({"type":"nieves_refuge_door_audio","same_listener":true,
+        "closed_wind":sealed.gain,"open_wind":open_gain,"closed_tone":sealed.tone,"cues":2})
+    );
+    save_pcm(path, &pcm, 2, "nieves_refuge_door_wav")
+}
 fn save_pcm(
     path: &Path,
     pcm: &[u8],
@@ -268,7 +371,7 @@ mod tests {
     #[test]
     fn wind_and_nine_foley_variants_are_bounded_pcm() {
         let clips = clips().unwrap();
-        assert_eq!(clips.len(), 1 + STEP_VARIANTS);
+        assert_eq!(clips.len(), 1 + STEP_VARIANTS + DOOR_VARIANTS);
         assert_eq!(clips[0].frame_count(), (RATE * 9) as usize);
         assert!(clips[1].frame_count() > clips[4].frame_count());
         assert!(clips[4].frame_count() > clips[7].frame_count());

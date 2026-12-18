@@ -26,6 +26,11 @@ float driftWake(vec3 p) {
 
 float driftDensity(vec3 p, float travel) {
     vec4 box=probeData.winterGroundBox;
+    if(dot(probeData.refugeDoor.zw,probeData.refugeDoor.zw)>0.5){
+        vec3 local=p-probeData.refugeOriginLamp.xyz;
+        // The outdoor layer must not fog the room through the walls.
+        if(abs(local.x)<4.04 && abs(local.z)<2.64 && local.y>0.37 && local.y<3.7) return 0.0;
+    }
     vec2 tile=(p.xz-box.xy)/box.z;
     if(any(lessThan(tile,vec2(0))) || any(greaterThanEqual(tile,vec2(16)))) return 0.0;
     ivec2 i=ivec2(floor(tile));
@@ -45,6 +50,40 @@ float driftDensity(vec3 p, float travel) {
     vec2 boundary=min(tile,16.0-tile);
     float rim=smoothstep(0.0,1.45,min(boundary.x,boundary.y));
     return sheet*layer*rim*(1.0-0.93*driftWake(p));
+}
+
+// Narrow world-space plume in the volume actually exposed by the hinged leaf.
+vec3 compositeDoorDraft(vec3 color,vec3 eye,vec3 ray,float lengthM){
+    if(probeData.winterSkyCamera[3].w<0.5 || dot(probeData.refugeDoor.zw,probeData.refugeDoor.zw)<0.5) return color;
+    vec3 p=eye-probeData.refugeOriginLamp.xyz;
+    if(dot(p.xz,p.xz)>170.0) return color;
+    float force=probeData.winterGroundParams.x;
+    float gap=clamp((1.0-probeData.refugeDoor.z)/0.93,0.0,1.0);
+    if(gap<0.025 || force<0.017) return color;
+    vec3 inv=mix(vec3(-1),vec3(1),greaterThanEqual(ray,vec3(0)))/max(abs(ray),vec3(1e-4));
+    vec3 a=(vec3(0.18,0.50,-0.38)-p)*inv, b=(vec3(2.88,1.12,2.68)-p)*inv;
+    vec3 enter=min(a,b), leave=max(a,b);
+    float lo=max(0.10,max(enter.x,max(enter.y,enter.z)));
+    float hi=min(lengthM,min(leave.x,min(leave.y,leave.z)));
+    if(hi<=lo) return color;
+    float width=1.45*gap;
+    float mouth=1.68-0.5*width;
+    float t=probeData.winterWeather.w;
+    float sum=0.0;
+    float dt=(hi-lo)/7.0;
+    for(int i=0;i<7;++i){
+        vec3 q=p+ray*(lo+(float(i)+0.52)*dt);
+        float ingress=2.64-q.z;
+        float reach=smoothstep(-0.02,0.22,ingress)*(1.0-smoothstep(0.7,3.02,ingress));
+        float lane=abs(q.x-(mouth+0.32*ingress));
+        float side=1.0-smoothstep(width*0.27+0.10*ingress,width*0.55+0.19*ingress,lane);
+        float ceiling=0.89+0.12*sin(q.z*2.7+q.x*1.5);
+        float bed=smoothstep(0.515,0.58,q.y)*(1.0-smoothstep(0.62,ceiling,q.y));
+        vec2 pattern=vec2(5.0*q.x+q.y*5.1,2.6*q.z+t*4.6);
+        float ribbons=smoothstep(0.25,0.76,winterSkyNoise(pattern));
+        sum+=reach*side*bed*ribbons;
+    }
+    return mix(color,vec3(0.69,0.79,0.89),1.0-exp(-sum*dt*force*sqrt(gap)*3.15));
 }
 
 vec3 compositeDriftingSnow(vec3 color,vec3 origin,vec3 ray,float lengthM) {

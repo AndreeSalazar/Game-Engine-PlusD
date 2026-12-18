@@ -375,9 +375,12 @@ void main(){
         color+=bounce;
     }
  }
- if(isinf(sea)&&sea>0.0&&probeData.winterGroundParams.x>0.018)
-    color=compositeDriftingSnow(color,probeData.winterSkyCamera[0].xyz,
-        winterWorldRay(slope),center.w>0.0?length(position):32.0);
+ if(isinf(sea)&&sea>0.0&&probeData.winterGroundParams.x>0.018){
+    vec3 worldRay=winterWorldRay(slope);
+    float rayEnd=center.w>0.0?length(position):32.0;
+    color=compositeDriftingSnow(color,probeData.winterSkyCamera[0].xyz,worldRay,rayEnd);
+    color=compositeDoorDraft(color,probeData.winterSkyCamera[0].xyz,worldRay,rayEnd);
+ }
  bool refugeDisplay=probeData.winterSkyCamera[2].w>0.5;
  float exposure=exp2(settings.exposure-(refugeDisplay?0.08:0.0));
  color=max(color*exposure,vec3(0));

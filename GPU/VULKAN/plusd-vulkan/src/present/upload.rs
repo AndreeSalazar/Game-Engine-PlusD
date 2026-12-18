@@ -412,6 +412,7 @@ impl<W> Present<W> {
             winter_weather: [0.0; 4],
             winter_contact_look: false,
             winter_refuge_finish: [false; 2],
+            refuge_draft: false,
             winter_deep_relief: false,
             winter_sole_polish: false,
             fracture_poses: None,
@@ -741,6 +742,12 @@ impl<W> Present<W> {
                     && (0.0..2.5).contains(&b.seconds)
                     && (0.01..=1.0).contains(&b.strength)
             });
+        }
+    }
+
+    pub fn set_refuge_draft(&mut self, enabled: bool) {
+        if let Some(t) = self.terrain.as_mut() {
+            t.refuge_draft = enabled;
         }
     }
 

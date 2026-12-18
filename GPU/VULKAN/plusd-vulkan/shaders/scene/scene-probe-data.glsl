@@ -37,7 +37,7 @@ layout(set=0,binding=SCENE_PROBE_BINDING,std140) uniform SceneProbeData {
     vec4 fractureRolls[64];
     vec4 fractureRigid[128]; // pairs: rest pivot/validity, then orientation XYZW
     vec4 winterClouds; // phase/enabled, cover, lower travel, upper travel
-    vec4 winterSkyCamera[4]; // eye, right, up, forward in world space; right.w: refuge light; up.w: refuge output
+    vec4 winterSkyCamera[4]; // eye, right, up, forward in world space; right.w: refuge light; up.w: refuge output; forward.w: door draft
     vec4 winterGroundParams;
     vec4 winterGroundBox;
     vec4 winterGroundHeight[73];

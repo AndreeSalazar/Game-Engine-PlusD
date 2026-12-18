@@ -28,10 +28,23 @@ impl Use {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum DoorCue {
+    Unlatch,
+    Latch,
+}
+#[derive(Clone, Copy)]
+pub(super) struct Draft {
+    pub(super) gain: f32,
+    pub(super) tone: f32,
+    pub(super) opening: f32,
+}
+
 pub(super) struct Room {
     origin: [f32; 3],
     door: f32,
     door_open: bool,
+    cue: Option<DoorCue>,
     chest: f32,
     chest_open: bool,
     lamp: f32,
@@ -56,6 +69,7 @@ impl Room {
             origin: [x, y, z],
             door: 0.0,
             door_open: false,
+            cue: None,
             chest: 0.0,
             chest_open: false,
             lamp: 1.0,
@@ -126,7 +140,35 @@ impl Room {
         out.extend(self.leaf(self.door));
     }
 
-    fn tick(&mut self, dt: f32, eye: [f32; 2]) {
+    pub(super) fn draft(&self, eye: [f32; 3]) -> Draft {
+        let [x, z] = self.local([eye[0], eye[2]]);
+        let smooth = |lo: f32, hi: f32, v: f32| {
+            let t = ((v - lo) / (hi - lo)).clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        // Blend through the threshold; don't toggle the whole wind bed at an invisible line.
+        let inner = (1.0 - smooth(3.74, 4.05, x.abs()))
+            * (1.0 - smooth(2.36, 2.87, z.abs()))
+            * smooth(0.43, 0.68, eye[1] - self.origin[1])
+            * (1.0 - smooth(3.18, 3.61, eye[1] - self.origin[1]));
+        // Aperture is the uncovered width of the actual rotating leaf, not the target state.
+        let opening = ((1.0 - self.door.cos()) / 0.93).clamp(0.0, 1.0);
+        let distance = (x - 0.955).hypot(z - 2.64);
+        let reach = 1.0 - smooth(0.25, 4.35, distance);
+        let through = opening.sqrt() * (0.37 + 0.63 * reach);
+        let closed_hiss = 0.055 + 0.023 * reach;
+        Draft {
+            gain: 1.0 - inner * (1.0 - (closed_hiss + 0.69 * through)),
+            tone: 1.0 - inner * (0.98 - 0.88 * through),
+            opening,
+        }
+    }
+
+    pub(super) fn take_cue(&mut self) -> Option<DoorCue> {
+        self.cue.take()
+    }
+
+    pub(super) fn tick(&mut self, dt: f32, eye: [f32; 2]) {
         let approach =
             |x: f32, goal: f32, speed: f32| x + (goal - x).clamp(-speed * dt, speed * dt);
         let next = approach(self.door, if self.door_open { OPEN } else { 0.0 }, 2.9);
@@ -136,6 +178,11 @@ impl Room {
                 self.door_open = true;
             }
         } else {
+            if self.door <= 0.006 && next > 0.006 {
+                self.cue = Some(DoorCue::Unlatch);
+            } else if self.door > 0.006 && next <= 0.006 && !self.door_open {
+                self.cue = Some(DoorCue::Latch);
+            }
             self.door = next;
         }
         self.chest = approach(self.chest, if self.chest_open { 1.14 } else { 0.0 }, 3.4);
@@ -190,6 +237,27 @@ impl Room {
             Use::Lantern => self.lamp_on = !self.lamp_on,
         }
         Some(what)
+    }
+
+    pub(super) fn door_camera(&self, scene: &Scene) -> Result<Walk, AnyError> {
+        let p = self.world_xz([1.35, 0.99]);
+        let mut walk = Walk::new(
+            p,
+            p,
+            self.floor(scene, p).ok_or("missing door probe floor")?,
+        );
+        walk.face(self.world_xz([0.94, 2.64]));
+        walk.set_photo_pose(1.28, 0.15);
+        Ok(walk)
+    }
+
+    pub(super) fn aim_door(&self, walk: &mut Walk) {
+        let (sd, cd) = self.door.sin_cos();
+        self.aim(
+            walk,
+            self.world([DOOR[0] + cd * 0.73, 1.60, DOOR[1] - sd * 0.73]),
+            1.28,
+        );
     }
 
     pub(super) fn packet(&self, active: bool) -> [[f32; 4]; 3] {
@@ -295,6 +363,32 @@ impl Room {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_blocked_door_never_plays_latch_and_a_sealed_door_muffles_wind() {
+        let mut r = Room::at([0.0; 3]);
+        r.door_open = true;
+        let listener = [1.35, 1.8, 0.34];
+        let closed = r.draft(listener);
+        r.tick(0.06, [9.0, 9.0]);
+        assert_eq!(r.take_cue(), Some(DoorCue::Unlatch));
+        assert!(r.draft(listener).gain > closed.gain);
+        for _ in 0..30 {
+            r.tick(0.06, [9.0, 9.0]);
+        }
+        let open = r.draft(listener);
+        assert!(open.gain > closed.gain * 4.0 && open.tone > closed.tone * 4.0);
+        r.door_open = false;
+        r.tick(0.02, [0.37, 1.70]);
+        assert!(r.door_open && r.take_cue().is_none());
+        r.door_open = false;
+        for _ in 0..35 {
+            r.tick(0.03, [9.0, 9.0]);
+        }
+        assert_eq!(r.take_cue(), Some(DoorCue::Latch));
+        assert_eq!(r.draft(listener).opening, 0.0);
+        r.tick(0.06, [9.0, 9.0]);
+        assert!(r.take_cue().is_none());
+    }
     #[test]
     fn open_door_allows_a_round_trip_and_side_wall_blocks() {
         let mut room = Room::at([0.0; 3]);
