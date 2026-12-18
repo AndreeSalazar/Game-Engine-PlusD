@@ -73,3 +73,13 @@ vec3 deepSnowStep(vec3 point) {
     float fresh=1.0-0.62*smoothstep(2.0,22.0,probeData.winterWeather.y);
     return (trough+berm)*fresh;
 }
+
+// Same local analytic surface for opaque terrain, shadows and burst contacts.
+// inputs: packed path, feather weight, base thickness.
+// return height offset and its relief derivatives (base normals already contain the cover slopes).
+vec3 deepSnowSurface(vec3 point, vec3 inputs) {
+    float edge=clamp(inputs.y,0.0,1.0);
+    float gain=1.0-0.29*clamp(inputs.x,0.0,1.0);
+    vec3 relief=probeData.winterContactLook.y>0.5?deepSnowStep(point):vec3(0);
+    return vec3(mix(-0.007,inputs.z+gain*relief.x,edge),edge*gain*relief.yz);
+}

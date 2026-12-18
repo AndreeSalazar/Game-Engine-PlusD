@@ -52,16 +52,15 @@ impl Detail {
     pub(super) fn select(
         &mut self,
         gpu: &mut Present<Window>,
-        scene: &Scene,
-        sector: usize,
+        patch: Patch,
         p: [f32; 2],
         policy: Policy,
     ) -> Result<(), AnyError> {
         self.triangles = 0;
         for (tile, pair) in TILE_ROWS.windows(2).enumerate() {
-            let [x, z] = scene.origins[sector];
-            let dx = outside(p[0], x - 3.0, x + 3.0);
-            let dz = outside(p[1], z + 1.0 + z_coord(pair[0]), z + 1.0 + z_coord(pair[1]));
+            let [x, z] = patch.0;
+            let dx = outside(p[0], x, x + 6.0);
+            let dz = outside(p[1], z + z_coord(pair[0]), z + z_coord(pair[1]));
             let was_coarse = self.coarse[tile];
             let coarse = match policy {
                 Policy::Fixed => false,
@@ -151,9 +150,7 @@ fn z_coord(z: usize) -> f32 {
     (z + z.min(NEAR_START)) as f32 * FINE_STEP
 }
 
-fn feather(x: usize, z: usize) -> f32 {
-    let x = x_coord(x);
-    let z = z_coord(z);
+fn feather(x: f32, z: f32) -> f32 {
     let distance = x.min(6.0 - x).min(z.min(9.0 - z));
     let width = 1.13 + 0.24 * (x * 2.12 + z * 0.47).sin() * (z * 1.83).cos();
     let t = (distance / width).clamp(0.0, 1.0);
@@ -170,10 +167,10 @@ pub(super) fn upload(
     gpu: &mut Present<Window>,
     scene: &Scene,
     sector: usize,
+    patch: Patch,
     policy: Policy,
 ) -> Result<[[u32; 2]; TILE_COUNT], AnyError> {
-    let [ox, oz] = scene.origins[sector];
-    let origin = [ox - 3.0, oz + 1.0];
+    let origin = patch.0;
     let mut vertices = Vec::with_capacity(STRIDE * (Z_CELLS + 1));
     for z in 0..=Z_CELLS {
         for x in 0..=X_CELLS {
@@ -189,7 +186,7 @@ pub(super) fn upload(
                 0.0,
                 MATERIAL,
                 packed,
-                feather(x, z),
+                feather(x_coord(x), z_coord(z)),
                 cover_depth(p, packed),
             ]);
         }
@@ -250,6 +247,48 @@ pub(super) fn upload(
         })
     );
     Ok(ranges)
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Patch([f32; 2]);
+
+impl Patch {
+    pub(super) fn new(scene: &Scene, sector: usize, collapse_lab: bool) -> Self {
+        if collapse_lab {
+            let [x, z] = super::fracture_lab::Lab::anchor(scene, sector);
+            Self([x - 3.0, z - 4.0])
+        } else {
+            let [x, z] = scene.origins[sector];
+            Self([x - 3.0, z + 1.0])
+        }
+    }
+
+    pub(super) fn contact(self, scene: &Scene, p: [f32; 2]) -> Option<[f32; 3]> {
+        let [ox, oz] = self.0;
+        let edge = feather(p[0] - ox, p[1] - oz);
+        if edge <= 0.0 {
+            return None;
+        }
+        let packed = scene.packed_snow(p);
+        Some([packed, edge, cover_depth(p, packed)])
+    }
+}
+
+pub(super) fn boot_puff(
+    point: [f32; 3],
+    seconds: f32,
+    cover: Option<[f32; 3]>,
+) -> plusd_vulkan::FractureBurst {
+    let [x, y, z] = point;
+    plusd_vulkan::FractureBurst {
+        origin: [x, y + 0.033, z],
+        ground: y,
+        snow_cover: cover,
+        tint: [0.83, 0.90, 0.99],
+        fibres: false,
+        seconds,
+        strength: 0.39 - 0.18 * cover.map_or(0.0, |params| params[0]),
+    }
 }
 
 fn seam_z(scene: &Scene) -> f32 {
@@ -351,6 +390,7 @@ mod tests {
 
     #[test]
     fn cover_is_one_patch_with_a_continuous_feather() {
+        let feather = |x, z| super::feather(x_coord(x), z_coord(z));
         assert_eq!(feather(0, 80), 0.0);
         assert_eq!(feather(40, Z_CELLS), 0.0);
         assert_eq!(feather(60, 90), 1.0);

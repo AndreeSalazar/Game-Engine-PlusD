@@ -114,12 +114,9 @@ void main() {
     float kind=material;
     if(material==27.0) {
         material_uv.z=27.0;
-        float edge=clamp(base_color.g,0.0,1.0);
-        float heel=1.0-0.29*clamp(base_color.r,0.0,1.0);
-        vec3 relief=vec3(0);
-        if(probeData.winterContactLook.y>0.5) relief=deepSnowStep(point);
-        point.y+=mix(-0.007,base_color.b+heel*relief.x,edge);
-        n=normalize(n-vec3(relief.y,0.0,relief.z)*edge*heel*n.y);
+        vec3 cover=deepSnowSurface(point,base_color);
+        point.y+=cover.x;
+        n=normalize(n-vec3(cover.y,0.0,cover.z)*n.y);
         kind=16.0;
     }
     if(material>=40.0 && material<360.0){

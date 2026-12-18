@@ -16,6 +16,12 @@ El modo jugable usa LOD por defecto. La malla fina conserva 184.320 triángulos 
 
 Escena y sombras seleccionan el mismo rango de índices; los vértices son compartidos entre niveles. No se suben buffers ni se espera a la GPU al cambiar de nivel en un sector activo. La contrapartida es un rango adicional de índices residentes por tesela: no es una optimización de VRAM. `--deep-snow-fixed` mantiene toda la cubierta fina para comparar. Las fotos fijas anteriores mantienen su encuadre y geometría; `--deep-snow-mixed-seam --capture <png>` fuerza dos teselas gruesas junto a una fina.
 
+## Polvo y contactos con la cubierta
+
+Al pisar dentro de la cubierta aparece un soplo corto de hasta 36 partículas de GPU, más débil en nieve compacta. El emisor toma la posición real de la suela, no la cámara, y caduca en menos de medio segundo. Al cruzar el portal se descarta el soplo; el historial de huellas sí queda en su sector.
+
+`./tools/NievesNieveProfunda.cmd --collapse-demo --fracture-seed 21` coloca la misma cubierta de 6 × 9 m debajo del muro de pruebas en vez de en el camino. Al caer un fragmento sobre la cubierta, su polvo de nieve nace en la superficie visible; fuera de la cubierta conserva el suelo original. El polvo de fractura que nace a la altura del golpe no cambia. La malla, las sombras y el emisor comparten la fórmula GLSL de espesor, compresión, relieve y envejecimiento. Se evalúa en el centro del contacto; no es colisión por partícula, no hace lectura de GPU a CPU y no cambia el solver ni el suelo que usa el jugador.
+
 ## Validación y comparación
 
 ```powershell
@@ -23,6 +29,7 @@ pwsh -NoProfile -File tools/validation/nieves-nieve-profunda.ps1
 pwsh -NoProfile -File tools/validation/nieves-suela.ps1
 pwsh -NoProfile -File tools/validation/nieves-costura-nieve.ps1
 pwsh -NoProfile -File tools/validation/nieves-nieve-lod.ps1 -Perf
+pwsh -NoProfile -File tools/validation/nieves-impacto-nieve.ps1 -Tour
 ```
 
 La prueba de LOD compara dos capturas de la misma huella en una unión fina/gruesa con sincronización Vulkan validada. Con `-Perf` también recorre el refugio y la torre cuatro veces (fijo, adaptativo, adaptativo, fijo), sin capas de validación. Registra triángulos de nieve, p95 de tiempo entre cuadros y promedios de GPU de los pases completos de sombras y escena; no pretende aislar o extrapolar la carga de toda la GPU a un mapa grande.
@@ -33,4 +40,4 @@ La prueba de suela compara geometría clásica y pulida desde arriba y a ras del
 
 Vulkan nativo captura la misma cámara baja y las mismas nueve huellas, con y sin geometría desplazada. La prueba conserva el paisaje de control y comprueba cambios localizados en las huellas. La prueba de costura estampa una bota centrada exactamente en la unión, presenta el refugio, va a la torre y regresa por la misma activación de sectores que usa el portal. Comprueba la secuencia 0 → 1 → 0, que la marca no aparezca en la torre, que el paquete de huellas sea idéntico al volver y que coincidan los píxeles alrededor de la huella. El reloj de edad se congela solo para esa comparación.
 
-Inspiración: [Reinventing the Wheel for Snow Rendering, Paolo Surricchio / Santa Monica Studio (GDC 2023)](https://www.gdcvault.com/play/1028917). La dirección es nieve que cambia de forma y responde al mundo, no copiar el solver ni afirmar equivalencia con Ragnarök. El siguiente paso es alinear los impactos y partículas con la superficie visual y extender la cubierta a más zonas solo dentro del presupuesto de GPU.
+Inspiración: [Reinventing the Wheel for Snow Rendering, Paolo Surricchio / Santa Monica Studio (GDC 2023)](https://www.gdcvault.com/play/1028917). La dirección es nieve que cambia de forma y responde al mundo, no copiar el solver ni afirmar equivalencia con Ragnarök. Quedan pendientes la persistencia en disco, ampliar la cubierta solo dentro del presupuesto de GPU y distinguir pisadas sobre costra, nieve fresca o viento fuerte.

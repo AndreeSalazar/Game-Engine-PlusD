@@ -1,5 +1,7 @@
 #version 450
 #include "materials/winter-wind.glsl"
+#include "scene-probe-data.glsl"
+#include "materials/deep-snow.glsl"
 
 // Instances are deterministic particles inside an advected world-space lattice.
 // The eye only selects a bounded block of cells; it never offsets the flakes.
@@ -10,6 +12,7 @@ layout(push_constant) uniform SnowView {
     vec4 forwardTime;
     vec4 shelterMin; // .w: bit-cast project seed
     vec4 shelterMax; // .w: signed load scale; positive when the shelter is present
+    vec4 cover; // packed, feather, thickness, contact kind (0 old, 1 rubble, 2 boot)
 } snow;
 layout(location=0) out vec2 uv;
 layout(location=1) flat out float viewDepth;
@@ -31,25 +34,36 @@ void fractureBurst() {
     int id=gl_InstanceIndex;
     uint eventSeed=uint(int(snow.shelterMin.x*111.0))^uint(int(snow.shelterMin.z*457.0));
     uint seed=uint(id+1)*0x9e3779b9u^eventSeed;
-    bool grit=id<64;
-    bool settle=id>=176;
+    bool boot=snow.cover.w>1.5;
+    bool grit=!boot && id<64;
+    bool settle=!boot && id>=176;
     float fibres=snow.shelterMax.w;
     float power=-snow.upStorm.w;
-    float delay=grit?0.041*randSnow(seed+1u)
+    float delay=boot?0.039*randSnow(seed+1u):grit?0.041*randSnow(seed+1u)
         :(settle?0.24+0.34*randSnow(seed+1u):0.112*randSnow(seed+1u));
     float t=snow.forwardTime.w-delay;
-    float life=grit?mix(0.48,1.34,randSnow(seed+36u))
+    float life=boot?mix(0.19,0.42,randSnow(seed+36u)):grit?mix(0.48,1.34,randSnow(seed+36u))
         :(settle?mix(0.52,1.6,randSnow(seed+36u)):mix(0.55,1.65,randSnow(seed+36u)));
     if(t<0.0 || t>=life) return;
     float angle=randSnow(seed+3u)*6.2831853;
     vec2 axis=vec2(cos(angle),sin(angle));
     vec3 origin=snow.shelterMin.xyz;
     float ground=snow.shelterMin.w;
+    if(snow.cover.y>0.0) {
+        float height=max(0.0,deepSnowSurface(vec3(origin.x,ground,origin.z),snow.cover.xyz).x);
+        ground+=height;
+        origin.y=ground+(boot?0.033:0.065);
+    }
     float scale;
     vec2 shape;
     float spin=randSnow(seed+29u)*6.2831853;
     vec3 p;
-    if(grit){
+    if(boot) {
+        vec2 shift=axis*(0.025+t*mix(0.18,0.74,randSnow(seed+11u)));
+        p=vec3(origin.x+shift.x,origin.y+t*mix(0.16,0.56,randSnow(seed+13u)),origin.z+shift.y);
+        scale=mix(0.015,0.051,randSnow(seed+51u))*(1.0+t*0.75);
+        shape=vec2(1.24,0.80);
+    }else if(grit){
         float h=max(origin.y-ground,0.05);
         float speed=mix(1.4,5.5,randSnow(seed+11u))*sqrt(power);
         float up=mix(0.50,2.9,randSnow(seed+13u))*power;

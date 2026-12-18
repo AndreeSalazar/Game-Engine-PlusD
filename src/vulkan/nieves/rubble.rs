@@ -118,6 +118,7 @@ impl RubbleSnow {
         self.burst.map(|(origin, start, strength)| FractureBurst {
             origin,
             ground: origin[1] - 0.105,
+            snow_cover: None,
             tint: [0.68, 0.77, 0.86],
             fibres: false,
             seconds: (self.tick - start) as f32 / STEP_HZ as f32,

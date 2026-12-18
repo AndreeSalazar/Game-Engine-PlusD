@@ -58,6 +58,7 @@ struct Terrain {
     fracture_rolls: Option<[[f32; 4]; crate::pipeline::FRACTURE_PIECES]>,
     fracture_rigid: Option<[[[f32; 4]; 2]; crate::pipeline::FRACTURE_PIECES]>,
     rubble_snow_burst: Option<FractureBurst>,
+    step_snow_burst: Option<FractureBurst>,
     eyes: Option<(usize, eyes::Eyes)>,
     eye_torch: [f32; 4],
     fracture_burst: Option<FractureBurst>,
@@ -79,6 +80,8 @@ struct Terrain {
 pub struct FractureBurst {
     pub origin: [f32; 3],
     pub ground: f32,
+    /// Packed path, feather, and uncompressed depth at a snow contact.
+    pub snow_cover: Option<[f32; 3]>,
     pub tint: [f32; 3],
     pub seconds: f32,
     pub strength: f32,
@@ -136,7 +139,7 @@ impl SceneFrame {
         extent: vk::Extent2D,
         format: vk::Format,
         planar_enabled: bool,
-        winter_enabled: bool,
+        winter_probe: Option<&crate::memory::Buffer>,
     ) -> Result<Self, Error> {
         let planar = planar_enabled
             .then(|| PlanarTarget::new(device, memory, extent))
@@ -172,8 +175,8 @@ impl SceneFrame {
             ],
             None,
         )?;
-        let snow = winter_enabled
-            .then(|| Pipeline::new_snow(device, format, geometry.view))
+        let snow = winter_probe
+            .map(|probe| Pipeline::new_snow(device, format, geometry.view, probe))
             .transpose()?;
         Ok(Self {
             compose,
@@ -693,7 +696,10 @@ impl<W> Present<W> {
                 next.extent(),
                 next.format(),
                 terrain.planar_pipeline.is_some(),
-                terrain.winter_footprints.is_some(),
+                terrain
+                    .winter_footprints
+                    .is_some()
+                    .then_some(&terrain.previous_pose),
             )?;
             terrain.depth = depth;
             terrain.frame = frame;

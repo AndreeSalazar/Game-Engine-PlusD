@@ -99,7 +99,7 @@ impl Tracks {
         to: [f32; 2],
         now: Instant,
         scene: &Scene,
-    ) -> Option<f32> {
+    ) -> Option<(f32, [f32; 3])> {
         let [dx, dz] = [to[0] - from[0], to[1] - from[1]];
         let dist = dx.hypot(dz);
         self.travelled += dist;
@@ -128,7 +128,7 @@ impl Tracks {
         self.last_step = Some((now, direction));
         self.place(step, y, direction, pressure, now);
         self.steps += 1;
-        Some(scene.packed_snow(step))
+        Some((scene.packed_snow(step), [step[0], y, step[1]]))
     }
 
     pub(super) fn stamp_probe(&mut self, at: [f32; 2], y: f32, now: Instant) {

@@ -284,14 +284,6 @@ impl<W> Present<W> {
             .filter(|&level| levels.all(|y| (y - level).abs() < 0.002));
         let planar_enabled =
             water_level.is_some() && std::env::var_os("PLUSD_VK_SIN_REFLEJO_PLANAR").is_none();
-        let frame = SceneFrame::new(
-            &self.device,
-            memory,
-            extent,
-            self.swapchain.format(),
-            planar_enabled,
-            polished,
-        )?;
         let palette = crate::memory::Buffer::upload(
             &self.device,
             memory,
@@ -376,6 +368,14 @@ impl<W> Present<W> {
             bytemuck::cast_slice(&scene_uniform),
             vk::BufferUsageFlags::UNIFORM_BUFFER | vk::BufferUsageFlags::TRANSFER_DST,
         )?;
+        let frame = SceneFrame::new(
+            &self.device,
+            memory,
+            extent,
+            self.swapchain.format(),
+            planar_enabled,
+            polished.then_some(&previous_pose),
+        )?;
         let pipeline = Pipeline::new(
             &self.device,
             HDR,
@@ -415,6 +415,7 @@ impl<W> Present<W> {
             fracture_rolls: None,
             fracture_rigid: None,
             rubble_snow_burst: None,
+            step_snow_burst: None,
             eyes: None,
             eye_torch: [0.0; 4],
             fracture_burst: None,
@@ -455,6 +456,21 @@ impl<W> Present<W> {
         }
     }
 
+    pub fn set_step_snow_burst(&mut self, value: Option<super::FractureBurst>) {
+        if let Some(t) = self.terrain.as_mut() {
+            t.step_snow_burst = value.filter(|b| {
+                b.origin.iter().all(|v| v.is_finite())
+                    && b.ground.is_finite()
+                    && b.snow_cover
+                        .is_none_or(|cover| cover.iter().all(|v| (0.0..=1.0).contains(v)))
+                    && b.ground <= b.origin[1]
+                    && b.tint.iter().all(|v| (0.0..=1.0).contains(v))
+                    && (0.0..0.48).contains(&b.seconds)
+                    && (0.01..=0.45).contains(&b.strength)
+            });
+        }
+    }
+
     pub fn set_rubble_snow_burst(&mut self, value: Option<super::FractureBurst>) {
         if let Some(t) = self.terrain.as_mut() {
             t.rubble_snow_burst = value.filter(|b| {
@@ -462,6 +478,8 @@ impl<W> Present<W> {
                     && b.ground.is_finite()
                     && b.ground <= b.origin[1]
                     && b.tint.iter().all(|v| (0.0..=1.0).contains(v))
+                    && b.snow_cover
+                        .is_none_or(|cover| cover.iter().all(|v| (0.0..=1.0).contains(v)))
                     && (0.0..1.1).contains(&b.seconds)
                     && (0.01..=0.45).contains(&b.strength)
             });

@@ -1297,7 +1297,8 @@ impl Lab {
         scene: &Scene,
         fixed_age: Option<f32>,
         enabled: bool,
-    ) {
+        deep_snow_patch: Option<super::deep_snow::Patch>,
+    ) -> Option<FractureBurst> {
         let value = self.burst.filter(|_| enabled).map(|(hint, start)| {
             let (tint, fibres) = match hint.debris {
                 Debris::BrickDust => ([0.47, 0.35, 0.26], false),
@@ -1311,6 +1312,7 @@ impl Lab {
                     .floor([hint.point[0], hint.point[2]])
                     .unwrap_or(hint.point[1] - 0.9)
                     .min(hint.point[1] - 0.05),
+                snow_cover: None,
                 tint,
                 fibres,
                 seconds: fixed_age.unwrap_or_else(|| start.elapsed().as_secs_f32()),
@@ -1322,8 +1324,16 @@ impl Lab {
             let burst = self
                 .displayed
                 .filter(|_| enabled && self.snow_reactive)
-                .and_then(|i| self.snow[i].burst());
+                .and_then(|i| self.snow[i].burst())
+                .map(|mut burst| {
+                    burst.snow_cover = deep_snow_patch
+                        .and_then(|patch| patch.contact(scene, [burst.origin[0], burst.origin[2]]));
+                    burst
+                });
             gpu.set_rubble_snow_burst(burst);
+            burst.filter(|b| b.seconds < 1.1)
+        } else {
+            None
         }
     }
 

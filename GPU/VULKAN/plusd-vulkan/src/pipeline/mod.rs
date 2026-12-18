@@ -79,8 +79,9 @@ impl Pipeline {
         device: &ash::Device,
         format: vk::Format,
         geometry: vk::ImageView,
+        probe: &crate::memory::Buffer,
     ) -> Result<Self, Error> {
-        Self::create(device, format, None, &[geometry], None, Flavor::Snow)
+        Self::create(device, format, None, &[geometry], Some(probe), Flavor::Snow)
     }
 
     fn create(
@@ -137,7 +138,7 @@ impl Pipeline {
         let push = [
             vk::PushConstantRange::default()
                 .stage_flags(vk::ShaderStageFlags::VERTEX)
-                .size(108),
+                .size(if snow { 112 } else { 108 }),
             vk::PushConstantRange::default()
                 .stage_flags(vk::ShaderStageFlags::FRAGMENT)
                 .offset(0)
@@ -287,7 +288,7 @@ impl Pipeline {
     pub(crate) fn draw_particles(
         &self,
         command: vk::CommandBuffer,
-        packet: &[[f32; 4]; 6],
+        packet: &[[f32; 4]; 7],
         instances: u32,
     ) {
         let set = self.palette.as_ref().expect("snow depth set");

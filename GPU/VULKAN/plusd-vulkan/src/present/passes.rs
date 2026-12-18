@@ -447,7 +447,7 @@ impl<W> Present<W> {
             forward[3] = t.winter_weather[3];
             snow.draw_particles(
                 command,
-                &[camera[0], camera[1], up, forward, lower, upper],
+                &[camera[0], camera[1], up, forward, lower, upper, [0.0; 4]],
                 9 * 9 * 9 * 16 * t.snow_load,
             );
         }
@@ -455,10 +455,18 @@ impl<W> Present<W> {
             && let Some(particles) = &t.frame.snow
             && self.material_view == 0
         {
-            for burst in [t.fracture_burst, t.rubble_snow_burst]
-                .into_iter()
-                .flatten()
-            {
+            for (burst, boot) in [
+                (t.fracture_burst, false),
+                (t.rubble_snow_burst, false),
+                (t.step_snow_burst, true),
+            ] {
+                let Some(burst) = burst else { continue };
+                let cover = burst.snow_cover.map_or(
+                    [0.0, 0.0, 0.0, if boot { 2.0 } else { 0.0 }],
+                    |[packed, feather, depth]| {
+                        [packed, feather, depth, if boot { 2.0 } else { 1.0 }]
+                    },
+                );
                 let mut up = camera[2];
                 up[3] = -burst.strength;
                 let mut forward = camera[3];
@@ -474,8 +482,13 @@ impl<W> Present<W> {
                         forward,
                         [x, y, z, burst.ground],
                         [r, g, b, f32::from(burst.fibres)],
+                        cover,
                     ],
-                    super::FractureBurst::CANDIDATES,
+                    if boot {
+                        36
+                    } else {
+                        super::FractureBurst::CANDIDATES
+                    },
                 );
             }
         }
