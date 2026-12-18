@@ -17,6 +17,7 @@ const CHIPPED_LAYER: usize = 818;
 const SPAWN_M: f32 = 17.0;
 const RETAIN_M: f32 = 26.0;
 const TARGET_X: f32 = -0.85;
+const MAX_LIVE_CUTS: usize = 8;
 
 pub(super) enum WallSet {
     Fixed(super::fracture_asset::Asset),
@@ -62,6 +63,11 @@ struct ChipMesh {
 
 pub(super) struct Lab {
     sites: [Option<Structure>; 2],
+    revisions: [Option<super::fracture_asset::Asset>; 2],
+    split_counts: [usize; 2],
+    topology_dirty: bool,
+    pub live_cut: bool,
+    pub last_cut: Option<serde_json::Value>,
     displayed: Option<usize>,
     pub generated: usize,
     pub contacts: u32,
@@ -83,6 +89,11 @@ impl Default for Lab {
     fn default() -> Self {
         Self {
             sites: [None, None],
+            revisions: [None, None],
+            split_counts: [0; 2],
+            topology_dirty: false,
+            live_cut: true,
+            last_cut: None,
             displayed: None,
             generated: 0,
             contacts: 0,
@@ -258,6 +269,38 @@ impl Lab {
         }))
     }
 
+    fn reload_wall_meshes(
+        &mut self,
+        gpu: &mut Present<Window>,
+        scene: &Scene,
+        index: usize,
+    ) -> Result<usize, AnyError> {
+        let set = self.wall.as_ref().ok_or("missing fracture wall")?;
+        let wall = self.revisions[index]
+            .as_ref()
+            .unwrap_or_else(|| set.asset(index));
+        let [x, y, z] = Self::origin(scene, index)?;
+        let origin = [x, y, z + 2.20];
+        let (vertices, indices) = wall.mesh(origin, self.profiles, false);
+        gpu.load_world_layer(LAYER, &vertices, &indices)?;
+        if self.chip_uploaded {
+            gpu.release_world_layer(CHIPPED_LAYER)?;
+        }
+        self.chip_uploaded = false;
+        self.chip_mesh = if self.use_chips && wall.detailed(self.profiles) {
+            let (vertices, indices) = wall.mesh(origin, self.profiles, true);
+            Some(ChipMesh { vertices, indices })
+        } else {
+            None
+        };
+        self.topology_dirty = false;
+        Ok(indices.len() / 3)
+    }
+
+    pub fn active_cut_count(&self) -> usize {
+        self.displayed.map_or(0, |index| self.split_counts[index])
+    }
+
     pub fn stream(
         &mut self,
         gpu: &mut Present<Window>,
@@ -277,6 +320,7 @@ impl Lab {
             }
             self.chip_uploaded = false;
             self.chip_mesh = None;
+            self.topology_dirty = false;
             self.displayed = None;
             self.burst = None;
             self.clock = None;
@@ -288,17 +332,13 @@ impl Lab {
                 self.generated += 1;
             }
             if let Some(set) = &self.wall {
-                let wall = set.asset(index);
-                let (seed, digest) = wall.signature();
-                let [x, y, z] = Self::origin(scene, index)?;
-                let (vertices, indices) = wall.mesh([x, y, z + 2.20], self.profiles, false);
-                gpu.load_world_layer(LAYER, &vertices, &indices)?;
-                self.chip_mesh = if self.use_chips && wall.detailed(self.profiles) {
-                    let (vertices, indices) = wall.mesh([x, y, z + 2.20], self.profiles, true);
-                    Some(ChipMesh { vertices, indices })
-                } else {
-                    None
-                };
+                let (seed, digest) = set.asset(index).signature();
+                let procedural = set.procedural();
+                let wall = self.revisions[index]
+                    .as_ref()
+                    .unwrap_or_else(|| set.asset(index));
+                let interior = wall.interior_count();
+                let triangles = self.reload_wall_meshes(gpu, scene, index)?;
                 let (pieces, joints, _) = self.sites[index]
                     .as_ref()
                     .map(|s| (s.pieces().len(), s.intact_bonds(), s.moving()))
@@ -306,8 +346,8 @@ impl Lab {
                 println!(
                     "{}",
                     serde_json::json!({"type":"nieves_glb_wall","sector":index,
-                    "pieces":pieces,"intact_joints":joints,"triangles":indices.len()/3,
-                    "interior_faces":wall.interior_count(),"procedural":set.procedural(),
+                    "pieces":pieces,"intact_joints":joints,"triangles":triangles,
+                    "interior_faces":interior,"procedural":procedural,"mesh_cuts":self.split_counts[index],
                     "effective_seed":seed,"pattern":format!("{digest:016x}")})
                 );
             } else {
@@ -315,7 +355,7 @@ impl Lab {
                     self.render_structure(gpu, self.sites[index].as_ref().expect("site built"))?;
             }
             self.displayed = Some(index);
-            self.upload(gpu)?;
+            self.upload(gpu, scene)?;
         }
         Ok(())
     }
@@ -339,10 +379,14 @@ impl Lab {
         }
         self.chip_uploaded = false;
         self.sites[index] = Some(next);
+        self.topology_dirty = self.revisions[index].take().is_some();
+        self.split_counts[index] = 0;
+        self.last_cut = None;
+        self.last_impact = None;
         self.burst = None;
         self.clock = None;
         self.debt = 0.0;
-        self.upload(gpu)?;
+        self.upload(gpu, scene)?;
         Ok(true)
     }
 
@@ -371,7 +415,12 @@ impl Lab {
         }
     }
 
-    pub fn upload(&mut self, gpu: &mut Present<Window>) -> Result<(), AnyError> {
+    pub fn upload(&mut self, gpu: &mut Present<Window>, scene: &Scene) -> Result<(), AnyError> {
+        if self.topology_dirty
+            && let Some(index) = self.displayed
+        {
+            self.reload_wall_meshes(gpu, scene, index)?;
+        }
         let mut poses = [[0.0; 4]; MAX_PIECES];
         if let Some(site) = self.displayed.and_then(|i| self.sites[i].as_ref()) {
             let opened = self.wall.is_some() && site.pieces().any(|p| p.dynamic);
@@ -454,7 +503,7 @@ impl Lab {
                 "pattern":format!("{digest:016x}")})
         });
         serde_json::json!({"type":"nieves_impact_frame","wall":pattern,
-            "impact_point_m":self.last_impact,"impact_power":self.impact_power,"frame":frame,"fps":60,"physics_ticks":ticks,
+            "mesh_cut":self.last_cut,"mesh_cuts":self.active_cut_count(),"impact_point_m":self.last_impact,"impact_power":self.impact_power,"frame":frame,"fps":60,"physics_ticks":ticks,
             "seconds":f64::from(ticks)/f64::from(STEP_HZ),"contacts_accumulated":self.contacts,
             "bonds_broken":report.broken_bonds,"detached":report.detached,
             "particle_candidates":if effects && report.cue.is_some() && ticks < STEP_HZ*5/2 {plusd_vulkan::FractureBurst::CANDIDATES} else {0},
@@ -512,43 +561,95 @@ impl Lab {
         false
     }
 
-    pub fn hit_view(&mut self, walk: &Walk) -> BreakReport {
-        let (eye, yaw, pitch) = walk.view();
-        let ray = View::from_eye(eye, yaw, pitch).forward;
-        let Some(site) = self.displayed.and_then(|i| self.sites[i].as_mut()) else {
-            return BreakReport::default();
-        };
-        let Some(distance) = site
-            .pieces()
-            .filter_map(|p| slab(p.bounds(), eye, ray))
-            .min_by(f32::total_cmp)
-        else {
-            return BreakReport::default();
-        };
-        let point = std::array::from_fn(|i| eye[i] + ray[i] * (distance - 0.22).max(0.0));
+    fn apply_impact(
+        &mut self,
+        scene: &Scene,
+        point: [f32; 3],
+        cut_point: [f32; 3],
+        target: usize,
+    ) -> BreakReport {
+        self.last_cut = None;
         self.last_impact = Some(point);
-        let report = site.fracture(point, self.impact_power);
+        let Some(index) = self.displayed else {
+            return BreakReport::default();
+        };
+        let Some(site) = self.sites[index].as_mut() else {
+            return BreakReport::default();
+        };
+        let mut report = site.fracture(point, self.impact_power);
+        let parent = site.pieces().nth(target).filter(|p| p.dynamic);
+        if self.live_cut
+            && self.split_counts[index] < MAX_LIVE_CUTS
+            && let Some(set) = self.wall.as_ref().filter(|s| s.procedural())
+            && let Some(parent) = parent
+            && let Ok([x, y, z]) = Self::origin(scene, index)
+        {
+            let origin = [x, y, z + 2.20];
+            let local = std::array::from_fn(|i| cut_point[i] - origin[i] - parent.translation[i]);
+            let wall = self.revisions[index].get_or_insert_with(|| set.asset(index).clone());
+            if let Some(cut) = wall.prepare_cut(target, local, self.profiles, self.impact_power) {
+                let (children, axis) = cut.physics(origin);
+                if let Some(new_id) = site.split_detached(
+                    target,
+                    children,
+                    axis,
+                    (0.18 * self.impact_power).min(1.45),
+                ) {
+                    self.last_cut = Some(wall.commit_cut(cut, new_id));
+                    self.split_counts[index] += 1;
+                    self.topology_dirty = true;
+                    if report.cue.is_none() && parent.material.debris() != Debris::None {
+                        report.cue = Some(FractureCue {
+                            point: cut_point,
+                            debris: parent.material.debris(),
+                            strength: (self.impact_power / 6.0).clamp(0.12, 1.0),
+                        });
+                    }
+                }
+            }
+        }
         if let Some(cue) = report.cue {
             self.burst = Some((cue, Instant::now()));
         }
         report
     }
 
+    pub fn hit_view(&mut self, scene: &Scene, walk: &Walk) -> BreakReport {
+        self.last_cut = None;
+        let (eye, yaw, pitch) = walk.view();
+        let ray = View::from_eye(eye, yaw, pitch).forward;
+        let Some((id, distance)) = self
+            .displayed
+            .and_then(|i| self.sites[i].as_ref())
+            .into_iter()
+            .flat_map(Structure::pieces)
+            .filter_map(|p| slab(p.bounds(), eye, ray).map(|d| (p.id, d)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+        else {
+            return BreakReport::default();
+        };
+        let point = std::array::from_fn(|i| eye[i] + ray[i] * (distance - 0.22).max(0.0));
+        let cut_point = std::array::from_fn(|i| eye[i] + ray[i] * distance);
+        self.apply_impact(scene, point, cut_point, id)
+    }
+
     pub fn hit_test(&mut self, scene: &Scene, index: usize, ground: f32) -> BreakReport {
         let [x, z] = Self::anchor(scene, index);
         let [dx, dy] = self.preview_hit.offsets();
         let point = [x + dx, ground + dy, z + 2.85];
-        self.last_impact = Some(point);
-        let report = self
-            .displayed
-            .and_then(|i| self.sites[i].as_mut())
-            .map_or(BreakReport::default(), |site| {
-                site.fracture(point, self.impact_power)
-            });
-        if let Some(cue) = report.cue {
-            self.burst = Some((cue, Instant::now()));
-        }
-        report
+        let Some(target) = self.sites[index]
+            .as_ref()
+            .into_iter()
+            .flat_map(Structure::pieces)
+            .min_by(|a, b| {
+                a.bounds()
+                    .distance_sq(point)
+                    .total_cmp(&b.bounds().distance_sq(point))
+            })
+        else {
+            return BreakReport::default();
+        };
+        self.apply_impact(scene, point, point, target.id)
     }
 }
 

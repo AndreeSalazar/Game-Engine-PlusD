@@ -39,9 +39,10 @@ El comando no sobrescribe archivos. La ruta fija
 La herramienta resuelve la pose estática y corta las caras del GLB con
 planos alineados a los ejes. Las filas quedan desfasadas por la semilla.
 Valida el cierre de las piezas y comprueba que el volumen total se
-conserva. Ninguna de las rutas abre el GLB ni ejecuta cortes durante el impacto:
-la GPU recibe la geometría preparada y las poses; la CPU comprueba las
-uniones y simula colisiones con el terreno, el jugador y otras piezas.
+conserva. El GLB no vuelve a abrirse al golpear. La ruta fija solo libera piezas;
+la procedural también puede [cortar una malla ya cargada](NIEVES-CORTE-EN-VIVO.md).
+La GPU recibe la geometría y las poses; la CPU comprueba uniones y
+colisiones con el terreno, el jugador y otras piezas.
 
 Los perfiles de `ProjectSettings/FractureMaterials.json` controlan
 cohesión, densidad y color del corte en esta ruta. En la [vista de impacto](NIEVES-IMPACTO.md), `depth` y `cuts`

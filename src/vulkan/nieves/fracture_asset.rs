@@ -51,7 +51,7 @@ struct Recipe {
     columns: usize,
     material: Surface,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Asset {
     version: u32,
@@ -61,7 +61,7 @@ pub(super) struct Asset {
     fragments: Vec<Fragment>,
     joints: Vec<[usize; 2]>,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Fragment {
     min: Point,
@@ -69,8 +69,10 @@ struct Fragment {
     volume: f32,
     anchored: bool,
     faces: Vec<Polygon>,
+    #[serde(skip)]
+    live_planes: Vec<(usize, f32)>,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Polygon {
     points: Vec<Point>,
@@ -300,6 +302,7 @@ fn append_fragment(
         volume: signed_volume(&faces, b.center()),
         faces,
         anchored,
+        live_planes: Vec::new(),
     });
     Ok(())
 }
@@ -458,7 +461,129 @@ pub(crate) fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), AnyErr
     );
     Ok(())
 }
+pub(super) struct LiveCut {
+    id: usize,
+    fragments: [Fragment; 2],
+    axis: usize,
+    plane: f32,
+    before_volume: f32,
+}
+impl LiveCut {
+    pub(super) fn physics(&self, origin: Point) -> ([CookedPiece; 2], usize) {
+        (
+            self.fragments.each_ref().map(|part| CookedPiece {
+                bounds: Bounds {
+                    min: part.min,
+                    max: part.max,
+                }
+                .translated(origin),
+                volume: part.volume,
+                anchored: false,
+            }),
+            self.axis,
+        )
+    }
+}
+
 impl Asset {
+    /// Slice the actual hull in its rest coordinates; GPU translation is applied later.
+    /// A shared axis plane keeps both physics boxes disjoint before they move.
+    pub(super) fn prepare_cut(
+        &self,
+        id: usize,
+        local_hit: Point,
+        profiles: Profiles,
+        power: f32,
+    ) -> Option<LiveCut> {
+        let p = self.fragments.get(id)?;
+        let material = profiles.for_material(self.material.material());
+        if self.fragments.len() >= MAX_PIECES
+            || material.cuts == 0
+            || power < material.chip_at * 1.7
+            || !local_hit.iter().all(|v| v.is_finite())
+        {
+            return None;
+        }
+        let width = p.max[0] - p.min[0];
+        let height = p.max[1] - p.min[1];
+        let axes = if width >= height { [0, 1] } else { [1, 0] };
+        let base: Vec<_> = p
+            .faces
+            .iter()
+            .map(|f| Face {
+                points: f.points.clone(),
+                normal: f.normal,
+                interior: f.inside,
+            })
+            .collect();
+        for axis in axes {
+            let size = p.max[axis] - p.min[axis];
+            if size < 0.38 {
+                continue;
+            }
+            let fraction = ((local_hit[axis] - p.min[axis]) / size).clamp(0.24, 0.76);
+            for shift in [0.0, 0.057, -0.071, 0.118] {
+                let plane = p.min[axis] + size * (fraction + shift).clamp(0.24, 0.76);
+                if base
+                    .iter()
+                    .flat_map(|f| &f.points)
+                    .any(|v| (v[axis] - plane).abs() < 0.00022)
+                {
+                    continue;
+                }
+                let [mut lo, mut hi] = [base.clone(), base.clone()];
+                range(&mut lo, axis, p.min[axis], plane);
+                range(&mut hi, axis, plane, p.max[axis]);
+                let mut pieces = Vec::with_capacity(2);
+                if append_fragment(&mut pieces, lo, false).is_err()
+                    || append_fragment(&mut pieces, hi, false).is_err()
+                {
+                    continue;
+                }
+                let Ok(mut fragments): Result<[Fragment; 2], _> = pieces.try_into() else {
+                    continue;
+                };
+                let sum = fragments.iter().map(|f| f.volume).sum::<f32>();
+                if (sum - p.volume).abs() > p.volume * 0.001
+                    || fragments.iter().any(|f| {
+                        f.volume < p.volume * 0.08
+                            || !f.faces.iter().any(|face| {
+                                face.inside
+                                    && face
+                                        .points
+                                        .iter()
+                                        .all(|v| (v[axis] - plane).abs() < 0.00002)
+                            })
+                    })
+                {
+                    continue;
+                }
+                for frag in &mut fragments {
+                    frag.live_planes.clone_from(&p.live_planes);
+                    frag.live_planes.push((axis, plane));
+                }
+                return Some(LiveCut {
+                    id,
+                    fragments,
+                    axis,
+                    plane,
+                    before_volume: p.volume,
+                });
+            }
+        }
+        None
+    }
+    pub(super) fn commit_cut(&mut self, cut: LiveCut, new_id: usize) -> serde_json::Value {
+        debug_assert_eq!(self.fragments.len(), new_id);
+        let [lo, hi] = cut.fragments;
+        let info = serde_json::json!({"parent":cut.id,"created":new_id,"axis":cut.axis,
+            "plane_m":cut.plane,"source_volume_m3":cut.before_volume,
+            "child_volumes_m3":[lo.volume,hi.volume]});
+        self.fragments[cut.id] = lo;
+        self.fragments.push(hi);
+        info
+    }
+
     pub(super) fn generate_pair(
         project: &Path,
         world_seed: u32,
@@ -657,7 +782,19 @@ impl Asset {
                     .collect()
             };
             for face in &faces {
-                let tint = if face.interior { inside } else { self.exterior };
+                let fresh = face.interior
+                    && piece.live_planes.iter().any(|&(axis, plane)| {
+                        face.points
+                            .iter()
+                            .all(|p| (p[axis] - plane).abs() < 0.00002)
+                    });
+                let tint = if fresh {
+                    inside.map(|v| (v * 1.24 + 0.025).min(1.0))
+                } else if face.interior {
+                    inside
+                } else {
+                    self.exterior
+                };
                 let tag = match (detail, face.interior) {
                     (false, false) => 40.0,
                     (false, true) => 168.0,
@@ -732,6 +869,55 @@ mod tests {
             [serde_json::to_vec(&asset).unwrap(), vec![b'\n']].concat()
         );
     }
+    #[test]
+    fn runtime_cut_creates_two_closed_hulls_and_separately_colliding_bodies() {
+        let project = Path::new(ROOT).parent().unwrap().parent().unwrap();
+        let [mut asset, _] = Asset::generate_pair(project, 5, Some(21)).unwrap();
+        let profiles = Profiles::default();
+        let hit = [-1.75, 0.87, 0.65];
+        let mut sim = asset
+            .structure([0.0; 3], profiles)
+            .unwrap()
+            .with_impact_field(asset.seed);
+        let target = sim
+            .pieces()
+            .min_by(|a, b| {
+                a.bounds()
+                    .distance_sq(hit)
+                    .total_cmp(&b.bounds().distance_sq(hit))
+            })
+            .unwrap();
+        let first_count = sim.pieces().len();
+        let plan = asset.prepare_cut(target.id, hit, profiles, 5.5).unwrap();
+        for fragment in &plan.fragments {
+            assert!(welded_closed(
+                fragment.faces.iter().map(|f| f.points.as_slice())
+            ));
+            assert!(fragment.faces.iter().any(|f| {
+                f.inside
+                    && f.points
+                        .iter()
+                        .all(|p| (p[plan.axis] - plan.plane).abs() < 0.00002)
+            }));
+        }
+        let (children, axis) = plan.physics([0.0; 3]);
+        assert!(sim.split_detached(target.id, children, axis, 0.8).is_none());
+        assert_eq!(sim.pieces().len(), first_count);
+        assert!(asset.prepare_cut(target.id, hit, profiles, 0.75).is_none());
+        assert!(sim.fracture(hit, 5.5).detached > 0);
+        let created = sim.split_detached(target.id, children, axis, 0.8).unwrap();
+        let event = asset.commit_cut(plan, created);
+        assert_eq!(sim.pieces().len(), first_count + 1);
+        assert_eq!(asset.fragments.len(), first_count + 1);
+        assert_eq!(event["created"], created);
+        assert!(!children[0].bounds.overlaps(children[1].bounds));
+        let contacts = (0..240)
+            .map(|_| sim.step(|_| Some(0.0), &[]).contacts)
+            .sum::<u32>();
+        let [a, b] = [target.id, created].map(|id| sim.pieces().nth(id).unwrap());
+        assert!(contacts > 0 && a.dynamic && b.dynamic && a.translation != b.translation);
+    }
+
     #[test]
     fn procedural_seeds_change_real_geometry_and_reproduce() {
         let project = Path::new(ROOT).parent().unwrap().parent().unwrap();

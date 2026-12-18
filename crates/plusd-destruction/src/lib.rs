@@ -181,6 +181,64 @@ impl Structure {
         self
     }
 
+    /// Replace one already detached collider with two watertight fragments.
+    /// The left child keeps the original slot, the right child receives a new ID.
+    /// The renderer commits its meshes only when this succeeds.
+    pub fn split_detached(
+        &mut self,
+        id: usize,
+        children: [CookedPiece; 2],
+        axis: usize,
+        separation: f32,
+    ) -> Option<usize> {
+        let &parent = self.bodies.get(id)?;
+        let old = parent.piece.original;
+        let [lo, hi] = children;
+        let total = lo.volume + hi.volume;
+        if !parent.piece.dynamic
+            || self.bodies.len() == MAX_PIECES
+            || axis > 1
+            || !(0.0..=2.0).contains(&separation)
+            || !total.is_finite()
+            || (total - parent.volume).abs() > parent.volume * 0.001
+            || lo.bounds.overlaps(hi.bounds)
+            || (lo.bounds.max[axis] - hi.bounds.min[axis]).abs() > EPS
+            || children.iter().any(|part| {
+                part.anchored
+                    || !part.volume.is_finite()
+                    || part.volume < parent.volume * 0.08
+                    || part.volume > part.bounds.volume() * 1.01
+                    || (0..3).any(|i| {
+                        !(old.min[i] - EPS..=old.max[i] + EPS).contains(&part.bounds.min[i])
+                            || !(old.min[i] - EPS..=old.max[i] + EPS).contains(&part.bounds.max[i])
+                            || part.bounds.max[i] - part.bounds.min[i] < 0.04
+                    })
+            })
+        {
+            return None;
+        }
+        let next = self.bodies.len();
+        let make = |slot, part: CookedPiece, side, other_volume| {
+            let mut child = parent;
+            child.piece.id = slot;
+            child.piece.original = part.bounds;
+            child.piece.free_prop = false;
+            child.anchored = false;
+            child.volume = part.volume;
+            child.quiet = 0;
+            child.velocity[axis] += side * separation * other_volume / total;
+            child
+        };
+        self.bodies[id] = make(id, lo, -1.0, hi.volume);
+        self.bodies.push(make(next, hi, 1.0, lo.volume));
+        for bond in &mut self.bonds {
+            if bond.a == id || bond.b == id {
+                bond.intact = false;
+            }
+        }
+        Some(next)
+    }
+
     pub fn pieces(&self) -> impl ExactSizeIterator<Item = Piece> + '_ {
         self.bodies.iter().map(|body| body.piece)
     }

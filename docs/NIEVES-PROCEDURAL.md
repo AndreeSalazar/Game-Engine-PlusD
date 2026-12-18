@@ -41,5 +41,6 @@ En modo juego también puedes ajustar la fuerza inicial con
 La ruta procedural corta un GLB cerrado y convexo, no un edificio
 arbitrario. Los planos que dividen las celdas siguen alineados a los
 ejes para que sus cajas físicas no se invadan. Los cortes diagonales
-de los fragmentos son detalle visual. No se corta la malla cada vez
-que se pulsa **R**, ni se simula rotación de cuerpos todavía.
+de los fragmentos son detalle visual. Si el golpe suelta una pieza
+grande, [el corte en vivo](NIEVES-CORTE-EN-VIVO.md) puede dividirla en
+dos cuerpos. Aún no se simula rotación.

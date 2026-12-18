@@ -75,6 +75,7 @@ struct Options {
     fracture_lab: bool,
     fracture_wall: bool,
     fracture_wall_baked: bool,
+    fracture_no_live_cut: bool,
     fracture_seed: Option<u32>,
     fracture_hit: Option<fracture_lab::HitPosition>,
     fracture_power: Option<f32>,
@@ -112,6 +113,7 @@ impl Options {
         let mut fracture_lab = false;
         let mut fracture_wall = false;
         let mut fracture_wall_baked = false;
+        let mut fracture_no_live_cut = false;
         let mut fracture_seed = None;
         let mut fracture_hit = None;
         let mut fracture_power = None;
@@ -172,6 +174,10 @@ impl Options {
             }
             if flag == "--torch" {
                 torch = true;
+                continue;
+            }
+            if flag == "--fracture-no-live-cut" {
+                fracture_no_live_cut = true;
                 continue;
             }
             if flag == "--fracture-flat" {
@@ -246,7 +252,7 @@ impl Options {
                     weather_at=Some(value.parse().ok().filter(|n|*n<=plusd_game::WINTER_DEMO_SECONDS)
                         .ok_or("--weather-at requires whole seconds in 0..=64")?);
                 }
-                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--capture-yaw <deg>] [--fracture-lab|--fracture-check] [--fracture-wall|--fracture-wall-baked] [--fracture-seed <u32|random>] [--fracture-hit left|center|right|high] [--fracture-power 0.25..=8] [--fracture-preview intact|broken|impact|--fracture-frame 0..=180] [--no-fracture-fx] [--fracture-boxes|--fracture-flat] [--forecast 0..=9999] [--snow-load 1..=4] [--eyes-off|--eyes-stats] [--torch]".into())
+                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--capture-yaw <deg>] [--fracture-lab|--fracture-check] [--fracture-wall|--fracture-wall-baked] [--fracture-seed <u32|random>] [--fracture-no-live-cut] [--fracture-hit left|center|right|high] [--fracture-power 0.25..=8] [--fracture-preview intact|broken|impact|--fracture-frame 0..=180] [--no-fracture-fx] [--fracture-boxes|--fracture-flat] [--forecast 0..=9999] [--snow-load 1..=4] [--eyes-off|--eyes-stats] [--torch]".into())
             }
         }
         if walk_check && cycles.is_some() {
@@ -297,6 +303,9 @@ impl Options {
         if (eyes_off || eyes_stats || torch) && !fracture_lab {
             return Err("eye rule switches are for the fracture lab".into());
         }
+        if fracture_no_live_cut && (!fracture_wall || fracture_wall_baked) {
+            return Err("--fracture-no-live-cut is for the generated wall".into());
+        }
         if fracture_seed.is_some() && (!fracture_wall || fracture_wall_baked) {
             return Err("--fracture-seed is for the generated wall".into());
         }
@@ -330,6 +339,7 @@ impl Options {
             fracture_lab,
             fracture_wall,
             fracture_wall_baked,
+            fracture_no_live_cut,
             fracture_seed,
             fracture_hit,
             fracture_power,
@@ -661,6 +671,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         let mut lab = fracture_lab::Lab::default();
         lab.use_eyes = !options.eyes_off;
         lab.use_chips = !options.fracture_boxes && !options.fracture_flat;
+        lab.live_cut = !options.fracture_no_live_cut;
         lab.profiles = fracture_data::load(&options.directory)?;
         if options.fracture_wall {
             lab.wall = Some(if options.fracture_wall_baked {
@@ -958,7 +969,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             } else if options.capture.is_none() {
                                 walk.frame(Instant::now(), &collision_view, |p| scene.floor(p));
                             }
-                            lab.upload(&mut state.gpu)?;
+                            lab.upload(&mut state.gpu, &scene)?;
                             let age =
                                 options.fracture_frame.map(|n| n as f32 / 60.0).or_else(|| {
                                     options.fracture_preview.map(|stage| {
@@ -1112,7 +1123,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 "contacts":lab.contacts,"frames":frames,"p95_ms":walk_gaps.get(i),
                                 "snow_load":options.snow_load,"forecast":forecast,"resolution":ready_size,
                                 "push_m":check.push_m,"push_changed_bonds":false,
-                                "imported_wall":options.fracture_wall,
+                                "imported_wall":options.fracture_wall,"mesh_cuts":lab.active_cut_count(),
                                 "fracture_fx":check.report.cue.map(|c|format!("{:?}",c.debris))})
                             );
                             window.request_exit();
@@ -1216,7 +1227,10 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                         eprintln!("Nieves: objeto empujado, sin romper uniones");
                                     }
                                 } else if matches!(key, Key::R) {
-                                    let hit = lab.hit_view(walk);
+                                    let hit = lab.hit_view(&scene, walk);
+                                    if let Some(cut) = &lab.last_cut {
+                                        eprintln!("Nieves live mesh cut: {cut}");
+                                    }
                                     if hit.detached > 0 || hit.broken_bonds > 0 || hit.chipped > 0 {
                                         eprintln!(
                                             "Nieves fracture: {} detached, {} bonds broken, {} chipped",

@@ -8,6 +8,7 @@ param(
     [ValidateRange(0.25,8.0)][double]$Power,
     [switch]$Baked,
     [switch]$NoParticles,
+    [switch]$NoLiveCut,
     [switch]$Flat,
     [switch]$ValidateVulkan
 )
@@ -37,6 +38,7 @@ try {
         $flags += @('--fracture-power',$Power.ToString([Globalization.CultureInfo]::InvariantCulture))
     }
     if ($NoParticles) { $flags += '--no-fracture-fx' }
+    if ($NoLiveCut) { $flags += '--fracture-no-live-cut' }
     if ($Flat) { $flags += '--fracture-flat' }
     for ($frame = $First; $frame -le $Last; $frame += $Step) {
         $stem = 'impacto-{0:D3}' -f $frame
