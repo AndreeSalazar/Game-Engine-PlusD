@@ -53,6 +53,7 @@ struct Terrain {
     winter_weather: [f32; 4],
     fracture_poses: Option<[[f32; 4]; crate::pipeline::FRACTURE_PIECES]>,
     fracture_rolls: Option<[[f32; 4]; crate::pipeline::FRACTURE_PIECES]>,
+    fracture_rigid: Option<[[[f32; 4]; 2]; crate::pipeline::FRACTURE_PIECES]>,
     rubble_snow_burst: Option<FractureBurst>,
     eyes: Option<(usize, eyes::Eyes)>,
     eye_torch: [f32; 4],

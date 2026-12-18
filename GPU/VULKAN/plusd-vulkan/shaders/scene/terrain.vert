@@ -121,11 +121,21 @@ void main() {
         bool valid=detailCap?pose.w==4.0:(bakedCap?pose.w==3.0:(chipped==detailed));
         if(pose.w<0.5 || !valid){gl_Position=vec4(2,2,0,1);return;}
         material_uv=position;
-        vec4 roll=probeData.fractureRolls[piece];
-        if(abs(roll.z)>0.00001 || roll.w<0.0){
-            mat2 rot=mat2(roll.w,roll.z,-roll.z,roll.w);
-            point.xy=roll.xy+rot*(point.xy-roll.xy);
-            n.xy=rot*n.xy;
+        vec4 pivot3=probeData.fractureRigid[piece*2];
+        if(pivot3.w>0.5){
+            vec4 q=probeData.fractureRigid[piece*2+1];
+            vec3 v=point-pivot3.xyz;
+            vec3 t=2.0*cross(q.xyz,v);
+            point=pivot3.xyz+v+q.w*t+cross(q.xyz,t);
+            vec3 nt=2.0*cross(q.xyz,n);
+            n+=q.w*nt+cross(q.xyz,nt);
+        }else{
+            vec4 roll=probeData.fractureRolls[piece];
+            if(abs(roll.z)>0.00001 || roll.w<0.0){
+                mat2 rot=mat2(roll.w,roll.z,-roll.z,roll.w);
+                point.xy=roll.xy+rot*(point.xy-roll.xy);
+                n.xy=rot*n.xy;
+            }
         }
         point+=pose.xyz;
         // Separate cut faces from the original surface; all remain out of static history.

@@ -30,4 +30,5 @@ layout(set=0,binding=7,std140) uniform SceneProbeData {
     vec4 fracturePoses[64];
     vec4 eyeTorch;
     vec4 fractureRolls[64];
+    vec4 fractureRigid[128]; // pairs: rest pivot/validity, then orientation XYZW
 } probeData;

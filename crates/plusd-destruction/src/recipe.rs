@@ -32,6 +32,8 @@ pub(super) fn shelter(seed: u32, origin: [f32; 3], profiles: Profiles) -> Struct
             volume: bounds.volume(),
             velocity: [0.0; 3],
             spin: 0.0,
+            orientation: crate::rigid_hull::IDENTITY,
+            angular: [0.0; 3],
             quiet: 0,
             sleep_on: None,
             hull: None,
@@ -142,5 +144,6 @@ pub(super) fn shelter(seed: u32, origin: [f32; 3], profiles: Profiles) -> Struct
         allow_chips: true,
         impact_seed: None,
         tumble: false,
+        rigid3: None,
     }
 }

@@ -12,6 +12,9 @@ use std::{
     path::Path,
 };
 
+#[path = "fracture_volume.rs"]
+mod volume;
+
 const LIMIT: u64 = 2 * 1024 * 1024;
 const MAX_SOURCE_FACES: usize = 256;
 type Point = [f32; 3];
@@ -104,6 +107,8 @@ struct Fragment {
     live_planes: Vec<(usize, f32)>,
     #[serde(skip)]
     oblique_planes: Vec<[f32; 3]>,
+    #[serde(skip)]
+    spatial_planes: Vec<[f32; 4]>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -337,6 +342,7 @@ fn append_fragment(
         anchored,
         live_planes: Vec::new(),
         oblique_planes: Vec::new(),
+        spatial_planes: Vec::new(),
     });
     Ok(())
 }
@@ -790,6 +796,8 @@ impl Asset {
                 }
                 for frag in &mut fragments {
                     frag.live_planes.clone_from(&p.live_planes);
+                    frag.oblique_planes.clone_from(&p.oblique_planes);
+                    frag.spatial_planes.clone_from(&p.spatial_planes);
                     frag.live_planes.push((axis, plane));
                 }
                 return Some(LiveCut {
@@ -1163,7 +1171,7 @@ impl Asset {
         let (mut vertices, mut indices) = (Vec::new(), Vec::new());
         let inside = profiles.for_material(self.material()).interior;
         for (id, piece) in self.fragments.iter().enumerate() {
-            let faces = if detail {
+            let faces = if detail && piece.spatial_planes.is_empty() {
                 self.break_faces(id, piece, profiles)
             } else {
                 piece
@@ -1186,6 +1194,10 @@ impl Asset {
                         face.points
                             .iter()
                             .all(|p| (p[0] * a + p[1] * b - offset).abs() < 0.00004)
+                    }) || piece.spatial_planes.iter().any(|&[a, b, c, offset]| {
+                        face.points
+                            .iter()
+                            .all(|p| (dot(*p, [a, b, c]) - offset).abs() < 0.00009)
                     }));
                 let tint = if fresh {
                     inside.map(|v| (v * 1.24 + 0.025).min(1.0))

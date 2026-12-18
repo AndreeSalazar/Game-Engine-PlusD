@@ -13,7 +13,9 @@ pub(crate) const FRACTURE_WORD: usize = FOOT_WORD + 8 + 16 * 8;
 pub(crate) const FRACTURE_PIECES: usize = 64;
 pub(crate) const TORCH_WORD: usize = FRACTURE_WORD + FRACTURE_PIECES * 4;
 pub(crate) const ROLL_WORD: usize = TORCH_WORD + 4;
-pub(crate) const SCENE_UNIFORM_BYTES: usize = (ROLL_WORD + FRACTURE_PIECES * 4) * 4;
+pub(crate) const RIGID_POSE_WORD: usize = ROLL_WORD + FRACTURE_PIECES * 4;
+pub(crate) const SCENE_UNIFORM_BYTES: usize = (RIGID_POSE_WORD + FRACTURE_PIECES * 8) * 4;
+const _: () = assert!(SCENE_UNIFORM_BYTES <= 16_384);
 
 pub(super) struct PaletteSet {
     device: ash::Device,

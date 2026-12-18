@@ -410,6 +410,7 @@ impl<W> Present<W> {
             winter_weather: [0.0; 4],
             fracture_poses: None,
             fracture_rolls: None,
+            fracture_rigid: None,
             rubble_snow_burst: None,
             eyes: None,
             eye_torch: [0.0; 4],
@@ -435,6 +436,16 @@ impl<W> Present<W> {
     /// World-layer translations for fracture material IDs 40..103.
     /// The last component indicates whether that piece is visible.
     /// Per body: rest-space pivot XY followed by sin/cos of roll.
+    /// Per piece: rest pivot + validity, followed by a unit XYZW quaternion.
+    pub fn set_fracture_rigid(
+        &mut self,
+        poses: &[[[f32; 4]; 2]; crate::pipeline::FRACTURE_PIECES],
+    ) {
+        if let Some(t) = self.terrain.as_mut() {
+            t.fracture_rigid = Some(*poses);
+        }
+    }
+
     pub fn set_fracture_rolls(&mut self, rolls: &[[f32; 4]; crate::pipeline::FRACTURE_PIECES]) {
         if let Some(t) = self.terrain.as_mut() {
             t.fracture_rolls = Some(*rolls);

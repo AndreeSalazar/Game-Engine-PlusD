@@ -81,6 +81,7 @@ struct Options {
     collapse_generation: Option<u32>,
     collapse_wake: bool,
     fracture_cells: bool,
+    fracture_volume: bool,
     collapse_no_snow: bool,
     fracture_material: Option<plusd_destruction::Material>,
     fracture_no_live_cut: bool,
@@ -133,6 +134,7 @@ impl Options {
         let mut collapse_generation = None;
         let mut collapse_wake = false;
         let mut fracture_cells = false;
+        let mut fracture_volume = false;
         let mut random_seed_selected = false;
         let mut collapse_no_snow = false;
         let mut fracture_material = None;
@@ -185,6 +187,10 @@ impl Options {
                 collapse_demo = true;
                 fracture_wall = true;
                 fracture_lab = true;
+                continue;
+            }
+            if flag == "--fracture-volume" {
+                fracture_volume = true;
                 continue;
             }
             if flag == "--fracture-cells" {
@@ -308,7 +314,7 @@ impl Options {
                     weather_at=Some(value.parse().ok().filter(|n|*n<=plusd_game::WINTER_DEMO_SECONDS)
                         .ok_or("--weather-at requires whole seconds in 0..=64")?);
                 }
-                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--capture-yaw <deg>] [--fracture-lab|--fracture-check] [--fracture-wall|--fracture-wall-baked|--collapse-demo] [--fracture-material brick|stone|wood] [--collapse-no-snow] [--collapse-varied] [--collapse-generation 0..=999] [--collapse-wake] [--fracture-cells] [--fracture-seed <u32|random>] [--fracture-no-live-cut] [--fracture-hit left|center|right|high] [--fracture-power 0.25..=8] [--fracture-preview intact|broken|impact|--fracture-frame 0..=600] [--no-fracture-fx] [--fracture-boxes|--fracture-flat] [--forecast 0..=9999] [--snow-load 1..=4] [--eyes-off|--eyes-stats] [--torch]".into())
+                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--capture-yaw <deg>] [--fracture-lab|--fracture-check] [--fracture-wall|--fracture-wall-baked|--collapse-demo] [--fracture-material brick|stone|wood] [--collapse-no-snow] [--collapse-varied] [--collapse-generation 0..=999] [--collapse-wake] [--fracture-cells|--fracture-volume] [--fracture-seed <u32|random>] [--fracture-no-live-cut] [--fracture-hit left|center|right|high] [--fracture-power 0.25..=8] [--fracture-preview intact|broken|impact|--fracture-frame 0..=600] [--no-fracture-fx] [--fracture-boxes|--fracture-flat] [--forecast 0..=9999] [--snow-load 1..=4] [--eyes-off|--eyes-stats] [--torch]".into())
             }
         }
         if walk_check && cycles.is_some() {
@@ -365,6 +371,12 @@ impl Options {
         collapse_varied |= collapse_demo
             && (random_seed_selected
                 || fracture_seed.is_none() && capture.is_none() && !fracture_check);
+        if fracture_volume && (!collapse_demo || fracture_no_live_cut || fracture_cells) {
+            return Err(
+                "--fracture-volume needs live collapse and is separate from the XY cell control"
+                    .into(),
+            );
+        }
         if fracture_cells && (!collapse_demo || fracture_no_live_cut) {
             return Err("--fracture-cells needs --collapse-demo and live fracture".into());
         }
@@ -425,6 +437,7 @@ impl Options {
             collapse_generation,
             collapse_wake,
             fracture_cells,
+            fracture_volume,
             collapse_no_snow,
             fracture_material,
             fracture_no_live_cut,
@@ -761,6 +774,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         lab.use_chips = !options.fracture_boxes && !options.fracture_flat;
         lab.live_cut = !options.fracture_no_live_cut;
         lab.cells = options.fracture_cells;
+        lab.volume = options.fracture_volume;
         lab.collapse = options.collapse_demo;
         lab.snow_reactive = options.collapse_demo && !options.collapse_no_snow;
         lab.profiles = fracture_data::load(&options.directory)?;
@@ -1287,6 +1301,8 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 "imported_wall":options.fracture_wall,"mesh_cuts":lab.active_cut_count(),
                                 "collapse_demo":options.collapse_demo,"snow_marks":lab.snow_mark_count(),
                                 "sleeping":lab.rest_counts().0,"moving":lab.rest_counts().1,"convex_prisms":lab.prism_count(),
+                                "volumetric_fragments":lab.volume_count(),"peak_out_of_plane_deg":lab.out_of_plane_deg(),
+                                "volume_cut":lab.last_cut,"volume_timing_ms":lab.volume_timing_ms,
                                 "walk_route":if check.detour {"detour"}else{"breach"},
                                 "rolled_deg":lab.rolled_deg(),"angular_contacts":lab.angular_contacts,"rubble_transfers":lab.transfers,
                                 "worst_frame_ms":walk_gaps.last(),"impact_frame_ms":impact_frame_gaps.first(),

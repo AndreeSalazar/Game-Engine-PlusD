@@ -71,6 +71,9 @@ pub(super) struct Lab {
     generations: [u32; 2],
     pub live_cut: bool,
     pub cells: bool,
+    pub volume: bool,
+    pub volume_timing_ms: Option<[f64; 2]>,
+    peak_out_of_plane: f32,
     pub last_cut: Option<serde_json::Value>,
     displayed: Option<usize>,
     pub generated: usize,
@@ -107,6 +110,9 @@ impl Default for Lab {
             generations: [0; 2],
             live_cut: true,
             cells: false,
+            volume: false,
+            volume_timing_ms: None,
+            peak_out_of_plane: 0.0,
             last_cut: None,
             displayed: None,
             generated: 0,
@@ -192,11 +198,22 @@ impl Lab {
         } else {
             body
         };
-        Ok(if self.collapse {
-            body.with_tumble().with_material_spall()
+        if self.volume {
+            let hulls = wall
+                .rigid_hulls()
+                .ok_or("source pieces must have valid convex 3D hulls")?;
+            let mut body = body.with_rigid3().with_material_spall();
+            for (id, hull) in hulls.into_iter().enumerate() {
+                if !body.set_rigid_hull(id, hull) {
+                    return Err("initial rigid hull could not be attached".into());
+                }
+            }
+            Ok(body)
+        } else if self.collapse {
+            Ok(body.with_tumble().with_material_spall())
         } else {
-            body
-        })
+            Ok(body)
+        }
     }
 
     fn build(&self, scene: &Scene, index: usize) -> Result<Structure, AnyError> {
@@ -459,6 +476,8 @@ impl Lab {
         self.split_counts[index] = 0;
         self.snow[index] = super::rubble::RubbleSnow::default();
         self.last_cut = None;
+        self.volume_timing_ms = None;
+        self.peak_out_of_plane = 0.0;
         self.last_impact = None;
         self.burst = None;
         self.clock = None;
@@ -486,6 +505,13 @@ impl Lab {
             if self.collapse {
                 for p in site.pieces().filter(|p| p.dynamic) {
                     self.peak_roll = self.peak_roll.max(p.roll.abs());
+                    if self.volume
+                        && let Some(q) = site.orientation_3d(p.id)
+                    {
+                        self.peak_out_of_plane = self
+                            .peak_out_of_plane
+                            .max(2.0 * q[0].hypot(q[1]).clamp(0.0, 1.0).asin());
+                    }
                 }
             }
         }
@@ -519,10 +545,16 @@ impl Lab {
         }
         let mut poses = [[0.0; 4]; MAX_PIECES];
         let mut rolls = [[0.0; 4]; MAX_PIECES];
+        let mut rigid = [[[0.0; 4]; 2]; MAX_PIECES];
         if let Some(site) = self.displayed.and_then(|i| self.sites[i].as_ref()) {
             let opened = self.wall.is_some() && site.pieces().any(|p| p.dynamic);
             for p in site.pieces() {
-                if self.collapse && p.roll != 0.0 {
+                if self.volume
+                    && let Some(q) = site.orientation_3d(p.id)
+                {
+                    let [x, y, z] = p.original.center();
+                    rigid[p.id] = [[x, y, z, 1.0], q];
+                } else if self.collapse && p.roll != 0.0 {
                     let [x, y, _] = p.original.center();
                     let (s, c) = p.roll.sin_cos();
                     rolls[p.id] = [x, y, s, c];
@@ -553,7 +585,9 @@ impl Lab {
             self.chip_uploaded = true;
         }
         gpu.set_fracture_poses(&poses);
-        if self.collapse {
+        if self.volume {
+            gpu.set_fracture_rigid(&rigid);
+        } else if self.collapse {
             gpu.set_fracture_rolls(&rolls);
         }
         self.poses_dirty = false;
@@ -601,6 +635,19 @@ impl Lab {
 
     pub fn rolled_deg(&self) -> f32 {
         self.peak_roll.to_degrees()
+    }
+
+    pub fn volume_count(&self) -> usize {
+        if !self.volume {
+            return 0;
+        }
+        self.displayed
+            .and_then(|i| self.sites[i].as_ref())
+            .map_or(0, Structure::volume_count)
+    }
+
+    pub fn out_of_plane_deg(&self) -> f32 {
+        self.peak_out_of_plane.to_degrees()
     }
 
     pub fn prism_count(&self) -> usize {
@@ -668,6 +715,7 @@ impl Lab {
                 else {"dynamic"};
             serde_json::json!({"id":p.id,"motion":motion,"detached":p.dynamic,
                 "center_m":site.and_then(|s|s.collider_bounds(p.id)).unwrap_or_else(||p.bounds()).center(),"offset_m":p.translation,"roll_deg":p.roll.to_degrees(),
+                "orientation_xyzw":if self.volume {site.and_then(|s|s.orientation_3d(p.id))}else{None},
                 "material":format!("{:?}",p.material),"chipped":p.chipped})
             })
             .collect();
@@ -678,7 +726,8 @@ impl Lab {
         });
         serde_json::json!({"type":"nieves_impact_frame","wall":pattern,
             "mesh_cut":self.last_cut,"mesh_cuts":self.active_cut_count(),
-            "convex_prisms":site.map_or(0,Structure::prism_count),"impact_point_m":self.last_impact,"impact_power":self.impact_power,"frame":frame,"fps":60,"physics_ticks":ticks,
+            "convex_prisms":site.map_or(0,Structure::prism_count),
+            "volumetric_fragments":self.volume_count(),"peak_out_of_plane_deg":self.out_of_plane_deg(),"impact_point_m":self.last_impact,"impact_power":self.impact_power,"frame":frame,"fps":60,"physics_ticks":ticks,
             "seconds":f64::from(ticks)/f64::from(STEP_HZ),"contacts_accumulated":self.contacts,
             "bonds_broken":report.broken_bonds,"detached":report.detached,
             "peak_roll_deg":self.rolled_deg(),"angular_contacts":self.angular_contacts,"rubble_transfers":self.transfers,
@@ -733,7 +782,7 @@ impl Lab {
         let hit = site
             .pieces()
             .filter_map(|p| {
-                let distance = if self.cells {
+                let distance = if self.cells || self.volume {
                     site.raycast_prism(p.id, eye, ray, 2.8)
                 } else {
                     slab(p.bounds(), eye, ray).filter(|d| *d <= 2.8)
@@ -759,6 +808,7 @@ impl Lab {
         target: usize,
     ) -> BreakReport {
         self.last_cut = None;
+        self.volume_timing_ms = None;
         self.last_impact = Some(point);
         let Some(index) = self.displayed else {
             return BreakReport::default();
@@ -776,9 +826,39 @@ impl Lab {
             && let Ok([x, y, z]) = Self::origin(scene, index)
         {
             let origin = [x, y, z + 2.20];
-            let local = std::array::from_fn(|i| cut_point[i] - origin[i] - parent.translation[i]);
+            let local = if self.volume
+                && let Some(q) = site.orientation_3d(target)
+            {
+                let pivot = parent.original.center();
+                let delta =
+                    std::array::from_fn(|i| cut_point[i] - parent.translation[i] - pivot[i]);
+                let inverse = [-q[0], -q[1], -q[2], q[3]];
+                let relative = rotate(inverse, delta);
+                std::array::from_fn(|i| pivot[i] + relative[i] - origin[i])
+            } else {
+                std::array::from_fn(|i| cut_point[i] - origin[i] - parent.translation[i])
+            };
             let wall = self.revisions[index].get_or_insert_with(|| set.asset(index).clone());
-            if self.cells {
+            if self.volume {
+                let start = Instant::now();
+                let cut = wall.prepare_volumes(target, local, self.profiles, self.impact_power);
+                let cooked = Instant::now();
+                if let Some(cut) = cut
+                    && let Some(specs) = cut.physics(origin)
+                    && let Some(ids) = site.split_volumes(
+                        target,
+                        &specs,
+                        cut_point,
+                        (0.23 * self.impact_power).min(1.75),
+                    )
+                {
+                    self.last_cut = Some(wall.commit_volumes(cut, &ids));
+                    self.volume_timing_ms = Some([
+                        (cooked - start).as_secs_f64() * 1000.0,
+                        cooked.elapsed().as_secs_f64() * 1000.0,
+                    ]);
+                }
+            } else if self.cells {
                 if let Some(cut) =
                     wall.prepare_cells(target, local, self.profiles, self.impact_power)
                 {
@@ -833,7 +913,7 @@ impl Lab {
         let Some((id, distance)) = site
             .pieces()
             .filter_map(|p| {
-                let distance = if self.cells {
+                let distance = if self.cells || self.volume {
                     site.raycast_prism(p.id, eye, ray, 8.0)
                 } else {
                     slab(p.bounds(), eye, ray)
@@ -1069,6 +1149,20 @@ fn breach_route<const W: usize, const H: usize>(
     None
 }
 
+fn rotate(q: [f32; 4], v: [f32; 3]) -> [f32; 3] {
+    let cross = |a: [f32; 3], b: [f32; 3]| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
+    let axis = [q[0], q[1], q[2]];
+    let t = cross(axis, v).map(|n| 2.0 * n);
+    let u = cross(axis, t);
+    std::array::from_fn(|i| v[i] + q[3] * t[i] + u[i])
+}
+
 fn avatar(scene: &Scene, [x, z]: [f32; 2]) -> Bounds {
     let y = scene.floor([x, z]).unwrap_or_default();
     Bounds {
@@ -1097,6 +1191,16 @@ fn slab(bounds: Bounds, eye: [f32; 3], ray: [f32; 3]) -> Option<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn render_and_hit_inverse_use_the_same_quaternion_convention() {
+        let h = std::f32::consts::FRAC_1_SQRT_2;
+        let q = [h, 0.0, 0.0, h];
+        let local = [0.0, 1.0, 0.0];
+        let world = rotate(q, local);
+        assert!((world[2] - 1.0).abs() < 1e-6 && world[1].abs() < 1e-6);
+        let restored = rotate([-h, 0.0, 0.0, h], world);
+        assert!((restored[1] - 1.0).abs() < 1e-6 && restored[2].abs() < 1e-6);
+    }
     #[test]
     fn debug_pointer_respects_distance_and_stays_on_nearest_face() {
         let b = Bounds {

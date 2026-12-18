@@ -11,6 +11,7 @@ param(
     [switch]$Varied,
     [switch]$Wake,
     [switch]$Cells,
+    [switch]$Volume,
     [ValidateRange(0,999)][int]$Generation,
     [switch]$NoSnow,
     [ValidateSet('brick','stone','wood')][string]$Material,
@@ -50,6 +51,7 @@ try {
     if ($Varied) { $flags += '--collapse-varied' }
     if ($Wake) { $flags += '--collapse-wake' }
     if ($Cells) { $flags += '--fracture-cells' }
+    if ($Volume) { $flags += '--fracture-volume' }
     if ($PSBoundParameters.ContainsKey('Generation')) { $flags += @('--collapse-generation',[string]$Generation) }
     if ($NoSnow) { $flags += '--collapse-no-snow' }
     if ($NoLiveCut) { $flags += '--fracture-no-live-cut' }

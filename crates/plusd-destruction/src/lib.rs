@@ -4,6 +4,8 @@ mod geometry;
 mod materials;
 mod prism;
 mod recipe;
+mod rigid3;
+mod rigid_hull;
 mod tumble;
 
 pub use geometry::{Face, chipped_faces, clip_convex};
@@ -11,6 +13,7 @@ pub use materials::{Debris, Joint, Material, Profile, Profiles};
 use plusd_physics::collision::{CONTACT_EPSILON as EPS, sweep_axis, terrain_support};
 pub use plusd_physics::{Bounds, Impulse};
 pub use prism::PrismHull;
+pub use rigid_hull::RigidHull;
 
 pub const MAX_PIECES: usize = 64;
 pub const STEP_HZ: u32 = 120;
@@ -42,6 +45,8 @@ struct Body {
     volume: f32,
     velocity: [f32; 3],
     spin: f32,
+    orientation: [f32; 4],
+    angular: [f32; 3],
     quiet: u8,
     sleep_on: Option<SleepSupport>,
     hull: Option<PrismHull>,
@@ -98,6 +103,7 @@ pub struct Structure {
     allow_chips: bool,
     impact_seed: Option<u32>,
     tumble: bool,
+    rigid3: Option<rigid3::RigidState>,
 }
 
 /// A prefractured piece with a conservative collision proxy and real mesh volume.
@@ -168,6 +174,8 @@ impl Structure {
                 volume: part.volume,
                 velocity: [0.0; 3],
                 spin: 0.0,
+                orientation: rigid_hull::IDENTITY,
+                angular: [0.0; 3],
                 quiet: 0,
                 sleep_on: None,
                 hull: None,
@@ -201,6 +209,7 @@ impl Structure {
             allow_chips: false,
             impact_seed: None,
             tumble: false,
+            rigid3: None,
         })
     }
 
@@ -217,7 +226,9 @@ impl Structure {
     }
 
     pub fn with_tumble(mut self) -> Self {
-        self.tumble = true;
+        if self.rigid3.is_none() {
+            self.tumble = true;
+        }
         self
     }
 
@@ -235,7 +246,8 @@ impl Structure {
         let old = parent.piece.original;
         let [lo, hi] = children;
         let total = lo.volume + hi.volume;
-        if !parent.piece.dynamic
+        if self.rigid3.is_some()
+            || !parent.piece.dynamic
             || (self.tumble && parent.piece.roll.abs() > 0.012)
             || self.bodies.len() == MAX_PIECES
             || axis > 1
@@ -374,12 +386,12 @@ impl Structure {
     }
 
     pub fn collider_bounds(&self, id: usize) -> Option<Bounds> {
-        self.bodies.get(id).map(|b| prism::bounds(b.piece, b.hull))
+        self.rigid_bounds(id)
+            .or_else(|| self.bodies.get(id).map(|b| prism::bounds(b.piece, b.hull)))
     }
 
     pub fn raycast_prism(&self, id: usize, eye: [f32; 3], dir: [f32; 3], max: f32) -> Option<f32> {
-        let body = self.bodies.get(id)?;
-        prism::ray(body, eye, dir, max)
+        self.raycast_collider(id, eye, dir, max)
     }
 
     pub fn pieces(&self) -> impl ExactSizeIterator<Item = Piece> + '_ {
@@ -406,7 +418,7 @@ impl Structure {
 
     fn body_is_sleeping(&self, b: &Body) -> bool {
         b.piece.dynamic
-            && if self.tumble {
+            && if self.tumble || self.rigid3.is_some() {
                 b.sleep_on.is_some()
             } else {
                 b.quiet >= LEGACY_SLEEP_TICKS
@@ -464,7 +476,11 @@ impl Structure {
         let mut near = [false; MAX_PIECES];
         let mut newly_chipped = 0;
         for (id, body) in self.bodies.iter_mut().enumerate() {
-            let b = body.piece.bounds();
+            let b = if let Some(s) = &self.rigid3 {
+                rigid3::physical_bounds(body, &s.hulls[id])
+            } else {
+                body.piece.bounds()
+            };
             let distance2 = if field.is_some() {
                 (0..3)
                     .map(|i| (point[i] - point[i].clamp(b.min[i], b.max[i])).powi(2) * axes[i])
@@ -490,7 +506,9 @@ impl Structure {
             if near[id] && body.piece.dynamic {
                 body.wake();
                 Self::kick(body, point, 0.55 * energy);
-                if self.tumble {
+                if let Some(s) = &self.rigid3 {
+                    rigid3::kick(body, point, energy * 0.55, &s.hulls[id]);
+                } else if self.tumble {
                     tumble::kick(body, point, energy * 0.55);
                 }
             }
@@ -541,7 +559,9 @@ impl Structure {
                 b.piece.dynamic = true;
                 if near[i] {
                     Self::kick(b, point, energy);
-                    if self.tumble {
+                    if let Some(s) = &self.rigid3 {
+                        rigid3::kick(b, point, energy, &s.hulls[i]);
+                    } else if self.tumble {
                         tumble::kick(b, point, energy);
                     }
                 }
@@ -594,6 +614,9 @@ impl Structure {
         ground: impl Fn([f32; 2]) -> Option<f32>,
         static_obstacles: &[Bounds],
     ) -> StepStats {
+        if self.rigid3.is_some() {
+            return self.step_rigid(ground, static_obstacles);
+        }
         if self.tumble {
             return self.step_tumbling(ground, static_obstacles);
         }
