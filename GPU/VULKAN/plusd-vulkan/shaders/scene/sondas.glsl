@@ -107,6 +107,24 @@ vec3 sampleLocalLightsWithSpec(vec3 point, vec3 normal, vec3 view, vec3 albedo,
         float f=0.12+0.88*facing*visibility;
         sum+=vec3(1.0,0.61,0.30)*albedo*(gain*f*reach*reach*7.2/(0.72+d2));
     }
+    if(dot(probeData.winterMoonClock.xyz,probeData.winterMoonClock.xyz)>0.5 &&
+       dot(probeData.refugeDoor.zw,probeData.refugeDoor.zw)>0.5 && probeData.refugeOriginLamp.w>0.0001){
+        vec3 q=point-probeData.refugeOriginLamp.xyz;
+        float opening=clamp((1.0-probeData.refugeDoor.z)/0.93,0.0,1.0);
+        if(q.z>2.63 && q.z<8.1 && abs(q.x-1.0)<3.1 && opening>0.01){
+            vec3 src=vec3(0.98,1.78,1.71);
+            vec3 delta=q-src;
+            vec3 seam=src+delta*((2.64-src.z)/delta.z);
+            float left=1.68-1.45*opening;
+            float gate=smoothstep(left-0.04,left+0.05,seam.x)
+                *(1.0-smoothstep(1.63,1.72,seam.x))
+                *smoothstep(0.47,0.58,seam.y)*(1.0-smoothstep(2.47,2.63,seam.y));
+            float d2=dot(delta,delta);
+            float facing=max(0.0,dot(normal,-delta*inversesqrt(d2)));
+            float fall=1.0-smoothstep(2.8,8.10,q.z);
+            sum+=albedo*vec3(1.0,0.53,0.23)*(1.80*gate*fall*facing*probeData.refugeOriginLamp.w/(0.78+d2));
+        }
+    }
     return sum;
 }
 

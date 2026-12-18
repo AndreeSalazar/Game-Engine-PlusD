@@ -4,6 +4,7 @@ layout(location=0) in vec2 uv;
 layout(location=1) flat in float viewDepth;
 layout(location=2) flat in vec2 style;
 layout(location=3) flat in vec4 burstTint;
+layout(location=4) flat in float nightGain;
 layout(location=0) out vec4 target;
 
 void main() {
@@ -23,19 +24,19 @@ void main() {
                 *(opaqueDepth>0.0?smoothstep(-0.005,0.035,depthGap):1.0);
             if(alpha<0.025) discard;
             float face=mix(0.65,1.18,style.y)*mix(0.71,1.31,step(-0.38,uv.x+0.58*uv.y));
-            target=vec4(burstTint.rgb*face,alpha);
+            target=vec4(burstTint.rgb*face*nightGain,alpha);
             return;
         }
         float rim=r2+0.08*sin(uv.x*17.0+style.y*23.0)*cos(uv.y*13.0);
         float soft=1.0-smoothstep(mix(0.04,0.29,fibres),0.96,rim);
         float alpha=soft*visible*style.x*(settle?0.16:mix(0.24,0.63,fibres));
         if(alpha<0.006) discard;
-        target=vec4(burstTint.rgb*mix(0.81,1.16,style.y),alpha);
+        target=vec4(burstTint.rgb*mix(0.81,1.16,style.y)*nightGain,alpha);
         return;
     }
     float coverage=1.0-smoothstep(0.14,0.91,r2);
     float alpha=coverage*visible*style.x*mix(0.21,0.63,style.y);
     if(alpha<0.007) discard;
     vec3 color=mix(vec3(0.61,0.71,0.82),vec3(0.96,0.97,1.0),style.y);
-    target=vec4(color,alpha);
+    target=vec4(color*nightGain,alpha);
 }

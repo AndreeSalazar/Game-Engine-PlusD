@@ -13,6 +13,7 @@ pub(crate) use fracture_asset::run as cook_fracture;
 mod fracture_lab;
 mod look;
 mod materials;
+mod night;
 mod props_pbr;
 mod refuge_art;
 mod refuge_room;
@@ -96,6 +97,12 @@ struct Options {
     service_shot: Option<service::Shot>,
     service_wav: Option<PathBuf>,
     service_no_bloom: bool,
+    night_cycle: bool,
+    solar_hour: Option<f32>,
+    day_length: f32,
+    night_shot: bool,
+    night_door_closed: bool,
+    night_fog_off: bool,
     service_off: bool,
     refuge_door_wav: Option<PathBuf>,
     fab_contact_shot: Option<bool>,
@@ -333,6 +340,12 @@ impl Options {
         let mut service_shot = None;
         let mut service_wav = None;
         let mut service_no_bloom = false;
+        let mut night_cycle = false;
+        let mut solar_hour = None;
+        let mut day_length = 360.0;
+        let mut night_shot = false;
+        let mut night_door_closed = false;
+        let mut night_fog_off = false;
         let mut service_off = false;
         let mut refuge_door_wav = None;
         let mut fab_contact_shot = None;
@@ -341,6 +354,41 @@ impl Options {
         while let Some(flag) = args.next() {
             if flag == "--snow-step-classic" {
                 snow_step_classic = true;
+                continue;
+            }
+            if flag == "--night-cycle" {
+                night_cycle = true;
+                continue;
+            }
+            if flag == "--night-shot" {
+                night_shot = true;
+                refuge_interior = true;
+                service_no_bloom = true;
+                continue;
+            }
+            if flag == "--night-fog-off" {
+                night_fog_off = true;
+                continue;
+            }
+            if flag == "--night-door-closed" {
+                night_door_closed = true;
+                continue;
+            }
+            if flag == "--solar-hour" || flag == "--day-length" {
+                let v: f32 = args
+                    .next()
+                    .and_then(|s| s.into_string().ok())
+                    .and_then(|s| s.parse().ok())
+                    .ok_or("expected a numeric solar hour or day length")?;
+                if flag == "--solar-hour" && (0.0..24.0).contains(&v) {
+                    solar_hour = Some(v);
+                } else if flag == "--day-length" && (60.0..=3600.0).contains(&v) {
+                    day_length = v;
+                } else {
+                    return Err(
+                        "solar hour must be in [0,24) and day length in [60,3600] seconds".into(),
+                    );
+                }
                 continue;
             }
             if flag == "--service-no-bloom" {
@@ -1384,6 +1432,12 @@ impl Options {
             service_shot,
             service_wav,
             service_no_bloom,
+            night_cycle,
+            solar_hour,
+            day_length,
+            night_shot,
+            night_door_closed,
+            night_fog_off,
             service_off,
             refuge_door_wav,
             fab_contact_shot,
@@ -1638,7 +1692,36 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
     }
     let service_clock = Instant::now();
     let mut service_link = service::Link::default();
-    let mut service_replay = options.service_shot.map(service::Replay::new);
+    if options.night_shot
+        && (options.capture.is_none()
+            || scene.service.is_none()
+            || !manual
+            || options.service_shot.is_some())
+    {
+        return Err(
+            "--night-shot requires a configured service link, manual mode and --capture".into(),
+        );
+    }
+    let mut service_replay = options
+        .service_shot
+        .or_else(|| options.night_shot.then_some(service::Shot::Doorway))
+        .map(service::Replay::new);
+    let night_active = options.night_cycle || options.solar_hour.is_some() || options.night_shot;
+    let mut solar_elapsed = 0.0_f64;
+    let mut solar_frame = None;
+    let mut eye_response = night::Eye::default();
+    let mut valley_floor = [0.0; 2];
+    if night_active {
+        for (i, h) in valley_floor.iter_mut().enumerate() {
+            let p = if i == 0 {
+                scene.refuge_position
+            } else {
+                scene.relay_position
+            };
+            *h = scene.floor(p).ok_or("missing winter valley height")?;
+        }
+    }
+    let mut night_report = None;
     if options.fab_fracture
         && (!manual
             || !polished
@@ -2345,6 +2428,12 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     {
                         match replay.step(&scene, &mut service_link, walk, index, frames)? {
                             service::ReplayAction::None => {}
+                            service::ReplayAction::Doorway => {
+                                *walk = room
+                                    .as_mut()
+                                    .ok_or("night shot requires room")?
+                                    .night_camera(&scene, !options.night_door_closed)?;
+                            }
                             service::ReplayAction::Cross(next) => {
                                 pending = Some(enqueue(
                                     &requests,
@@ -2971,6 +3060,47 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     if let Some(rock) = &mut fab_rock {
                         rock.frame(&mut state.gpu, index, Instant::now())?;
                     }
+                    if night_active {
+                        let elapsed = solar_frame
+                            .replace(frame_start)
+                            .map_or(0.0, |old| {
+                                frame_start.saturating_duration_since(old).as_secs_f64()
+                            })
+                            .min(0.15);
+                        solar_elapsed += elapsed;
+                        let hour = options.solar_hour.unwrap_or(if options.night_shot {
+                            22.2
+                        } else {
+                            17.55
+                        }) + if options.night_cycle && !options.night_shot {
+                            24.0 * (solar_elapsed / f64::from(options.day_length)) as f32
+                        } else {
+                            0.0
+                        };
+                        let (cloud, storm, travel) = last_weather.map_or((0.10, 0.0, 0.0), |w| {
+                            (w.cloud_cover, w.snowfall, w.wind_travel_m)
+                        });
+                        let light = night::Light::sample(hour, cloud, storm);
+                        let weight = room
+                            .as_ref()
+                            .zip(state.walk.as_ref())
+                            .filter(|_| index == 0)
+                            .map_or(0.0, |(r, w)| r.adaptation_weight(w.view().0));
+                        let ev = eye_response.update(frame_start, light.target_ev(weight));
+                        let travel = if options.weather_at.is_some() {
+                            travel
+                        } else {
+                            last_weather.map_or(solar_elapsed as f32 * 0.42, |w| w.wind_travel_m)
+                        };
+                        state.gpu.set_daylight(light.packed(ev));
+                        state.gpu.set_winter_night(light.packet(
+                            valley_floor[index],
+                            storm,
+                            travel,
+                            !options.night_fog_off,
+                        ));
+                        night_report = Some((light.hour, light.night, ev, storm));
+                    }
                     window.pre_present_notify();
                     let capture_ready = options.capture.is_some()
                         && frames >= seam_capture_frame
@@ -2982,6 +3112,18 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         Ok(Some(rgba)) => {
                             if let Some(replay) = &service_replay {
                                 println!("{}", replay.report(&service_link, frames, index)?);
+                            }
+                            if let Some((hour, night, ev, storm)) = night_report {
+                                let opening = room
+                                    .as_ref()
+                                    .zip(state.walk.as_ref())
+                                    .map_or(0.0, |(r, w)| r.draft(w.view().0).opening);
+                                println!(
+                                    "{}",
+                                    json!({"type":"nieves_night","hour":hour,"night":night,
+                                    "eye_ev":ev,"storm":storm,"door_open":opening>0.5,
+                                    "valley_fog":!options.night_fog_off,"bloom":!options.service_no_bloom})
+                                );
                             }
                             if let Some(detail) = &bank_detail {
                                 println!("{}", detail.stats());
@@ -3219,6 +3361,14 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         && frames >= limit
                     {
                         eprintln!("Nieves ash: {frames} frames presented");
+                        if let Some((hour, night, ev, storm)) = night_report {
+                            println!(
+                                "{}",
+                                json!({"type":"nieves_night_live",
+                                "start_hour":options.solar_hour.unwrap_or(17.55),
+                                "end_hour":hour,"night":night,"eye_ev":ev,"storm":storm,"frames":frames})
+                            );
+                        }
                         window.request_exit();
                         return Ok(());
                     }

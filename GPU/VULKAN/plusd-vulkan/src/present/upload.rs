@@ -415,6 +415,7 @@ impl<W> Present<W> {
             refuge_draft: false,
             winter_deep_relief: false,
             winter_sole_polish: false,
+            winter_night: None,
             fracture_poses: None,
             fracture_rolls: None,
             fracture_rigid: None,
@@ -768,6 +769,12 @@ impl<W> Present<W> {
     pub fn set_service_lights(&mut self, packet: [[f32; 4]; crate::pipeline::SERVICE_LIGHTS + 1]) {
         if let Some(t) = self.terrain.as_mut() {
             t.service_lights = packet;
+        }
+    }
+
+    pub fn set_winter_night(&mut self, packet: [[f32; 4]; 2]) {
+        if let Some(t) = self.terrain.as_mut() {
+            t.winter_night = Some(packet);
         }
     }
 

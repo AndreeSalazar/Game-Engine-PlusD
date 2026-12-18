@@ -329,6 +329,45 @@ impl Room {
         Ok(walk)
     }
 
+    pub(super) fn adaptation_weight(&self, eye: [f32; 3]) -> f32 {
+        // Use the same threshold envelope as sound, but not the current wind profile.
+        let [x, z] = self.local([eye[0], eye[2]]);
+        let smooth = |a: f32, b: f32, v: f32| {
+            let t = ((v - a) / (b - a)).clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        let inner = (1.0 - smooth(3.73, 4.07, x.abs()))
+            * (1.0 - smooth(2.28, 3.20, z.abs()))
+            * smooth(0.42, 0.87, eye[1] - self.origin[1])
+            * (1.0 - smooth(3.1, 3.55, eye[1] - self.origin[1]));
+        inner * (0.22 + 0.78 * self.lamp)
+    }
+
+    pub(super) fn night_camera(&mut self, scene: &Scene, open: bool) -> Result<Walk, AnyError> {
+        let mut door = self.door_camera(scene)?;
+        if open {
+            self.aim_door(&mut door);
+            if self.interact(&door) != Some(Use::Door) {
+                return Err("night scene could not open the door".into());
+            }
+            for _ in 0..55 {
+                self.tick(1.0 / 60.0, door.position());
+            }
+            if self.door < OPEN - 0.01 {
+                return Err("night door could not clear its latch".into());
+            }
+        }
+        let p = self.world_xz([0.77, 2.04]);
+        let mut shot = Walk::new(
+            p,
+            p,
+            self.floor(scene, p).ok_or("missing night camera floor")?,
+        );
+        shot.face(scene.origins[0]);
+        shot.set_photo_pose(1.35, 0.08);
+        Ok(shot)
+    }
+
     pub(super) fn aim_door(&self, walk: &mut Walk) {
         let (sd, cd) = self.door.sin_cos();
         self.aim(

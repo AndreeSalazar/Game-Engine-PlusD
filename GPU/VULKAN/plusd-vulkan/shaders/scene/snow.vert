@@ -18,6 +18,7 @@ layout(location=0) out vec2 uv;
 layout(location=1) flat out float viewDepth;
 layout(location=2) flat out vec2 style;
 layout(location=3) flat out vec4 burstTint;
+layout(location=4) flat out float nightGain;
 
 const vec2 corners[6]=vec2[](vec2(-1,-1),vec2(1,-1),vec2(1,1),
     vec2(-1,-1),vec2(1,1),vec2(-1,1));
@@ -116,6 +117,7 @@ void main(){
     viewDepth=1.0;
     style=vec2(0);
     burstTint=vec4(0);
+    nightGain=1.0-0.68*probeData.winterNight.x;
     if(snow.upStorm.w<0.0){fractureBurst();return;}
     int perCell=max(2,int(abs(snow.shelterMax.w)));
     int id=gl_InstanceIndex/perCell;

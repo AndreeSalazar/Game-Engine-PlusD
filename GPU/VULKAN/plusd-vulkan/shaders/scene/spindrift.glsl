@@ -83,7 +83,8 @@ vec3 compositeDoorDraft(vec3 color,vec3 eye,vec3 ray,float lengthM){
         float ribbons=smoothstep(0.25,0.76,winterSkyNoise(pattern));
         sum+=reach*side*bed*ribbons;
     }
-    return mix(color,vec3(0.69,0.79,0.89),1.0-exp(-sum*dt*force*sqrt(gap)*3.15));
+    vec3 tint=mix(vec3(0.69,0.79,0.89),vec3(0.24,0.32,0.43),probeData.winterNight.x);
+    return mix(color,tint,1.0-exp(-sum*dt*force*sqrt(gap)*3.15));
 }
 
 vec3 compositeDriftingSnow(vec3 color,vec3 origin,vec3 ray,float lengthM) {
@@ -99,6 +100,6 @@ vec3 compositeDriftingSnow(vec3 color,vec3 origin,vec3 ray,float lengthM) {
         sum+=driftDensity(origin+ray*t,probeData.winterContactLook.w);
     }
     float tau=ds*sum*force*0.68;
-    vec3 snowLight=vec3(0.67,0.75,0.84);
+    vec3 snowLight=mix(vec3(0.67,0.75,0.84),vec3(0.11,0.20,0.33),probeData.winterNight.x);
     return mix(color,snowLight,1.0-exp(-tau));
 }

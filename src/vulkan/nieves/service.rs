@@ -325,10 +325,12 @@ pub(super) enum Shot {
     Lit,
     Tower,
     Radio,
+    Doorway,
 }
 
 pub(super) enum ReplayAction {
     None,
+    Doorway,
     Cross(usize),
     Sound(Cue),
 }
@@ -418,14 +420,19 @@ impl Replay {
                 if link.stage(t) != SignalStage::Online {
                     return Err("link was lost across the atlas".into());
                 }
-                if self.shot == Shot::Radio {
-                    *walk = layout.receiver_camera(scene)?;
-                } else {
-                    *walk = layout.guide_camera(scene)?;
-                }
                 self.phase = 5;
                 self.at = frame;
-                ReplayAction::None
+                match self.shot {
+                    Shot::Doorway => ReplayAction::Doorway,
+                    Shot::Radio => {
+                        *walk = layout.receiver_camera(scene)?;
+                        ReplayAction::None
+                    }
+                    _ => {
+                        *walk = layout.guide_camera(scene)?;
+                        ReplayAction::None
+                    }
+                }
             }
             5 if frame - self.at >= 24 => {
                 self.settled = true;

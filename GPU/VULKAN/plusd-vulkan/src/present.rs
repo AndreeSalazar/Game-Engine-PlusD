@@ -57,6 +57,7 @@ struct Terrain {
     refuge_draft: bool,
     winter_deep_relief: bool,
     winter_sole_polish: bool,
+    winter_night: Option<[[f32; 4]; 2]>,
     fracture_poses: Option<[[f32; 4]; crate::pipeline::FRACTURE_PIECES]>,
     fracture_rolls: Option<[[f32; 4]; crate::pipeline::FRACTURE_PIECES]>,
     fracture_rigid: Option<[[[f32; 4]; 2]; crate::pipeline::FRACTURE_PIECES]>,

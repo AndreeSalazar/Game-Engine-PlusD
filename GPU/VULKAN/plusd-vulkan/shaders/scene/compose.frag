@@ -204,6 +204,7 @@ vec3 lightDirection(){return hasCycle()?normalize(unpackUnorm4x8(settings.lightD
 #define CLOUD_KEY_WEATHER settings.keyCloud
 #include "atmosfera.glsl"
 #undef noise2
+#include "refuge-night.glsl"
 #include "spindrift.glsl"
 
 vec3 winterWorldRay(vec2 slope) {
@@ -261,7 +262,10 @@ void main(){
         skyRadiance=hazeSky(sky(origin,ray,12),ray,origin.y,sea,settings.lightDir,
                     skyLight(),keyLight(),lightDirection());
     }
-    scene.rgb=color=mix(skyRadiance,vec3(0.46,0.55,0.64),winterStorm*(winterCloudFront()?0.34:0.77));
+    if(winterNightCycle()){
+        skyRadiance=winterNightSky(skyRadiance,winterWorldRay(slope));
+        scene.rgb=color=mix(skyRadiance,skyLight()*vec3(0.40,0.53,0.71),winterStorm*0.32);
+    }else scene.rgb=color=mix(skyRadiance,vec3(0.46,0.55,0.64),winterStorm*(winterCloudFront()?0.34:0.77));
  }
  vec3 direction=position/max(length(position),0.001);
  float altitude=eyeHeight+dot(position,worldUp);
@@ -383,6 +387,10 @@ void main(){
         // world-space practical and a diffuse fill instead of this approximation.
         color+=bounce*(1.0-room);
     }
+ }
+ if(winterNightCycle()){
+    float rayEnd=center.w>0.0?length(position):128.0;
+    color=winterNightDepth(color,probeData.winterSkyCamera[0].xyz,winterWorldRay(slope),rayEnd,room);
  }
  if(isinf(sea)&&sea>0.0&&probeData.winterGroundParams.x>0.018){
     vec3 worldRay=winterWorldRay(slope);
