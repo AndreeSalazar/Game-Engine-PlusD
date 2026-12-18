@@ -8,7 +8,11 @@
 //! Present retiene la ventana y el contexto hasta destruir los recursos hijos.
 
 #[cfg(feature = "preview")]
+mod eyes;
+#[cfg(feature = "preview")]
 mod irradiance;
+#[cfg(feature = "preview")]
+pub use eyes::EyeStats;
 #[cfg(feature = "preview")]
 mod passes;
 #[cfg(feature = "preview")]
@@ -48,6 +52,8 @@ struct Terrain {
     winter_footprints: Option<[[[f32; 4]; 2]; winter::FOOT_COUNT]>,
     winter_weather: [f32; 4],
     fracture_poses: Option<[[f32; 4]; crate::pipeline::FRACTURE_PIECES]>,
+    eyes: Option<(usize, eyes::Eyes)>,
+    eye_torch: [f32; 4],
     snow_load: u32,
     winter_snow_seed: Option<u32>,
     winter_shelter: Option<[[f32; 4]; 2]>,

@@ -67,6 +67,9 @@ struct Options {
     fracture_preview: Option<bool>,
     forecast: Option<u32>,
     snow_load: u32,
+    eyes_off: bool,
+    eyes_stats: bool,
+    torch: bool,
 }
 impl Options {
     fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Self, AnyError> {
@@ -92,6 +95,9 @@ impl Options {
         let mut fracture_preview = None;
         let mut forecast = None;
         let mut snow_load = 1;
+        let mut eyes_off = false;
+        let mut eyes_stats = false;
+        let mut torch = false;
         let mut per_pixel = true;
         let mut pbr_props = true;
         let mut fab_local = false;
@@ -120,6 +126,18 @@ impl Options {
             if flag == "--fracture-lab" || flag == "--fracture-check" {
                 fracture_lab = true;
                 fracture_check |= flag == "--fracture-check";
+                continue;
+            }
+            if flag == "--eyes-off" {
+                eyes_off = true;
+                continue;
+            }
+            if flag == "--eyes-stats" {
+                eyes_stats = true;
+                continue;
+            }
+            if flag == "--torch" {
+                torch = true;
                 continue;
             }
             if flag == "--snow-off" {
@@ -155,7 +173,7 @@ impl Options {
                     weather_at=Some(value.parse().ok().filter(|n|*n<=plusd_game::WINTER_DEMO_SECONDS)
                         .ok_or("--weather-at requires whole seconds in 0..=64")?);
                 }
-                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--capture-yaw <deg>] [--fracture-lab|--fracture-check] [--fracture-preview intact|broken] [--forecast 0..=9999] [--snow-load 1..=4]".into())
+                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--capture-yaw <deg>] [--fracture-lab|--fracture-check] [--fracture-preview intact|broken] [--forecast 0..=9999] [--snow-load 1..=4] [--eyes-off|--eyes-stats] [--torch]".into())
             }
         }
         if walk_check && cycles.is_some() {
@@ -194,8 +212,20 @@ impl Options {
         if (forecast.is_some() || snow_load > 1) && !weather_demo && weather_at.is_none() {
             return Err("--forecast and --snow-load require a weather mode".into());
         }
+        if (eyes_off || eyes_stats || torch) && !fracture_lab {
+            return Err("eye rule switches are for the fracture lab".into());
+        }
+        if eyes_stats && (eyes_off || (!fracture_check && capture.is_none())) {
+            return Err(
+                "--eyes-stats requires an enabled eye rule and a diagnostic capture or check"
+                    .into(),
+            );
+        }
         Ok(Self {
             directory,
+            eyes_off,
+            eyes_stats,
+            torch,
             fracture_lab,
             fracture_check,
             fracture_preview,
@@ -412,6 +442,18 @@ impl Runtime {
     }
 }
 
+fn print_eyes(gpu: &Present<Window>) -> Result<(), AnyError> {
+    let stats = gpu
+        .eye_stats()?
+        .ok_or("eye-rule diagnostics require a visible loaded setup and compute support")?;
+    println!(
+        "{}",
+        json!({"type":"nieves_eye_rule","candidates":stats.candidates,"visible":stats.visible,
+        "back_facing":stats.back_facing,"outside":stats.outside,"occluded":stats.occluded,"disabled":stats.disabled})
+    );
+    Ok(())
+}
+
 pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> {
     let options = Options::parse(args)?;
     let manual = options.cycles.is_none();
@@ -505,7 +547,12 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         eprintln!("Nieves weather forecast {forecast}");
     }
     let mut weather = plusd_game::WinterFront::forecast(scene.seed, forecast);
-    let mut lab = options.fracture_lab.then(fracture_lab::Lab::default);
+    let mut lab = options.fracture_lab.then(|| {
+        let mut state = fracture_lab::Lab::default();
+        state.use_eyes = !options.eyes_off;
+        state
+    });
+    let mut torch = options.torch;
     let mut fracture_check = options
         .fracture_check
         .then(fracture_lab::FractureCheck::default);
@@ -657,7 +704,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     if manual {
                         window.set_title(
                             if options.fracture_lab {
-                                "PlusD | Nieves - Fractura | WASD: caminar | R: fracturar al mirar | B: reconstruir | E: cruzar"
+                                "PlusD | Nieves - Fractura | R: romper | B: reconstruir | F8: linterna | E: cruzar"
                             } else {
                                 "PlusD | Nieves - Refugio | WASD: caminar | clic: mirar | F6: altura | E: cruzar"
                             },
@@ -755,6 +802,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 walk.frame(Instant::now(), &collision_view, |p| scene.floor(p));
                             }
                             lab.upload(&mut state.gpu);
+                            state.gpu.set_eye_torch(torch);
                         } else if options.walk_check {
                             let destination = if !options.tour_check {
                                 REFUGE_ROUTE.get(checkpoint).copied()
@@ -822,6 +870,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     window.pre_present_notify();
                     match state.draw(options.capture.is_some() && frames >= 32) {
                         Ok(Some(rgba)) => {
+                            if options.eyes_stats {
+                                print_eyes(&state.gpu)?;
+                            }
                             let path = options.capture.as_ref().expect("capture path");
                             let file = std::fs::OpenOptions::new()
                                 .write(true)
@@ -877,6 +928,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             walk_gaps.push((now - last).as_secs_f64() * 1000.0);
                         }
                         if fracture_finished {
+                            if options.eyes_stats {
+                                print_eyes(&state.gpu)?;
+                            }
                             let check = fracture_check.as_ref().expect("fracture probe");
                             let lab = lab.as_ref().expect("fracture lab");
                             let (pieces, bonds, dynamic) = lab.counts();
@@ -972,6 +1026,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         }
                         weather = plusd_game::WinterFront::forecast(scene.seed, forecast);
                         weather_start = Some(Instant::now());
+                    }
+                    if pressed && !repeat && options.fracture_lab && matches!(key, Key::F8) {
+                        torch = !torch;
                     }
                     if pressed && matches!(key, Key::Escape) {
                         window.release_cursor();

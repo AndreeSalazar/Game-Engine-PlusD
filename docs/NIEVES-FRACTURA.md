@@ -9,6 +9,10 @@ formatos ni el solver de Houdini.
 
 ## Qué se puede probar
 
+La [Regla de Ojos](REGLA-DE-OJOS.md) filtra las caras de este taller
+en la GPU. **F8** prueba el detalle visible bajo la linterna; ni ocultar
+una cara ni iluminarla cambia su colisión.
+
 ```powershell
 .\tools\NievesVulkanFractura.cmd
 # Aumenta candidatos GPU de la nevada, sin cambiar el solver:

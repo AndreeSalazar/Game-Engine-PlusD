@@ -22,7 +22,8 @@ La iluminación de escena actual pertenece a `scene/sondas.glsl` y se compila en
 | `winterFootBounds` | 16 B | límites XZ de las huellas activas |
 | `winterFeet[32]` | 512 B | hasta 16 huellas temporales de Nieves |
 | `fracturePoses[64]` | 1024 B | traslaciones y visibilidad de piezas del laboratorio |
-| **Total** | **11 376 B** | bloque `std140`, vectores de 16 B |
+| `eyeTorch` | 16 B | dirección e intensidad de linterna del taller |
+| **Total** | **11 392 B** | bloque `std140`, vectores de 16 B |
 
 La cámara y el ciclo de luz viajan en push constants del shader de escena. El
 binding 0 conserva la paleta de vértices; los bindings 1–4 son mapas de suelo y

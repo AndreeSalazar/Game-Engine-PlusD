@@ -19,6 +19,7 @@ pub(super) struct Lab {
     displayed: Option<usize>,
     pub generated: usize,
     pub contacts: u32,
+    pub use_eyes: bool,
     clock: Option<Instant>,
     debt: f32,
 }
@@ -30,6 +31,7 @@ impl Default for Lab {
             displayed: None,
             generated: 0,
             contacts: 0,
+            use_eyes: true,
             clock: None,
             debt: 0.0,
         }
@@ -71,9 +73,14 @@ impl Lab {
         .ok_or_else(|| "invalid shelter recipe".into())
     }
 
-    fn render_structure(gpu: &mut Present<Window>, structure: &Structure) -> Result<(), AnyError> {
+    fn render_structure(
+        gpu: &mut Present<Window>,
+        structure: &Structure,
+        use_eyes: bool,
+    ) -> Result<(), AnyError> {
         let mut vertices = Vec::with_capacity(structure.pieces().len() * 24);
         let mut indices = Vec::with_capacity(structure.pieces().len() * 36);
+        let mut boxes = Vec::with_capacity(structure.pieces().len());
         for p in structure.pieces() {
             let mid = p.original.center();
             // Render thin seams while keeping contact bounds flush.
@@ -81,6 +88,7 @@ impl Lab {
                 std::array::from_fn(|a| (p.original.min[a] - mid[a]) * 0.987 + mid[a]);
             let max: [f32; 3] =
                 std::array::from_fn(|a| (p.original.max[a] - mid[a]) * 0.987 + mid[a]);
+            boxes.push([[min[0], min[1], min[2], 0.0], [max[0], max[1], max[2], 0.0]]);
             let (base, finish) = match p.material {
                 Material::Masonry => ([0.37, 0.38, 0.39], 0.0),
                 Material::Timber => ([0.22, 0.115, 0.049], 0.25),
@@ -127,6 +135,9 @@ impl Lab {
             }
         }
         gpu.load_world_layer(LAYER, &vertices, &indices)?;
+        if use_eyes {
+            gpu.enable_eye_rule(LAYER, &boxes)?;
+        }
         Ok(())
     }
 
@@ -153,7 +164,11 @@ impl Lab {
                 self.sites[index] = Some(Self::build(scene, index)?);
                 self.generated += 1;
             }
-            Self::render_structure(gpu, self.sites[index].as_ref().expect("site built"))?;
+            Self::render_structure(
+                gpu,
+                self.sites[index].as_ref().expect("site built"),
+                self.use_eyes,
+            )?;
             self.displayed = Some(index);
             self.upload(gpu);
         }

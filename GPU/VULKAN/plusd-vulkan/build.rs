@@ -56,6 +56,7 @@ fn main() {
     println!("cargo:rerun-if-changed=shaders/scene/materials/cobertura-fina.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/materials/winter-wind.glsl");
     for shader in [
+        "eyes.comp",
         "snow.vert",
         "snow.frag",
         "compose.vert",

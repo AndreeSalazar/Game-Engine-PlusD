@@ -9,6 +9,7 @@ pub(crate) struct Mesh {
     pub(crate) vertices: Buffer,
     pub(crate) indices: Buffer,
     pub(crate) count: u32,
+    pub(crate) vertex_count: usize,
 }
 
 impl Mesh {
@@ -70,6 +71,7 @@ impl Mesh {
                 vk::BufferUsageFlags::INDEX_BUFFER,
             )?,
             count,
+            vertex_count: vertices.len(),
         })
     }
 }

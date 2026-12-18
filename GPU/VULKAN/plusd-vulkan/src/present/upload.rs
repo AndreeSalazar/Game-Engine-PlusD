@@ -409,6 +409,8 @@ impl<W> Present<W> {
             winter_footprints: polished.then_some([[[0.0; 4]; 2]; super::winter::FOOT_COUNT]),
             winter_weather: [0.0; 4],
             fracture_poses: None,
+            eyes: None,
+            eye_torch: [0.0; 4],
             snow_load: 1,
             winter_snow_seed: None,
             winter_shelter: if polished {
@@ -489,13 +491,66 @@ impl<W> Present<W> {
         let mesh = Mesh::new(&self.device, terrain.memory, vertices, indices, (0, 0))?;
         self.sync.wait()?;
         terrain.layers.insert(id, mesh);
+        if terrain.eyes.as_ref().is_some_and(|(layer, _)| *layer == id) {
+            terrain.eyes = None;
+        }
         Ok(())
+    }
+
+    /// Select an opaque box layer for GPU visibility. Unsupported queues
+    /// retain the full draw rather than affecting physics or shadow casters.
+    pub fn enable_eye_rule(&mut self, id: usize, bounds: &[[[f32; 4]; 2]]) -> Result<(), Error> {
+        let t = self
+            .terrain
+            .as_mut()
+            .ok_or(Error::Unsupported("eyes without terrain"))?;
+        let visibility = t
+            .layers
+            .get(&id)
+            .ok_or(Error::Unsupported("eyes without layer"))?;
+        if bounds.len() > crate::pipeline::FRACTURE_PIECES
+            || visibility.count as usize != bounds.len() * 36
+            || visibility.vertex_count != bounds.len() * 24
+        {
+            return Err(Error::Unsupported("eyes requires six quad faces per box"));
+        }
+        // SAFETY: physical belongs to instance, queue index is the selected graphics family.
+        let flags = unsafe {
+            self.instance
+                .get_physical_device_queue_family_properties(self.physical)
+        }[self._context.graphics_queue() as usize]
+            .queue_flags;
+        if !flags.contains(vk::QueueFlags::COMPUTE) {
+            return Ok(());
+        }
+        let next = super::eyes::Eyes::new(&self.device, t.memory, &t.previous_pose, bounds)?;
+        self.sync.wait()?;
+        t.eyes = Some((id, next));
+        Ok(())
+    }
+
+    /// Explicit diagnostic only: the normal draw path never waits or reads face counts.
+    pub fn eye_stats(&self) -> Result<Option<super::EyeStats>, Error> {
+        let Some((_, eyes)) = self.terrain.as_ref().and_then(|t| t.eyes.as_ref()) else {
+            return Ok(None);
+        };
+        self.sync.wait()?;
+        eyes.stats_after_fence().map(Some)
+    }
+
+    pub fn set_eye_torch(&mut self, enabled: bool) {
+        if let Some(t) = self.terrain.as_mut() {
+            t.eye_torch[3] = f32::from(enabled);
+        }
     }
 
     pub fn release_world_layer(&mut self, id: usize) -> Result<(), Error> {
         self.sync.wait()?;
         if let Some(t) = &mut self.terrain {
             t.layers.remove(&id);
+            if t.eyes.as_ref().is_some_and(|(layer, _)| *layer == id) {
+                t.eyes = None;
+            }
         }
         Ok(())
     }

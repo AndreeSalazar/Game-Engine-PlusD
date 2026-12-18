@@ -11,7 +11,8 @@ pub(crate) const WINTER_WORD: usize = LOCAL_LIGHT_WORD + MAX_LOCAL_LIGHTS * 8;
 pub(crate) const FOOT_WORD: usize = WINTER_WORD + 4 + 128 * 8 + 2 * 16 * 16 * 2;
 pub(crate) const FRACTURE_WORD: usize = FOOT_WORD + 8 + 16 * 8;
 pub(crate) const FRACTURE_PIECES: usize = 64;
-pub(crate) const SCENE_UNIFORM_BYTES: usize = (FRACTURE_WORD + FRACTURE_PIECES * 4) * 4;
+pub(crate) const TORCH_WORD: usize = FRACTURE_WORD + FRACTURE_PIECES * 4;
+pub(crate) const SCENE_UNIFORM_BYTES: usize = (TORCH_WORD + 4) * 4;
 
 pub(super) struct PaletteSet {
     device: ash::Device,

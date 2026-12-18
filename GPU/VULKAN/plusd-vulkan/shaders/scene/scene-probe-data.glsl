@@ -28,4 +28,5 @@ layout(set=0,binding=7,std140) uniform SceneProbeData {
     vec4 winterFootBounds;
     vec4 winterFeet[32];
     vec4 fracturePoses[64];
+    vec4 eyeTorch;
 } probeData;

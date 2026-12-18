@@ -2,7 +2,8 @@ mod palette;
 use palette::PaletteSet;
 pub(crate) use palette::{
     FOOT_WORD, FRACTURE_PIECES, FRACTURE_WORD, LOCAL_LIGHT_WORD, MAX_LOCAL_LIGHTS,
-    MAX_PROBE_BLOCKERS, MAX_PROBES, PROBE_BLOCKER_WORD, SCENE_UNIFORM_BYTES, WINTER_WORD,
+    MAX_PROBE_BLOCKERS, MAX_PROBES, PROBE_BLOCKER_WORD, SCENE_UNIFORM_BYTES, TORCH_WORD,
+    WINTER_WORD,
 };
 use std::io::Cursor;
 
@@ -29,6 +30,7 @@ type SceneDraw<'a> = (
     &'a [[f32; 4]; 4],
     &'a std::collections::BTreeMap<usize, Mesh>,
     f32,
+    Option<usize>,
 );
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -334,7 +336,7 @@ impl Pipeline {
                 .cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, self.pipeline);
             self.device.cmd_set_viewport(command, 0, &[viewport]);
             self.device.cmd_set_scissor(command, 0, &[scissor]);
-            if let Some((mesh, camera, layers, water_level)) = terrain {
+            if let Some((mesh, camera, layers, water_level, indirect_layer)) = terrain {
                 self.device.cmd_push_constants(
                     command,
                     self.layout,
@@ -380,7 +382,12 @@ impl Pipeline {
                         &[],
                     );
                 }
-                for mesh in std::iter::once(mesh).chain(layers.values()) {
+                for mesh in std::iter::once(mesh).chain(
+                    layers
+                        .iter()
+                        .filter(|(id, _)| Some(**id) != indirect_layer)
+                        .map(|(_, m)| m),
+                ) {
                     self.device
                         .cmd_bind_vertex_buffers(command, 0, &[mesh.vertices.raw], &[0]);
                     self.device.cmd_bind_index_buffer(

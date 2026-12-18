@@ -196,7 +196,20 @@ void main() {
         float pores=groundNoise(metres*61.0);
         float broad=groundNoise(metres*vec2(3.7,2.2));
         float height=wood?0.0022*grain+0.0006*pores:0.0025*grain+0.0011*pores;
+        vec3 beam=probeData.eyeTorch.xyz;
+        float range=length(ray);
+        float cone=surface_type>=18.0?smoothstep(0.88,0.963,dot(direction,beam))
+            *(1.0-smoothstep(7.0,17.0,range))*probeData.eyeTorch.w:0.0;
+        float splinters=0.0;
+        // Anti-aliased micro-normal detail is evaluated only near the lit surface.
+        vec2 dx=dFdx(ray.xz),dy=dFdy(ray.xz);
+        if(cone>0.002){
+            vec2 uv=metres*(wood?vec2(86.0,6.0):vec2(58.0,49.0));
+            float pixel=max(length(dx),length(dy))*58.0;
+            splinters=(noise2(uv)-0.5)*(1.0-smoothstep(0.2,0.95,pixel))*cone;
+        }
         n=detailNormal(n,height,dFdx(ray),dFdy(ray));
+        vec3 litNormal=detailNormal(geometric,height+splinters*(wood?0.0046:0.0028),dFdx(ray),dFdy(ray));
         float sunDot=dot(n,sun);
         float light=max(0.0,sunDot);
         float wet=precipitation()*smoothstep(0.35,0.8,geometric.y);
@@ -210,6 +223,13 @@ void main() {
             +(albedo+vec3(spec))*light*direct*keyLight();
         localDirect=sampleLocalLights(vec3(local_xz.x,altitude,local_xz.y),n,-direction,
                                       albedo,roughness,false);
+        if(cone>0.0){
+            // The emitter shares the eye; the opaque depth test seals the beam.
+            float facing=max(dot(litNormal,-direction),0.0);
+            float spark=min(dielectricSpec(litNormal,-direction,-direction,roughness),0.9);
+            localDirect+=(albedo*(1.0+0.22*splinters)+vec3(spark*0.34))
+                *vec3(1.0,0.91,0.72)*cone*facing*(13.0/(3.0+range*range));
+        }
         color+=localDirect;
         sceneLight.rgb+=localDirect;
     } else if (surface_type >= 3.0 && surface_type < 7.0) {

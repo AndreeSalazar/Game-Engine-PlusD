@@ -127,7 +127,7 @@ impl<W> Present<W> {
             ];
             let buffer = t.previous_pose.raw;
             let dependency = [vk::BufferMemoryBarrier2::default()
-                .src_stage_mask(vk::PipelineStageFlags2::COPY)
+                .src_stage_mask(vk::PipelineStageFlags2::ALL_TRANSFER)
                 .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
                 .dst_stage_mask(
                     vk::PipelineStageFlags2::VERTEX_SHADER
@@ -174,7 +174,16 @@ impl<W> Present<W> {
             if let Some(poses) = &t.fracture_poses {
                 let offset = (crate::pipeline::FRACTURE_WORD * 4) as u64;
                 let bytes = bytemuck::cast_slice(poses);
-                let barrier = [dependency[0].offset(offset).size(bytes.len() as u64)];
+                let stage = vk::PipelineStageFlags2::VERTEX_SHADER
+                    | if t.eyes.is_some() {
+                        vk::PipelineStageFlags2::COMPUTE_SHADER
+                    } else {
+                        vk::PipelineStageFlags2::NONE
+                    };
+                let barrier = [dependency[0]
+                    .offset(offset)
+                    .size(bytes.len() as u64)
+                    .dst_stage_mask(stage)];
                 // SAFETY: this range is reserved for piece translations in the same
                 // frame-synchronized uniform buffer. It is visible to the shadow and scene passes.
                 unsafe {
@@ -185,6 +194,27 @@ impl<W> Present<W> {
                         &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
                     );
                 }
+            }
+            if t.fracture_poses.is_some() {
+                let offset = (crate::pipeline::TORCH_WORD * 4) as u64;
+                let lamp = [cam[3][0], cam[3][1], cam[3][2], t.eye_torch[3]];
+                let barrier = [dependency[0].offset(offset).size(16)];
+                // SAFETY: this trailing uniform vector belongs to the per-frame light.
+                unsafe {
+                    self.device.cmd_update_buffer(
+                        command,
+                        buffer,
+                        offset,
+                        bytemuck::bytes_of(&lamp),
+                    );
+                    self.device.cmd_pipeline_barrier2(
+                        command,
+                        &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
+                    );
+                }
+            }
+            if let Some((_, eyes)) = &t.eyes {
+                eyes.select(command, cam);
             }
             // Reconstruct up from right and sun in the composite.
             let eye = std::array::from_fn::<_, 3, _>(|i| cam[0][i] + sun[i] * 400.0);
@@ -217,7 +247,7 @@ impl<W> Present<W> {
                     &self.actor_walk,
                     &compose_params,
                     &self.daylight,
-                    Some((&t.mesh, &light_cam, &t.layers, f32::NEG_INFINITY)),
+                    Some((&t.mesh, &light_cam, &t.layers, f32::NEG_INFINITY, None)),
                 );
                 unsafe {
                     self.device.cmd_end_rendering(command);
@@ -259,7 +289,7 @@ impl<W> Present<W> {
                     &self.actor_walk,
                     &compose_params,
                     &self.daylight,
-                    Some((&t.mesh, &reflected, &t.layers, level)),
+                    Some((&t.mesh, &reflected, &t.layers, level, None)),
                 );
                 unsafe {
                     self.device.cmd_end_rendering(command);
@@ -308,8 +338,19 @@ impl<W> Present<W> {
                 &self.actor_walk,
                 &compose_params,
                 &self.daylight,
-                Some((&t.mesh, cam, &t.layers, level)),
+                Some((
+                    &t.mesh,
+                    cam,
+                    &t.layers,
+                    level,
+                    t.eyes.as_ref().map(|(id, _)| *id),
+                )),
             );
+            if let Some((id, eyes)) = &t.eyes
+                && let Some(mesh) = t.layers.get(id)
+            {
+                eyes.draw(command, mesh);
+            }
             unsafe {
                 self.device.cmd_end_rendering(command);
             }
