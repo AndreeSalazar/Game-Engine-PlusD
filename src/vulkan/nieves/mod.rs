@@ -59,6 +59,8 @@ struct Options {
     capture: Option<PathBuf>,
     weather_demo: bool,
     weather_at: Option<u32>,
+    snow_off: bool,
+    capture_yaw: Option<f32>,
 }
 impl Options {
     fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Self, AnyError> {
@@ -77,6 +79,8 @@ impl Options {
         let mut capture = None;
         let mut weather_demo = false;
         let mut weather_at = None;
+        let mut snow_off = false;
+        let mut capture_yaw = None;
         let mut per_pixel = true;
         let mut pbr_props = true;
         let mut fab_local = false;
@@ -102,6 +106,10 @@ impl Options {
                 weather_demo = true;
                 continue;
             }
+            if flag == "--snow-off" {
+                snow_off = true;
+                continue;
+            }
             let value = args.next().ok_or("missing Nieves option value")?;
             match (flag.to_str(), value.to_str()) {
                 (Some("--cycles"),Some(value)) if cycles.is_none() => {
@@ -119,11 +127,15 @@ impl Options {
                 (Some("--look"),Some("original"))=>polished=false,
                 (Some("--look"),Some("polished"))=>polished=true,
                 (Some("--capture"),Some(_)) if capture.is_none()=>capture=Some(PathBuf::from(value)),
+                (Some("--capture-yaw"),Some(value)) if capture_yaw.is_none()=>{
+                    capture_yaw=Some(value.parse().ok().filter(|v|(-180.0..=180.0).contains(v))
+                        .ok_or("--capture-yaw requires degrees in -180..=180")?);
+                }
                 (Some("--weather-at"),Some(value)) if weather_at.is_none()=>{
                     weather_at=Some(value.parse().ok().filter(|n|*n<=plusd_game::WINTER_DEMO_SECONDS)
                         .ok_or("--weather-at requires whole seconds in 0..=64")?);
                 }
-                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64]".into())
+                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--capture-yaw <deg>]".into())
             }
         }
         if walk_check && cycles.is_some() {
@@ -144,8 +156,13 @@ impl Options {
         {
             return Err("weather needs the polished PBR walk; capture with --weather-at and keep --cycles unchanged".into());
         }
+        if capture_yaw.is_some() && capture.is_none() {
+            return Err("--capture-yaw requires --capture".into());
+        }
         Ok(Self {
             directory,
+            snow_off,
+            capture_yaw,
             weather_demo,
             weather_at,
             walk_check,
@@ -475,6 +492,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             contacts: scene.contacts.each_ref().map(Vec::as_slice),
                         }),
                     )?;
+                    if (options.weather_demo || options.weather_at.is_some()) && !options.snow_off {
+                        gpu.set_winter_snow_seed(Some(scene.seed));
+                    }
                     eprintln!(
                         "Nieves ash props: {} material tiles | {} local scans | atlas CPU {:.2} ms",
                         scene.prop_tiles, scene.local_props, scene.prop_preparation_ms
@@ -485,13 +505,18 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         eyes[0] = Some(ground.eye);
                     }
                     let walk = if manual {
-                        Some(Walk::new(
+                        let mut walk = Walk::new(
                             scene.targets[0].map(|v| v as f32),
                             scene.spawn,
                             scene
                                 .floor(scene.spawn)
                                 .ok_or("invalid Nieves walking spawn")?,
-                        ))
+                        );
+                        if let Some(yaw) = options.capture_yaw {
+                            let (s, c) = yaw.to_radians().sin_cos();
+                            walk.face([scene.spawn[0] - s, scene.spawn[1] - c]);
+                        }
+                        Some(walk)
                     } else {
                         None
                     };

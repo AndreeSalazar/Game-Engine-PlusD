@@ -19,7 +19,6 @@ impl<W> Present<W> {
         info: vk::RenderingInfo<'_>,
     ) {
         let mut compose_params = [0.0; 27];
-        let mut compose_daylight = self.daylight;
         if let (Some(t), Some(cam)) = (self.terrain.as_ref(), camera) {
             if let Some(timer) = &self.timer {
                 timer.mark(command, 0);
@@ -256,12 +255,8 @@ impl<W> Present<W> {
                 target.color.prepare_history(command);
             }
             // Winter has no planar water; use its compose slot for storm density.
-            // The daylight strength slot is unused with the default winter sun.
             if t.winter_footprints.is_some() {
                 compose_params[25] = -t.winter_weather[0];
-                if self.daylight[0] == 0 {
-                    compose_daylight[3] = t.winter_weather[3].to_bits();
-                }
             }
             // Write scene color, geometry, motion and split lighting for composition.
             let f = &t.frame;
@@ -327,9 +322,25 @@ impl<W> Present<W> {
                 self.swapchain.extent(),
                 &self.actor_walk,
                 &compose_params,
-                &compose_daylight,
+                &self.daylight,
                 None,
             );
+        if let (Some(t), Some(camera)) = (&self.terrain, camera)
+            && let (Some(snow), Some(seed)) = (&t.frame.snow, t.winter_snow_seed)
+            && t.winter_weather[0] > 0.015
+            && self.material_view == 0
+        {
+            let [mut lower, mut upper] = t.winter_shelter.unwrap_or_default();
+            lower[3] = f32::from_bits(seed);
+            upper[3] = f32::from(t.winter_shelter.is_some());
+            // The authored refuge box describes the walls; extend it to reject flakes in the roof.
+            upper[1] += 0.72;
+            let mut up = camera[2];
+            up[3] = t.winter_weather[0];
+            let mut forward = camera[3];
+            forward[3] = t.winter_weather[3];
+            snow.draw_snow(command, &[camera[0], camera[1], up, forward, lower, upper]);
+        }
         // SAFETY: el mismo command buffer tiene una instancia de rendering abierta.
         unsafe { self.device.cmd_end_rendering(command) };
 

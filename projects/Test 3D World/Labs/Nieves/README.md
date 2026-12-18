@@ -66,7 +66,9 @@ audio, reactividad, streaming y herramientas. Cada carril tiene una prueba
 de salida; no se considera hecho sólo por añadir una opción al menú.
 
 Prueba `tools\NievesVulkanClima.cmd`: F7 reinicia el frente acelerado de
-nieve y deshielo. No cambia la geometría, la colisión ni el benchmark de
+nieve y deshielo. Los copos son 3D: al girar, siguen en el valle y
+desaparecen detrás de objetos. El viento alinea la caída, las copas y el
+barrido sobre el sendero. No cambia la geometría, la colisión ni el benchmark de
 teletransporte. El relieve dinámico y el guardado se desarrollan aparte.
 
 ## Benchmark automático de dos sectores

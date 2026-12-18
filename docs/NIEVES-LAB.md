@@ -30,7 +30,7 @@ No se necesita Fab, contenido de terceros ni personajes para esta etapa.
 | 01 Dirección de arte y encuadre | Eje sendero–refugio–marco–torre, dos escenarios | Preparar cuatro tomas fijas: llegada, farol, ladera y torre. Mantener hitos legibles con sol y tormenta. |
 | 02 Relieve y silueta | Páginas deterministas de 32 m, alturas y LOD | Drenajes y crestas con forma reconocible; comprobar uniones y normales sin saltos al cruzar una página. La erosión grande se cuece al generar, no a cada cuadro. |
 | 03 Materiales y nieve | PBR nieve–roca, nieve pisada, contactos, huellas; prototipo de acumulación y deshielo | Separar nieve virgen, compactada, roca mojada e hielo sin añadir mapas enormes. Capturar seco, nevada y deshielo con idéntica cámara. |
-| 04 Clima y atmósfera | Cielo/niebla invernal y primer frente con ráfagas sembradas | Separar clima regional de microclima; nieve visible, pérdida de visibilidad, claros y refugio verosímil. El primer copo es de pantalla y no simula partículas físicas. |
+| 04 Clima y atmósfera | Cielo/niebla invernal y primer frente con ráfagas sembradas | Separar clima regional de microclima; nieve visible, pérdida de visibilidad, claros y refugio verosímil. Copos 3D alrededor del jugador, con oclusión y abrigo simple; no se simula el choque físico de cada copo. |
 | 05 Luz, exposición y sombras | Sombras direccionales, contactos y farol cálido | Exposición exterior/interior progresiva; comparar contraluz y suelo sin parpadeos. Medir primero las cascadas, que dominaron el GPU en el paseo base. |
 | 06 Vegetación y detalle | Tres abetos ligeros para grupos; uno detallado cerca | LOD temporalmente estable, mejor silueta y cobertura de follaje, incluso en sombras. Sin multiplicar el ejemplar de 28 mil triángulos. |
 | 07 Agua y hielo | Sin hidrología simulada en Nieves | Charcos visuales primero; sólo luego escorrentía y hielo que afecten al recorrido. Presupuestar vista cercana, reflejos y transición. |
@@ -39,6 +39,49 @@ No se necesita Fab, contenido de terceros ni personajes para esta etapa.
 | 10 Mundo jugable y persistencia | Cruce del marco y dos sectores | Refugio → batería → torre; calor o radio, retorno con consecuencia visible. Datos de misión separados del renderer y prueba guardar/cargar por cada rama. |
 | 11 Streaming y coste | Dos sectores residentes reutilizables, benchmark de salto | Cargar por proximidad sin cortes al caminar. Priorizar páginas visibles, no replicar niebla/deltas innecesarios. Medir p95/p99, primer cuadro y memoria máxima. |
 | 12 Herramientas y verificación | Scripts, perfiles y capturas del juego | Perfiles versionados por bioma, replay fijo, edición de parámetros y de la misión sin recompilar. Pruebas para mismas semillas, bordes y recuperación. |
+
+## Referencias de estudio: cómo se tradujeron a Nieves
+
+- [Ghost of Yōtei, desglose técnico de Sucker Punch](https://blog.playstation.com/2025/10/23/ghost-of-yotei-tech-deep-dive/):
+  el viento conecta vegetación, partículas y atmósfera. En PlusD, el mismo
+  eje y la misma ráfaga mueven la nevada, inclinan las copas y arrastran
+  nieve superficial. El refugio corta la nevada dentro de su volumen
+  y atenúa la densidad a sotavento, sin simular fluidos.
+- [The Last of Us Part II, guía visual de Naughty Dog](https://blog.playstation.com/2020/10/27/naughty-dogs-guide-to-the-last-of-us-part-iis-photo-mode/):
+  huellas, ramas y contrastes llevan la mirada al refugio. Aquí, el farol
+  cálido conserva contraste frente al valle frío; el frente reduce la luz
+  solar directa y la visibilidad lejana sin oscurecer artificialmente
+  las luces locales.
+- [Rise of the Tomb Raider, referencia técnica de deformación de nieve](https://media.gdcvault.com/gdc2017/Presentations/Longchamps_Nicolas_ShoreToHorizon_NOTES.pdf#page=30):
+  referencia para un próximo tramo de nieve profunda que cambie de relieve.
+  Las huellas de esta versión aún son apariencia de material; no hay
+  desplazamiento de suelo ni cambio de colisión.
+
+Los copos se generan **en una retícula 3D sembrada por celda**, con
+tamaños distintos, caída y deriva. La cámara sólo elige el volumen a
+dibujar y proyecta los copos. Se atenúan cerca de la vista y hasta los
+20 m; la bruma resuelve las distancias mayores. Una pasada de Vulkan con
+profundidad de escena oculta los copos tras objetos y los compone fuera
+del historial temporal. No usa texturas externas ni reinicia al girar.
+El volumen no es apto para todo Atlas sin la estrategia de orígenes por
+página; la prueba actual es Nieves.
+
+```powershell
+pwsh -NoProfile -File .\tools\validation\nieves-snow.ps1
+```
+
+La prueba congela la misma nevada y compara dos orientaciones desde el
+mismo punto con controles sin partículas. En cielo compartido, los
+píxeles de los copos deben seguir la reproyección 3D, no quedarse fijos
+en el mismo píxel de pantalla. Para una comparación manual, usa
+`--weather-at 22 --snow-off` como control del mismo frente.
+
+Control del pase 3D en RTX 3060, 1600×900: **29 de 30 muestras de píxel**
+siguieron la reproyección al girar 9° y **0** coincidieron fijas en
+pantalla. El paseo completo con el frente en vivo cubrió los 14 puntos
+en 1762 cuadros con **13,44 ms de p95**, **13,64 ms de p99** y **21,07 ms**
+de máximo, con validación Vulkan. Evidencia en
+`No incluye/Evidencia/Nieves-ash/2026-12-18/copos-3d/`.
 
 ## Qué significa que el terreno cambie «orgánicamente»
 

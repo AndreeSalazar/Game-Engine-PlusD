@@ -31,6 +31,13 @@ type SceneDraw<'a> = (
     f32,
 );
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Flavor {
+    Standard,
+    Planar,
+    Snow,
+}
+
 impl Pipeline {
     pub(crate) fn new(
         device: &ash::Device,
@@ -39,7 +46,14 @@ impl Pipeline {
         images: &[vk::ImageView],
         previous_pose: Option<&crate::memory::Buffer>,
     ) -> Result<Self, Error> {
-        Self::create(device, format, buffer, images, previous_pose, false)
+        Self::create(
+            device,
+            format,
+            buffer,
+            images,
+            previous_pose,
+            Flavor::Standard,
+        )
     }
 
     pub(crate) fn new_planar(
@@ -55,8 +69,16 @@ impl Pipeline {
             Some(buffer),
             images,
             Some(previous_pose),
-            true,
+            Flavor::Planar,
         )
+    }
+
+    pub(crate) fn new_snow(
+        device: &ash::Device,
+        format: vk::Format,
+        geometry: vk::ImageView,
+    ) -> Result<Self, Error> {
+        Self::create(device, format, None, &[geometry], None, Flavor::Snow)
     }
 
     fn create(
@@ -65,8 +87,10 @@ impl Pipeline {
         buffer: Option<&crate::memory::Buffer>,
         images: &[vk::ImageView],
         previous_pose: Option<&crate::memory::Buffer>,
-        planar: bool,
+        flavor: Flavor,
     ) -> Result<Self, Error> {
+        let planar = flavor == Flavor::Planar;
+        let snow = flavor == Flavor::Snow;
         let terrain = buffer.is_some();
         let shadows = format == DEPTH_FORMAT && terrain;
         let post = !terrain && !images.is_empty();
@@ -78,7 +102,9 @@ impl Pipeline {
         };
         let vertex = Shader::new(
             device,
-            if external_image {
+            if snow {
+                include_bytes!(concat!(env!("OUT_DIR"), "/snow.vert.spv"))
+            } else if external_image {
                 include_bytes!(concat!(env!("OUT_DIR"), "/external.vert.spv"))
             } else if post {
                 include_bytes!(concat!(env!("OUT_DIR"), "/compose.vert.spv"))
@@ -90,7 +116,9 @@ impl Pipeline {
         )?;
         let fragment = Shader::new(
             device,
-            if external_image && images.len() == 2 {
+            if snow {
+                include_bytes!(concat!(env!("OUT_DIR"), "/snow.frag.spv"))
+            } else if external_image && images.len() == 2 {
                 include_bytes!(concat!(env!("OUT_DIR"), "/external-overlay.frag.spv"))
             } else if external_image {
                 include_bytes!(concat!(env!("OUT_DIR"), "/external.frag.spv"))
@@ -174,8 +202,18 @@ impl Pipeline {
             .line_width(1.0);
         let samples = vk::PipelineMultisampleStateCreateInfo::default()
             .rasterization_samples(vk::SampleCountFlags::TYPE_1);
-        let colors = [vk::PipelineColorBlendAttachmentState::default()
+        let mut colors = [vk::PipelineColorBlendAttachmentState::default()
             .color_write_mask(vk::ColorComponentFlags::RGBA); 4];
+        if snow {
+            colors[0] = colors[0]
+                .blend_enable(true)
+                .src_color_blend_factor(vk::BlendFactor::SRC_ALPHA)
+                .dst_color_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_ALPHA)
+                .color_blend_op(vk::BlendOp::ADD)
+                .src_alpha_blend_factor(vk::BlendFactor::ZERO)
+                .dst_alpha_blend_factor(vk::BlendFactor::ONE)
+                .alpha_blend_op(vk::BlendOp::ADD);
+        }
         let blend = vk::PipelineColorBlendStateCreateInfo::default().attachments(if shadows {
             &[]
         } else if terrain && !planar {
@@ -242,6 +280,32 @@ impl Pipeline {
             pipeline,
             format,
         })
+    }
+
+    pub(crate) fn draw_snow(&self, command: vk::CommandBuffer, packet: &[[f32; 4]; 6]) {
+        let set = self.palette.as_ref().expect("snow depth set");
+        // SAFETY: the compose pass left a full-frame dynamic viewport and scissor,
+        // and geometry is in sampled layout; this draw targets the same swapchain.
+        unsafe {
+            self.device
+                .cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, self.pipeline);
+            self.device.cmd_bind_descriptor_sets(
+                command,
+                vk::PipelineBindPoint::GRAPHICS,
+                self.layout,
+                0,
+                &[set.set],
+                &[],
+            );
+            self.device.cmd_push_constants(
+                command,
+                self.layout,
+                vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
+                0,
+                bytemuck::bytes_of(packet),
+            );
+            self.device.cmd_draw(command, 6, 9 * 9 * 9 * 16, 0, 0);
+        }
     }
 
     pub(crate) fn elapsed_seconds(&self) -> f32 {

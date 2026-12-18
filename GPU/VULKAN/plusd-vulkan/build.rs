@@ -52,8 +52,12 @@ fn main() {
     println!("cargo:rerun-if-changed=shaders/scene/niebla.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/rebote.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/sondas.glsl");
+    println!("cargo:rerun-if-changed=shaders/scene/scene-probe-data.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/materials/cobertura-fina.glsl");
+    println!("cargo:rerun-if-changed=shaders/scene/materials/winter-wind.glsl");
     for shader in [
+        "snow.vert",
+        "snow.frag",
         "compose.vert",
         "external.vert",
         "external.frag",

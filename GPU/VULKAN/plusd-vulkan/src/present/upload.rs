@@ -290,6 +290,7 @@ impl<W> Present<W> {
             extent,
             self.swapchain.format(),
             planar_enabled,
+            polished,
         )?;
         let palette = crate::memory::Buffer::upload(
             &self.device,
@@ -407,6 +408,12 @@ impl<W> Present<W> {
             water_level,
             winter_footprints: polished.then_some([[[0.0; 4]; 2]; super::winter::FOOT_COUNT]),
             winter_weather: [0.0; 4],
+            winter_snow_seed: None,
+            winter_shelter: if polished {
+                blockers.first().copied()
+            } else {
+                None
+            },
             _palette: palette,
             previous_pose,
             _material_maps: maps,
@@ -416,6 +423,13 @@ impl<W> Present<W> {
             memory,
         }));
         Ok(())
+    }
+
+    /// Enable GPU world-space precipitation with the scene's deterministic seed.
+    pub fn set_winter_snow_seed(&mut self, seed: Option<u32>) {
+        if let Some(t) = self.terrain.as_mut() {
+            t.winter_snow_seed = seed;
+        }
     }
 
     /// Weather snapshot: snowfall, fresh snow in mm, wetness, animation seconds.

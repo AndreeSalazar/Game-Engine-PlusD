@@ -1,34 +1,4 @@
-struct IrradianceProbe {
-    vec4 positionRadius;
-    vec4 directionStrength;
-    vec4 color;
-};
-
-struct ProbeBlocker {
-    vec4 lower;
-    vec4 upper;
-};
-
-struct ScenePointLight {
-    vec4 positionRadius;
-    vec4 colorLumens;
-};
-
-// The vertex shader reads the first three vectors as the prior object pose.
-// Scene data is uploaded once per terrain and survives swapchain resize.
-layout(set=0,binding=7,std140) uniform SceneProbeData {
-    vec4 previousPose[3];
-    vec4 header;
-    IrradianceProbe probes[16];
-    ProbeBlocker blockers[16];
-    ScenePointLight pointLights[8];
-    vec4 winterOrigins;
-    vec4 winterContacts[256];
-    uvec4 winterCells[256];
-    vec4 winterWeather;
-    vec4 winterFootBounds;
-    vec4 winterFeet[32];
-} probeData;
+#include "scene-probe-data.glsl"
 
 bool probeVisible(vec3 origin, vec3 receiver) {
     vec3 delta=receiver-origin;

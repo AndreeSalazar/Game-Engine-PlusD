@@ -26,11 +26,8 @@ layout(location=5) out vec3 tint;
 layout(location=5) in vec3 atlas_uv;
 layout(location=12) out vec3 material_uv;
 layout(set=0,binding=0,std430) readonly buffer Motion { uint data[]; } motion;
-layout(set=0,binding=7,std140) uniform PreviousPose {
-    vec4 transform;
-    vec4 animation;
-    vec4 eye;
-} previousPose;
+#include "scene-probe-data.glsl"
+#include "materials/winter-wind.glsl"
 
 mat4 jointPose(uint base,uint joint,uint frame) {
     uint offset=base+12u*(frame*motion.data[2]+joint);
@@ -131,34 +128,34 @@ void main() {
             weights/=max(dot(weights,vec4(1.0)),0.00001);
             pose=sampleBodyPose(ids,weights,phase,animation);
             kind=float(motion.data[k+4u]);
-            trackSurface=camera.up_near.w>=0.0 && previousPose.animation.w>0.5 &&
+            trackSurface=camera.up_near.w>=0.0 && probeData.animation.w>0.5 &&
                       (kind==3.0 || kind==4.0 || kind==5.0) && strandFrame.w==0.0;
             if(trackSurface){
-                vec3 oldAnimation=previousPose.animation.xyz;
+                vec3 oldAnimation=probeData.animation.xyz;
                 float oldPhase=walkPhase(oldAnimation.x,camera.previous_seconds);
                 mat4 oldPose=sampleBodyPose(ids,weights,oldPhase,oldAnimation);
                 previousPoint=actorPosition(pivot+(oldPose*vec4(point-pivot,1.0)).xyz,
-                                            pivot,previousPose.transform,oldAnimation.x);
+                                            pivot,probeData.transform,oldAnimation.x);
             }
         } else {
             pose=sampleRibbonPose(vertex,point,pivot,phase,animation,camera.seconds);
             ribbon_side=float((vertex-motion.data[1])%2u);
-            trackSurface=camera.up_near.w>=0.0 && previousPose.animation.w>0.5;
+            trackSurface=camera.up_near.w>=0.0 && probeData.animation.w>0.5;
             if(trackSurface){
-                vec3 oldAnimation=previousPose.animation.xyz;
+                vec3 oldAnimation=probeData.animation.xyz;
                 float oldPhase=walkPhase(oldAnimation.x,camera.previous_seconds);
                 mat4 oldPose=sampleRibbonPose(vertex,point,pivot,oldPhase,oldAnimation,camera.previous_seconds);
                 previousPoint=actorPosition(pivot+(oldPose*vec4(point-pivot,1.0)).xyz,
-                                            pivot,previousPose.transform,oldAnimation.x);
+                                            pivot,probeData.transform,oldAnimation.x);
                 if(strandFrame.w!=0.0){
                     vec3 oldNormal=mat3(oldPose)*normal;
                     vec3 oldAxis=mat3(oldPose)*strandFrame.xyz;
                     if(oldAnimation.x>=0.0){
-                        mat2 oldTurn=actorRotation(previousPose.transform.w);
+                        mat2 oldTurn=actorRotation(probeData.transform.w);
                         oldNormal.xz=oldTurn*oldNormal.xz;
                         oldAxis.xz=oldTurn*oldAxis.xz;
                     }
-                    previousPoint+=ribbonOffset(oldAxis,oldNormal,previousPose.eye.xyz-previousPoint,strandFrame.w);
+                    previousPoint+=ribbonOffset(oldAxis,oldNormal,probeData.eye.xyz-previousPoint,strandFrame.w);
                 }
             }
             kind=6.0;
@@ -202,12 +199,19 @@ void main() {
     float flex=material==17.0?atlas_uv.z-round(atlas_uv.z):0.0;
     if(flex>0.0){
         float phase=dot(point.xz,vec2(0.39,0.24));
-        vec2 wind=vec2(0.88,0.48)*flex;
+        vec2 wind=winterWindAxis()*flex;
         float now=sin(phase+camera.seconds*1.6)+0.24*sin(phase*2.1+camera.seconds*3.2);
+        float storm=probeData.winterWeather.x;
+        float t=probeData.winterWeather.w;
+        if(storm>0.0) now+=storm*(0.21+0.88*winterWindGust(t));
         point.xz+=wind*now;
         if(camera.up_near.w>=0.0){
             float old=sin(phase+camera.previous_seconds*1.6)
                      +0.24*sin(phase*2.1+camera.previous_seconds*3.2);
+            if(storm>0.0){
+                float prevT=max(0.0,t-clamp(camera.seconds-camera.previous_seconds,0.0,0.15));
+                old+=storm*(0.21+0.88*winterWindGust(prevT));
+            }
             vec3 move=vec3(wind.x,0,wind.y)*(old-now);
             surfaceMotion=vec4(dot(move,camera.right_focal.xyz),-dot(move,camera.up_near.xyz),
                                dot(move,camera.forward_far.xyz),1.0);

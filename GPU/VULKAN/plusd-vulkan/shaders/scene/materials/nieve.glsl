@@ -45,6 +45,14 @@ vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
             stone*=1.0-fresh;
             icy=mix(icy,mix(icy,broadSnow,0.62)*1.10,fresh*0.78);
             print*=1.0-fresh*0.8;
+            if(front.x>0.0){
+                vec2 direction=winterWindAxis();
+                vec2 crossWind=vec2(-direction.y,direction.x);
+                vec2 flow=vec2(dot(point.xz,direction)-winterWindTravel(front.w),dot(point.xz,crossWind));
+                float wake=smoothstep(0.52,0.86,groundNoise(flow*vec2(0.38,1.65)));
+                float loose=(1.0-compacted*0.61)*smoothstep(0.70,0.97,n.y);
+                icy+=vec3(0.14,0.17,0.20)*wake*front.x*loose*(0.32+0.68*winterWindGust(front.w));
+            }
             wet=front.z*(0.30+0.70*compacted)*(1.0-0.64*fresh);
             icy*=1.0-0.17*wet;
             rockAlbedo*=1.0-0.21*wet;

@@ -201,26 +201,6 @@ vec3 winterSky(vec3 ray,vec3 up,vec3 sun,vec3 right){
     return mix(blue,vec3(0.68,0.74,0.80),cloud*0.75)+sunGlow;
 }
 
-float winterFlakes(vec2 pixel,float time,float depth,float storm){
-    float result=0.0;
-    // Two near-camera depth sheets. Snow behind opaque geometry is rejected.
-    for(int layer=0;layer<2;++layer){
-        float f=float(layer);
-        float z=2.9+4.3*f;
-        if(depth>0.0&&depth<z) continue;
-        float size=36.0-11.0*f;
-        vec2 p=(pixel-time*vec2(67.0-24.0*f,91.0-34.0*f))/size;
-        vec2 cell=floor(p);
-        float seed=fract(dot(cell,vec2(0.1031,0.11369))+0.37*f);
-        seed=fract(seed*(seed+19.1)*(seed+31.3));
-        vec2 offset=vec2(0.35+0.26*seed,0.29+0.38*fract(seed*17.31));
-        float radius=(1.65-0.55*f)/size;
-        float flake=1.0-smoothstep(0.22*radius,radius*1.55,length(fract(p)-offset));
-        result=max(result,flake*step(seed,0.19*storm)*(0.58-0.13*f));
-    }
-    return result;
-}
-
 void main(){
  ivec2 pixel=ivec2(gl_FragCoord.xy), size=textureSize(sceneHDR,0);
  if(settings.oldLens.y>=2.0){
@@ -366,10 +346,6 @@ void main(){
         }
         color+=bounce;
     }
- }
- if(winterStorm>0.0 && settings.lightDir==0u){
-    float flakes=winterFlakes(gl_FragCoord.xy,settings.strength,center.w,winterStorm);
-    color=mix(color,vec3(0.72,0.79,0.87),flakes);
  }
  float exposure=exp2(settings.exposure);
  color=max(color*exposure,vec3(0));

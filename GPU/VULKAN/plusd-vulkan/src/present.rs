@@ -47,6 +47,8 @@ struct Terrain {
     water_level: Option<f32>,
     winter_footprints: Option<[[[f32; 4]; 2]; winter::FOOT_COUNT]>,
     winter_weather: [f32; 4],
+    winter_snow_seed: Option<u32>,
+    winter_shelter: Option<[[f32; 4]; 2]>,
     _palette: crate::memory::Buffer,
     previous_pose: crate::memory::Buffer,
     _material_maps: Vec<FrameImage>,
@@ -83,6 +85,7 @@ impl PlanarTarget {
 #[cfg(feature = "preview")]
 struct SceneFrame {
     compose: Pipeline,
+    snow: Option<Pipeline>,
     hdr: FrameImage,
     geometry: FrameImage,
     motion: FrameImage,
@@ -101,6 +104,7 @@ impl SceneFrame {
         extent: vk::Extent2D,
         format: vk::Format,
         planar_enabled: bool,
+        winter_enabled: bool,
     ) -> Result<Self, Error> {
         let planar = planar_enabled
             .then(|| PlanarTarget::new(device, memory, extent))
@@ -136,8 +140,12 @@ impl SceneFrame {
             ],
             None,
         )?;
+        let snow = winter_enabled
+            .then(|| Pipeline::new_snow(device, format, geometry.view))
+            .transpose()?;
         Ok(Self {
             compose,
+            snow,
             hdr,
             geometry,
             motion,
@@ -653,6 +661,7 @@ impl<W> Present<W> {
                 next.extent(),
                 next.format(),
                 terrain.planar_pipeline.is_some(),
+                terrain.winter_footprints.is_some(),
             )?;
             terrain.depth = depth;
             terrain.frame = frame;

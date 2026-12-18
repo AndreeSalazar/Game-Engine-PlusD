@@ -1,0 +1,30 @@
+struct IrradianceProbe {
+    vec4 positionRadius;
+    vec4 directionStrength;
+    vec4 color;
+};
+struct ProbeBlocker {
+    vec4 lower;
+    vec4 upper;
+};
+struct ScenePointLight {
+    vec4 positionRadius;
+    vec4 colorLumens;
+};
+
+// std140 contract shared by the scene's vertex and fragment stages.
+layout(set=0,binding=7,std140) uniform SceneProbeData {
+    vec4 transform;
+    vec4 animation;
+    vec4 eye;
+    vec4 header;
+    IrradianceProbe probes[16];
+    ProbeBlocker blockers[16];
+    ScenePointLight pointLights[8];
+    vec4 winterOrigins;
+    vec4 winterContacts[256];
+    uvec4 winterCells[256];
+    vec4 winterWeather;
+    vec4 winterFootBounds;
+    vec4 winterFeet[32];
+} probeData;

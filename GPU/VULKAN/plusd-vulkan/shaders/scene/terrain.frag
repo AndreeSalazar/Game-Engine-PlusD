@@ -98,6 +98,7 @@ float dielectricSpec(vec3 n, vec3 view, vec3 sun, float roughness) {
 #include "materials/muelle.glsl"
 #include "materials/vegetacion.glsl"
 #include "materials/suelo.glsl"
+#include "materials/winter-wind.glsl"
 #include "materials/winter-look.glsl"
 #include "materials/nieve.glsl"
 #include "materials/props-nieves.glsl"
@@ -136,6 +137,8 @@ void main() {
 #endif
     vec3 sun = lightDirection();
     float direct = cloudSunAtSurface(vec3(local_xz.x,altitude,local_xz.y),sun);
+    // An overcast front suppresses just the distant key. The refuge lamp stays warm.
+    direct*=1.0-0.37*probeData.winterWeather.x;
     vec3 color;
     vec3 localDirect = vec3(0.0);
     if (surface_type == 1.0) {
