@@ -552,6 +552,36 @@ impl<W> Present<W> {
         Ok(())
     }
 
+    /// Select a triangle-aligned submesh already resident in the layer.
+    /// This only changes parameters for future command recording, not GPU memory.
+    pub fn set_world_layer_index_window(
+        &mut self,
+        id: usize,
+        first: u32,
+        count: u32,
+    ) -> Result<(), Error> {
+        let terrain = self
+            .terrain
+            .as_mut()
+            .ok_or(Error::Unsupported("layer without terrain"))?;
+        if terrain.eyes.as_ref().is_some_and(|(layer, _)| *layer == id) {
+            return Err(Error::Unsupported("index window on an indirect layer"));
+        }
+        let layer = terrain
+            .layers
+            .get_mut(&id)
+            .ok_or(Error::Unsupported("unknown layer"))?;
+        if count == 0
+            || !first.is_multiple_of(3)
+            || !count.is_multiple_of(3)
+            || first.checked_add(count).is_none_or(|end| end > layer.count)
+        {
+            return Err(Error::Unsupported("invalid index window"));
+        }
+        layer.index_window = Some((first, count));
+        Ok(())
+    }
+
     /// Select an opaque box layer for GPU visibility. Unsupported queues
     /// retain the full draw rather than affecting physics or shadow casters.
     pub fn enable_eye_rule(&mut self, id: usize, bounds: &[[[f32; 4]; 2]]) -> Result<(), Error> {
@@ -564,6 +594,7 @@ impl<W> Present<W> {
             .get(&id)
             .ok_or(Error::Unsupported("eyes without layer"))?;
         if bounds.len() > crate::pipeline::FRACTURE_PIECES
+            || visibility.index_window.is_some()
             || visibility.count as usize != bounds.len() * 36
             || visibility.vertex_count != bounds.len() * 24
         {

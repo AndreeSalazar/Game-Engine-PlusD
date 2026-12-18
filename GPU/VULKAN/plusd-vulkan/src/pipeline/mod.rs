@@ -400,8 +400,8 @@ impl Pipeline {
                         0,
                         vk::IndexType::UINT32,
                     );
-                    self.device
-                        .cmd_draw_indexed(command, mesh.count, 1, 0, 0, 0);
+                    let (first, count) = mesh.index_window.unwrap_or((0, mesh.count));
+                    self.device.cmd_draw_indexed(command, count, 1, first, 0, 0);
                 }
             } else {
                 if let Some(set) = &self.palette {

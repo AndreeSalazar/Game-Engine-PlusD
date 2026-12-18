@@ -18,6 +18,129 @@ const STRIDE: usize = X_CELLS + 1;
 const MATERIAL: f32 = 27.0;
 const TILE_ROWS: [usize; 4] = [0, 192, 320, Z_CELLS];
 const PROBE_SEAM: usize = TILE_ROWS[2];
+const TILE_COUNT: usize = TILE_ROWS.len() - 1;
+const OUTER_HALO: usize = 4;
+const SEAM_HALO: usize = 24; // 37.5 cm on either side, wider than a boot's displacement.
+const FAR_STRIDE: usize = 4;
+const FINE_ENTER: f32 = 2.5;
+const FINE_EXIT: f32 = 3.4;
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Policy {
+    Fixed,
+    Adaptive,
+    MixedProbe,
+}
+
+#[derive(Default)]
+pub(super) struct Detail {
+    ranges: [[u32; 2]; TILE_COUNT],
+    coarse: [bool; TILE_COUNT],
+    triangles: u32,
+    measured_frames: u32,
+    triangles_total: u64,
+    coarse_frames: u32,
+    switches: u32,
+}
+
+impl Detail {
+    pub(super) fn reset(&mut self, ranges: [[u32; 2]; TILE_COUNT]) {
+        self.ranges = ranges;
+        self.coarse = [false; TILE_COUNT];
+    }
+
+    pub(super) fn select(
+        &mut self,
+        gpu: &mut Present<Window>,
+        scene: &Scene,
+        sector: usize,
+        p: [f32; 2],
+        policy: Policy,
+    ) -> Result<(), AnyError> {
+        self.triangles = 0;
+        for (tile, pair) in TILE_ROWS.windows(2).enumerate() {
+            let [x, z] = scene.origins[sector];
+            let dx = outside(p[0], x - 3.0, x + 3.0);
+            let dz = outside(p[1], z + 1.0 + z_coord(pair[0]), z + 1.0 + z_coord(pair[1]));
+            let was_coarse = self.coarse[tile];
+            let coarse = match policy {
+                Policy::Fixed => false,
+                Policy::Adaptive => choose_coarse(was_coarse, dx * dx + dz * dz),
+                Policy::MixedProbe => tile < TILE_COUNT - 1,
+            };
+            let [fine, far] = self.ranges[tile];
+            let (first, count) = if coarse { (fine, far) } else { (0, fine) };
+            if was_coarse != coarse {
+                gpu.set_world_layer_index_window(LAYER + tile, first, count)?;
+                self.coarse[tile] = coarse;
+                self.switches += 1;
+            }
+            self.triangles += count / 3;
+        }
+        Ok(())
+    }
+
+    pub(super) fn presented(&mut self) {
+        self.measured_frames += 1;
+        self.triangles_total += u64::from(self.triangles);
+        self.coarse_frames += u32::from(self.coarse.contains(&true));
+    }
+
+    pub(super) fn stats(&self) -> serde_json::Value {
+        serde_json::json!({
+            "triangles": self.triangles,
+            "coarse_tiles": self.coarse,
+            "switches": self.switches,
+            "measured_frames": self.measured_frames,
+            "coarse_frames": self.coarse_frames,
+            "mean_triangles": (self.measured_frames != 0).then(|| self.triangles_total as f64 / f64::from(self.measured_frames)),
+        })
+    }
+}
+
+fn outside(p: f32, lo: f32, hi: f32) -> f32 {
+    (lo - p).max(p - hi).max(0.0)
+}
+
+fn choose_coarse(already_coarse: bool, distance_sq: f32) -> bool {
+    let cutoff = if already_coarse {
+        FINE_ENTER
+    } else {
+        FINE_EXIT
+    };
+    distance_sq > cutoff * cutoff
+}
+
+fn strip_indices(first: usize, last: usize, coarse: bool) -> Vec<u32> {
+    let rows = last - first;
+    let lo = if first == 0 { OUTER_HALO } else { SEAM_HALO };
+    let hi = rows
+        - if last == Z_CELLS {
+            OUTER_HALO
+        } else {
+            SEAM_HALO
+        };
+    let mut indices = Vec::new();
+    let mut z = 0;
+    while z < rows {
+        // Both tiers keep the exact edge and a boot-wide band at shared seams. Interior
+        // reduction is along Z only, so every connecting row has the full X lattice.
+        let next = if coarse && z >= lo && z < hi {
+            (z + FAR_STRIDE).min(hi)
+        } else {
+            z + 1
+        };
+        for x in 0..X_CELLS {
+            let a = (z * STRIDE + x) as u32;
+            let b = a + 1;
+            let c = (next * STRIDE + x) as u32;
+            let d = c + 1;
+            indices.extend([a, c, b, b, c, d]);
+        }
+        z = next;
+    }
+    indices
+}
 
 fn x_coord(x: usize) -> f32 {
     let edge = x.min(EDGE_CELLS) + x.saturating_sub(X_CELLS - EDGE_CELLS);
@@ -47,7 +170,8 @@ pub(super) fn upload(
     gpu: &mut Present<Window>,
     scene: &Scene,
     sector: usize,
-) -> Result<(), AnyError> {
+    policy: Policy,
+) -> Result<[[u32; 2]; TILE_COUNT], AnyError> {
     let [ox, oz] = scene.origins[sector];
     let origin = [ox - 3.0, oz + 1.0];
     let mut vertices = Vec::with_capacity(STRIDE * (Z_CELLS + 1));
@@ -94,23 +218,25 @@ pub(super) fn upload(
     // same row of the world grid, including the cross-seam finite-difference normal.
     let mut faces = 0;
     let mut uploaded = 0;
+    let mut ranges = [[0; 2]; TILE_COUNT];
+    let mut extra_indices = 0;
     for (tile, pair) in TILE_ROWS.windows(2).enumerate() {
         let [first, last] = [pair[0], pair[1]];
-        let rows = last - first;
-        let mut indices = Vec::with_capacity(X_CELLS * rows * 6);
-        for z in 0..rows {
-            for x in 0..X_CELLS {
-                let a = (z * STRIDE + x) as u32;
-                let b = a + 1;
-                let c = a + STRIDE as u32;
-                let d = c + 1;
-                indices.extend([a, c, b, b, c, d]);
-            }
+        let mut indices = strip_indices(first, last, false);
+        let fine = indices.len();
+        if policy != Policy::Fixed {
+            indices.extend(strip_indices(first, last, true));
         }
+        let far = indices.len() - fine;
+        ranges[tile] = [fine as u32, far as u32];
+        extra_indices += far;
         let tile_vertices = &vertices[first * STRIDE..(last + 1) * STRIDE];
         uploaded += tile_vertices.len();
-        faces += indices.len() / 3;
+        faces += fine / 3;
         gpu.load_world_layer(LAYER + tile, tile_vertices, &indices)?;
+        if far != 0 {
+            gpu.set_world_layer_index_window(LAYER + tile, 0, fine as u32)?;
+        }
     }
     println!(
         "{}",
@@ -118,11 +244,12 @@ pub(super) fn upload(
             "type":"nieves_deep_snow_mesh", "sector":sector,
             "spacing_m":FINE_STEP, "outer_x_spacing_m":FINE_STEP*4.0,
             "vertices":vertices.len(), "uploaded_vertices":uploaded, "triangles":faces,
-            "tiles":TILE_ROWS.len()-1, "shared_rows":TILE_ROWS.len()-2,
+            "tiles":TILE_COUNT, "shared_rows":TILE_COUNT-1,
+            "lod_extra_index_bytes":extra_indices*4,
             "max_recess_m":0.108, "max_rim_m":0.029,
         })
     );
-    Ok(())
+    Ok(ranges)
 }
 
 fn seam_z(scene: &Scene) -> f32 {
@@ -193,6 +320,35 @@ pub(super) fn stamp_capture(tracks: &mut Tracks, scene: &Scene, now: Instant) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn coarse_and_fine_share_every_triangle_in_both_seam_halos() {
+        for pair in TILE_ROWS.windows(2) {
+            let rows = pair[1] - pair[0];
+            let fine = strip_indices(pair[0], pair[1], false);
+            let far = strip_indices(pair[0], pair[1], true);
+            let band = |outside| if outside { OUTER_HALO } else { SEAM_HALO } * X_CELLS * 6;
+            let start = band(pair[0] == 0);
+            let end = band(pair[1] == Z_CELLS);
+            assert_eq!(&fine[..start], &far[..start]);
+            assert_eq!(fine[fine.len() - end..], far[far.len() - end..]);
+            assert!(far.len() * 10 < fine.len() * 6);
+            assert_eq!(
+                far.iter().copied().max(),
+                Some(((rows + 1) * STRIDE - 1) as u32)
+            );
+        }
+    }
+
+    #[test]
+    fn detail_threshold_has_hysteresis_and_uses_distance_to_the_tile() {
+        assert!(!choose_coarse(false, 3.0f32.powi(2)));
+        assert!(choose_coarse(true, 3.0f32.powi(2)));
+        assert!(choose_coarse(false, 3.5f32.powi(2)));
+        assert!(!choose_coarse(true, 2.0f32.powi(2)));
+        assert_eq!(outside(3.0, -3.0, 3.0), 0.0);
+        assert_eq!(outside(-4.0, -3.0, 3.0), 1.0);
+    }
+
     #[test]
     fn cover_is_one_patch_with_a_continuous_feather() {
         assert_eq!(feather(0, 80), 0.0);
