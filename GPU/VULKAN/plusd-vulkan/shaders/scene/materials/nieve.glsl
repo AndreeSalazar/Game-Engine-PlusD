@@ -43,6 +43,9 @@ vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
         vec3 packed=icy*vec3(0.57,0.66,0.73)*mix(0.88,1.08,edge);
         icy=mix(icy,packed,0.78*compacted+0.22*print*(1.0-compacted));
         icy*=1.0-0.27*print;
+        if(abs(material_uv.z-27.0)<0.25 && probeData.winterContactLook.z>0.5) {
+            icy*=1.0-0.56*marks.tread;
+        }
         float displaced=marks.rut*mix(0.79,1.0,edge);
         icy=mix(icy,icy*vec3(0.50,0.61,0.73),0.70*displaced);
         icy+=vec3(0.23,0.25,0.27)*marks.rim*(0.60+0.40*edge);

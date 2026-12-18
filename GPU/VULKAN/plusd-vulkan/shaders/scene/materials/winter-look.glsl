@@ -41,13 +41,15 @@ vec4 winterContacts(vec3 point) {
 // a positive lateral width; the longitudinal radius is stored in center.w.
 struct SnowMarks {
     float boot;
+    float tread;
     float rut;
     float rim;
     float contact;
     vec2 slope;
 };
 SnowMarks winterMarks(vec3 point, bool rubble) {
-    SnowMarks result=SnowMarks(0.0,0.0,0.0,0.0,vec2(0.0));
+    SnowMarks result=SnowMarks(0.0,0.0,0.0,0.0,0.0,vec2(0.0));
+    float texel=max(length(dFdx(point.xz)),length(dFdy(point.xz)));
     float range2=dot(ray,ray);
     if(range2>529.0 || any(lessThan(point.xz,probeData.winterFootBounds.xy))
         || any(greaterThan(point.xz,probeData.winterFootBounds.zw))) return result;
@@ -64,6 +66,14 @@ SnowMarks winterMarks(vec3 point, bool rubble) {
             float r=length(vec2(side/0.082,heel/0.155));
             float tread=mix(0.77,1.0,smoothstep(-0.4,0.55,cos(heel*103.0)));
             result.boot=max(result.boot,style.z*(1.0-smoothstep(0.63,1.12,r))*tread);
+            if(probeData.winterContactLook.z>0.5) {
+                // Stepped herringbone moulded into the bottom; fade before it goes sub-pixel.
+                float resolved=1.0-smoothstep(0.006,0.021,texel);
+                float bars=smoothstep(-0.12,0.59,cos(heel*120.0+abs(side)*82.0));
+                float edges=smoothstep(0.007,0.020,abs(side))*(1.0-smoothstep(0.058,0.078,abs(side)));
+                float core=1.0-smoothstep(0.60,0.98,r);
+                result.tread=max(result.tread,resolved*edges*bars*core*style.z*fade);
+            }
             continue;
         }
         if(abs(delta.y)>0.44) continue;

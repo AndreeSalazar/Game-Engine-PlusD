@@ -31,7 +31,7 @@ try {
         $rows=@(Run-Checked $kind $flags)
         $mesh=$rows|Where-Object type -eq nieves_deep_snow_mesh
         $shot=$rows|Where-Object type -eq nieves_deep_snow_shot
-        if($mesh.vertices -ne 41905 -or $shot.steps -ne 9 -or $shot.geometry -ne ($kind -eq 'relieve-3d')){
+        if($mesh.vertices -ne 92853 -or $shot.steps -ne 9 -or $shot.geometry -ne ($kind -eq 'relieve-3d')){
             throw "Malla o pasos inesperados en $kind"
         }
         $shots[$kind]=[Drawing.Bitmap]::new($png)
@@ -57,7 +57,8 @@ try {
         $tourRows=@(Run-Checked tour @('--deep-snow','--tour-check'))
         $tiles=@($tourRows|Where-Object type -eq nieves_deep_snow_mesh)
         $result=$tourRows|Where-Object type -eq nieves_walk_check
-        if(($tiles.sector -join ',') -ne '0,1' -or $result.route -ne 'refuge_portal_tower'){
+        if(($tiles.sector -join ',') -ne '0,1' -or $result.route -ne 'refuge_portal_tower' -or
+            !$result.stored_prints -or $result.stored_prints[0] -le 16 -or $result.stored_prints[1] -le 0){
             throw 'No se verificó el reemplazo de cubierta entre sectores'
         }
         $metrics['tour']=$result

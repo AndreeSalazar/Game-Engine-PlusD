@@ -410,6 +410,7 @@ impl<W> Present<W> {
             winter_weather: [0.0; 4],
             winter_contact_look: false,
             winter_deep_relief: false,
+            winter_sole_polish: false,
             fracture_poses: None,
             fracture_rolls: None,
             fracture_rigid: None,
@@ -496,6 +497,12 @@ impl<W> Present<W> {
     pub fn set_winter_deep_relief(&mut self, enabled: bool) {
         if let Some(t) = self.terrain.as_mut() {
             t.winter_deep_relief = enabled && t.winter_footprints.is_some();
+        }
+    }
+
+    pub fn set_winter_sole_polish(&mut self, enabled: bool) {
+        if let Some(t) = self.terrain.as_mut() {
+            t.winter_sole_polish = enabled && t.winter_footprints.is_some();
         }
     }
 

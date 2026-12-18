@@ -79,6 +79,8 @@ struct Options {
     deep_snow: bool,
     deep_snow_flat: bool,
     deep_snow_shot: bool,
+    deep_snow_overhead: bool,
+    deep_snow_classic: bool,
     capture_yaw: Option<f32>,
     beam: Option<beam_lab::Config>,
     solid: Option<solid_lab::Config>,
@@ -155,6 +157,8 @@ impl Options {
         let mut deep_snow = false;
         let mut deep_snow_flat = false;
         let mut deep_snow_shot = false;
+        let mut deep_snow_overhead = false;
+        let mut deep_snow_classic = false;
         let mut capture_yaw = None;
         let mut fracture_lab = false;
         let mut solid_lab_enabled = false;
@@ -313,10 +317,21 @@ impl Options {
                 structural_control = true;
                 continue;
             }
-            if flag == "--deep-snow" || flag == "--deep-snow-flat" || flag == "--deep-snow-shot" {
+            if matches!(
+                flag.to_str(),
+                Some(
+                    "--deep-snow"
+                        | "--deep-snow-flat"
+                        | "--deep-snow-shot"
+                        | "--deep-snow-overhead"
+                        | "--deep-snow-classic"
+                )
+            ) {
                 deep_snow = true;
                 deep_snow_flat |= flag == "--deep-snow-flat";
-                deep_snow_shot |= flag == "--deep-snow-shot";
+                deep_snow_overhead |= flag == "--deep-snow-overhead";
+                deep_snow_classic |= flag == "--deep-snow-classic";
+                deep_snow_shot |= flag == "--deep-snow-shot" || deep_snow_overhead;
                 continue;
             }
             if flag == "--snow-contact-off" {
@@ -528,7 +543,7 @@ impl Options {
                     weather_at=Some(value.parse().ok().filter(|n|*n<=plusd_game::WINTER_DEMO_SECONDS)
                         .ok_or("--weather-at requires whole seconds in 0..=64")?);
                 }
-                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--snow-contact-off] [--deep-snow|--deep-snow-flat|--deep-snow-shot] [--capture-yaw <deg>] [--solid-lab [--solid-mode tension|compression|spin|rotated-tension] [--solid-strain <fraction>] [--solid-mesh coarse|fine|mirrored] [--solid-notch] [--solid-cutaway] [--solid-stress|--solid-mises] [--solid-frame <0..600>|--solid-check] [--solid-export <json>]] [--beam-lab [--beam-force <N>] [--beam-spread <N/m>] [--beam-point <fraction>] [--beam-material timber|stone|steel] [--beam-uniform-material] [--beam-dynamic|--beam-pulse] [--beam-stress] [--beam-frame <0..600>|--beam-check]] [--fracture-lab|--fracture-check] [--fracture-wall|--fracture-wall-baked|--collapse-demo] [--fracture-material brick|stone|wood] [--collapse-no-snow] [--collapse-varied|--collapse-chaos] [--collapse-generation 0..=999] [--collapse-wake] [--fracture-cells|--fracture-volume] [--structural-load [--structural-stress <Pa>] [--structural-pressure <Pa>] [--structural-overlay] [--structural-control]] [--fracture-seed <u32|random>] [--fracture-no-live-cut] [--fracture-hit left|center|right|high] [--fracture-power 0.25..=8] [--fracture-preview intact|broken|impact|--fracture-frame 0..=600] [--no-fracture-fx] [--fracture-boxes|--fracture-flat] [--forecast 0..=9999] [--snow-load 1..=4] [--eyes-off|--eyes-stats] [--torch]".into())
+                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--snow-contact-off] [--deep-snow|--deep-snow-flat|--deep-snow-classic|--deep-snow-shot|--deep-snow-overhead] [--capture-yaw <deg>] [--solid-lab [--solid-mode tension|compression|spin|rotated-tension] [--solid-strain <fraction>] [--solid-mesh coarse|fine|mirrored] [--solid-notch] [--solid-cutaway] [--solid-stress|--solid-mises] [--solid-frame <0..600>|--solid-check] [--solid-export <json>]] [--beam-lab [--beam-force <N>] [--beam-spread <N/m>] [--beam-point <fraction>] [--beam-material timber|stone|steel] [--beam-uniform-material] [--beam-dynamic|--beam-pulse] [--beam-stress] [--beam-frame <0..600>|--beam-check]] [--fracture-lab|--fracture-check] [--fracture-wall|--fracture-wall-baked|--collapse-demo] [--fracture-material brick|stone|wood] [--collapse-no-snow] [--collapse-varied|--collapse-chaos] [--collapse-generation 0..=999] [--collapse-wake] [--fracture-cells|--fracture-volume] [--structural-load [--structural-stress <Pa>] [--structural-pressure <Pa>] [--structural-overlay] [--structural-control]] [--fracture-seed <u32|random>] [--fracture-no-live-cut] [--fracture-hit left|center|right|high] [--fracture-power 0.25..=8] [--fracture-preview intact|broken|impact|--fracture-frame 0..=600] [--no-fracture-fx] [--fracture-boxes|--fracture-flat] [--forecast 0..=9999] [--snow-load 1..=4] [--eyes-off|--eyes-stats] [--torch]".into())
             }
         }
         if walk_check && cycles.is_some() {
@@ -802,6 +817,8 @@ impl Options {
             deep_snow,
             deep_snow_flat,
             deep_snow_shot,
+            deep_snow_overhead,
+            deep_snow_classic,
             capture_yaw,
             weather_demo,
             weather_at,
@@ -986,7 +1003,7 @@ impl Runtime {
             let point = target.map(|v| v as f32);
             let mut walk = Walk::new(point, point, self.eye[1] - 7.5);
             if let Some(tracks) = &mut self.tracks {
-                tracks.clear();
+                tracks.enter_sector(index);
                 if index == 1 {
                     walk.face([point[0] + 8.0, point[1] - 40.0]);
                 }
@@ -1119,6 +1136,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
     let mut weather = plusd_game::WinterFront::forecast(scene.seed, forecast);
     let mut snow_contact = polished && !options.snow_contact_off;
     let mut deep_relief = options.deep_snow && !options.deep_snow_flat;
+    let mut sole_polish = options.deep_snow && !options.deep_snow_classic;
     let mut lab = if options.fracture_lab {
         let mut lab = fracture_lab::Lab::default();
         lab.use_eyes = !options.eyes_off;
@@ -1269,6 +1287,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     )?;
                     gpu.set_winter_contact_look(snow_contact);
                     gpu.set_winter_deep_relief(deep_relief);
+                    gpu.set_winter_sole_polish(sole_polish);
                     if options.deep_snow {
                         deep_snow::upload(&mut gpu, &scene, 0)?;
                     }
@@ -1287,7 +1306,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     }
                     let walk = if manual {
                         let start = if options.deep_snow_shot {
-                            deep_snow::camera(&scene)
+                            deep_snow::camera(&scene, options.deep_snow_overhead)
                         } else if options.solid.is_some() {
                             solid_lab::Lab::camera(&scene).0
                         } else if options.beam.is_some() {
@@ -1314,7 +1333,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             scene.floor(start).ok_or("invalid Nieves walking spawn")?,
                         );
                         if options.deep_snow_shot {
-                            deep_snow::aim(&mut walk, &scene);
+                            deep_snow::aim(&mut walk, &scene, options.deep_snow_overhead);
                         } else if options.solid.is_some() {
                             walk.face(solid_lab::Lab::camera(&scene).1);
                         } else if options.beam.is_some() {
@@ -1354,7 +1373,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         gpu,
                         eye: ground.eye,
                         walk,
-                        tracks: polished.then(tracks::Tracks::default),
+                        tracks: polished.then(|| tracks::Tracks::new(options.deep_snow)),
                         sound,
                         cache_ground: options.cache_ground,
                         eyes,
@@ -1674,7 +1693,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 deep_snow::stamp_capture(tracks, &scene, now);
                                 println!(
                                     "{}",
-                                    json!({"type":"nieves_deep_snow_shot","steps":tracks.steps,"geometry":deep_relief})
+                                    json!({"type":"nieves_deep_snow_shot","steps":tracks.steps,"geometry":deep_relief,"sole_polish":sole_polish,"overhead":options.deep_snow_overhead})
                                 );
                             }
                             if let Some(packed) = tracks.step(from, walk.position(), now, &scene)
@@ -1682,7 +1701,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             {
                                 sound.foot(packed);
                             }
-                            let mut marks = tracks.snapshot(now);
+                            let mut marks = tracks.snapshot(now, walk.position());
                             if let Some(lab) = &lab {
                                 lab.add_snow_marks(&mut marks);
                             }
@@ -1883,6 +1902,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                     "route":if options.tour_check {"refuge_portal_tower"} else {"refuge_path"},
                                     "look":if polished {"polished"} else {"original"},
                                     "steps":state.tracks.as_ref().map(|t|t.steps),
+                                    "stored_prints":state.tracks.as_ref().map(|t|t.stored()),
                                     "weather":last_weather.map(|w| json!({
                                         "seconds":w.seconds,"snowfall":w.snowfall,
                                         "fresh_snow_mm":w.fresh_snow_mm,"wetness":w.wetness
@@ -1946,6 +1966,16 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         println!(
                             "{}",
                             json!({"type":"nieves_snow_contact","enhanced":snow_contact})
+                        );
+                    }
+                    if pressed && !repeat && options.deep_snow && matches!(key, Key::F3) {
+                        sole_polish = !sole_polish;
+                        if let Some(state) = &mut runtime {
+                            state.gpu.set_winter_sole_polish(sole_polish);
+                        }
+                        println!(
+                            "{}",
+                            json!({"type":"nieves_snow_sole","polished":sole_polish})
                         );
                     }
                     if pressed && !repeat && options.deep_snow && matches!(key, Key::F2) {

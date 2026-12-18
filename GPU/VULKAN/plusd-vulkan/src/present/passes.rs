@@ -171,6 +171,7 @@ impl<W> Present<W> {
                     packet[8..mark_end].copy_from_slice(marks.as_flattened().as_flattened());
                     packet[mark_end] = f32::from(t.winter_contact_look);
                     packet[mark_end + 1] = f32::from(t.winter_deep_relief);
+                    packet[mark_end + 2] = f32::from(t.winter_sole_polish);
                     let bytes = bytemuck::cast_slice(&packet);
                     self.device
                         .cmd_update_buffer(command, buffer, offset, bytes);
