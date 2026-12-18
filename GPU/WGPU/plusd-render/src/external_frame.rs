@@ -231,13 +231,13 @@ fn make_pipeline(
     let (label, source, buffers) = if indexed_layout.is_some() {
         (
             "HOST PORT indexed",
-            include_str!("external_indexed.wgsl"),
+            include_str!("../shaders/external_frame/external_indexed.wgsl"),
             layouts.as_slice(),
         )
     } else {
         (
             "HOST PORT triangle",
-            include_str!("external_frame.wgsl"),
+            include_str!("../shaders/external_frame/external_frame.wgsl"),
             &[][..],
         )
     };

@@ -54,7 +54,7 @@ renderers como si ambos dibujaran el mismo trabajo.
   validación Vulkan completó los 8 saltos sin mensajes de error de la capa.
   La prueba automática verifica presentación, no paridad visual.
 
-Las corridas y sus resúmenes se conservan en `target/nieves-bench/`. La primera
+Las corridas nuevas y sus resúmenes se generan en `target/nieves-bench/`. La primera
 visita no implica un SSD frío; el sistema operativo puede tener archivos en
 caché. El pico de NVIDIA que mide el script corresponde al adaptador completo,
 no al consumo aislado de este proceso.

@@ -2,7 +2,7 @@
 #
 # Compila antes el ejemplo y ejecuta este script:
 #   cargo build --no-default-features --features vulkan-preview --bin plusd-vulkan
-#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\vulkan_resize_test.ps1
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\validation\vulkan_resize_test.ps1
 #
 # Redimensiona, minimiza, restaura y cierra la ventana con la API Win32, con
 # PLUSD_VK_VALIDATION=1. Falla si el proceso termina con error o si la capa de
@@ -27,7 +27,7 @@ public static class Win {
 }
 "@
 
-$root = Split-Path -Parent $PSScriptRoot
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $exe = Join-Path $root 'target\debug\plusd-vulkan.exe'
 if (-not (Test-Path $exe)) {
     "FAIL: falta $exe; ejecuta cargo build --no-default-features --features vulkan-preview --bin plusd-vulkan"
@@ -49,7 +49,11 @@ if ($PSBoundParameters.ContainsKey('TerrainSeed')) {
     $sectorPath = (Resolve-Path -LiteralPath $Sector -ErrorAction Stop).ProviderPath
     $psi.Arguments = '--costa "' + $sectorPath + '"'
 }
+$psi.StandardErrorEncoding = [Text.Encoding]::UTF8
+$psi.StandardOutputEncoding = [Text.Encoding]::UTF8
 $p = [System.Diagnostics.Process]::Start($psi)
+$stderrTask = $p.StandardError.ReadToEndAsync()
+$stdoutTask = $p.StandardOutput.ReadToEndAsync()
 
 $hwnd = [IntPtr]::Zero
 for ($i = 0; $i -lt 150; $i++) {
@@ -61,7 +65,7 @@ for ($i = 0; $i -lt 150; $i++) {
 if ($hwnd -eq [IntPtr]::Zero) {
     "FAIL: no apareció la ventana"
     if (-not $p.HasExited) { $p.Kill(); $p.WaitForExit() }
-    $p.StandardError.ReadToEnd() | Select-Object -First 20
+    $stderrTask.GetAwaiter().GetResult() | Select-Object -First 20
     exit 1
 }
 "ventana hwnd=$hwnd"
@@ -88,13 +92,16 @@ if (-not $p.WaitForExit(20000)) {
     $p.WaitForExit()
     exit 1
 }
-$err = $p.StandardError.ReadToEnd()
-$out = $p.StandardOutput.ReadToEnd()
+$err = $stderrTask.GetAwaiter().GetResult()
+$out = $stdoutTask.GetAwaiter().GetResult()
 "exit=$($p.ExitCode)"
 $messages = ($err -split "`n" | Select-String -Pattern 'VUID|Vulkan validation|leaked' | Measure-Object).Count
 "validation_messages=$messages"
 $err -split "`n" | Where-Object { $_ -match 'plusd-vulkan:' } | Select-Object -First 8
 if ($out.Trim()) { $out.Trim() }
 if ($PSBoundParameters.ContainsKey('TerrainSeed') -and $err -notlike "*terreno indexado*") { exit 1 }
-if ($PSBoundParameters.ContainsKey('Sector') -and $err -notlike "*triángulos PAMH*") { exit 1 }
+if ($PSBoundParameters.ContainsKey('Sector') -and $err -notmatch '(?m)^Costa ash: .*\bPAMH\b') {
+    'FAIL: el proceso no confirmó el terreno del sector Costa'
+    exit 1
+}
 if ($p.ExitCode -ne 0 -or $messages -ne 0) { exit 1 }

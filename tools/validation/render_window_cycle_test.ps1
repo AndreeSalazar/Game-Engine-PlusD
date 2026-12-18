@@ -7,7 +7,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
-$root = Split-Path -Parent $PSScriptRoot
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $exe = Join-Path $root 'target\debug\sandbox.exe'
 $tempPath = Join-Path $root 'target\render-window-cycle-temp'
 New-Item -ItemType Directory -Force -Path $tempPath | Out-Null

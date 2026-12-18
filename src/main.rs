@@ -7,6 +7,7 @@ use plusd_visibility::Frustum;
 use plusd_window::{Event, Key, Window, WindowConfig};
 
 mod animated_prop;
+#[path = "atlas/atlas_workers.rs"]
 mod atlas_workers;
 mod audio;
 mod benchmarks;
@@ -16,14 +17,17 @@ mod ground_layout;
 mod local_lighting;
 mod model_asset;
 mod nieves_fixture;
+#[path = "atlas/paged_terrain.rs"]
 mod paged_terrain;
 mod play;
+#[path = "atlas/portal_stream.rs"]
 mod portal_stream;
 mod project;
 mod shadows;
 mod terrain_view;
 mod tree;
 mod view_profile;
+#[path = "atlas/world_stream.rs"]
 mod world_stream;
 
 use benchmarks::{atlas_bench, nieves_bench};

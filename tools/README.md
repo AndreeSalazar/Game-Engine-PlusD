@@ -1,0 +1,12 @@
+# Herramientas de PlusD
+
+| Categoría | Entrada |
+| --- | --- |
+| Arranque | `plusd.ps1` verifica y ejecuta; los lanzadores `.cmd` conocidos se mantienen aquí. |
+| Rendimiento | `plusd-profile.ps1` y `plusd-nieves-bench.ps1`; no son parte del juego. |
+| Validación | `validation/`: ciclo de ventana ash y WGPU, chequeo SPIR-V y referencias de render. |
+| Inventario e importación | `inventory-assets.py`, `prepare-static-glb.py`, `recover-*.py`, `convert-*`. |
+| Generación de contenido | `make-*`, `write-*` y auxiliares compartidos. Varios consumen rutas relativas a `tools/`: no moverlos sin actualizar y probar al consumidor. |
+
+Los binarios, cachés y registros recién generados se quedan en `target/`.
+La evidencia que se quiera conservar va a `No incluye/Evidencia/`, fuera de Git.

@@ -13,7 +13,7 @@ Entrada nativa: `tools/Costa.cmd` abre la muestra de agua y boyas. `tools/Mandy.
 | 7. Personajes y animación | plusd-assets, plusd-animation, src/vulkan/coast | Mandy reproduce la marcha con deformación por huesos en ash; el pelo sigue la cabeza con oscilación de puntas. El HOST conserva también el clip de reposo. Faltan transiciones jugables, expresiones, Jason y un segundo NPC. |
 | 8. Interacción y navegación | plusd-game, plusd-scene | Control del actor sobre el relieve disponible en Leonida. Pendientes peldaños, puerta, embarque, flotación, colisión y estela. Criterio: completar porche, muelle y giro en lancha con ocupantes anclados. |
 | 9. Cámara | plusd-scene, plusd-window, src/bin/plusd-vulkan | Vista libre y órbita alrededor del actor con acercamiento. Falta seguimiento de un actor móvil y evitar obstáculos. |
-| 10. Sectores | src/world_stream.rs, plusd-visibility, Kernel-GPU | Hay índices de colocaciones y otras rutas de terreno en el motor. El visor ash abre un sector fijo. Probar carga, descarga y reutilización de recursos al cruzar una celda. |
+| 10. Sectores | src/atlas/world_stream.rs, plusd-visibility, Kernel-GPU | Hay índices de colocaciones y otras rutas de terreno en el motor. El visor ash abre un sector fijo. Probar carga, descarga y reutilización de recursos al cruzar una celda. |
 | 11. Imagen final | plusd-vulkan, GLSL de escena | Hay bruma y filtrado de ondas. Medir coste por pase y revisar aliasing, exposición, sombras y parpadeo con un recorrido reproducible. |
 | 12. Secuencia jugable | plusd-audio, plusd-ui, plusd-game | Conectar sonido ambiente y pasos, objetivos, diálogo, subtítulos y minimapa con el recorrido. Verificar sincronía durante el paseo y el embarque. |
 
@@ -87,7 +87,7 @@ Se capturó el cuadro 64 del mismo primer plano en dos ejecuciones de 74 cuadros
 
 SixNG registró 18 técnicas de hair_resolve, incluidas variantes de filtrado con máscara, clasificación por mosaicos y resolución de profundidad. La relectura focalizada está en Exportados/Estudio/Render/Hair-Resolve.json del HOST. La referencia Leonida/Mandy se consultó en el commit 30a8510.
 
-El módulo propio cabello-cobertura.glsl consume el color HDR, la etiqueta de material y la profundidad de la escena. La composición añade muestras diagonales de bajo peso cuando detecta un borde por sus vecinos cardinales. Pasaron los controles de tools/plusd.ps1 y se presentaron 120 cuadros a 720p en RTX 3060. Queda pendiente medir la estabilidad en movimiento.
+El módulo propio cobertura-fina.glsl consume el color HDR, la etiqueta de material y la profundidad de la escena. La composición añade muestras diagonales de bajo peso cuando detecta un borde por sus vecinos cardinales. Pasaron los controles de tools/plusd.ps1 y se presentaron 120 cuadros a 720p en RTX 3060. Queda pendiente medir la estabilidad en movimiento.
 ### Ancho de las raíces
 
 ribbons.rs ensancha gradualmente los cuatro primeros pares de cada hebra animada con un máximo de 0,65 mm adicionales de semiancho. Los cuatro pares finales conservan su ancho de origen. Pasaron los controles de PlusD y se presentó el mismo recorrido de 74 cuadros en RTX 3060 antes y después. En el cuadro 64, el recorte de comparación cambió 7.839 píxeles. El cuero cabelludo sigue visible entre raíces. La captura verifica el ajuste espacial. Quedan pendientes la acumulación de cobertura y la prueba de estabilidad temporal.

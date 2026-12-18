@@ -55,7 +55,28 @@ El control rápido mide Rust, WGSL, GLSL (`.vert`, `.frag`, `.comp`, `.glsl`), P
 | --- | --- | --- |
 | 1 | El [manifiesto Vulkan](../GPU/VULKAN/plusd-vulkan/Cargo.toml) permite `unsafe_code` para ash. Esto difiere de la regla general de [AGENTS.md](../AGENTS.md). | Revisar en un carril propio el límite de las llamadas nativas y la herencia de lints. Comprobar ambos builds y la validación Vulkan antes de cambiar la política. |
 | 2 | `src/project.rs` reúne deserialización, resolución de rutas y pruebas. | Al ampliar el formato, separar la lectura y validación de rutas en `project/paths.rs`. Probar rutas con espacios, absolutas y escapes de `Assets/`. |
-| 3 | `GPU/WGPU/plusd-render/src/` aún contiene tres WGSL de cuadros externos. | Agruparlos en `shaders/external_frame/` junto con el ajuste de los tres `include_str!`. Verificar pipelines de cuadros, índices y cómputo con HOST PORT. |
-| 4 | `GPU/WGPU/plusd-render/src/raster.rs` combina construcción de pipelines, targets y dibujo. | Al cambiar los targets, aislar profundidad y reflexión. Probar resize, restauración y la cámara reflejada en WGPU. |
+| 3 | Los dos WGSL de cuadros externos viven en `shaders/external_frame/`. | Mantener los includes de HOST PORT en el renderer WGPU. |
+| 4 | Profundidad y reflexión WGPU ya son módulos separados. | Mantener pruebas de resize, restauración y cámara reflejada. |
 
 Estos pasos se abren cuando el consumidor necesite el cambio. No requieren crear carpetas vacías ni renombrar proyectos existentes.
+
+## Categorías en la raíz
+
+| Carpeta | Qué pertenece ahí |
+| --- | --- |
+| `src/` | Composición de los ejecutables, `atlas/` para el streaming, `benchmarks/` para medir y `vulkan/` para la aplicación ash. |
+| `crates/` | Sistemas reutilizables y pruebas unitarias, sin depender de escenas concretas. |
+| `GPU/` | Backends y sus shaders. El código de aplicación no es dueño de sus buffers. |
+| `projects/` | [Escenas y juegos independientes](../projects/README.md), con sus assets y manifiestos. |
+| `assets/` | Recursos pequeños compartidos de demostración y marca; no un directorio de importaciones temporales. |
+| `tests/` | Pruebas de integración que conectan ejecutables, módulos o contenido versionado. |
+| `tools/` | [Lanzadores, perfiladores y conversores](../tools/README.md); validadores en `tools/validation/`. |
+| `docs/` | Arquitectura y guías reproducibles. |
+| `No incluye/` | Evidencia histórica y referencias locales que no hacen falta para compilar. |
+| `target/` | Binarios y cachés regenerables, además de salidas iniciales de pruebas; no se versiona. |
+
+**Limpieza segura:** los manifiestos, assets, notas y reportes únicos no son
+archivos fantasma. Un duplicado de prueba se puede quitar de `target/` sólo
+cuando la evidencia retenida tenga el mismo SHA-256. Para un archivo fuente
+sin consumidor evidente, primero buscar referencias y ejecutar la prueba que
+podría depender de él.

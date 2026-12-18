@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-$root = Split-Path -Parent $PSScriptRoot
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $coast = Join-Path $root 'projects/Costa PlusD'
 $index = Get-Content -LiteralPath (Join-Path $coast 'Reflexion-render-indice.json') -Raw | ConvertFrom-Json
 $manifest = Get-Content -LiteralPath (Join-Path $coast 'Referencia de render/Correspondencias-render.json') -Raw | ConvertFrom-Json

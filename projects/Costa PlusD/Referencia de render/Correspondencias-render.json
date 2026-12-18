@@ -6,7 +6,7 @@
       "efecto": "hair_resolve",
       "tecnicas_declaradas": 18,
       "pases_declarados": 25,
-      "modulo_plusd": "scene/materials/cabello-cobertura.glsl",
+      "modulo_plusd": "scene/materials/cobertura-fina.glsl",
       "entradas": "Color HDR, máscara de material y profundidad",
       "resultado": "Cobertura espacial del cabello",
       "alcance": "Implementación propia aproximada"

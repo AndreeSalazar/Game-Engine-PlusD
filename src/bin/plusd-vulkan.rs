@@ -20,7 +20,7 @@ mod gpu_batch;
 use plusd_host_port as host_port;
 
 #[cfg(feature = "vulkan-preview")]
-#[path = "../atlas_workers.rs"]
+#[path = "../atlas/atlas_workers.rs"]
 mod atlas_workers;
 #[cfg(feature = "vulkan-preview")]
 #[path = "../vulkan/nieves/mod.rs"]
@@ -29,7 +29,7 @@ mod nieves;
 #[path = "../nieves_fixture.rs"]
 mod nieves_fixture;
 #[cfg(feature = "vulkan-preview")]
-#[path = "../paged_terrain.rs"]
+#[path = "../atlas/paged_terrain.rs"]
 mod paged_terrain;
 
 use std::{error::Error, process::ExitCode};
