@@ -263,6 +263,11 @@ impl Patch {
         }
     }
 
+    pub(super) fn burial_probe(scene: &Scene) -> Self {
+        let [x, z] = scene.refuge_position;
+        Self([x + 3.3, z + 1.95])
+    }
+
     pub(super) fn contact(self, scene: &Scene, p: [f32; 2]) -> Option<[f32; 3]> {
         let [ox, oz] = self.0;
         let edge = feather(p[0] - ox, p[1] - oz);
@@ -291,6 +296,36 @@ pub(super) fn boot_puff(
         seconds,
         strength: 0.42 - 0.28 * hardness,
     }
+}
+
+pub(super) fn burial_points(scene: &Scene) -> [[f32; 2]; 2] {
+    let [x, z] = scene.refuge_position;
+    [[x + 6.05, z + 2.92], [x + 7.0, z + 8.2]]
+}
+
+pub(super) fn burial_camera(scene: &Scene, close: Option<usize>) -> Result<Walk, AnyError> {
+    if let Some(i) = close {
+        let [x, z] = burial_points(scene)[i];
+        let p = [x - 0.27, z + 1.60];
+        let mut walk = Walk::new(
+            scene.targets[0].map(|v| v as f32),
+            p,
+            scene.floor(p).ok_or("burial close floor")?,
+        );
+        walk.face([x, z - 0.15]);
+        walk.set_photo_pose(0.87, 0.52);
+        return Ok(walk);
+    }
+    let [x, z] = scene.refuge_position;
+    let p = [x + 0.9, z + 8.1];
+    let mut walk = Walk::new(
+        scene.targets[0].map(|v| v as f32),
+        p,
+        scene.floor(p).ok_or("burial camera floor")?,
+    );
+    walk.face([x + 6.45, z + 5.5]);
+    walk.set_photo_pose(2.65, 0.37);
+    Ok(walk)
 }
 
 fn seam_z(scene: &Scene) -> f32 {
@@ -322,7 +357,13 @@ pub(super) fn stamp_seam(
 ) -> Result<[f32; 2], AnyError> {
     let p = [scene.origins[0][0] - 0.08, seam_z(scene)];
     let floor = scene.floor(p).ok_or("seam proof floor")?;
-    tracks.stamp_probe(p, floor, surface.hardness(scene.packed_snow(p), p), now);
+    tracks.stamp_probe(
+        p,
+        floor,
+        surface.hardness(scene.packed_snow(p), p),
+        now,
+        super::snow_burial::retention(scene, p, floor),
+    );
     Ok(p)
 }
 

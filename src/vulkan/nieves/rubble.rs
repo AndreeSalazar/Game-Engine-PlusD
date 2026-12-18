@@ -101,12 +101,21 @@ impl RubbleSnow {
         }
         self.last[id] = Some(state);
     }
-    pub(super) fn insert(&self, packet: &mut [Mark; 16]) {
+    pub(super) fn insert(&self, packet: &mut [Mark; 16], filled: &mut [f32; 16]) {
         if self.count == 0 {
             return;
         }
-        packet.sort_by(|a, b| b[1][2].total_cmp(&a[1][2]));
-        packet[16 - self.count..].copy_from_slice(&self.marks[..self.count]);
+        let mut paired = std::array::from_fn::<_, 16, _>(|i| (packet[i], filled[i]));
+        paired.sort_by(|a, b| b.0[1][2].total_cmp(&a.0[1][2]));
+        for (i, (mark, cover)) in paired.into_iter().enumerate() {
+            if i < 16 - self.count {
+                packet[i] = mark;
+                filled[i] = cover;
+            } else {
+                packet[i] = self.marks[i - (16 - self.count)];
+                filled[i] = 0.0;
+            }
+        }
     }
     pub(super) fn count(&self) -> usize {
         self.count
@@ -142,7 +151,11 @@ mod tests {
         assert!(marks.burst().is_some());
         let mut packet = [[[0.0; 4]; 2]; 16];
         packet[3][1][2] = 1.0;
-        marks.insert(&mut packet);
+        let mut fill = [0.0; 16];
+        fill[3] = 0.043;
+        marks.insert(&mut packet, &mut fill);
+        assert_eq!(fill[0], 0.043);
+        assert_eq!(fill[15], 0.0);
         assert_eq!(packet[0][1][2], 1.0);
         assert!(packet[15][1][3] > 0.0);
     }

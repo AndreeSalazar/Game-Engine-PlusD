@@ -7,6 +7,8 @@ const STEPS: u32 = WEATHER_HZ * WINTER_DEMO_SECONDS;
 pub struct WinterSample {
     pub snowfall: f32,
     pub fresh_snow_mm: f32,
+    /// Cumulative snow available for deposition; it never decreases during melt.
+    pub deposition_mm: f32,
     pub wetness: f32,
     pub seconds: f32,
 }
@@ -18,6 +20,7 @@ pub struct WinterFront {
     seed: u32,
     forecast: u32,
     snow_mm: f32,
+    deposition_mm: f32,
     wetness: f32,
 }
 
@@ -28,6 +31,7 @@ impl WinterFront {
             seed,
             forecast: 0,
             snow_mm: 0.0,
+            deposition_mm: 0.0,
             wetness: 0.0,
         }
     }
@@ -76,8 +80,9 @@ impl WinterFront {
             self.tick += 1;
             let (snowfall, thaw) = self.factors();
             let melt = self.snow_mm.min(thaw * 1.05 / WEATHER_HZ as f32);
-            self.snow_mm =
-                (self.snow_mm + snowfall * 1.20 / WEATHER_HZ as f32 - melt).clamp(0.0, 40.0);
+            let deposited = snowfall * 1.20 / WEATHER_HZ as f32;
+            self.snow_mm = (self.snow_mm + deposited - melt).clamp(0.0, 40.0);
+            self.deposition_mm += deposited;
             let drying = if self.tick >= 490 { 0.046 } else { 0.007 };
             self.wetness =
                 (self.wetness + melt * 0.063 - drying / WEATHER_HZ as f32).clamp(0.0, 1.0);
@@ -85,6 +90,7 @@ impl WinterFront {
         WinterSample {
             snowfall: self.factors().0,
             fresh_snow_mm: self.snow_mm,
+            deposition_mm: self.deposition_mm,
             wetness: self.wetness,
             seconds: self.tick as f32 / WEATHER_HZ as f32,
         }
@@ -118,6 +124,7 @@ mod tests {
         let thaw = weather.advance_to(490);
         assert_eq!(thaw.snowfall, 0.0);
         assert!(thaw.fresh_snow_mm < storm.fresh_snow_mm && thaw.wetness > 0.4);
+        assert!(thaw.deposition_mm >= storm.deposition_mm);
         assert!(weather.advance_to(u32::MAX).wetness < thaw.wetness);
     }
 

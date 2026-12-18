@@ -1139,11 +1139,11 @@ impl Lab {
         }
     }
 
-    pub fn add_snow_marks(&self, marks: &mut [super::rubble::Mark; 16]) {
+    pub fn add_snow_marks(&self, marks: &mut [super::rubble::Mark; 16], filled: &mut [f32; 16]) {
         if self.snow_reactive
             && let Some(index) = self.displayed
         {
-            self.snow[index].insert(marks);
+            self.snow[index].insert(marks, filled);
         }
     }
 

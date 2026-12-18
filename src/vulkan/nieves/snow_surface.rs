@@ -65,6 +65,7 @@ mod tests {
             weather: Some(WinterSample {
                 snowfall: 0.73,
                 fresh_snow_mm: 14.0,
+                deposition_mm: 14.0,
                 wetness: 0.0,
                 seconds: 25.0,
             }),

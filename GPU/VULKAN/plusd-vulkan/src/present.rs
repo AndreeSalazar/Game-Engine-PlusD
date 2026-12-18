@@ -50,6 +50,7 @@ struct Terrain {
     planar_pipeline: Option<Pipeline>,
     water_level: Option<f32>,
     winter_footprints: Option<[[[f32; 4]; 2]; winter::FOOT_COUNT]>,
+    winter_foot_fill: [f32; winter::FOOT_COUNT],
     winter_weather: [f32; 4],
     winter_contact_look: bool,
     winter_deep_relief: bool,

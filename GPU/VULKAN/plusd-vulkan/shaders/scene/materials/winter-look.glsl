@@ -66,7 +66,12 @@ SnowMarks winterMarks(vec3 point, bool rubble) {
             float side=dot(delta.xz,vec2(style.y,-style.x));
             float r=length(vec2(side/0.082,heel/0.155));
             float tread=mix(0.77,1.0,smoothstep(-0.4,0.55,cos(heel*103.0)));
-            float printStrength=style.z*mix(1.0,0.54,clamp(-style.w,0.0,1.0));
+            float hard=clamp(-style.w,0.0,1.0);
+            float original=0.085*clamp(center.w,0.72,1.18)*mix(1.0,0.26,hard);
+            float fill=probeData.winterFootFill[i/4][i%4]
+                *(1.0+0.26*clamp(dot(delta.xz,-vec2(0.88,0.48))/0.26,-1.0,1.0));
+            float printStrength=style.z*mix(1.0,0.54,hard)
+                *(1.0-smoothstep(0.004,original*0.68,fill));
             result.boot=max(result.boot,printStrength*(1.0-smoothstep(0.63,1.12,r))*tread);
             if(probeData.winterContactLook.z>0.5) {
                 // Stepped herringbone moulded into the bottom; fade before it goes sub-pixel.

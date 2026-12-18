@@ -61,20 +61,34 @@ vec3 deepSnowStep(vec3 point) {
         if(r2>=outer) continue;
         vec2 inside=deepSnowRamp(polished?0.02:0.16,polished?1.24:1.0,r2);
         vec2 rise=deepSnowRamp(polished?0.79:0.61,1.14,r2), fall=deepSnowRamp(1.14,outer,r2);
-        float strength=clamp(style.z,0.0,1.0)*(rock?0.78:1.0);
+        float oldWeather=1.0-0.62*smoothstep(2.0,22.0,probeData.winterWeather.y);
+        float strength=clamp(style.z,0.0,1.0)*(rock?0.78*oldWeather:1.0);
         // For boots w is negative hardness; positive w still means a rubble stamp.
         float hardness=clamp(-style.w,0.0,1.0);
         float depth=(polished?0.085*clamp(center.w,0.72,1.18):0.108)*strength*mix(1.0,0.26,hardness);
-        float recess=-depth*(1.0-inside.x);
-        if(recess<trough.x) trough=vec3(recess,depth*inside.y*gradient);
+        // Wind settles snow on the upwind edge first. It raises the floor, rather
+        // than scaling the whole cavity or changing which terrain is solid.
+        float deposit=rock?0.0:probeData.winterFootFill[i/4][i%4];
+        vec2 upwind=-vec2(0.88,0.48);
+        float projected=dot(rel,upwind)/0.26;
+        float fill=deposit*(1.0+0.26*clamp(projected,-1.0,1.0));
+        vec2 fillSlope=abs(projected)<1.0?deposit*upwind:vec2(0);
+        float cavity=depth*(1.0-inside.x)-fill;
+        float edge=0.003;
+        float lip=clamp(cavity/edge,0.0,1.0);
+        float remaining=cavity>edge?cavity-edge*0.5:0.5*edge*lip*lip;
+        // Keep the original profile when there is no fill yet.
+        if(fill<=0.0) {remaining=cavity;lip=1.0;}
+        float recess=-remaining;
+        if(recess<trough.x) trough=vec3(recess,lip*(depth*inside.y*gradient+fillSlope));
         float shape=rise.x*(1.0-fall.x);
-        float lift=0.026*strength*mix(1.0,0.15,hardness);
+        float settle=1.0-smoothstep(0.002,max(0.003,depth*0.6),deposit);
+        float lift=0.026*strength*mix(1.0,0.15,hardness)*settle;
         float rim=lift*shape*push;
         float slope=lift*(rise.y*(1.0-fall.x)-rise.x*fall.y)*push;
         if(rim>berm.x) berm=vec3(rim,slope*gradient+lift*shape*pushSlope);
     }
-    float fresh=1.0-0.62*smoothstep(2.0,22.0,probeData.winterWeather.y);
-    return (trough+berm)*fresh;
+    return trough+berm;
 }
 
 // Same local analytic surface for opaque terrain, shadows and burst contacts.

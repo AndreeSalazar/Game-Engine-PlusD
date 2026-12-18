@@ -15,6 +15,8 @@ pub(super) struct Step {
 struct Impression {
     mark: Mark,
     placed: Instant,
+    deposited_mm: f32,
+    retention: f32,
 }
 
 pub(super) struct Tracks {
@@ -23,6 +25,7 @@ pub(super) struct Tracks {
     deep: bool,
     travelled: f32,
     last_step: Option<(Instant, [f32; 2])>,
+    deposition_mm: f32,
     pub(super) steps: usize,
 }
 
@@ -40,6 +43,7 @@ impl Tracks {
             deep,
             travelled: 0.0,
             last_step: None,
+            deposition_mm: 0.0,
             steps: 0,
         }
     }
@@ -51,6 +55,10 @@ impl Tracks {
         self.sector = sector;
         self.travelled = 0.0;
         self.last_step = None;
+    }
+
+    pub(super) fn set_deposition(&mut self, mm: f32) {
+        self.deposition_mm = self.deposition_mm.max(mm);
     }
 
     pub(super) fn stored(&self) -> [usize; 2] {
@@ -71,7 +79,7 @@ impl Tracks {
         y: f32,
         direction: [f32; 2],
         mut pressure: f32,
-        mut hardness: f32,
+        [mut hardness, retention]: [f32; 2],
         now: Instant,
     ) {
         let capacity = if self.deep {
@@ -82,10 +90,11 @@ impl Tracks {
         let (hold, fade) = self.lifetimes();
         let marks = &mut self.sectors[self.sector];
         marks.retain(|m| now.saturating_duration_since(m.placed).as_secs_f32() < hold + fade);
-        if let Some(index) = marks
-            .iter()
-            .position(|m| same_print(&m.mark, at, direction))
-        {
+        if let Some(index) = marks.iter().position(|m| {
+            same_print(&m.mark, at, direction)
+                && super::snow_burial::fill_metres(m.retention, m.deposited_mm, self.deposition_mm)
+                    < 0.012
+        }) {
             let previous = marks.remove(index).mark;
             pressure = (pressure.max(previous[0][3]) + 0.08).min(1.18);
             // A harder repeat cannot fill the depression made by an earlier softer step.
@@ -99,6 +108,8 @@ impl Tracks {
                 [direction[0], direction[1], 1.0, -hardness],
             ],
             placed: now,
+            deposited_mm: self.deposition_mm,
+            retention,
         });
     }
 
@@ -137,7 +148,12 @@ impl Tracks {
         }
         self.last_step = Some((now, direction));
         let hardness = surface.hardness(scene.packed_snow(step), step);
-        self.place(step, y, direction, pressure, hardness, now);
+        let retention = if self.deep {
+            super::snow_burial::retention(scene, step, y)
+        } else {
+            0.0
+        };
+        self.place(step, y, direction, pressure, [hardness, retention], now);
         self.steps += 1;
         Some(Step {
             point: [step[0], y, step[1]],
@@ -145,36 +161,59 @@ impl Tracks {
         })
     }
 
-    pub(super) fn stamp_probe(&mut self, at: [f32; 2], y: f32, hardness: f32, now: Instant) {
-        self.place(at, y, [0.0, -1.0], 1.0, hardness, now);
+    pub(super) fn stamp_probe(
+        &mut self,
+        at: [f32; 2],
+        y: f32,
+        hardness: f32,
+        now: Instant,
+        retention: f32,
+    ) {
+        self.place(at, y, [0.0, -1.0], 1.0, [hardness, retention], now);
     }
 
-    pub(super) fn snapshot(&self, now: Instant, eye: [f32; 2]) -> [Mark; GPU_MARKS] {
+    pub(super) fn snapshot(
+        &self,
+        now: Instant,
+        eye: [f32; 2],
+    ) -> ([Mark; GPU_MARKS], [f32; GPU_MARKS]) {
         let mut result = [Mark::default(); GPU_MARKS];
+        let mut fill = [0.0; GPU_MARKS];
         let (hold, fade) = self.lifetimes();
         // One extra candidate sets a soft fade boundary when more than 16 are nearby.
-        let mut nearest = [(f32::INFINITY, Mark::default()); GPU_MARKS + 1];
+        let mut nearest = [(f32::INFINITY, Mark::default(), 0.0); GPU_MARKS + 1];
         for imprint in &self.sectors[self.sector] {
             let age = now.saturating_duration_since(imprint.placed).as_secs_f32();
             let strength = (1.0 - (age - hold).max(0.0) / fade).max(0.0);
             let mut mark = imprint.mark;
+            let burial = super::snow_burial::fill_metres(
+                imprint.retention,
+                imprint.deposited_mm,
+                self.deposition_mm,
+            );
+            let depth_upper_bound = 0.108 * (1.0 + 0.74 * mark[1][3]);
+            if burial * 0.74 >= depth_upper_bound {
+                continue;
+            }
             let distance = (eye[0] - mark[0][0]).hypot(eye[1] - mark[0][2]);
             if distance > 23.0 || strength <= 0.0 || distance >= nearest[GPU_MARKS].0 {
                 continue;
             }
             mark[1][2] = strength;
-            let slot = nearest.partition_point(|(d, _)| *d <= distance);
+            let slot = nearest.partition_point(|(d, _, _)| *d <= distance);
             nearest.copy_within(slot..GPU_MARKS, slot + 1);
-            nearest[slot] = (distance, mark);
+            nearest[slot] = (distance, mark, burial);
         }
         let boundary = nearest[GPU_MARKS].0;
-        for (out, (d, mut mark)) in result.iter_mut().zip(nearest) {
+        for ((out, filled), (d, mut mark, burial)) in result.iter_mut().zip(&mut fill).zip(nearest)
+        {
             if d.is_finite() {
                 mark[1][2] *= ((boundary - d) / 0.65).clamp(0.0, 1.0);
                 *out = mark;
+                *filled = burial;
             }
         }
-        result
+        (result, fill)
     }
 }
 
@@ -191,12 +230,12 @@ mod tests {
         let t = Instant::now();
         let mut trail = Tracks::new(true);
         for _ in 0..20 {
-            trail.place([0.0, 0.0], 4.0, [0.0, 1.0], 0.9, 0.31, t);
+            trail.place([0.0, 0.0], 4.0, [0.0, 1.0], 0.9, [0.31, 1.0], t);
         }
         assert_eq!(trail.stored(), [1, 0]);
-        assert_eq!(trail.snapshot(t, [0.0, 0.0])[0][0][3], 1.18);
-        trail.place([0.0, 0.0], 4.0, [0.0, 1.0], 0.90, 0.96, t);
-        assert_eq!(trail.snapshot(t, [0.0, 0.0])[0][1][3], -0.31);
+        assert_eq!(trail.snapshot(t, [0.0, 0.0]).0[0][0][3], 1.18);
+        trail.place([0.0, 0.0], 4.0, [0.0, 1.0], 0.90, [0.96, 1.0], t);
+        assert_eq!(trail.snapshot(t, [0.0, 0.0]).0[0][1][3], -0.31);
     }
     #[test]
     fn nearby_marks_return_with_the_sector_without_exceeding_budget() {
@@ -204,21 +243,21 @@ mod tests {
         let t = Instant::now();
         let mut trail = Tracks::new(true);
         for i in 0..300 {
-            trail.place([i as f32 * 0.6, 0.0], 4.0, [1.0, 0.0], 0.9, 0.82, t);
+            trail.place([i as f32 * 0.6, 0.0], 4.0, [1.0, 0.0], 0.9, [0.82, 1.0], t);
         }
         assert_eq!(trail.stored(), [256, 0]);
         let eye = [30.0, 0.0];
         let late = t + Duration::from_secs(48);
         let on = trail.snapshot(late, eye);
-        assert!((on[0][0][0] - 30.0).abs() < 0.0001);
-        assert!(on[0][1][2] > 0.0);
-        assert_eq!(on[0][1][3], -0.82);
+        assert!((on.0[0][0][0] - 30.0).abs() < 0.0001);
+        assert!(on.0[0][1][2] > 0.0);
+        assert_eq!(on.0[0][1][3], -0.82);
         trail.enter_sector(1);
-        assert_eq!(trail.snapshot(late, eye), [Mark::default(); GPU_MARKS]);
+        assert_eq!(trail.snapshot(late, eye).0, [Mark::default(); GPU_MARKS]);
         trail.enter_sector(0);
         assert_eq!(trail.snapshot(late, eye), on);
         assert_eq!(
-            trail.snapshot(t + Duration::from_secs(141), eye),
+            trail.snapshot(t + Duration::from_secs(141), eye).0,
             [Mark::default(); GPU_MARKS]
         );
     }

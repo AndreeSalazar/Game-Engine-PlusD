@@ -22,13 +22,14 @@ La iluminación de escena actual pertenece a `scene/sondas.glsl` y se compila en
 | `winterFootBounds` | 16 B | límites XZ de las huellas activas |
 | `winterFeet[32]` | 512 B | hasta 16 huellas temporales de Nieves |
 | `winterContactLook` | 16 B | X: contacto y acumulación visual; Y: deformación geométrica de la cubierta |
+| `winterFootFill[4]` | 64 B | 16 alturas de relleno, en metros, una por huella |
 | `fracturePoses[64]` | 1024 B | traslación XYZ; W: 0 oculto, 1 intacto, 2 taller desconchado, 3 GLB abierto y 4 GLB desconchado |
 | `fractureRolls[64]` | 1024 B | tras la linterna: pivote XY, seno y coseno del giro sobre Z |
 | `fractureRigid[128]` | 2048 B | pares de pivote XYZ/validez y cuaternión XYZW para el carril 3D |
 
 Los laboratorios de vigas y sólidos usan etiquetas de material 296–359 para identificar nodos. En ese carril, X/W de `fractureRolls[64]` guardan el valor normalizado del mapa de tensión y su bandera. Las aristas de la sección sólida comparten las mismas poses, pero no reciben el mapa térmico. No se añaden bytes al bloque.
 | `eyeTorch` | 16 B | dirección e intensidad de linterna del taller |
-| **Total** | **14 480 B** | bloque `std140`, vectores de 16 B |
+| **Total** | **14 544 B** | bloque `std140`, vectores de 16 B |
 
 La cámara y el ciclo de luz viajan en push constants del shader de escena. El
 binding 0 conserva la paleta de vértices; los bindings 1–4 son mapas de suelo y

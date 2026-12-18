@@ -26,6 +26,8 @@ Al pisar dentro de la cubierta aparece un soplo corto de hasta 36 partículas de
 
 Las pisadas conservan la dureza del lugar donde nacieron. Eso cambia su relieve, la cantidad de polvo y el banco de sonido, sin tocar la colisión. La prueba con audio y los controles están en [Nieves: superficies](NIEVES-SUPERFICIES.md).
 
+La nevada también [rellena el fondo de las huellas según el terreno y el abrigo](NIEVES-RELLENO.md), sin recuperar marcas cuando se derrite la nieve fresca.
+
 ## Validación y comparación
 
 ```powershell
@@ -44,4 +46,4 @@ La prueba de suela compara geometría clásica y pulida desde arriba y a ras del
 
 Vulkan nativo captura la misma cámara baja y las mismas nueve huellas, con y sin geometría desplazada. La prueba conserva el paisaje de control y comprueba cambios localizados en las huellas. La prueba de costura estampa una bota centrada exactamente en la unión, presenta el refugio, va a la torre y regresa por la misma activación de sectores que usa el portal. Comprueba la secuencia 0 → 1 → 0, que la marca no aparezca en la torre, que el paquete de huellas sea idéntico al volver y que coincidan los píxeles alrededor de la huella. El reloj de edad se congela solo para esa comparación.
 
-Inspiración: [Reinventing the Wheel for Snow Rendering, Paolo Surricchio / Santa Monica Studio (GDC 2023)](https://www.gdcvault.com/play/1028917). La dirección es nieve que cambia de forma y responde al mundo, no copiar el solver ni afirmar equivalencia con Ragnarök. Quedan pendientes la persistencia en disco, ampliar la cubierta solo dentro del presupuesto de GPU y hacer que el viento borre marcas de forma distinta en zonas abiertas y a cubierto.
+Inspiración: [Reinventing the Wheel for Snow Rendering, Paolo Surricchio / Santa Monica Studio (GDC 2023)](https://www.gdcvault.com/play/1028917). La dirección es nieve que cambia de forma y responde al mundo, no copiar el solver ni afirmar equivalencia con Ragnarök. Quedan pendientes la persistencia en disco, ampliar la cubierta solo dentro del presupuesto de GPU y conectar la acumulación con una cobertura de terreno más amplia.

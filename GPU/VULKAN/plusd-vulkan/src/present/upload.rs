@@ -407,6 +407,7 @@ impl<W> Present<W> {
             planar_pipeline,
             water_level,
             winter_footprints: polished.then_some([[[0.0; 4]; 2]; super::winter::FOOT_COUNT]),
+            winter_foot_fill: [0.0; super::winter::FOOT_COUNT],
             winter_weather: [0.0; 4],
             winter_contact_look: false,
             winter_deep_relief: false,
@@ -542,13 +543,16 @@ impl<W> Present<W> {
     }
 
     /// Snapshot of boot marks and rubble contacts, submitted with the synchronized frame.
-    pub fn set_winter_footprints(&mut self, marks: &[[[f32; 4]; 2]; super::winter::FOOT_COUNT]) {
-        if let Some(target) = self
-            .terrain
-            .as_mut()
-            .and_then(|t| t.winter_footprints.as_mut())
+    pub fn set_winter_footprints(
+        &mut self,
+        marks: &[[[f32; 4]; 2]; super::winter::FOOT_COUNT],
+        filled: &[f32; super::winter::FOOT_COUNT],
+    ) {
+        if let Some(t) = &mut self.terrain
+            && let Some(target) = &mut t.winter_footprints
         {
             *target = *marks;
+            t.winter_foot_fill = *filled;
         }
     }
 
