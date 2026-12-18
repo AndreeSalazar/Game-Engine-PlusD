@@ -113,13 +113,20 @@ void main() {
     vec3 n=normal;
     float kind=material;
     if(material==37.0) kind=16.0; // terrain-coloured skirt at the foot of a scan
-    if(material==39.0){
+    if(material==39.0 || material==424.0){
         // Piles are generated once from the GLB's height envelope. Weather
         // thickens them around their ground contact, with no per-frame mesh upload.
         float dose=mix(0.76,1.17,smoothstep(0.0,22.0,probeData.winterWeather.y));
         float thick=max(0.0,atlas_uv.x);
         point.y+=thick*(dose-1.0);
         n=normalize(mix(vec3(0.0,1.0,0.0),n,min(dose,1.0)));
+        if(material==424.0 && probeData.winterContactLook.y>0.5){
+            vec3 foot=deepSnowStep(point-vec3(0.0,thick*dose,0.0))*(1.0-0.29*base_color.x);
+            // Do not expose a dark hole cut through thin snow into the buried skirt.
+            float limiter=smoothstep(0.012,0.100,thick*dose);
+            point.y+=foot.x*limiter;
+            n=normalize(n-vec3(foot.y,0.0,foot.z)*limiter);
+        }
         material_uv.x=thick*dose;
         kind=16.0;
     }

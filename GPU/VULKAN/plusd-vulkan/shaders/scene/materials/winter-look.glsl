@@ -46,10 +46,11 @@ struct SnowMarks {
     float rut;
     float rim;
     float contact;
+    float bootRim;
     vec2 slope;
 };
 SnowMarks winterMarks(vec3 point, bool rubble) {
-    SnowMarks result=SnowMarks(0.0,0.0,0.0,0.0,0.0,vec2(0.0));
+    SnowMarks result=SnowMarks(0.0,0.0,0.0,0.0,0.0,0.0,vec2(0.0));
     float texel=max(length(dFdx(point.xz)),length(dFdy(point.xz)));
     float range2=dot(ray,ray);
     if(range2>529.0 || any(lessThan(point.xz,probeData.winterFootBounds.xy))
@@ -80,6 +81,10 @@ SnowMarks winterMarks(vec3 point, bool rubble) {
                 float edges=smoothstep(0.007,0.020,abs(side))*(1.0-smoothstep(0.058,0.078,abs(side)));
                 float core=1.0-smoothstep(0.60,0.98,r);
                 result.tread=max(result.tread,resolved*edges*bars*core*printStrength*fade);
+                float front=smoothstep(-0.063,0.179,heel);
+                float lift=front*(1.0-smoothstep(0.14,0.65,hard))*printStrength;
+                float ring=smoothstep(0.87,1.07,r)*(1.0-smoothstep(1.10,1.30,r));
+                result.bootRim=max(result.bootRim,lift*ring*fade);
             }
             continue;
         }

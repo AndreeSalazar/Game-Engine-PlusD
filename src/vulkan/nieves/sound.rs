@@ -1,5 +1,5 @@
 //! Local procedural snow Foley. Audio callbacks use the engine's bounded mixer.
-use super::snow_surface::{Foley, foley};
+use super::snow_surface::{Foley, Landing, foley};
 use plusd_audio::{Clip, Mixer, Output};
 use std::{fs::OpenOptions, io::Write, path::Path};
 
@@ -120,6 +120,21 @@ fn clips() -> Result<Vec<Clip>, &'static str> {
     Ok(out)
 }
 
+pub(super) fn foley_weights(h: f32) -> [f32; 3] {
+    let t = ((h - 0.23) / 0.46).clamp(0.0, 1.0);
+    let u = ((h - 0.67) / 0.27).clamp(0.0, 1.0);
+    [(1.0 - t).sqrt(), (t * (1.0 - u)).sqrt(), (t * u).sqrt()]
+}
+
+fn landing_mix(step: Landing, index: usize) -> impl Iterator<Item = (usize, f32)> {
+    let gain = (0.40 + 0.24 * step.pressure + 0.85 * step.sink).clamp(0.45, 0.76);
+    [Foley::Powder, Foley::Packed, Foley::Crust]
+        .into_iter()
+        .zip(foley_weights(step.hardness))
+        .filter(|&(_, w)| w > 0.07)
+        .map(move |(material, w)| (clip_index(material, index), w * gain))
+}
+
 pub(super) struct Sound {
     wind: Output,
     step: usize,
@@ -140,6 +155,13 @@ impl Sound {
 
     pub(super) fn foot(&mut self, hardness: f32) {
         let _ = self.wind.play(clip_index(foley(hardness), self.step), 0.69);
+        self.step += 1;
+    }
+
+    pub(super) fn foot_landing(&mut self, step: Landing) {
+        for (clip, gain) in landing_mix(step, self.step) {
+            let _ = self.wind.play(clip, gain);
+        }
         self.step += 1;
     }
 
@@ -164,6 +186,44 @@ pub(super) fn export_comparison(path: &Path) -> Result<(), Box<dyn std::error::E
         }
         pcm.resize(pcm.len() + (RATE as usize * 4 * 40 / 100), 0);
     }
+    if mixer.completed_voices() != 6 {
+        return Err("snow Foley export omitted a voice".into());
+    }
+    save_pcm(path, &pcm, 6, "nieves_snow_foley")
+}
+
+pub(super) fn export_landings(
+    path: &Path,
+    landings: &[Landing],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut mixer = Mixer::new(clips()?, RATE, 0.58)?;
+    let mut pcm = Vec::new();
+    let mut voices = 0;
+    for (i, &step) in landings.iter().enumerate() {
+        for (clip, gain) in landing_mix(step, i) {
+            mixer.play(clip, gain)?;
+            voices += 1;
+        }
+        for _ in 0..RATE * 52 / 100 {
+            for v in mixer.next_frame() {
+                pcm.extend_from_slice(&((v * 32767.0).round() as i16).to_le_bytes());
+            }
+        }
+        if i == 2 {
+            pcm.resize(pcm.len() + RATE as usize * 4 / 2, 0);
+        }
+    }
+    if mixer.completed_voices() != voices || voices == 0 {
+        return Err("snow landing WAV omitted voices".into());
+    }
+    save_pcm(path, &pcm, voices, "nieves_snow_landing_wav")
+}
+fn save_pcm(
+    path: &Path,
+    pcm: &[u8],
+    voices: u64,
+    kind: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
     let n = pcm.len() as u32;
     let mut header = Vec::new();
     header.extend_from_slice(b"RIFF");
@@ -178,9 +238,9 @@ pub(super) fn export_comparison(path: &Path) -> Result<(), Box<dyn std::error::E
     header.extend_from_slice(&16u16.to_le_bytes());
     header.extend_from_slice(b"data");
     header.extend_from_slice(&n.to_le_bytes());
-    header.extend_from_slice(&pcm);
+    header.extend_from_slice(pcm);
     let clip = Clip::from_wav(&header)?;
-    if clip.frame_count() != n as usize / 4 || mixer.completed_voices() != 6 {
+    if clip.frame_count() != n as usize / 4 {
         return Err("snow Foley export omitted a voice".into());
     }
     let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
@@ -188,7 +248,7 @@ pub(super) fn export_comparison(path: &Path) -> Result<(), Box<dyn std::error::E
     file.flush()?;
     println!(
         "{}",
-        serde_json::json!({"type":"nieves_snow_foley","rate":RATE,"frames":clip.frame_count(),"voices":6})
+        serde_json::json!({"type":kind,"rate":RATE,"frames":clip.frame_count(),"voices":voices})
     );
     Ok(())
 }
@@ -196,6 +256,15 @@ pub(super) fn export_comparison(path: &Path) -> Result<(), Box<dyn std::error::E
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn foley_mix_keeps_energy_and_crossfades_materials() {
+        for i in 0..=100 {
+            let w = foley_weights(i as f32 / 100.0);
+            assert!((w.into_iter().map(|k| k * k).sum::<f32>() - 1.0).abs() < 1e-5);
+        }
+        assert_eq!(foley_weights(0.12), [1.0, 0.0, 0.0]);
+        assert_eq!(foley_weights(0.98), [0.0, 0.0, 1.0]);
+    }
     #[test]
     fn wind_and_nine_foley_variants_are_bounded_pcm() {
         let clips = clips().unwrap();

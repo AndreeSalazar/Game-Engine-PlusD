@@ -4,6 +4,53 @@ use super::{Scene, scene::Mesh};
 const GRID: usize = 33;
 const STEPS: usize = 24;
 const KIND: f32 = 39.0;
+const SOFT_CONTACT: f32 = 424.0;
+
+/// The same sampled deck that the renderer draws; no second, estimated snow height.
+pub(super) struct ContactGrid {
+    lo: [f32; 2],
+    hi: [f32; 2],
+    dims: [usize; 2],
+    values: Vec<f32>,
+}
+fn buried_depth(thick: f32) -> f32 {
+    thick - 0.046 + 0.040 * smooth(0.0, 0.040, thick)
+}
+impl ContactGrid {
+    fn new(rows: &[([f32; 3], f32, f32)], cols: usize, lines: usize) -> Self {
+        let (a, b) = (rows[0].0, rows[rows.len() - 1].0);
+        Self {
+            lo: [a[0], a[2]],
+            hi: [b[0], b[2]],
+            dims: [cols, lines],
+            values: rows.iter().map(|r| r.1).collect(),
+        }
+    }
+    pub(super) fn sample(&self, p: [f32; 2], snow_mm: f32) -> Option<f32> {
+        let [u, v] = std::array::from_fn(|i| (p[i] - self.lo[i]) / (self.hi[i] - self.lo[i]));
+        if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
+            return None;
+        }
+        let [w, h] = self.dims;
+        let (u, v) = (u * w as f32, v * h as f32);
+        let (ix, iz) = ((u as usize).min(w - 1), (v as usize).min(h - 1));
+        let (s, t) = (
+            (u - ix as f32).clamp(0.0, 1.0),
+            (v - iz as f32).clamp(0.0, 1.0),
+        );
+        let i = iz * (w + 1) + ix;
+        let [a, b, c, d] = [i, i + 1, i + w + 1, i + w + 2].map(|k| self.values[k]);
+        // Same diagonal as the mesh: (0,1) to (1,0).
+        let depth = if s + t <= 1.0 {
+            a + (b - a) * s + (c - a) * t
+        } else {
+            d + (c - d) * (1.0 - s) + (b - d) * (1.0 - t)
+        };
+        let weather_gain = 0.76 + 0.41 * smooth(0.0, 22.0, snow_mm);
+        let surface = buried_depth(depth) + depth * (weather_gain - 1.0);
+        (surface > 0.003).then_some(surface)
+    }
+}
 pub(super) const SOURCE: &str = "EntradaNieveFab.glb";
 
 struct Mold {
@@ -176,7 +223,7 @@ fn sites(anchor: [f32; 2], seed: u32) -> impl Iterator<Item = Drift> {
     })
 }
 fn drape(scene: &Scene, m: &Mold, d: Drift, world: &mut Mesh) -> Option<f32> {
-    drape_surface(scene, world, [STEPS; 2], 0.96, |x, z| {
+    drape_surface(scene, world, [STEPS; 2], [0.96, KIND], |x, z| {
         (
             d.project(x, z),
             d.shape(m, x, z) * (m.thick * d.relief).clamp(0.12, 0.29),
@@ -187,7 +234,7 @@ fn drape_surface(
     scene: &Scene,
     world: &mut Mesh,
     [cols, rows_count]: [usize; 2],
-    trail_break: f32,
+    [trail_break, kind]: [f32; 2],
     surface: impl Fn(f32, f32) -> ([f32; 2], f32),
 ) -> Option<f32> {
     let n = cols + 1;
@@ -210,18 +257,44 @@ fn drape_surface(
             let depth = shape * contact;
             peak = peak.max(depth);
             // A slightly buried border keeps the prop from exposing the square mesh.
-            let dy = depth - 0.046 + 0.040 * smooth(0.0, 0.040, depth);
+            let dy = buried_depth(depth);
             rows.push(([p[0], floor + dy, p[1]], depth, trail));
         }
     }
     if peak < 0.022 {
         return None;
     }
-    let offset = world.vertices.len() as u32;
+    if kind == SOFT_CONTACT {
+        let _ = scene
+            .lee_snow_contact
+            .set(ContactGrid::new(&rows, cols, rows_count));
+    }
+    let mut used = vec![false; rows.len()];
+    let mut local_indices = Vec::new();
+    for iz in 0..rows_count {
+        for ix in 0..cols {
+            let i = iz * n + ix;
+            let j = i + n;
+            let corners = [i, j, i + 1, j + 1];
+            if corners.iter().all(|&v| rows[v].1 < 0.002) {
+                continue;
+            }
+            local_indices.extend_from_slice(&[i, j, i + 1, j, j + 1, i + 1]);
+            for v in corners {
+                used[v] = true;
+            }
+        }
+    }
+    let mut remap = vec![0; rows.len()];
     let height = |x: usize, z: usize| rows[z * n + x].0;
     for iz in 0..=rows_count {
         for ix in 0..=cols {
-            let (p, depth, trail) = rows[iz * n + ix];
+            let k = iz * n + ix;
+            if !used[k] {
+                continue;
+            }
+            remap[k] = world.vertices.len() as u32;
+            let (p, depth, trail) = rows[k];
             let l = height(ix.saturating_sub(1), iz);
             let r = height((ix + 1).min(cols), iz);
             let b = height(ix, iz.saturating_sub(1));
@@ -241,7 +314,7 @@ fn drape_surface(
                 nrm[0] / len,
                 nrm[1] / len,
                 nrm[2] / len,
-                KIND,
+                kind,
                 trail,
                 0.0,
                 0.0,
@@ -249,21 +322,9 @@ fn drape_surface(
             world.uvs.push([depth, 0.0, 31.0]);
         }
     }
-    for iz in 0..rows_count {
-        for ix in 0..cols {
-            let i = offset + (iz * n + ix) as u32;
-            let j = i + n as u32;
-            if [i, j, i + 1, j + 1]
-                .iter()
-                .all(|v| rows[(v - offset) as usize].1 < 0.002)
-            {
-                continue;
-            }
-            world
-                .indices
-                .extend_from_slice(&[i, j, i + 1, j, j + 1, i + 1]);
-        }
-    }
+    world
+        .indices
+        .extend(local_indices.into_iter().map(|v| remap[v]));
     Some(peak)
 }
 
@@ -293,7 +354,12 @@ fn drape_lee(scene: &Scene, m: &Mold, world: &mut Mesh, seed: u32) -> Option<f32
     let anchor = scene.refuge_position;
     let drift_bias = rand(seed ^ 0x8fed_33a9) - 0.5;
     let drift_shift = rand(seed ^ 0x1a62_fa75) - 0.5;
-    drape_surface(scene, world, [64, 48], 0.38, |u, v| {
+    let (grid, kind) = if scene.snow_step_response {
+        ([288, 224], SOFT_CONTACT)
+    } else {
+        ([64, 48], KIND)
+    };
+    drape_surface(scene, world, grid, [0.38, kind], |u, v| {
         let [x, z] = [1.60 + 6.55 * u, 1.56 + 4.96 * v];
         let right_side = x - WALL[0];
         let front = z - WALL[1];

@@ -32,6 +32,9 @@ pub(super) struct Walk {
     eye_height: f32,
     held: [bool; 8],
     tick: Option<Instant>,
+    support_y: f32,
+    support_tick: Option<Instant>,
+    boot_impact: Option<(Instant, f32)>,
 }
 impl Walk {
     pub(super) fn new(anchor: [f32; 2], point: [f32; 2], floor: f32) -> Self {
@@ -45,6 +48,9 @@ impl Walk {
             eye_height: EYE_HEIGHT,
             held: [false; 8],
             tick: None,
+            support_y: 0.0,
+            support_tick: None,
+            boot_impact: None,
         }
     }
 
@@ -56,13 +62,40 @@ impl Walk {
                     + if self.overview {
                         OVERVIEW_HEIGHT
                     } else {
-                        self.eye_height
+                        self.eye_height + self.support_y - self.boot_drop()
                     },
                 self.point[1],
             ],
             self.yaw,
             self.pitch,
         )
+    }
+
+    pub(super) fn snow_support(&mut self, now: Instant, above_ground: f32) {
+        let dt = self.support_tick.replace(now).map_or(0.0, |last| {
+            now.saturating_duration_since(last).as_secs_f32().min(0.050)
+        });
+        self.support_y +=
+            (above_ground.clamp(0.0, 0.45) - self.support_y) * (1.0 - (-dt * 13.0).exp());
+    }
+
+    pub(super) fn snow_land(&mut self, now: Instant, sink: f32) {
+        self.boot_impact = Some((now, (sink * 0.60).min(0.052)));
+    }
+
+    fn boot_drop(&self) -> f32 {
+        self.boot_impact.map_or(0.0, |(start, depth)| {
+            let t = Instant::now()
+                .saturating_duration_since(start)
+                .as_secs_f32();
+            if t >= 0.21 {
+                0.0
+            } else {
+                let q = (t / 0.063).min(1.0);
+                let settle = ((0.21 - t) / 0.147).clamp(0.0, 1.0);
+                depth * q * q * (3.0 - 2.0 * q) * settle * settle
+            }
+        })
     }
 
     pub(super) fn face(&mut self, target: [f32; 2]) {

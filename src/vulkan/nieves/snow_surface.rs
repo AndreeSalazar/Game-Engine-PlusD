@@ -43,6 +43,41 @@ impl Surface {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Landing {
+    pub(super) hardness: f32,
+    pub(super) pressure: f32,
+    pub(super) sink: f32,
+    pub(super) cover: Option<[f32; 3]>,
+}
+impl Surface {
+    pub(super) fn land(
+        self,
+        packed: f32,
+        p: [f32; 2],
+        pressure: f32,
+        lee: Option<f32>,
+        local_cover: Option<[f32; 3]>,
+    ) -> Landing {
+        let loose = lee.map_or(0.0, |h| ((h - 0.018) / 0.17).clamp(0.0, 1.0));
+        let mut hardness = self.hardness(packed, p);
+        if self.mode == Mode::Auto {
+            // The same wall bank that raises the support holds loose powder.
+            // A visibly thick lee deposit can overlie the old packed path.
+            hardness = hardness * (1.0 - 0.78 * loose) + 0.10 * loose;
+        }
+        let cover = lee.map(|h| [packed, 1.0, h]).or(local_cover);
+        let depth = 0.085 * pressure.clamp(0.72, 1.18) * (1.0 - 0.74 * hardness);
+        let grip = cover.map_or(0.46, |[_, edge, h]| edge * (h / 0.115).clamp(0.12, 1.0));
+        Landing {
+            hardness,
+            pressure,
+            sink: depth * (1.0 - 0.29 * packed) * grip,
+            cover,
+        }
+    }
+}
+
 pub(super) fn foley(hardness: f32) -> Foley {
     if hardness < 0.43 {
         Foley::Powder
@@ -56,6 +91,16 @@ pub(super) fn foley(hardness: f32) -> Foley {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_same_footfall_is_softer_where_the_snow_has_depth() {
+        let surface = Surface::default();
+        let hard = surface.land(0.91, [3.0, 4.0], 0.97, None, None);
+        let lee = surface.land(0.91, [3.0, 4.0], 0.97, Some(0.26), None);
+        assert!(lee.sink > hard.sink * 2.0);
+        assert_eq!(foley(lee.hardness), Foley::Powder);
+        assert_ne!(foley(hard.hardness), Foley::Powder);
+        assert_eq!(lee.cover, Some([0.91, 1.0, 0.26]));
+    }
     #[test]
     fn snowfall_softens_a_packed_path_and_controls_stay_fixed() {
         let p = [-0.08, 21.0];

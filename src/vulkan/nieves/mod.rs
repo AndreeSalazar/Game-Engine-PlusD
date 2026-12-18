@@ -20,6 +20,7 @@ mod scene;
 mod snow_banks;
 mod snow_burial;
 mod snow_drifts;
+mod snow_step_probe;
 mod snow_surface;
 mod solid_lab;
 mod sound;
@@ -80,6 +81,9 @@ struct Options {
     snow_mold_islands: bool,
     snow_mold_seed: Option<u32>,
     snow_mold_shot: bool,
+    snow_step_classic: bool,
+    snow_step_shot: bool,
+    snow_step_audio: Option<PathBuf>,
     refuge_finish: u8,
     refuge_finish_shot: bool,
     fab_contact_shot: Option<bool>,
@@ -305,12 +309,35 @@ impl Options {
         let mut snow_mold_islands = false;
         let mut snow_mold_seed = None;
         let mut snow_mold_shot = false;
+        let mut snow_step_classic = false;
+        let mut snow_step_shot = false;
+        let mut snow_step_audio = None;
         let mut refuge_finish = 4;
         let mut refuge_finish_shot = false;
         let mut fab_contact_shot = None;
         let mut fab_fracture = false;
         let mut fab_fracture_shot = None;
         while let Some(flag) = args.next() {
+            if flag == "--snow-step-classic" {
+                snow_step_classic = true;
+                continue;
+            }
+            if flag == "--snow-step-audio" {
+                snow_step_audio = Some(PathBuf::from(
+                    args.next()
+                        .ok_or("--snow-step-audio requires a new WAV path")?,
+                ));
+                snow_step_shot = true;
+                deep_snow = true;
+                fab_local = true;
+                continue;
+            }
+            if flag == "--snow-step-shot" {
+                snow_step_shot = true;
+                deep_snow = true;
+                fab_local = true;
+                continue;
+            }
             if flag == "--snow-mold-islands" {
                 snow_mold_islands = true;
                 continue;
@@ -1251,6 +1278,9 @@ impl Options {
             snow_mold_islands,
             snow_mold_seed,
             snow_mold_shot,
+            snow_step_classic,
+            snow_step_shot,
+            snow_step_audio,
             refuge_finish,
             refuge_finish_shot,
             fab_contact_shot,
@@ -1502,11 +1532,20 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
             "--fab-fracture requires polished PBR Nieves without another fracture lab".into(),
         );
     }
+    if options.snow_step_shot && options.capture.is_none() {
+        return Err("--snow-step-shot requires --capture".into());
+    }
     if options.fab_fracture_shot.is_some() && options.capture.is_none() {
         return Err("--fab-fracture-shot requires --capture".into());
     }
     scene.isolate_fab_rock = options.fab_fracture;
     scene.snow_mold_islands = options.snow_mold_islands;
+    scene.snow_step_response = options.fab_local
+        && options.deep_snow
+        && polished
+        && options.per_pixel
+        && !options.deep_snow_flat
+        && !options.snow_step_classic;
     scene.snow_mold = (options.fab_local && options.snow_mold && polished && options.per_pixel)
         .then(|| options.snow_mold_seed.unwrap_or(scene.seed));
     scene.fab_contact = !options.fab_contact_classic && polished && options.pbr_props;
@@ -1903,6 +1942,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             walk.face([x, z + 2.20]);
                         } else if options.fracture_preview.is_some() {
                             walk.face(fracture_lab::Lab::anchor(&scene, 0));
+                        }
+                        if options.snow_step_shot {
+                            walk = snow_step_probe::camera(&scene)?;
                         }
                         if options.snow_mold_shot {
                             walk = scene.snow_mold_camera()?;
@@ -2433,6 +2475,27 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 snow_policy,
                             )?;
                         }
+                        let indoors = room
+                            .as_ref()
+                            .is_some_and(|r| index == 0 && r.inside(walk.position()));
+                        if scene.snow_step_response && options.capture.is_none() {
+                            let p = walk.position();
+                            let snow = last_weather.map_or(0.0, |w| w.fresh_snow_mm);
+                            let above = if indoors {
+                                0.0
+                            } else {
+                                let lee = if index == 0 {
+                                    scene.lee_snow_contact.get().and_then(|g| g.sample(p, snow))
+                                } else {
+                                    None
+                                };
+                                let deep = snow_patch
+                                    .contact(&scene, p)
+                                    .map_or(0.0, |[_, edge, h]| h * edge);
+                                lee.unwrap_or(0.0).max(deep)
+                            };
+                            walk.snow_support(Instant::now(), above);
+                        }
                         if let Some(tracks) = &mut state.tracks {
                             let surface = snow_surface::Surface {
                                 mode: options.snow_surface,
@@ -2468,6 +2531,14 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             } else {
                                 tracks
                                     .set_deposition(last_weather.map_or(0.0, |w| w.deposition_mm));
+                            }
+                            if options.snow_step_shot && frames == 0 {
+                                let landings = snow_step_probe::stamp(&scene, tracks, now, surface);
+                                if let Some(path) = &options.snow_step_audio {
+                                    sound::export_landings(path, &landings).map_err(|e| {
+                                        format!("could not export snow transition audio: {e}")
+                                    })?;
+                                }
                             }
                             if options.deep_snow_shot && frames == 0 {
                                 if options.deep_snow_seam {
@@ -2513,32 +2584,40 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                     })
                                 );
                             }
-                            if !room
-                                .as_ref()
-                                .is_some_and(|r| index == 0 && r.inside(walk.position()))
+                            if !indoors
+                                && !options.snow_step_shot
                                 && let Some(step) =
                                     tracks.step(from, walk.position(), now, &scene, surface)
                             {
                                 let point = step.point;
                                 snow_steps[snow_surface::foley(step.hardness) as usize] += 1;
+                                if scene.snow_step_response {
+                                    walk.snow_land(now, step.landing.sink);
+                                }
                                 if let Some(sound) = &mut state.sound {
-                                    sound.foot(step.hardness);
+                                    if scene.snow_step_response {
+                                        sound.foot_landing(step.landing);
+                                    } else {
+                                        sound.foot(step.hardness);
+                                    }
                                 }
                                 if options.deep_snow
                                     && !options.deep_snow_shot
-                                    && let Some(cover) =
-                                        snow_patch.contact(&scene, [point[0], point[2]])
+                                    && (scene.snow_step_response || step.landing.cover.is_some())
                                 {
+                                    let mut puff = deep_snow::boot_puff(
+                                        point,
+                                        0.0,
+                                        step.landing.cover,
+                                        step.hardness,
+                                    );
+                                    if scene.snow_step_response {
+                                        // Loose snow yields a short spray; packed snow only chips.
+                                        puff.strength *= 0.46
+                                            + 0.54 * (step.landing.sink / 0.068).clamp(0.0, 1.0);
+                                    }
                                     boot_puffs[index] += 1;
-                                    boot_puff = Some((
-                                        deep_snow::boot_puff(
-                                            point,
-                                            0.0,
-                                            Some(cover),
-                                            step.hardness,
-                                        ),
-                                        now,
-                                    ));
+                                    boot_puff = Some((puff, now));
                                 }
                             }
                             if options.deep_snow && !options.deep_snow_shot {

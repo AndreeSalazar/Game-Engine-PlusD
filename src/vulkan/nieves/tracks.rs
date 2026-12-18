@@ -9,6 +9,7 @@ pub(super) type Mark = [[f32; 4]; 2];
 pub(super) struct Step {
     pub(super) point: [f32; 3],
     pub(super) hardness: f32,
+    pub(super) landing: super::snow_surface::Landing,
 }
 
 #[derive(Clone, Copy)]
@@ -53,6 +54,11 @@ impl Tracks {
             self.sectors[self.sector].clear();
         }
         self.sector = sector;
+        self.travelled = 0.0;
+        self.last_step = None;
+    }
+
+    pub(super) fn break_stride(&mut self) {
         self.travelled = 0.0;
         self.last_step = None;
     }
@@ -147,7 +153,20 @@ impl Tracks {
             }
         }
         self.last_step = Some((now, direction));
-        let hardness = surface.hardness(scene.packed_snow(step), step);
+        let packed = scene.packed_snow(step);
+        let bank = if self.sector == 0 && scene.snow_step_response {
+            scene
+                .lee_snow_contact
+                .get()
+                .and_then(|g| g.sample(step, surface.weather.map_or(0.0, |w| w.fresh_snow_mm)))
+        } else {
+            None
+        };
+        let patch = scene
+            .drift_patches
+            .and_then(|p| p[self.sector].contact(scene, step));
+        let landing = surface.land(packed, step, pressure, bank, patch);
+        let hardness = landing.hardness;
         let retention = if self.deep {
             super::snow_burial::retention(scene, step, y)
         } else {
@@ -158,6 +177,7 @@ impl Tracks {
         Some(Step {
             point: [step[0], y, step[1]],
             hardness,
+            landing,
         })
     }
 
