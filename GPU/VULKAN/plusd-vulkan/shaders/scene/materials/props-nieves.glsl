@@ -58,7 +58,7 @@ vec3 shadeWinterProp(vec3 p,vec3 n,vec3 uv,vec3 view,vec3 sun,float direct,
     vec3 fresnel=mix(f0,vec3(1.0),grazing);
     float lobe=min(dielectricSpec(n,view,sun,rough)/(0.04+0.96*grazing),4.0);
     vec3 skyTint=mix(vec3(0.19,0.20,0.25),vec3(0.45,0.51,0.60),0.5+0.5*n.y);
-    indirect=(diffuse*skyTint+f0*metal*0.08)*skyLight();
+    indirect=(diffuse*skyTint+f0*metal*0.08)*skyLight()*mix(1.0,0.43,refugeInterior(p));
     localDirect=sampleLocalLights(p,n,view,diffuse,rough,false);
     return indirect+(diffuse+fresnel*lobe)*max(dot(n,sun),0.0)*direct*keyLight()+localDirect;
 }

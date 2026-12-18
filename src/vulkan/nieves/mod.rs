@@ -11,6 +11,7 @@ mod look;
 mod materials;
 mod props_pbr;
 mod refuge_art;
+mod refuge_room;
 mod scene;
 mod snow_banks;
 mod snow_burial;
@@ -109,6 +110,9 @@ struct Options {
     snow_foley_export: Option<PathBuf>,
     refuge_classic: bool,
     refuge_wood_classic: bool,
+    refuge_interior: bool,
+    refuge_interior_start: bool,
+    refuge_interior_check: bool,
     refuge_shot: bool,
     refuge_no_window_light: bool,
     capture_yaw: Option<f32>,
@@ -212,6 +216,9 @@ impl Options {
         let mut snow_foley_export = None;
         let mut refuge_classic = false;
         let mut refuge_wood_classic = false;
+        let mut refuge_interior = false;
+        let mut refuge_interior_start = false;
+        let mut refuge_interior_check = false;
         let mut refuge_shot = false;
         let mut refuge_no_window_light = false;
         let mut capture_yaw = None;
@@ -516,6 +523,21 @@ impl Options {
                 ground_snow = flag == "--ground-snow";
                 continue;
             }
+            if flag == "--refuge-interior"
+                || flag == "--refuge-interior-start"
+                || flag == "--refuge-interior-check"
+            {
+                refuge_interior = true;
+                refuge_interior_check |= flag == "--refuge-interior-check";
+                refuge_interior_start |= flag != "--refuge-interior";
+                continue;
+            }
+            if flag == "--refuge-no-interior" {
+                refuge_interior = false;
+                refuge_interior_start = false;
+                refuge_interior_check = false;
+                continue;
+            }
             if flag == "--refuge-wood-classic" {
                 refuge_wood_classic = true;
                 continue;
@@ -690,8 +712,33 @@ impl Options {
                     weather_at=Some(value.parse().ok().filter(|n|*n<=3600)
                         .ok_or("--weather-at requires whole seconds in 0..=3600")?);
                 }
-                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-dynamic] [--weather-at <seconds>] [--cloud-motion-off] [--sky-shot] [--ground-snow|--ground-snow-off] [--spindrift-shot open|sheltered] [--snow-drifts|--snow-drifts-off] [--snow-drifts-shot refuge|valley] [--snow-banks|--snow-banks-off] [--snow-banks-classic] [--snow-banks-shot near|far] [--snow-off] [--snow-contact-off] [--deep-snow|--deep-snow-flat|--deep-snow-classic|--deep-snow-shot|--deep-snow-overhead|--deep-snow-seam|--deep-snow-roundtrip|--deep-snow-fixed|--deep-snow-mixed-seam|--deep-snow-impact|--deep-snow-impact-base] [--capture-yaw <deg>] [--refuge-classic|--refuge-wood-classic|--refuge-no-window-light] [--refuge-shot] [--snow-surface auto|powder|crust] [--snow-burial-shot <0..64> [--snow-burial-close sheltered|open] [--snow-burial-clean]] [--snow-foley-export <wav>] [--solid-lab [--solid-mode tension|compression|spin|rotated-tension] [--solid-strain <fraction>] [--solid-mesh coarse|fine|mirrored] [--solid-notch] [--solid-cutaway] [--solid-stress|--solid-mises] [--solid-frame <0..600>|--solid-check] [--solid-export <json>]] [--beam-lab [--beam-force <N>] [--beam-spread <N/m>] [--beam-point <fraction>] [--beam-material timber|stone|steel] [--beam-uniform-material] [--beam-dynamic|--beam-pulse] [--beam-stress] [--beam-frame <0..600>|--beam-check]] [--fracture-lab|--fracture-check] [--fracture-wall|--fracture-wall-baked|--collapse-demo] [--fracture-material brick|stone|wood] [--collapse-no-snow] [--collapse-varied|--collapse-chaos] [--collapse-generation 0..=999] [--collapse-wake] [--fracture-cells|--fracture-volume] [--structural-load [--structural-stress <Pa>] [--structural-pressure <Pa>] [--structural-overlay] [--structural-control]] [--fracture-seed <u32|random>] [--fracture-no-live-cut] [--fracture-hit left|center|right|high] [--fracture-power 0.25..=8] [--fracture-preview intact|broken|impact|--fracture-frame 0..=600] [--no-fracture-fx] [--fracture-boxes|--fracture-flat] [--forecast 0..=9999] [--snow-load 1..=4] [--wind-scale 0.5..=3] [--eyes-off|--eyes-stats] [--torch]".into())
+                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-dynamic] [--weather-at <seconds>] [--cloud-motion-off] [--sky-shot] [--ground-snow|--ground-snow-off] [--spindrift-shot open|sheltered] [--snow-drifts|--snow-drifts-off] [--snow-drifts-shot refuge|valley] [--snow-banks|--snow-banks-off] [--snow-banks-classic] [--snow-banks-shot near|far] [--snow-off] [--snow-contact-off] [--deep-snow|--deep-snow-flat|--deep-snow-classic|--deep-snow-shot|--deep-snow-overhead|--deep-snow-seam|--deep-snow-roundtrip|--deep-snow-fixed|--deep-snow-mixed-seam|--deep-snow-impact|--deep-snow-impact-base] [--capture-yaw <deg>] [--refuge-classic|--refuge-wood-classic|--refuge-no-window-light] [--refuge-interior|--refuge-interior-start|--refuge-interior-check|--refuge-no-interior] [--refuge-shot] [--snow-surface auto|powder|crust] [--snow-burial-shot <0..64> [--snow-burial-close sheltered|open] [--snow-burial-clean]] [--snow-foley-export <wav>] [--solid-lab [--solid-mode tension|compression|spin|rotated-tension] [--solid-strain <fraction>] [--solid-mesh coarse|fine|mirrored] [--solid-notch] [--solid-cutaway] [--solid-stress|--solid-mises] [--solid-frame <0..600>|--solid-check] [--solid-export <json>]] [--beam-lab [--beam-force <N>] [--beam-spread <N/m>] [--beam-point <fraction>] [--beam-material timber|stone|steel] [--beam-uniform-material] [--beam-dynamic|--beam-pulse] [--beam-stress] [--beam-frame <0..600>|--beam-check]] [--fracture-lab|--fracture-check] [--fracture-wall|--fracture-wall-baked|--collapse-demo] [--fracture-material brick|stone|wood] [--collapse-no-snow] [--collapse-varied|--collapse-chaos] [--collapse-generation 0..=999] [--collapse-wake] [--fracture-cells|--fracture-volume] [--structural-load [--structural-stress <Pa>] [--structural-pressure <Pa>] [--structural-overlay] [--structural-control]] [--fracture-seed <u32|random>] [--fracture-no-live-cut] [--fracture-hit left|center|right|high] [--fracture-power 0.25..=8] [--fracture-preview intact|broken|impact|--fracture-frame 0..=600] [--no-fracture-fx] [--fracture-boxes|--fracture-flat] [--forecast 0..=9999] [--snow-load 1..=4] [--wind-scale 0.5..=3] [--eyes-off|--eyes-stats] [--torch]".into())
             }
+        }
+        if refuge_interior
+            && (!polished
+                || !pbr_props
+                || !per_pixel
+                || refuge_classic
+                || cycles.is_some()
+                || solid_lab_enabled
+                || beam_mode
+                || fracture_lab
+                || walk_check)
+        {
+            return Err("--refuge-interior needs the polished PBR walking scene".into());
+        }
+        if refuge_interior_check
+            && (capture.is_none()
+                || sky_shot
+                || refuge_shot
+                || deep_snow_shot
+                || burial_shot.is_some()
+                || snow_banks_shot.is_some()
+                || snow_drifts_shot.is_some()
+                || spindrift_shot.is_some())
+        {
+            return Err("--refuge-interior-check needs a dedicated --capture".into());
         }
         if walk_check && cycles.is_some() {
             return Err("--walk-check is separate from --cycles".into());
@@ -1070,6 +1117,9 @@ impl Options {
             snow_foley_export,
             refuge_classic,
             refuge_wood_classic,
+            refuge_interior,
+            refuge_interior_start,
+            refuge_interior_check,
             refuge_shot,
             refuge_no_window_light,
             capture_yaw,
@@ -1311,14 +1361,17 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
     }
     let manual = options.cycles.is_none();
     let polished = manual && options.polished;
-    let mut scene = Scene::load(
+    let mut scene = Scene::load_variant(
         &options.directory,
         options.per_pixel,
         options.pbr_props,
         options.fab_local,
         polished,
-        !options.refuge_classic,
-        !options.refuge_no_window_light,
+        scene::Art {
+            refuge: !options.refuge_classic,
+            window_light: !options.refuge_no_window_light,
+            interior: options.refuge_interior,
+        },
     )?;
     scene.snow_drifts = options.snow_drifts;
     scene.refuge_wood &= !options.refuge_wood_classic;
@@ -1335,6 +1388,12 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
     let mut prop_maps = scene.prop_maps.take();
     let mut surface_maps = scene.surface_maps.take();
     let scene = Arc::new(scene);
+    let mut room = options
+        .refuge_interior
+        .then(|| refuge_room::Room::new(&scene))
+        .transpose()?;
+    let mut room_check_phase = 0;
+    let mut room_ready_frame = None;
     let worker_limit = atlas_workers::configured_count()?;
     let workers = PageWorkers::new(worker_limit)?;
     let mut position = if manual {
@@ -1633,7 +1692,11 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         gpu.set_winter_ground_snow(rect, &grid);
                     }
                     let walk = if manual {
-                        let start = if options.refuge_shot {
+                        let start = if options.refuge_interior_start
+                            && let Some(room) = &room
+                        {
+                            room.start()
+                        } else if options.refuge_shot {
                             let [x, z] = scene.refuge_position;
                             [x + 5.15, z + 12.70]
                         } else if options.deep_snow_shot {
@@ -1663,6 +1726,12 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             start,
                             scene.floor(start).ok_or("invalid Nieves walking spawn")?,
                         );
+                        if options.refuge_interior_start
+                            && let Some(room) = &room
+                        {
+                            let [x, z] = room.world_xz([1.0, 2.6]);
+                            walk.face([x, z]);
+                        }
                         if let Some(sheltered) = options.spindrift_shot {
                             walk = spindrift::probe(&scene, sheltered)?;
                         } else if let Some(far) = options.snow_banks_shot {
@@ -1780,6 +1849,8 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 "PlusD | Nieves - Estructura | R: quitar apoyo | B: rehacer | F9: mapa de cargas"
                             } else if options.fracture_lab {
                                 "PlusD | Nieves - Fractura | P: empujar | R: romper | B: rehacer | F8: linterna"
+                            } else if room.is_some() {
+                                "PlusD | Nieves - Refugio | WASD: caminar | clic: mirar | F: usar | E: cruzar"
                             } else {
                                 "PlusD | Nieves - Refugio | WASD: caminar | clic: mirar | F6: altura | E: cruzar"
                             },
@@ -1862,7 +1933,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 }
                                 if manual {
                                     window.set_title(&format!(
-                                        "PlusD | Nieves - {} | WASD: caminar | clic: mirar | F6: altura | E: cruzar",
+                                        "PlusD | Nieves - {} | WASD: caminar | clic: mirar | F: usar | F6: altura | E: cruzar",
                                         LABELS[index]
                                     ));
                                 }
@@ -1943,7 +2014,11 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         if let Some(sample) = last_weather {
                             let force = spindrift::force(sample);
                             let wake = spindrift::wake(&scene, walk.view().0);
-                            let gain = spindrift::wind_gain(sample.wind_mps, wake);
+                            let inside = room
+                                .as_ref()
+                                .is_some_and(|r| index == 0 && r.inside(walk.position()));
+                            let gain = spindrift::wind_gain(sample.wind_mps, wake)
+                                * if inside { 0.20 } else { 1.0 };
                             if options.ground_snow {
                                 state.gpu.set_winter_ground_force(force);
                             }
@@ -2150,6 +2225,30 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 )?);
                                 portal_crossed = true;
                             }
+                        } else if let Some(room) = &mut room
+                            && index == 0
+                        {
+                            room.frame(walk.position(), options.refuge_interior_check);
+                            collision_view.clear();
+                            collision_view.extend_from_slice(&scene.obstacles);
+                            room.obstacles(&mut collision_view);
+                            if options.refuge_interior_check {
+                                if room_ready_frame.is_none()
+                                    && room.check(
+                                        &scene,
+                                        walk,
+                                        &collision_view,
+                                        &mut room_check_phase,
+                                        frames,
+                                    )?
+                                {
+                                    room_ready_frame = Some(frames + 16);
+                                }
+                            } else {
+                                walk.frame(Instant::now(), &collision_view, |p| {
+                                    room.floor(&scene, p)
+                                });
+                            }
                         } else {
                             walk.frame(Instant::now(), &scene.obstacles, |p| scene.floor(p));
                         }
@@ -2241,8 +2340,11 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                     })
                                 );
                             }
-                            if let Some(step) =
-                                tracks.step(from, walk.position(), now, &scene, surface)
+                            if !room
+                                .as_ref()
+                                .is_some_and(|r| index == 0 && r.inside(walk.position()))
+                                && let Some(step) =
+                                    tracks.step(from, walk.position(), now, &scene, surface)
                             {
                                 let point = step.point;
                                 snow_steps[snow_surface::foley(step.hardness) as usize] += 1;
@@ -2315,10 +2417,15 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     {
                         detail.select(&mut state.gpu, walk.position())?;
                     }
+                    if let Some(room) = &room {
+                        state.gpu.set_refuge_room(room.packet(index == 0));
+                    }
                     window.pre_present_notify();
                     let capture_ready = options.capture.is_some()
                         && frames >= seam_capture_frame
-                        && (!options.deep_snow_roundtrip || seam_validated);
+                        && (!options.deep_snow_roundtrip || seam_validated)
+                        && (!options.refuge_interior_check
+                            || room_ready_frame.is_some_and(|ready| frames >= ready));
                     match state.draw(capture_ready) {
                         Ok(Some(rgba)) => {
                             if let Some(detail) = &bank_detail {
@@ -2622,6 +2729,15 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     if let Some(state) = &mut runtime {
                         if let Some(walk) = &mut state.walk {
                             walk.key(key, pressed, repeat);
+                            if index == 0
+                                && pressed
+                                && !repeat
+                                && matches!(key, Key::F)
+                                && let Some(room) = &mut room
+                                && let Some(used) = room.interact(walk)
+                            {
+                                println!("Nieves: {}.", used.name());
+                            }
                             if pressed
                                 && !repeat
                                 && let Some(solid) = &mut solid

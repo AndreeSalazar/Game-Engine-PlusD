@@ -6,6 +6,17 @@ pub(super) const GLAZING: &str = "Deep amber glazing";
 pub(super) const WINDOW_KIND: f32 = 28.0;
 pub(super) const ROOF_SNOW_KIND: f32 = 29.0;
 pub(super) const WOOD_KIND: f32 = 32.0;
+pub(super) fn is_refuge(p: &std::path::Path) -> bool {
+    p.ends_with("Refugio.glb") || p.ends_with("RefugioHabitable.glb")
+}
+pub(super) fn interior_kind(name: Option<&str>) -> Option<f32> {
+    match name? {
+        "Refuge hinged door" | "Refuge hinged hardware" => Some(33.0),
+        "Refuge chest hinge lid" => Some(34.0),
+        "Refuge lantern switch glass" => Some(35.0),
+        _ => None,
+    }
+}
 
 pub(super) fn wood_tone(material: Option<&str>) -> Option<[f32; 3]> {
     match material? {

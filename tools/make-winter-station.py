@@ -95,11 +95,20 @@ def roof_powder(side, snow):
     bpy.ops.object.modifier_apply(modifier=modifier.name)
 
 
-def refuge():
+def refuge(interior=False):
     p = palette()
     lamp = lamp_material()
     cube("Plinth", (0, 0, 0.22), (8.4, 5.6, 0.5), p["concrete"], bevel=0.075)
-    cube("Shelter", (0, 0, 1.85), (8, 5.1, 2.84), p["wood"])
+    door_cut = (0.205, 1.695, 0.47, 2.65)
+    window_cuts = [(-3.22, -1.74, 1.49, 2.39), (2.19, 3.67, 1.49, 2.39)]
+    apertures = [door_cut, *window_cuts]
+    if interior:
+        cube("Rear wall", (0, 2.48, 1.86), (8.0, 0.16, 2.78), p["wood"])
+        for x in (-3.93, 3.93):
+            cube("Side wall", (x, 0, 1.86), (0.14, 4.95, 2.78), p["wood"])
+        wall_with_openings(p["wood"], apertures)
+    else:
+        cube("Shelter", (0, 0, 1.85), (8, 5.1, 2.84), p["wood"])
     for x in (-4, 4):
         for y in (-2.54, 2.54):
             cube("Corner trim", (x, y, 1.85), (0.19, 0.19, 2.9), p["metal"])
@@ -117,21 +126,42 @@ def refuge():
         roof_powder(side, roof_snow)
     cube("Chimney", (2.85, -0.8, 4.41), (0.55, 0.54, 1.65), p["metal"])
     cube("Chimney cap", (2.85, -0.8, 5.25), (0.78, 0.72, 0.13), p["snow"])
-    cube("Steel door", (0.95, -2.59, 1.46), (1.45, 0.17, 2.13), p["roof"], bevel=0.025)
-    cube("Door handle", (1.43, -2.71, 1.56), (0.16, 0.08, 0.045), p["metal"], bevel=0.01)
-    cube("Entry step", (0.95, -2.91, 0.24), (1.88, 0.76, 0.29), p["concrete"], bevel=0.045)
+    if interior:
+        door, _ = dock.material("Refuge hinged door", (0.18, 0.101, 0.055), 0.80)
+        iron, _ = dock.material("Refuge hinged hardware", (0.095, 0.093, 0.087), 0.61)
+        cube("Door leaf - pivot X0.23 Z2.64", (0.955, -2.64, 1.56), (1.45, 0.095, 2.10), door, bevel=0.023)
+        for level in (1.05, 2.13):
+            cube("Door iron strap", (0.83, -2.700, level), (1.08, 0.032, 0.073), iron, bevel=0.010)
+        for depth in (-2.72, -2.55):
+            cube("Door handle", (1.44, depth, 1.56), (0.19, 0.075, 0.05), iron, bevel=0.012)
+        for x in (0.17, 1.74):
+            cube("Entrance jamb", (x, -2.58, 1.56), (0.096, 0.26, 2.18), p["wood"], bevel=0.010)
+        cube("Door lintel", (0.955, -2.58, 2.69), (1.66, 0.28, 0.1), p["wood"], bevel=0.01)
+        for index in range(3):
+            h = (index + 1) * 0.166
+            toe = 4.02 - 0.43 * index
+            length = toe - 2.65
+            cube("Broad stone step", (0.955, -(toe + 2.65) / 2, h / 2),
+                 (1.91, length, h), p["concrete"], bevel=0.035)
+    else:
+        cube("Steel door", (0.95, -2.59, 1.46), (1.45, 0.17, 2.13), p["roof"], bevel=0.025)
+        cube("Door handle", (1.43, -2.71, 1.56), (0.16, 0.08, 0.045), p["metal"], bevel=0.01)
+        cube("Entry step", (0.95, -2.91, 0.24), (1.88, 0.76, 0.29), p["concrete"], bevel=0.045)
     tones = [p["wood"], dock.textured("Sun-worn larch", (0.25, 0.149, 0.088), 0.84, True),
              dock.textured("Damp larch", (0.16, 0.095, 0.062), 0.71, True)]
     for index in range(16):
         z = 0.54 + index * 0.167
-        cube("Siding board", (0, -2.554, z), (7.86, 0.035, 0.153), tones[(index * 7 + index // 4) % 3],
-             bevel=0.007)
+        tone = tones[(index * 7 + index // 4) % 3]
+        sections = cut_sections(-3.93, 3.93, z - 0.077, z + 0.077, apertures) if interior else [(-3.93, 3.93)]
+        for lo, hi in sections:
+            cube("Siding board", ((lo + hi) / 2, -2.554, z), (hi - lo, 0.035, 0.153), tone, bevel=0.007)
     cube("Porch lamp", (0.96, -2.70, 2.86), (0.34, 0.22, 0.19), lamp)
     glass, shader = dock.material("Deep amber glazing", (0.31, 0.22, 0.13), 0.31)
     shader.inputs["Emission Color"].default_value = (0.48, 0.25, 0.10, 1)
     shader.inputs["Emission Strength"].default_value = 0.38
     for x in (-2.48, 2.93):
-        cube("Recess backing", (x, -2.57, 1.92), (1.65, 0.07, 1.10), p["metal"])
+        if not interior:
+            cube("Recess backing", (x, -2.57, 1.92), (1.65, 0.07, 1.10), p["metal"])
         cube("Glazing", (x, -2.62, 1.94), (1.49, 0.04, 0.91), glass)
         for offset in (-0.79, 0.0, 0.79):
             cube("Window jamb", (x + offset, -2.74, 1.94), (0.095, 0.28, 1.03), p["wood"], bevel=0.012)
@@ -139,7 +169,118 @@ def refuge():
             cube("Window rail", (x, -2.74, 1.94 + offset), (1.66, 0.28, 0.09), p["wood"], bevel=0.012)
         cube("Window sill", (x, -2.75, 1.40), (1.81, 0.34, 0.12), roof_snow)
     cube("Refuge signal strip", (0, -2.59, 3.06), (7.7, 0.1, 0.11), p["paint"])
-    export("Refugio")
+    if interior:
+        furnish(p)
+        # Save the editable source before export joins parts into render batches.
+        edit = OUT.parent / "Source" / "RefugioHabitable.blend"
+        edit.parent.mkdir(parents=True, exist_ok=True)
+        bpy.context.preferences.filepaths.save_version = 0
+        organize_refuge()
+        bpy.ops.file.pack_all()
+        bpy.ops.wm.save_as_mainfile(filepath=str(edit))
+        export("RefugioHabitable")
+    else:
+        export("Refugio")
+
+
+def organize_refuge():
+    scene = bpy.context.scene
+    names = ("01 Envolvente", "02 Techo desmontable", "03 Interior", "04 Interactivos", "05 Iluminacion exterior")
+    groups = [bpy.data.collections.new(name) for name in names]
+    for group in groups:
+        scene.collection.children.link(group)
+    interact = ("Door leaf", "Door iron", "Door handle", "Chest lid", "Lantern")
+    roof = ("Pitched roof", "Uneven snow roof", "Chimney", "Ceiling", "Rafter", "Gable")
+    interior = ("Floorboard", "Workbench", "Work map", "Map route", "Enamel cup", "Chest ",
+                "Folded quilt", "Bunk", "Wool mattress", "Fold across", "Canvas pillow", "Cast iron",
+                "Stove", "Supply shelf", "Field supplies")
+    for obj in list(scene.objects):
+        group = 3 if obj.name.startswith(interact) else (1 if obj.name.startswith(roof) else (
+                2 if obj.name.startswith(interior) else (4 if obj.name.startswith("Porch lamp") else 0)))
+        for previous in list(obj.users_collection):
+            previous.objects.unlink(obj)
+        groups[group].objects.link(obj)
+        if group == 3:
+            obj["PlusD"] = "F en el juego. Conserva el nombre del material al exportar."
+    bpy.ops.object.select_all(action="DESELECT")
+
+
+def cut_sections(lo, hi, bottom, top, openings):
+    sections = [(lo, hi)]
+    for a, b, y0, y1 in openings:
+        if top <= y0 or bottom >= y1:
+            continue
+        sections = [(l, r) for x, y in sections for l, r in ((x, min(y, a)), (max(x,b), y)) if r-l > 0.012]
+    return sections
+
+
+def wall_with_openings(wood, openings):
+    y_values = sorted({0.47, 3.25, *(y for _, _, y0, y1 in openings for y in (y0, y1))})
+    for low, high in zip(y_values, y_values[1:]):
+        for a, b in cut_sections(-4.0, 4.0, low, high, openings):
+            cube("Framed front wall", ((a+b)/2, -2.49, (low+high)/2),
+                 (b-a, 0.16, high-low), wood)
+
+
+def furnish(p):
+    boards = p["wood"]
+    canvas, _ = dock.material("Faded wool", (0.19, 0.26, 0.23), 0.97)
+    blanket, _ = dock.material("Rust red blanket", (0.33, 0.092, 0.051), 0.94)
+    paper, _ = dock.material("Weathered maps", (0.51, 0.40, 0.24), 0.90)
+    enamel, _ = dock.material("Forest enamel", (0.115, 0.20, 0.18), 0.56)
+    warm_glass, _ = dock.material("Refuge lantern switch glass", (0.83, 0.46, 0.14), 0.48)
+    lid, _ = dock.material("Refuge chest hinge lid", (0.22, 0.127, 0.063), 0.86)
+    for i in range(26):
+        cube("Floorboard", (0, -2.38+i*0.190, 0.486), (7.70, 0.185, 0.029), boards)
+    cube("Ceiling", (0, 0, 3.33), (7.9, 5.03, 0.14), boards)
+    for q in (-1.71, 0.0, 1.71):
+        cube("Rafter", (0, q, 3.14), (7.8, 0.145, 0.24), boards, bevel=0.015)
+
+    # Workbench and a practical light you can toggle in PlusD.
+    cube("Workbench top", (2.27, 1.19, 1.36), (1.58, 0.78, 0.095), boards, bevel=0.026)
+    for x in (1.63, 2.91):
+        for y in (0.93, 1.45):
+            cube("Workbench leg", (x, y, 0.92), (0.12, 0.12, 0.84), boards, bevel=0.009)
+    cube("Work map", (1.96, 1.01, 1.413), (0.58, 0.46, 0.012), paper, bevel=0.006)
+    for i in range(5):
+        dash = cube("Map route ink", (1.82 + i*0.065, 1.04 + (i%2)*0.045, 1.421),
+                    (0.09, 0.009, 0.002), enamel)
+        dash.rotation_euler.z = (-1 if i % 2 else 1)*0.46
+    cube("Lantern foot", (2.52, 1.25, 1.46), (0.27, 0.23, 0.10), p["metal"], bevel=0.026)
+    cube("Lantern glass", (2.52, 1.25, 1.63), (0.18, 0.17, 0.26), warm_glass, bevel=0.024)
+    cube("Lantern cap", (2.52, 1.25, 1.79), (0.254, 0.223, 0.075), p["metal"], bevel=0.019)
+    cube("Lantern handle", (2.52, 1.25, 1.88), (0.115, 0.028, 0.035), p["metal"], bevel=0.012)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=0.074, depth=0.135, location=(2.88, 1.01, 1.47))
+    bpy.context.object.name = "Enamel cup"
+    bpy.context.object.data.materials.append(enamel)
+
+    # Chest; only the lid rotates. Leave real volume for the contents.
+    cx, cy = -2.05, 1.0
+    cube("Chest bottom", (cx,cy,0.535), (1.26,0.68,0.07), boards, bevel=0.02)
+    for dy in (-0.31,0.31):
+        cube("Chest long wall", (cx,cy+dy,0.765), (1.26,0.065,0.43), boards, bevel=0.015)
+    for dx in (-0.60,0.60):
+        cube("Chest end wall", (cx+dx,cy,0.765), (0.065,0.59,0.43), boards, bevel=0.012)
+    cube("Chest lid - pivot Y1.01 Z-1.34", (cx,cy,1.01), (1.29,0.70,0.085), lid, bevel=0.024)
+    cube("Folded quilt", (cx-0.25,cy-0.08,0.75), (0.54,0.37,0.27), blanket, bevel=0.08)
+    cube("Chest notebook", (cx+0.36,cy+0.03,0.675), (0.27,0.31,0.17), paper, bevel=0.018)
+
+    # Bunk and cast-iron stove are set dressing with solid footprints.
+    cube("Bunk frame", (-2.93, -0.97, 0.79), (1.30, 2.03, 0.45), boards, bevel=0.035)
+    cube("Wool mattress", (-2.93, -0.97, 1.07), (1.16, 1.91, 0.17), canvas, bevel=0.071)
+    cube("Fold across bed", (-2.93, -1.28, 1.17), (1.18, 1.25, 0.10), blanket, bevel=0.038)
+    cube("Canvas pillow", (-2.93, -0.26, 1.20), (0.69, 0.32, 0.12), paper, bevel=0.054)
+    cube("Cast iron stove", (-0.66, 1.92, 0.96), (0.70, 0.62, 0.83), p["metal"], bevel=0.062)
+    cube("Stove door", (-0.66, 1.58, 0.98), (0.51, 0.072, 0.52), enamel, bevel=0.029)
+    cube("Stove handle", (-0.49, 1.531, 1.01), (0.14, 0.057, 0.035), p["metal"], bevel=0.009)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=18, radius=0.112, depth=1.91, location=(-0.66,1.98,2.27))
+    bpy.context.object.name = "Stovepipe"
+    bpy.context.object.data.materials.append(p["metal"])
+    for z in (0.82, 1.43, 2.02):
+        cube("Supply shelf", (2.85, 2.23, z), (1.58, 0.38, 0.065), boards, bevel=0.015)
+        for i in range(4):
+            cube("Field supplies", (2.25+i*0.36, 2.23, z+0.16), (0.26,0.26,0.25),
+                 (paper,canvas,boards,enamel)[i], bevel=0.027)
 
 
 def relay():
@@ -317,6 +458,14 @@ def export(name):
 
 
 if __name__ == "__main__":
+    import sys
+    if "--exportar-refugio" in sys.argv:
+        export("RefugioHabitable")
+        sys.exit(0)
+    if "--refugio-habitable" in sys.argv:
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        refuge(interior=True)
+        sys.exit(0)
     for build in (refuge, relay, trail_post, drift, outcrop, portal):
         bpy.ops.wm.read_factory_settings(use_empty=True)
         build()

@@ -284,6 +284,20 @@ impl<W> Present<W> {
                     );
                 }
             }
+            if let Some(room) = &t.refuge_room {
+                let offset = (crate::pipeline::REFUGE_WORD * 4) as u64;
+                let bytes = bytemuck::cast_slice(room);
+                let barrier = [dependency[0].offset(offset).size(bytes.len() as u64)];
+                // SAFETY: the room packet owns the last disjoint range of this frame-fenced uniform.
+                unsafe {
+                    self.device
+                        .cmd_update_buffer(command, buffer, offset, bytes);
+                    self.device.cmd_pipeline_barrier2(
+                        command,
+                        &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
+                    );
+                }
+            }
             if let Some((_, eyes)) = &t.eyes {
                 eyes.select(command, cam);
             }

@@ -175,6 +175,10 @@ void main() {
         float curtain=smoothstep(0.20,0.87,0.54+0.26*sin(uv.x*18.0+0.41)+0.12*frost);
         color=tint*(0.82+0.61*clear+0.21*curtain)+vec3(0.13,0.19,0.29)*(1.0-clear)*frost;
         sceneLight.rgb=color;
+    } else if(surface_type==35.0) {
+        float gain=probeData.refugeOriginLamp.w;
+        color=mix(vec3(0.085,0.066,0.048),vec3(1.25,0.51,0.16),gain);
+        sceneLight.rgb=color;
     } else if(surface_type==32.0) {
         color=shadeRefugeWood(vec3(local_xz.x,altitude,local_xz.y),normalize(surface_normal),
                               material_uv,-direction,sun,direct,sceneLight.rgb,localDirect);

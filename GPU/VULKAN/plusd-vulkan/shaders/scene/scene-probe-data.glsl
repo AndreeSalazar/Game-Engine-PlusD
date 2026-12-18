@@ -41,4 +41,7 @@ layout(set=0,binding=SCENE_PROBE_BINDING,std140) uniform SceneProbeData {
     vec4 winterGroundParams;
     vec4 winterGroundBox;
     vec4 winterGroundHeight[73];
+    vec4 refugeOriginLamp; // origin xyz, lantern gain
+    vec4 refugeDoor;       // pivot xz, cosine sine (zero for exterior-only scenes)
+    vec4 refugeChest;     // pivot yz, cosine sine
 } probeData;

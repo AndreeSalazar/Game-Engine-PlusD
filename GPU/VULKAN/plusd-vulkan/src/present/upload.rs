@@ -416,6 +416,7 @@ impl<W> Present<W> {
             fracture_poses: None,
             fracture_rolls: None,
             fracture_rigid: None,
+            refuge_room: None,
             rubble_snow_burst: None,
             step_snow_burst: None,
             eyes: None,
@@ -732,6 +733,12 @@ impl<W> Present<W> {
                     && (0.0..2.5).contains(&b.seconds)
                     && (0.01..=1.0).contains(&b.strength)
             });
+        }
+    }
+
+    pub fn set_refuge_room(&mut self, packet: [[f32; 4]; 3]) {
+        if let Some(t) = self.terrain.as_mut() {
+            t.refuge_room = Some(packet);
         }
     }
 

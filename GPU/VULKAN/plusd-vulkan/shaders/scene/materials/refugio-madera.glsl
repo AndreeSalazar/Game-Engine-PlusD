@@ -74,7 +74,7 @@ vec3 shadeRefugeWood(vec3 p,vec3 n,vec3 local,vec3 view,vec3 sun,float direct,
     float moisture=bottom*(0.52+0.48*probeData.winterWeather.z);
     float rough=clamp(0.83+0.13*wear-0.09*moisture,0.78,0.98);
     vec3 skyTint=mix(vec3(0.26,0.30,0.37),vec3(0.46,0.51,0.59),0.5+0.5*n.y);
-    indirect=albedo*skyTint*skyLight()*(1.0-0.18*joint);
+    indirect=albedo*skyTint*skyLight()*(1.0-0.18*joint)*mix(1.0,0.50,refugeInterior(p));
     localDirect=sampleLocalLightsWithSpec(p,normalize(mix(n,shade,0.38)),view,albedo,rough,false,
                                         mix(0.085,0.26,moisture));
     float ndl=max(dot(shade,sun),0.0);

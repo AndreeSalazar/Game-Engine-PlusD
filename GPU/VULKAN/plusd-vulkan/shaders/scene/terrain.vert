@@ -141,6 +141,20 @@ void main() {
         n=normalize(vec3(-slope.x,1.0,-slope.y));
         kind=16.0;
     }
+    if(material==33.0 || material==34.0) {
+        if(material==33.0){
+            vec4 door=probeData.refugeDoor;
+            mat2 turn=mat2(door.z,-door.w,door.w,door.z);
+            point.xz=door.xy+turn*(point.xz-door.xy);
+            n.xz=turn*n.xz;
+        }else{
+            vec4 lid=probeData.refugeChest;
+            mat2 turn=mat2(lid.z,-lid.w,lid.w,lid.z);
+            point.yz=lid.xy+turn*(point.yz-lid.xy);
+            n.yz=turn*n.yz;
+        }
+        kind=17.0;
+    }
     if(material==27.0) {
         material_uv.z=27.0;
         vec3 cover=deepSnowSurface(point,base_color);

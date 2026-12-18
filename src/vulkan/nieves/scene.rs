@@ -79,6 +79,12 @@ struct Lamp {
     radius: f32,
 }
 
+pub(super) struct Art {
+    pub(super) refuge: bool,
+    pub(super) window_light: bool,
+    pub(super) interior: bool,
+}
+
 pub(super) struct Scene {
     pub(super) size: [u32; 2],
     pub(super) seed: u32,
@@ -133,6 +139,7 @@ pub(super) struct Props {
 }
 
 impl Scene {
+    #[cfg(test)]
     pub(super) fn load(
         directory: &Path,
         per_pixel: bool,
@@ -142,6 +149,33 @@ impl Scene {
         refuge_art: bool,
         window_light: bool,
     ) -> Result<Self, AnyError> {
+        Self::load_variant(
+            directory,
+            per_pixel,
+            pbr_props,
+            fab_local,
+            polished,
+            Art {
+                refuge: refuge_art,
+                window_light,
+                interior: false,
+            },
+        )
+    }
+
+    pub(super) fn load_variant(
+        directory: &Path,
+        per_pixel: bool,
+        pbr_props: bool,
+        fab_local: bool,
+        polished: bool,
+        art: Art,
+    ) -> Result<Self, AnyError> {
+        let Art {
+            refuge: refuge_art,
+            window_light,
+            interior,
+        } = art;
         let root = directory.canonicalize()?;
         let p: Project = read(&root, Path::new("ProjectSettings/Project.json"))?;
         let a: Authored = read(&root, &p.start_scene)?;
@@ -187,6 +221,9 @@ impl Scene {
             else {
                 continue;
             };
+            if interior && decoration.model.ends_with("Refugio.glb") {
+                decoration.model.set_file_name("RefugioHabitable.glb");
+            }
             decoration.model = asset(&root, &decoration.model)?;
             if decoration.model.parent() != Some(folder) {
                 return Err("Nieves model escaped its asset folder".into());
@@ -265,7 +302,7 @@ impl Scene {
         {
             let [x, z] = item.position;
             // Exterior proxies follow the plinth and tower footing in make-winter-station.py.
-            let footprint = if item.model.ends_with("Refugio.glb") {
+            let footprint = if super::refuge_art::is_refuge(&item.model) {
                 refuge_position = item.position;
                 if refuge_art && window_light {
                     let y = terrain
@@ -279,7 +316,7 @@ impl Scene {
                         ]);
                     }
                 }
-                Some([4.2, 2.8])
+                (!interior).then_some([4.2, 2.8])
             } else if item.model.ends_with("Rele.glb") {
                 relay_position = item.position;
                 Some([2.4, 2.4])
@@ -560,8 +597,8 @@ impl Scene {
                     flatten(
                         model,
                         slots,
-                        self.refuge_art && path.ends_with("Refugio.glb"),
-                        self.refuge_wood && path.ends_with("Refugio.glb"),
+                        self.refuge_art && super::refuge_art::is_refuge(path),
+                        self.refuge_wood && super::refuge_art::is_refuge(path),
                     )?,
                 ))
             })
@@ -739,6 +776,11 @@ fn flatten(
     let mut mesh = Mesh::default();
     for (part_index, part) in model.parts.iter().enumerate() {
         let slot = slots.map(|ids| ids[part_index]);
+        let interior_kind = if refuge && slot.is_some() {
+            art::interior_kind(part.material_name.as_deref())
+        } else {
+            None
+        };
         if refuge && part.material_name.as_deref() == Some(art::ROOF_POWDER) {
             art::append_roof(&mut mesh, slot);
             continue;
@@ -801,7 +843,7 @@ fn flatten(
                 } else if let Some(slot) = slot {
                     let [u, v] = model.uvs[i];
                     mesh.uvs.push([u, v, f32::from(slot)]);
-                    17.0
+                    interior_kind.unwrap_or(17.0)
                 } else {
                     9.0
                 };

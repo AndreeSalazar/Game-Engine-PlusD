@@ -46,6 +46,14 @@ vec3 sampleIrradiance(vec3 point, vec3 normal, vec3 ambient) {
     return response*illumination*sum/max(1.0,total);
 }
 
+float refugeInterior(vec3 p) {
+    if(dot(probeData.refugeDoor.zw,probeData.refugeDoor.zw)<0.5) return 0.0;
+    vec3 q=p-probeData.refugeOriginLamp.xyz;
+    return (1.0-smoothstep(2.41,2.56,abs(q.z)))
+          *(1.0-smoothstep(3.76,4.0,abs(q.x)))
+          *smoothstep(0.29,0.49,q.y)*(1.0-smoothstep(3.27,3.40,q.y));
+}
+
 // Isotropic practical lights use a finite-radius quadratic window and inverse-square
 // falloff. Their radiance is stored with the indirect channel so sun shadows do not
 // incorrectly suppress light from a lamp on the opposite side of an occluder.
@@ -75,6 +83,17 @@ vec3 sampleLocalLightsWithSpec(vec3 point, vec3 normal, vec3 view, vec3 albedo,
         float specular = clamp(dielectricSpec(shadingNormal, view, direction, roughness), 0.0, 1.5);
         sum += (albedo * 0.318309886 + vec3(specular * specWeight))
              * light.colorLumens.rgb * (irradiance * ndl);
+    }
+    // This practical is confined to its room; the exterior proxy keeps its existing blockers.
+    float indoors=refugeInterior(point);
+    float gain=indoors*probeData.refugeOriginLamp.w;
+    if(gain>0.0001) {
+        vec3 toLamp=probeData.refugeOriginLamp.xyz+vec3(2.52,1.72,-1.25)-point;
+        float d2=max(0.06,dot(toLamp,toLamp));
+        vec3 direction=toLamp*inversesqrt(d2);
+        float f=clamp(0.23+0.77*dot(normal,direction),0.05,1.0);
+        float reach=max(0.0,1.0-d2/32.0);
+        sum+=vec3(1.0,0.61,0.30)*albedo*(gain*f*reach*reach*8.5/(0.72+d2));
     }
     return sum;
 }

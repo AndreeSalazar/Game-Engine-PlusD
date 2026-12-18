@@ -8,7 +8,7 @@ La pasada exterior está activa por defecto en Nieves Vulkan nativo:
 
 - **Abetos:** el bosque mantiene las mismas instancias y los mismos triángulos por árbol. Una elección determinista por posición da copas anchas, estrechas o vencidas por el viento. Se corrigen las normales junto con la forma; la base del tronco queda donde estaba y las ramas conservan su oscilación.
 - **Techo:** el modelo original sigue disponible. En el modo pulido se sustituye su pieza de nieve por una cubierta continua, con lomo redondeado, más espesor a sotavento, acumulación alrededor de la chimenea y alero irregular. Usa un material de polvo con grano en coordenadas del mundo, no el relieve repetido de la chapa. Es geometría estática: el clima modula el material, no agrega peso.
-- **Ventanas:** el vidrio es opaco esmerilado con brillo cálido. Dos luces exteriores cortas aproximan la luz que sale de las ventanas y alcanzan la nieve; el refugio sigue bloqueando la luz hacia atrás. Esto no agrega un interior jugable ni ray tracing.
+- **Ventanas:** el vidrio es opaco esmerilado con brillo cálido. Dos luces exteriores cortas aproximan la luz que sale de las ventanas y alcanzan la nieve; el refugio sigue bloqueando la luz hacia atrás. Esto no agrega ray tracing. El [modo habitable](NIEVES-INTERIOR.md) añade el interior y sus interacciones.
 
 - **Fachada:** el [alerce aserrado](NIEVES-MADERA.md) varía la veta y el tono según la tabla, sin reutilizar las bandas del atlas de props.
 

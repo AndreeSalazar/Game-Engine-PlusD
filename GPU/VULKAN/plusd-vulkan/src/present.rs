@@ -58,6 +58,7 @@ struct Terrain {
     fracture_poses: Option<[[f32; 4]; crate::pipeline::FRACTURE_PIECES]>,
     fracture_rolls: Option<[[f32; 4]; crate::pipeline::FRACTURE_PIECES]>,
     fracture_rigid: Option<[[[f32; 4]; 2]; crate::pipeline::FRACTURE_PIECES]>,
+    refuge_room: Option<[[f32; 4]; 3]>,
     rubble_snow_burst: Option<FractureBurst>,
     step_snow_burst: Option<FractureBurst>,
     eyes: Option<(usize, eyes::Eyes)>,
