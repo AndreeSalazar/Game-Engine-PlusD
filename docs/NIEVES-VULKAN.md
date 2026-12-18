@@ -4,7 +4,7 @@
 
 Desde la raíz del repositorio, ejecuta `tools\NievesVulkan.cmd`. El visor abre
 Refugio; **E** alterna entre Refugio y Torre, y las flechas izquierda/derecha
-giran la cámara. Usa el circuito de dos sectores del benchmark, no los controles
+giran la cámara. **F6** cambia a una vista a ras de suelo para revisar los materiales. Usa el circuito de dos sectores del benchmark, no los controles
 ni el portal con sensor del sandbox original.
 
 ```powershell
@@ -34,12 +34,10 @@ se seleccionan los buffers residentes; no se vuelve a generar terreno ni a
 decodificar modelos. La caché tiene sólo dos destinos, no es un sistema de
 expulsión de recursos para mundos arbitrarios.
 
-**Alcance visual:** terreno paginado y nieve/roca con color de los mapas
-versionados, modelos y luz local. Es un visor nativo de referencia con color
-muestreado por vértice, LOD de distancia en CPU y materiales simplificados.
-Quedan pendientes el sombreado PBR por píxel con normales, rugosidad y máscaras
-de Nieves, y el control de exploración del sandbox. No comparar FPS entre
-renderers como si ambos dibujaran el mismo trabajo.
+**Alcance visual:** terreno paginado, nieve/roca por píxel, modelos estáticos
+con color por vértice y luz local. Siguen pendientes el PBR de las
+decoraciones GLB, las máscaras del follaje y el control de exploración del
+sandbox. No comparar FPS entre renderers como si dibujaran el mismo trabajo.
 
 ## Salida del carril
 
@@ -50,7 +48,7 @@ renderers como si ambos dibujaran el mismo trabajo.
 - En modo caché, los regresos deben registrar cero páginas y modelos cargados.
   Sin caché, cada salto debe generar 169 páginas incluso si se conservan props.
 - Windows, RTX 3060, 1600 × 900: compilación sin WGPU, Clippy nativo sin
-  advertencias, 5 pruebas nativas y 21 pruebas del sandbox. La corrida corta con
+  advertencias, 8 pruebas del binario nativo; 21 pruebas del sandbox en la base de referencia. La corrida corta con
   validación Vulkan completó los 8 saltos sin mensajes de error de la capa.
   La prueba automática verifica presentación, no paridad visual.
 
@@ -60,7 +58,7 @@ caché. El pico de NVIDIA que mide el script corresponde al adaptador completo,
 no al consumo aislado de este proceso.
 
 
-### Medición observada, 2026-12-18
+### Medición de la caché anterior al material PBR, 2026-12-18
 
 Mismo renderer ash, RTX 3060, 1600 × 900, cinco workers, 21 ciclos por modo.
 Resultados de carga al llegar (streamed):
@@ -74,3 +72,41 @@ Los 40 regresos con caché no generaron páginas ni cargaron modelos. Sin caché
 se regeneraron 169 páginas por salto. El mayor hueco durante una transición
 en el recorrido con caché fue 18,6 ms. Las muestras están archivadas localmente
 en `No incluye/Evidencia/Nieves-ash/2026-12-18/`.
+
+## Calidad visual: material del suelo
+
+El modo nativo usa por defecto nieve y roca **por píxel**. Usa el color sRGB,
+normales, rugosidad y oclusión de los cinco PNG del proyecto. Los mapas se
+empaquetan al iniciar en cuatro texturas con mips; el color se reduce en luz
+lineal y los canales de superficie no pasan por gamma. El shader combina los
+materiales por pendiente y huella del sendero, con detalle de normal atenuado
+en la distancia. No cambia los mapas ni el shader de Costa.
+
+Para una comparación reproducible, añade `-VertexSnow` al benchmark ash para
+usar el color por vértice. Para abrir el control manual del mismo encuadre:
+
+```powershell
+cargo run --release --offline --locked --no-default-features --features vulkan-preview --bin plusd-vulkan -- --nieves 'projects/Test 3D World/Labs/Nieves' --surface vertex
+```
+
+### Medición A/B, 2026-12-18
+
+RTX 3060, 1600 × 900, cinco workers, 21 ciclos por modo de carga y superficie.
+La mediana de las medias de 60 cuadros del pase de escena GPU fue 3,42–3,48 ms
+con color por vértice y 3,46 ms con nieve y roca por píxel. Son medidas del
+pase, no del cuadro entero. El p99 de cuadros estabilizados fue 13,2–13,9 ms
+en el control y 13,0–13,7 ms en PBR. En estas corridas no se distinguió
+un aumento claro del coste. El arranque, los saltos y las pruebas no
+sustituyen la revisión visual. Evidencia local:
+`No incluye/Evidencia/Nieves-ash/2026-12-18/materiales-pbr/`.
+
+### Qué falta para una escena de referencia
+
+1. **Refugio, roca y abetos:** materiales GLB por píxel y máscaras de follaje,
+   empezando por tres superficies (madera, metal y agujas), sin rehacer los assets.
+2. **Luz y cámara:** comprobar luz rasante en la nieve, silueta del árbol y
+   contacto de sombras en la entrada del refugio. Usar el mismo encuadre y
+   exposición en las comparaciones.
+3. **Estabilidad:** comparar en movimiento y durante el salto, y preservar
+   un p95 de intervalos de 16,7 ms o menos como primer objetivo de 60 FPS
+   en la RTX 3060. Extender sólo los materiales y pases que pasen ese corte.

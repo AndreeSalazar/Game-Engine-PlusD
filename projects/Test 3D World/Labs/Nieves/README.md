@@ -46,8 +46,10 @@ Los marcos dejan ver el terreno inmediato. La vista del destino a través de la 
 
 Abre `tools\NievesVulkan.cmd` desde Windows. Para medir, añade
 `-Backend ash` al comando del benchmark de abajo. Esta ruta sigue el mismo
-itinerario Refugio ↔ Torre y conserva dos sectores en GPU, pero no reemplaza
-el visor WGPU ni iguala todavía sus materiales.
+itinerario Refugio ↔ Torre y conserva dos sectores en GPU. Usa **F6** para
+inspeccionar de cerca la nieve y la roca por píxel. Las decoraciones aún no
+usan el material GLB completo de WGPU. Añade `-VertexSnow` para usar el
+control por vértice al medir en ash.
 
 ## Benchmark automático de dos sectores
 

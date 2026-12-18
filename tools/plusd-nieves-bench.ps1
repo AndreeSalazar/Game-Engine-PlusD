@@ -4,7 +4,8 @@ param(
     [ValidateSet('vulkan', 'dx12', 'ash')] [string] $Backend = 'vulkan',
     [switch] $StreamedFirst,
     [switch] $GpuMemory,
-    [switch] $RebuildTerrain
+    [switch] $RebuildTerrain,
+    [switch] $VertexSnow
 )
 
 $ErrorActionPreference = 'Stop'
@@ -43,8 +44,9 @@ try {
             Write-Host "Nieves $mode ($Cycles cycles). Keep the window open at its original size."
             $quotedProject = '"' + $project + '"'
             $terrain = if ($RebuildTerrain) { 'rebuild' } else { 'cache' }
+            $surface = if ($VertexSnow) { 'vertex' } else { 'pbr' }
             $launch = if ($Backend -eq 'ash') {
-                '--nieves', $quotedProject, '--cycles', $Cycles.ToString(), '--assets', $mode, '--terrain', $terrain
+                '--nieves', $quotedProject, '--cycles', $Cycles.ToString(), '--assets', $mode, '--terrain', $terrain, '--surface', $surface
             } else {
                 '--backend', $Backend, '--project', $quotedProject,
                 '--nieves-bench', $Cycles.ToString(), '--nieves-assets', $mode

@@ -101,6 +101,29 @@ impl<W> Present<W> {
         )
     }
 
+    /// Nieves uses the four terrain image slots for snow color/surface and rock color/surface.
+    /// Each map contains the tightly packed 512x512 through 1x1 RGBA mip levels.
+    pub fn set_snow_surface(
+        &mut self,
+        vertices: &[[f32; 10]],
+        indices: &[u32],
+        local_lights: &[[[f32; 4]; 2]],
+        maps: [&[u8]; 4],
+    ) -> Result<(), Error> {
+        self.install_material_surface(
+            vertices,
+            indices,
+            &[0; 9],
+            &[],
+            &[],
+            local_lights,
+            None,
+            None,
+            None,
+            Some(maps),
+        )
+    }
+
     /// Installs a scene with optional per-pixel character UVs and a mipmapped material atlas.
     /// The surface atlas packs tangent normal XY, perceptual roughness, and metalness in RGBA.
     #[expect(
@@ -118,6 +141,37 @@ impl<W> Present<W> {
         material_uv: Option<&[[f32; 3]]>,
         character_color_atlas: Option<&[u8]>,
         character_surface_atlas: Option<&[u8]>,
+    ) -> Result<(), Error> {
+        self.install_material_surface(
+            vertices,
+            indices,
+            words,
+            probes,
+            blockers,
+            local_lights,
+            material_uv,
+            character_color_atlas,
+            character_surface_atlas,
+            None,
+        )
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Upload geometry, light inputs and optional material slots together"
+    )]
+    fn install_material_surface(
+        &mut self,
+        vertices: &[[f32; 10]],
+        indices: &[u32],
+        words: &[u32],
+        probes: &[[[f32; 4]; 3]],
+        blockers: &[[[f32; 4]; 2]],
+        local_lights: &[[[f32; 4]; 2]],
+        material_uv: Option<&[[f32; 3]]>,
+        character_color_atlas: Option<&[u8]>,
+        character_surface_atlas: Option<&[u8]>,
+        terrain_maps: Option<[&[u8]; 4]>,
     ) -> Result<(), Error> {
         let scene_uniform = irradiance::pack(probes, blockers, local_lights)?;
         if words.len() < 9 || words.len() > 16_000_000 {
@@ -237,24 +291,21 @@ impl<W> Present<W> {
                 data,
             )
         };
-        let mut maps = vec![
-            upload(
-                vk::Format::R8G8B8A8_SRGB,
-                include_bytes!("../../shaders/scene/materials/suelo-color.rgba"),
-            )?,
-            upload(
-                vk::Format::R8G8B8A8_UNORM,
-                include_bytes!("../../shaders/scene/materials/suelo-superficie.rgba"),
-            )?,
-            upload(
-                vk::Format::R8G8B8A8_SRGB,
-                include_bytes!("../../shaders/scene/materials/muelle-color.rgba"),
-            )?,
-            upload(
-                vk::Format::R8G8B8A8_UNORM,
-                include_bytes!("../../shaders/scene/materials/muelle-superficie.rgba"),
-            )?,
+        let defaults: [&[u8]; 4] = [
+            include_bytes!("../../shaders/scene/materials/suelo-color.rgba"),
+            include_bytes!("../../shaders/scene/materials/suelo-superficie.rgba"),
+            include_bytes!("../../shaders/scene/materials/muelle-color.rgba"),
+            include_bytes!("../../shaders/scene/materials/muelle-superficie.rgba"),
         ];
+        let mut maps = Vec::with_capacity(6);
+        for (index, data) in terrain_maps.unwrap_or(defaults).into_iter().enumerate() {
+            let format = if index.is_multiple_of(2) {
+                vk::Format::R8G8B8A8_SRGB
+            } else {
+                vk::Format::R8G8B8A8_UNORM
+            };
+            maps.push(upload(format, data)?);
+        }
         const ATLAS_SIZE: u32 = 2048;
         const ATLAS_LEVELS: u32 = 6;
         const WHITE: [u8; 4] = [255, 255, 255, 255];

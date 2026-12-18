@@ -1,5 +1,6 @@
 //! Native Nieves app. CPU pages/GLBs are prepared off the presentation thread.
 mod bench;
+mod materials;
 mod scene;
 
 use plusd_scene::View;
@@ -24,6 +25,7 @@ use scene::{AnyError, Ground, Props, Scene, ms};
 struct Options {
     directory: PathBuf,
     cycles: Option<u16>,
+    per_pixel: bool,
     resident: bool,
     cache_ground: bool,
 }
@@ -36,6 +38,7 @@ impl Options {
         let mut cycles = None;
         let mut resident = false;
         let mut cache_ground = true;
+        let mut per_pixel = true;
         while let Some(flag) = args.next() {
             let value = args.next().ok_or("missing Nieves option value")?;
             match (flag.to_str(), value.to_str()) {
@@ -47,12 +50,15 @@ impl Options {
                 (Some("--assets"),Some("streamed"))=>resident=false,
                 (Some("--terrain"),Some("cache"))=>cache_ground=true,
                 (Some("--terrain"),Some("rebuild"))=>cache_ground=false,
-                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild]".into())
+                (Some("--surface"),Some("pbr"))=>per_pixel=true,
+                (Some("--surface"),Some("vertex"))=>per_pixel=false,
+                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex]".into())
             }
         }
         Ok(Self {
             directory,
             cycles,
+            per_pixel,
             resident,
             cache_ground,
         })
@@ -134,6 +140,7 @@ struct Runtime {
     gpu: Present<Window>,
     eye: [f32; 3],
     yaw: f32,
+    low_view: bool,
     cache_ground: bool,
     eyes: [Option<[f32; 3]>; 2],
 }
@@ -144,7 +151,15 @@ impl Runtime {
             right,
             up,
             forward,
-        } = View::from_eye(self.eye, self.yaw, 0.13);
+        } = View::from_eye(
+            [
+                self.eye[0],
+                self.eye[1] - if self.low_view { 5.7 } else { 0.0 },
+                self.eye[2],
+            ],
+            self.yaw,
+            if self.low_view { 0.17 } else { 0.13 },
+        );
         self.gpu.draw_terrain(
             [0.31, 0.43, 0.62, 1.0],
             TerrainView {
@@ -230,7 +245,9 @@ impl Runtime {
 
 pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> {
     let options = Options::parse(args)?;
-    let scene = Arc::new(Scene::load(&options.directory)?);
+    let mut scene = Scene::load(&options.directory, options.per_pixel)?;
+    let mut surface_maps = scene.surface_maps.take();
+    let scene = Arc::new(scene);
     let worker_limit = atlas_workers::configured_count()?;
     let workers = PageWorkers::new(worker_limit)?;
     let manual = options.cycles.is_none();
@@ -313,14 +330,23 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     let adapter = context.summary();
                     let mut gpu = Present::new(context, window.clone(), window.drawable_size())?;
                     let ground = first_ground.take().ok_or("missing Nieves start terrain")?;
-                    gpu.set_surface_with_local_lights(
-                        &ground.mesh.vertices,
-                        &ground.mesh.indices,
-                        &[0; 9],
-                        &[],
-                        &[],
-                        &scene.lights,
-                    )?;
+                    if let Some(maps) = surface_maps.take() {
+                        gpu.set_snow_surface(
+                            &ground.mesh.vertices,
+                            &ground.mesh.indices,
+                            &scene.lights,
+                            maps.each_ref().map(Vec::as_slice),
+                        )?;
+                    } else {
+                        gpu.set_surface_with_local_lights(
+                            &ground.mesh.vertices,
+                            &ground.mesh.indices,
+                            &[0; 9],
+                            &[],
+                            &[],
+                            &scene.lights,
+                        )?;
+                    }
                     let mut eyes = [None; 2];
                     if manual && options.cache_ground {
                         gpu.remember_initial_static_ground(0)?;
@@ -330,6 +356,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         gpu,
                         eye: ground.eye,
                         yaw: 0.0,
+                        low_view: false,
                         cache_ground: options.cache_ground,
                         eyes,
                     };
@@ -364,14 +391,16 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 "api":"vulkan-ash","adapter":adapter,"resolution":size,"seed":scene.seed,
                                 "cycles":run.cycles,"worker_limit":worker_limit,"targets_m":scene.targets,
                                 "models_per_sector":scene.counts,"settle_frames_per_jump":20,
-                                "terrain_selector":"cpu-distance-preview","materials":"native-preview","terrain_cache":options.cache_ground
+                                "terrain_selector":"cpu-distance-preview","materials":if options.per_pixel {"snow-rock-pbr"} else {"vertex-control"},"terrain_cache":options.cache_ground
                             })
                         );
                     }
                     ready_size = Some(size);
                     runtime = Some(state);
                     if manual {
-                        window.set_title("PlusD | Nieves - Refugio | E: cruzar | flechas: girar");
+                        window.set_title(
+                            "PlusD | Nieves - Refugio | E: cruzar | F6: altura | flechas: girar",
+                        );
                     }
                     window.request_redraw();
                 }
@@ -415,7 +444,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 loaded[index] = true;
                                 if manual {
                                     window.set_title(&format!(
-                                        "PlusD | Nieves - {} | E: cruzar | flechas: girar",
+                                        "PlusD | Nieves - {} | E: cruzar | F6: altura | flechas: girar",
                                         LABELS[index]
                                     ));
                                 }
@@ -483,6 +512,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             )?);
                         }
                     } else if let Some(state) = &mut runtime {
+                        if matches!(key, Key::F6) {
+                            state.low_view = !state.low_view;
+                        }
                         if matches!(key, Key::Left) {
                             state.yaw += 0.12;
                         }
@@ -518,13 +550,19 @@ mod tests {
     fn real_nieves_has_two_disjoint_dense_sectors_and_paged_ground() {
         let p =
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("projects/Test 3D World/Labs/Nieves");
-        let scene = Scene::load(&p).unwrap();
+        let scene = Scene::load(&p, true).unwrap();
         assert_eq!(scene.counts, [43, 43]);
         let workers = PageWorkers::new(5).unwrap();
         for (i, target) in scene.targets.into_iter().enumerate() {
             let terrain = scene.ground(target, &workers).unwrap();
             assert_eq!((terrain.pages, terrain.workers), (169, 5));
-            assert!(terrain.mesh.vertices.iter().all(|v| v[6] == 15.0));
+            assert!(
+                terrain
+                    .mesh
+                    .vertices
+                    .iter()
+                    .all(|v| v[6] == 16.0 && (0.0..=1.0).contains(&v[7]))
+            );
             let props = scene.props(i).unwrap();
             assert_eq!(props.models, 43);
             assert!(!props.mesh.indices.is_empty());

@@ -70,8 +70,8 @@ pub(super) struct Scene {
     pub(super) counts: [usize; 2],
     pub(super) lights: Vec<[[f32; 4]; 2]>,
     terrain: Terrace,
-    snow: Texture,
-    rock: Texture,
+    vertex_maps: Option<[Texture; 2]>,
+    pub(super) surface_maps: Option<[Vec<u8>; 4]>,
     trail: Vec<[f32; 4]>,
     groups: [Vec<Decoration>; 2],
 }
@@ -98,7 +98,7 @@ pub(super) struct Props {
 }
 
 impl Scene {
-    pub(super) fn load(directory: &Path) -> Result<Self, AnyError> {
+    pub(super) fn load(directory: &Path, per_pixel: bool) -> Result<Self, AnyError> {
         let root = directory.canonicalize()?;
         let p: Project = read(&root, Path::new("ProjectSettings/Project.json"))?;
         let a: Authored = read(&root, &p.start_scene)?;
@@ -197,6 +197,16 @@ impl Scene {
         let mut rock = load_png(&asset(&root, &a.snow_textures[3])?)?;
         snow.wrap = [plusd_assets::Wrap::Repeat; 2];
         rock.wrap = [plusd_assets::Wrap::Repeat; 2];
+        let (vertex_maps, surface_maps) = if per_pixel {
+            let snow_normal = load_png(&asset(&root, &a.snow_textures[1])?)?;
+            let snow_surface = load_png(&asset(&root, &a.snow_textures[2])?)?;
+            let rock_normal = load_png(&asset(&root, &a.snow_textures[4])?)?;
+            let maps =
+                super::materials::cook(&snow, &snow_normal, &snow_surface, &rock, &rock_normal)?;
+            (None, Some(maps))
+        } else {
+            (Some([snow, rock]), None)
+        };
         Ok(Self {
             size: p.window_size,
             seed: a.seed,
@@ -205,8 +215,8 @@ impl Scene {
             counts,
             lights,
             terrain,
-            snow,
-            rock,
+            vertex_maps,
+            surface_maps,
             trail: a.snow_trail,
             groups,
         })
@@ -230,26 +240,18 @@ impl Scene {
             .into_iter()
             .map(|[vx, y, vz, nx, ny, nz]| {
                 let [px, pz] = [vx + ox, vz + oz];
-                let snow = sample(&self.snow, [px / 3.0, pz / 3.0]);
-                let rock = sample(&self.rock, [px / 4.0, pz / 4.0]);
-                let exposed = ((0.93 - ny) * 3.0).clamp(0.0, 1.0);
-                let path = self.trail.iter().any(|&[ax, az, bx, bz]| {
-                    if px < ax.min(bx) - 1.35
-                        || px > ax.max(bx) + 1.35
-                        || pz < az.min(bz) - 1.35
-                        || pz > az.max(bz) + 1.35
-                    {
-                        return false;
-                    }
-                    let d = [bx - ax, bz - az];
-                    let t = (((px - ax) * d[0] + (pz - az) * d[1])
-                        / (d[0] * d[0] + d[1] * d[1]).max(0.001))
-                    .clamp(0.0, 1.0);
-                    (px - ax - t * d[0]).hypot(pz - az - t * d[1]) < 1.35
-                });
-                let blend = if path { exposed.max(0.68) } else { exposed };
-                let tint: [f32; 3] = std::array::from_fn(|i| snow[i] + (rock[i] - snow[i]) * blend);
-                [px, y, pz, nx, ny, nz, 15.0, tint[0], tint[1], tint[2]]
+                let path = trail_weight([px, pz], &self.trail);
+                if let Some([snow, rock]) = &self.vertex_maps {
+                    let snow = sample(snow, [px / 3.0, pz / 3.0]);
+                    let rock = sample(rock, [px / 4.0, pz / 4.0]);
+                    let blend = ((0.93 - ny) * 3.0).clamp(0.0, 1.0).max(path * 0.68);
+                    let tint: [f32; 3] =
+                        std::array::from_fn(|i| snow[i] + (rock[i] - snow[i]) * blend);
+                    [px, y, pz, nx, ny, nz, 15.0, tint[0], tint[1], tint[2]]
+                } else {
+                    // Red is a geometry-derived trail coverage mask; the shader owns material sampling.
+                    [px, y, pz, nx, ny, nz, 16.0, path, 0.0, 0.0]
+                }
             })
             .collect();
         let mut indices = Vec::new();
@@ -317,6 +319,45 @@ impl Scene {
             read_decode_ms,
             assemble_ms: ms(start),
         })
+    }
+}
+
+fn trail_weight([px, pz]: [f32; 2], entries: &[[f32; 4]]) -> f32 {
+    let mut nearest2: f32 = 1.75 * 1.75;
+    for &[ax, az, bx, bz] in entries {
+        if px < ax.min(bx) - 1.75
+            || px > ax.max(bx) + 1.75
+            || pz < az.min(bz) - 1.75
+            || pz > az.max(bz) + 1.75
+        {
+            continue;
+        }
+        let [dx, dz] = [bx - ax, bz - az];
+        let t =
+            (((px - ax) * dx + (pz - az) * dz) / (dx * dx + dz * dz).max(0.001)).clamp(0.0, 1.0);
+        let d2 = (px - ax - t * dx).powi(2) + (pz - az - t * dz).powi(2);
+        nearest2 = nearest2.min(d2);
+    }
+    if nearest2 >= 1.75 * 1.75 {
+        return 0.0;
+    }
+    let edge = ((nearest2.sqrt() - 0.72) / (1.75 - 0.72)).clamp(0.0, 1.0);
+    1.0 - edge * edge * (3.0 - 2.0 * edge)
+}
+
+#[cfg(test)]
+mod trail_tests {
+    use super::*;
+
+    #[test]
+    fn trail_is_compacted_at_center_and_fades_at_both_edges() {
+        let segments = [[0.0, 0.0, 0.0, 10.0]];
+        assert_eq!(trail_weight([0.0, 5.0], &segments), 1.0);
+        assert_eq!(trail_weight([1.8, 5.0], &segments), 0.0);
+        let edge = trail_weight([1.1, 5.0], &segments);
+        assert!(edge > 0.0 && edge < 1.0);
+        assert_eq!(edge, trail_weight([-1.1, 5.0], &segments));
+        assert_eq!(trail_weight([0.0, 5.0], &[]), 0.0);
     }
 }
 
