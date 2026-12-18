@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$SkipBuild)
+param([switch]$SkipBuild,[string]$Binary='target/release/plusd-vulkan.exe')
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $keys='PLUSD_VK_VALIDATION','VK_LAYER_VALIDATE_SYNC','PLUSD_COMPARAR_PASEO','PLUSD_VK_FRAMES'
@@ -16,7 +16,7 @@ try{
     $null=New-Item -ItemType Directory -Force -Path $dir
     foreach($tag in 'on','off','side'){
       $png=Join-Path $dir "$tag.png"
-      $log=@(& target/release/plusd-vulkan.exe --nieves 'projects/Test 3D World/Labs/Nieves' --refuge-lamp-shot $tag --mute --snow-off --weather-at 0 --capture $png 2>&1)
+      $log=@(& $Binary --nieves 'projects/Test 3D World/Labs/Nieves' --refuge-lamp-shot $tag --mute --snow-off --weather-at 0 --capture $png 2>&1)
       $code=$LASTEXITCODE
       $log|Set-Content -LiteralPath (Join-Path $dir "$tag.log")
       if($code -or $log -match 'Validation Error|SYNC-HAZARD|VUID-' -or !(Test-Path -LiteralPath $png)){$log|Out-Host;throw "Fallo $tag"}

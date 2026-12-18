@@ -420,6 +420,8 @@ impl<W> Present<W> {
             fracture_rigid: None,
             refuge_room: None,
             refuge_wet: None,
+            refuge_route: [[0.0; 4]; 2],
+            refuge_route_previous: std::cell::Cell::new([[0.0; 4]; 2]),
             rubble_snow_burst: None,
             step_snow_burst: None,
             eyes: None,
@@ -756,6 +758,12 @@ impl<W> Present<W> {
     pub fn set_refuge_wet(&mut self, packet: [[f32; 4]; crate::pipeline::WET_FOOT_MARKS * 2 + 1]) {
         if let Some(t) = self.terrain.as_mut() {
             t.refuge_wet = Some(packet);
+        }
+    }
+
+    pub fn set_refuge_route(&mut self, packet: [[f32; 4]; 2]) {
+        if let Some(t) = self.terrain.as_mut() {
+            t.refuge_route = packet;
         }
     }
 

@@ -91,6 +91,7 @@ struct Options {
     refuge_draft_shot: Option<u8>,
     refuge_wet_shot: Option<(bool, u64)>,
     refuge_lamp_shot: Option<(bool, bool)>,
+    refuge_map_shot: Option<bool>,
     refuge_door_wav: Option<PathBuf>,
     fab_contact_shot: Option<bool>,
     fab_fracture: bool,
@@ -323,6 +324,7 @@ impl Options {
         let mut refuge_draft_shot = None;
         let mut refuge_wet_shot = None;
         let mut refuge_lamp_shot = None;
+        let mut refuge_map_shot = None;
         let mut refuge_door_wav = None;
         let mut fab_contact_shot = None;
         let mut fab_fracture = false;
@@ -330,6 +332,15 @@ impl Options {
         while let Some(flag) = args.next() {
             if flag == "--snow-step-classic" {
                 snow_step_classic = true;
+                continue;
+            }
+            if flag == "--refuge-map-shot" {
+                refuge_map_shot = Some(match args.next().as_deref().and_then(|v| v.to_str()) {
+                    Some("open") => true,
+                    Some("closed") => false,
+                    _ => return Err("--refuge-map-shot requires open or closed".into()),
+                });
+                refuge_interior = true;
                 continue;
             }
             if flag == "--refuge-lamp-shot" {
@@ -1335,6 +1346,7 @@ impl Options {
             refuge_draft_shot,
             refuge_wet_shot,
             refuge_lamp_shot,
+            refuge_map_shot,
             refuge_door_wav,
             fab_contact_shot,
             fab_fracture,
@@ -1621,6 +1633,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
     if let Some(path) = &options.refuge_door_wav {
         return sound::export_door(path, &scene)
             .map_err(|e| format!("could not export door audio: {e}").into());
+    }
+    if options.refuge_map_shot.is_some() && options.capture.is_none() {
+        return Err("--refuge-map-shot requires --capture".into());
     }
     if options.refuge_lamp_shot.is_some() && options.capture.is_none() {
         return Err("--refuge-lamp-shot requires --capture".into());
@@ -2026,6 +2041,16 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 let _ = r.take_cue();
                                 walk = r.door_camera(&scene)?;
                             }
+                        }
+                        if let Some(open) = options.refuge_map_shot
+                            && let Some(r) = &mut room
+                        {
+                            walk = r.map_camera(&scene, open)?;
+                            println!(
+                                "{}",
+                                json!({"type":"nieves_route","visible":r.reading_map(),
+                                "start":scene.refuge_position,"portal":scene.origins[0],"arrival":scene.targets[1],"relay":scene.relay_position})
+                            );
                         }
                         if let Some((on, side)) = options.refuge_lamp_shot
                             && let Some(r) = &mut room
@@ -2799,6 +2824,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     }
                     if let Some(room) = &mut room {
                         state.gpu.set_refuge_room(room.packet(index == 0));
+                        state
+                            .gpu
+                            .set_refuge_route(room.route_packet(&scene, index == 0));
                         state.gpu.set_refuge_wet(
                             boot_water
                                 .packet(wet_compare_time.unwrap_or_else(Instant::now), index == 0),
@@ -3094,6 +3122,15 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     && !options.fracture_restore_check
                     && options.capture.is_none() =>
                 {
+                    if let Some(r) = &mut room
+                        && r.reading_map()
+                    {
+                        if pressed && !repeat && matches!(key, Key::F | Key::Escape) {
+                            r.close_map();
+                        }
+                        window.request_redraw();
+                        return Ok(());
+                    }
                     if pressed
                         && !repeat
                         && matches!(key, Key::F7)
@@ -3173,6 +3210,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 && let Some(room) = &mut room
                                 && let Some(used) = room.interact(walk)
                             {
+                                if used == refuge_room::Use::Map {
+                                    walk.clear_input();
+                                }
                                 println!("Nieves: {}.", used.name());
                             }
                             if pressed
@@ -3276,7 +3316,8 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     if manual
                         && !options.walk_check
                         && options.capture.is_none()
-                        && window.cursor_captured() =>
+                        && window.cursor_captured()
+                        && !room.as_ref().is_some_and(refuge_room::Room::reading_map) =>
                 {
                     if let Some(walk) = runtime.as_mut().and_then(|state| state.walk.as_mut()) {
                         walk.look_mouse(delta);

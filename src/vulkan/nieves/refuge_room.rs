@@ -8,6 +8,7 @@ const DOOR: [f32; 2] = [0.23, 2.64];
 const OPEN: f32 = 1.50;
 const LID: [f32; 2] = [1.01, -1.34];
 const CHEST: [f32; 3] = [-2.05, 1.04, -1.0];
+const MAP: [f32; 3] = [1.96, 1.42, -1.01];
 const LANTERN: [f32; 3] = [2.52, 1.66, -1.25];
 const ENTRY: [f32; 2] = [1.01, 4.8];
 const APPROACH: [f32; 2] = [1.05, 0.30];
@@ -17,6 +18,7 @@ pub(super) enum Use {
     Door,
     Chest,
     Lantern,
+    Map,
 }
 impl Use {
     pub(super) fn name(self) -> &'static str {
@@ -24,6 +26,7 @@ impl Use {
             Self::Door => "puerta",
             Self::Chest => "baúl",
             Self::Lantern => "farol",
+            Self::Map => "mapa",
         }
     }
 }
@@ -49,6 +52,7 @@ pub(super) struct Room {
     chest_open: bool,
     lamp: f32,
     lamp_on: bool,
+    reading_map: bool,
     tick: Option<std::time::Instant>,
     walls: [Obstacle; 9],
 }
@@ -74,6 +78,7 @@ impl Room {
             chest_open: false,
             lamp: 1.0,
             lamp_on: true,
+            reading_map: false,
             tick: None,
             walls: [
                 block([-4.0, -2.58, 4.0, -2.40]),
@@ -227,6 +232,7 @@ impl Room {
             ),
             (Use::Chest, self.world(CHEST), 0.57, inside),
             (Use::Lantern, self.world(LANTERN), 0.36, inside),
+            (Use::Map, self.world(MAP), 0.25, inside),
         ]
         .into_iter()
         .filter_map(|(which, p, radius, available)| {
@@ -246,8 +252,50 @@ impl Room {
             Use::Door => self.door_open = !self.door_open,
             Use::Chest => self.chest_open = !self.chest_open,
             Use::Lantern => self.lamp_on = !self.lamp_on,
+            Use::Map => self.reading_map = true,
         }
         Some(what)
+    }
+
+    pub(super) fn reading_map(&self) -> bool {
+        self.reading_map
+    }
+
+    pub(super) fn close_map(&mut self) {
+        self.reading_map = false;
+    }
+
+    pub(super) fn route_packet(&self, scene: &Scene, active: bool) -> [[f32; 4]; 2] {
+        if !active || !self.reading_map {
+            return [[0.0; 4]; 2];
+        }
+        let near = scene.origins[0];
+        // The crossing spawns the player 22 m from the destination frame.
+        let arrival = scene.targets[1].map(|v| v as f32);
+        let [rx, rz] = scene.relay_position;
+        [
+            [self.origin[0], self.origin[2], near[0], near[1]],
+            [
+                near[0] + (rx - arrival[0]),
+                near[1] + (rz - arrival[1]),
+                1.0,
+                0.0,
+            ],
+        ]
+    }
+
+    pub(super) fn map_camera(&mut self, scene: &Scene, open: bool) -> Result<Walk, AnyError> {
+        let p = self.world_xz([1.70, 0.05]);
+        let mut walk = Walk::new(p, p, self.floor(scene, p).ok_or("missing map probe floor")?);
+        walk.set_photo_pose(1.72, 0.0);
+        self.aim(&mut walk, self.world(MAP), 1.72);
+        if self.interact(&walk) != Some(Use::Map) || !self.reading_map || walk.position() != p {
+            return Err("refuge map ray missed the paper".into());
+        }
+        if !open {
+            self.close_map();
+        }
+        Ok(walk)
     }
 
     pub(super) fn lamp_camera(
@@ -451,6 +499,22 @@ mod tests {
         }
         assert!(!room.inside(walk.position()));
         assert!(walk.position()[1] > 4.75);
+    }
+
+    #[test]
+    fn map_and_lamp_have_separate_targets() {
+        let mut room = Room::at([0.0; 3]);
+        let p = [1.70, 0.05];
+        let mut walk = Walk::new([0.0; 2], p, 0.5);
+        room.aim(&mut walk, MAP, 1.72);
+        assert_eq!(room.interact(&walk), Some(Use::Map));
+        assert!(room.reading_map() && room.lamp_on);
+        room.close_map();
+        assert!(!room.reading_map());
+        assert_eq!(walk.position(), p);
+        room.aim(&mut walk, LANTERN, 1.72);
+        assert_eq!(room.interact(&walk), Some(Use::Lantern));
+        assert!(!room.reading_map() && !room.lamp_on);
     }
 
     #[test]

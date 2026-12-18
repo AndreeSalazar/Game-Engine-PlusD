@@ -54,6 +54,9 @@ fn main() {
     println!("cargo:rerun-if-changed=shaders/scene/spindrift.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/rebote.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/sondas.glsl");
+    for include in ["refuge-room.glsl", "refuge-lamp.glsl", "refuge-map.glsl"] {
+        println!("cargo:rerun-if-changed=shaders/scene/{include}");
+    }
     println!("cargo:rerun-if-changed=shaders/scene/scene-probe-data.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/materials/cobertura-fina.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/materials/winter-wind.glsl");

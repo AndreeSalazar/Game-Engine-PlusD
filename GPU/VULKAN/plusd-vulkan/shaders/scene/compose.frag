@@ -194,6 +194,7 @@ float winterSkyNoise(vec2 p){
 #define SCENE_PROBE_BINDING 9
 #include "scene-probe-data.glsl"
 #include "refuge-room.glsl"
+#include "refuge-map.glsl"
 bool hasCycle(){return settings.lightDir!=0u;}
 vec3 skyLight(){vec4 s=unpackUnorm4x8(settings.skyAmbient);return hasCycle()?s.rgb*(5.0*s.a):vec3(1.0);}
 vec3 keyLight(){return hasCycle()?unpackUnorm4x8(settings.keyCloud).rgb*settings.strength:vec3(1.0);}
@@ -409,5 +410,7 @@ void main(){
         color*=k/maxCh;
     }
  }else if(((settings.lightDir>>24)&3u)==2u) color=filmicAces(color);
+ if(probeData.refugeRoute[1].z>0.5)
+     color=composeRefugeMap(color,gl_FragCoord.xy,vec2(size));
  result=vec4(color,1);
 }
