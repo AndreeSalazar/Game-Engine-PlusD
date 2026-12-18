@@ -17,6 +17,7 @@ mod props_pbr;
 mod refuge_art;
 mod refuge_room;
 mod scene;
+mod service;
 mod snow_banks;
 mod snow_burial;
 mod snow_drifts;
@@ -92,6 +93,10 @@ struct Options {
     refuge_wet_shot: Option<(bool, u64)>,
     refuge_lamp_shot: Option<(bool, bool)>,
     refuge_map_shot: Option<bool>,
+    service_shot: Option<service::Shot>,
+    service_wav: Option<PathBuf>,
+    service_no_bloom: bool,
+    service_off: bool,
     refuge_door_wav: Option<PathBuf>,
     fab_contact_shot: Option<bool>,
     fab_fracture: bool,
@@ -325,6 +330,10 @@ impl Options {
         let mut refuge_wet_shot = None;
         let mut refuge_lamp_shot = None;
         let mut refuge_map_shot = None;
+        let mut service_shot = None;
+        let mut service_wav = None;
+        let mut service_no_bloom = false;
+        let mut service_off = false;
         let mut refuge_door_wav = None;
         let mut fab_contact_shot = None;
         let mut fab_fracture = false;
@@ -332,6 +341,31 @@ impl Options {
         while let Some(flag) = args.next() {
             if flag == "--snow-step-classic" {
                 snow_step_classic = true;
+                continue;
+            }
+            if flag == "--service-no-bloom" {
+                service_no_bloom = true;
+                continue;
+            }
+            if flag == "--service-off" {
+                service_off = true;
+                continue;
+            }
+            if flag == "--service-wav" {
+                service_wav = Some(PathBuf::from(
+                    args.next().ok_or("--service-wav requires a WAV path")?,
+                ));
+                continue;
+            }
+            if flag == "--service-shot" {
+                service_shot = Some(match args.next().as_deref().and_then(|v| v.to_str()) {
+                    Some("dark") => service::Shot::Dark,
+                    Some("lit") => service::Shot::Lit,
+                    Some("tower") => service::Shot::Tower,
+                    Some("radio") => service::Shot::Radio,
+                    _ => return Err("--service-shot requires dark, lit, tower or radio".into()),
+                });
+                refuge_interior = true;
                 continue;
             }
             if flag == "--refuge-map-shot" {
@@ -1347,6 +1381,10 @@ impl Options {
             refuge_wet_shot,
             refuge_lamp_shot,
             refuge_map_shot,
+            service_shot,
+            service_wav,
+            service_no_bloom,
+            service_off,
             refuge_door_wav,
             fab_contact_shot,
             fab_fracture,
@@ -1562,6 +1600,9 @@ fn print_eyes(gpu: &Present<Window>) -> Result<(), AnyError> {
 
 pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> {
     let options = Options::parse(args)?;
+    if let Some(path) = &options.service_wav {
+        return sound::export_service(path);
+    }
     if let Some(path) = &options.snow_foley_export {
         return sound::export_comparison(path);
     }
@@ -1585,6 +1626,19 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
             finish,
         },
     )?;
+    if options.service_off {
+        scene.service = None;
+    }
+    if options.service_shot.is_some()
+        && (options.capture.is_none() || scene.service.is_none() || !manual)
+    {
+        return Err(
+            "--service-shot requires a Nieves service link, manual mode and --capture".into(),
+        );
+    }
+    let service_clock = Instant::now();
+    let mut service_link = service::Link::default();
+    let mut service_replay = options.service_shot.map(service::Replay::new);
     if options.fab_fracture
         && (!manual
             || !polished
@@ -2095,7 +2149,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         && options.capture.is_none()
                         && !options.fracture_check
                     {
-                        match sound::Sound::open() {
+                        match sound::Sound::open(scene.service.is_some()) {
                             Ok(sound) => Some(sound),
                             Err(err) if options.sound_check => return Err(err),
                             Err(err) => {
@@ -2278,6 +2332,32 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             Err(mpsc::TryRecvError::Empty) => {}
                             Err(mpsc::TryRecvError::Disconnected) => {
                                 return Err("Nieves CPU worker stopped".into());
+                            }
+                        }
+                    }
+                    let service_now = if service_replay.is_some() {
+                        f64::from(frames) / 60.0
+                    } else {
+                        service::seconds(service_clock)
+                    };
+                    if let Some(replay) = &mut service_replay
+                        && let Some(walk) = &mut state.walk
+                    {
+                        match replay.step(&scene, &mut service_link, walk, index, frames)? {
+                            service::ReplayAction::None => {}
+                            service::ReplayAction::Cross(next) => {
+                                pending = Some(enqueue(
+                                    &requests,
+                                    loaded,
+                                    state.eyes,
+                                    next,
+                                    Instant::now(),
+                                )?);
+                            }
+                            service::ReplayAction::Sound(cue) => {
+                                if let Some(sound) = &mut state.sound {
+                                    sound.service(cue);
+                                }
                             }
                         }
                     }
@@ -2863,17 +2943,46 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             }
                         }
                     }
+                    if let Some(layout) = &scene.service {
+                        state.gpu.set_service_lights(layout.frame(
+                            index,
+                            service_link.stage(service_now),
+                            !options.service_no_bloom,
+                        ));
+                        if let Some(walk) = &state.walk
+                            && let Some(cue) = service_link.arrival(
+                                layout,
+                                index,
+                                room.as_ref().is_some_and(|r| r.inside(walk.position())),
+                                walk,
+                                service_now,
+                            )
+                        {
+                            if let Some(sound) = &mut state.sound {
+                                sound.service(cue);
+                            }
+                            eprintln!("Nieves: el refugio recibe la señal del relé");
+                        }
+                    } else if options.service_no_bloom {
+                        let mut bypass = [[0.0; 4]; service::GUIDES + 1];
+                        bypass[0][1] = 1.0;
+                        state.gpu.set_service_lights(bypass);
+                    }
                     if let Some(rock) = &mut fab_rock {
                         rock.frame(&mut state.gpu, index, Instant::now())?;
                     }
                     window.pre_present_notify();
                     let capture_ready = options.capture.is_some()
                         && frames >= seam_capture_frame
+                        && service_replay.as_ref().is_none_or(service::Replay::ready)
                         && (!options.deep_snow_roundtrip || seam_validated)
                         && (!options.refuge_interior_check
                             || room_ready_frame.is_some_and(|ready| frames >= ready));
                     match state.draw(capture_ready) {
                         Ok(Some(rgba)) => {
+                            if let Some(replay) = &service_replay {
+                                println!("{}", replay.report(&service_link, frames, index)?);
+                            }
                             if let Some(detail) = &bank_detail {
                                 println!("{}", detail.stats());
                             }
@@ -2922,6 +3031,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             return Ok(());
                         }
                         Err(err) => return Err(err.into()),
+                    }
+                    if let Some(replay) = &mut service_replay {
+                        replay.sample(frame_start, Instant::now());
                     }
                     frames = frames.saturating_add(1);
                     if options.deep_snow && options.walk_check {
@@ -3203,17 +3315,43 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                     _ => {}
                                 }
                             }
-                            if index == 0
-                                && pressed
-                                && !repeat
-                                && matches!(key, Key::F)
-                                && let Some(room) = &mut room
-                                && let Some(used) = room.interact(walk)
-                            {
-                                if used == refuge_room::Use::Map {
-                                    walk.clear_input();
+                            if pressed && !repeat && matches!(key, Key::F) {
+                                let inside =
+                                    room.as_ref().is_some_and(|r| r.inside(walk.position()));
+                                let cue = scene.service.as_ref().and_then(|layout| {
+                                    service_link.press(
+                                        layout,
+                                        index,
+                                        inside,
+                                        walk,
+                                        service::seconds(service_clock),
+                                    )
+                                });
+                                if let Some(cue) = cue {
+                                    if let Some(sound) = &mut state.sound {
+                                        sound.service(cue);
+                                    }
+                                    let label = match cue {
+                                        service::Cue::Start => {
+                                            "Relé arrancando. Las balizas marcarán el regreso."
+                                        }
+                                        service::Cue::RadioClear => "Radio: señal recibida.",
+                                        service::Cue::RadioStatic => "Radio: sin señal.",
+                                        service::Cue::RadioSearching => "Radio: buscando...",
+                                    };
+                                    eprintln!("Nieves: {label}");
+                                    window.set_title(&format!(
+                                        "PlusD | Nieves | {label} | E: cruzar"
+                                    ));
+                                } else if index == 0
+                                    && let Some(room) = &mut room
+                                    && let Some(used) = room.interact(walk)
+                                {
+                                    if used == refuge_room::Use::Map {
+                                        walk.clear_input();
+                                    }
+                                    println!("Nieves: {}.", used.name());
                                 }
-                                println!("Nieves: {}.", used.name());
                             }
                             if pressed
                                 && !repeat

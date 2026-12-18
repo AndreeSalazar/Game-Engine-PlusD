@@ -316,6 +316,23 @@ impl<W> Present<W> {
                     );
                 }
             }
+            if t.previous_service_lights.replace(t.service_lights) != t.service_lights {
+                let offset = (crate::pipeline::SERVICE_LIGHT_WORD * 4) as u64;
+                let bytes = bytemuck::cast_slice(&t.service_lights);
+                let barrier = [dependency[0]
+                    .offset(offset)
+                    .size(bytes.len() as u64)
+                    .dst_stage_mask(vk::PipelineStageFlags2::FRAGMENT_SHADER)];
+                // SAFETY: disjoint space in the scene uniform, synchronized by the frame fence.
+                unsafe {
+                    self.device
+                        .cmd_update_buffer(command, buffer, offset, bytes);
+                    self.device.cmd_pipeline_barrier2(
+                        command,
+                        &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
+                    );
+                }
+            }
             if t.refuge_route_previous.replace(t.refuge_route) != t.refuge_route {
                 let offset = (crate::pipeline::REFUGE_ROUTE_WORD * 4) as u64;
                 let bytes = bytemuck::cast_slice(&t.refuge_route);

@@ -3,7 +3,9 @@
 
 mod construction;
 mod day;
+mod signal;
 mod winter;
+pub use signal::{SignalLink, SignalStage, aimed_use};
 pub use winter::{WEATHER_HZ, WINTER_DEMO_SECONDS, WinterFront, WinterSample};
 
 use construction::Construction;

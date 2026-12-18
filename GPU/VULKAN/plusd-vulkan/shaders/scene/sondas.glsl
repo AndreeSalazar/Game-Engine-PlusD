@@ -81,6 +81,18 @@ vec3 sampleLocalLightsWithSpec(vec3 point, vec3 normal, vec3 view, vec3 albedo,
     }
     // This practical is confined to its room; the exterior proxy keeps its existing blockers.
     float indoors=refugeInterior(point);
+    // Small teal pools on the snow: skip this loop when the network is off or indoors.
+    if(probeData.serviceLights[0].x>1.5 && indoors<0.02){
+        for(int i=0;i<int(probeData.serviceLights[0].z);++i){
+            vec4 bulb=probeData.serviceLights[i+1];
+            vec3 delta=bulb.xyz-point;
+            float d2=dot(delta,delta);
+            if(d2>bulb.w*bulb.w || d2<0.025) continue;
+            float edge=1.0-d2/(bulb.w*bulb.w);
+            float lambert=max(0.0,dot(normal,delta*inversesqrt(d2)));
+            sum+=albedo*vec3(0.15,0.80,0.62)*(0.44*edge*edge*lambert/(0.48+d2));
+        }
+    }
     float gain=indoors*probeData.refugeOriginLamp.w;
     if(gain>0.0001) {
         vec3 local=point-probeData.refugeOriginLamp.xyz;

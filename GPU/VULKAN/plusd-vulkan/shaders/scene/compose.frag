@@ -96,7 +96,7 @@ vec3 bloomHalo(ivec2 pixel,ivec2 size,float exposure,bool practicalOnly){
         vec3 light=max(sampleHDR.rgb*exposure,vec3(0.0));
         float y=dot(light,vec3(0.2126,0.7152,0.0722));
         float w=(i<8?1.0:0.45)/(1.0+y);
-        bool practical=sampleHDR.a==38.0 || sampleHDR.a==28.0;
+        bool practical=sampleHDR.a==38.0 || sampleHDR.a==28.0 || (sampleHDR.a>=425.0 && sampleHDR.a<=427.0);
         if(!practicalOnly || practical)
             halo+=light*(max(y-(practicalOnly?0.75:0.85),0.0)/max(y,0.001))*w;
         total+=w;
@@ -393,7 +393,7 @@ void main(){
  bool refugeDisplay=probeData.winterSkyCamera[2].w>0.5;
  float exposure=exp2(settings.exposure-(refugeDisplay?0.08:0.0));
  color=max(color*exposure,vec3(0));
- if(effects) color+=(refugeDisplay?0.076:0.12)*bloomHalo(pixel,size,exposure,refugeDisplay);
+ if(effects && probeData.serviceLights[0].y<0.5) color+=(refugeDisplay?0.076:0.12)*bloomHalo(pixel,size,exposure,refugeDisplay);
  // The luminance shoulder protects white snow from clipping without clipping
  // RGB channels independently. Keep warm practicals warm and cool only near-neutrals.
  if(refugeDisplay){

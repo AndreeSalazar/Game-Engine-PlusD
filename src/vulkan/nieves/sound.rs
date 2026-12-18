@@ -1,6 +1,7 @@
 //! Local procedural snow Foley. Audio callbacks use the engine's bounded mixer.
 use super::{
     refuge_room::DoorCue,
+    service::Cue as LinkCue,
     snow_surface::{Foley, Landing, foley},
 };
 use plusd_audio::{Clip, Mixer, Output};
@@ -15,6 +16,7 @@ fn door_clip(cue: DoorCue) -> usize {
     1 + STEP_VARIANTS + usize::from(cue == DoorCue::Latch)
 }
 const SOLID_FOLEY: usize = 1 + STEP_VARIANTS + 2;
+const LINK_FIRST: usize = SOLID_FOLEY + 3;
 fn solid_step_pcm(style: usize) -> Vec<[f32; 2]> {
     let mut noise = Noise::new(0x1dfdb121u32.wrapping_add(style as u32 * 713));
     let wood = style != 2;
@@ -70,6 +72,60 @@ fn door_pcm(cue: DoorCue) -> Vec<[f32; 2]> {
         .collect()
 }
 
+fn link_clip(cue: LinkCue) -> usize {
+    LINK_FIRST
+        + match cue {
+            LinkCue::Start => 0,
+            LinkCue::RadioStatic => 1,
+            LinkCue::RadioClear => 2,
+            LinkCue::RadioSearching => 3,
+        }
+}
+
+fn link_pcm(cue: LinkCue) -> Vec<[f32; 2]> {
+    let mut noise = Noise::new(0x8cc7f812);
+    let tau = std::f32::consts::TAU;
+    (0..RATE * 3 / 2)
+        .map(|i| {
+            let t = i as f32 / RATE as f32;
+            let (low, high) = noise.bands();
+            let tone = |hz: f32| (t * tau * hz).sin();
+            let note = |from: f32, len: f32, hz: f32| {
+                let age = t - from;
+                if age < 0.0 || age >= len {
+                    0.0
+                } else {
+                    (age * tau * hz).sin() * (age * 95.0).min(1.0) * ((len - age) * 38.0).min(1.0)
+                }
+            };
+            let x = match cue {
+                LinkCue::Start => {
+                    let click = high * 1.05 * (t * 990.0).min(1.0) * (-t * 72.0).exp();
+                    let motor = (tone(88.0) + 0.65 * tone(141.0) + 0.33 * tone(331.0))
+                        * 0.18
+                        * (t * 10.0).min(1.0)
+                        * ((1.40 - t) * 5.0).clamp(0.0, 1.0);
+                    click + motor + note(1.14, 0.26, 620.0) * 0.31
+                }
+                LinkCue::RadioStatic => {
+                    let edge = (t * 25.0).min(1.0) * ((1.35 - t) * 16.0).clamp(0.0, 1.0);
+                    (high - low * 0.55) * (0.65 + 0.22 * tone(14.0)) * edge
+                        + note(0.025, 0.075, 275.0) * 0.24
+                }
+                LinkCue::RadioClear => {
+                    note(0.04, 0.17, 530.0) * 0.54
+                        + note(0.27, 0.18, 740.0) * 0.51
+                        + note(0.57, 0.28, 985.0) * 0.42
+                }
+                LinkCue::RadioSearching => {
+                    note(0.05, 0.09, 410.0) * 0.43 + note(0.25, 0.09, 410.0) * 0.40
+                }
+            };
+            [x.clamp(-0.95, 0.95), (x * 0.94).clamp(-0.95, 0.95)]
+        })
+        .collect()
+}
+
 fn clip_index(surface: Foley, step: usize) -> usize {
     1 + VARIANTS
         * match surface {
@@ -107,7 +163,7 @@ impl Noise {
     }
 }
 
-fn clips() -> Result<Vec<Clip>, &'static str> {
+fn clips(with_service: bool) -> Result<Vec<Clip>, &'static str> {
     let wind_clip = |seed: u32| {
         let mut noise = Noise::new(seed);
         (0..RATE * 9)
@@ -186,6 +242,16 @@ fn clips() -> Result<Vec<Clip>, &'static str> {
     for style in 0..3 {
         out.push(Clip::from_stereo_pcm(RATE, solid_step_pcm(style))?);
     }
+    if with_service {
+        for cue in [
+            LinkCue::Start,
+            LinkCue::RadioStatic,
+            LinkCue::RadioClear,
+            LinkCue::RadioSearching,
+        ] {
+            out.push(Clip::from_stereo_pcm(RATE, link_pcm(cue))?);
+        }
+    }
     Ok(out)
 }
 
@@ -209,8 +275,8 @@ pub(super) struct Sound {
     step: usize,
 }
 impl Sound {
-    pub(super) fn open() -> Result<Self, Box<dyn std::error::Error>> {
-        let mut output = Output::open(clips()?, 0.58)?;
+    pub(super) fn open(with_service: bool) -> Result<Self, Box<dyn std::error::Error>> {
+        let mut output = Output::open(clips(with_service)?, 0.58)?;
         output.play_looped(0, 0.47)?;
         Ok(Self {
             wind: output,
@@ -230,6 +296,10 @@ impl Sound {
     pub(super) fn door(&mut self, cue: DoorCue, distance: f32) {
         let gain = (0.80 / (1.0 + distance * distance * 0.24)).clamp(0.035, 0.80);
         let _ = self.wind.play(door_clip(cue), gain);
+    }
+
+    pub(super) fn service(&mut self, cue: LinkCue) {
+        let _ = self.wind.play(link_clip(cue), 0.58);
     }
 
     pub(super) fn foot(&mut self, hardness: f32) {
@@ -269,9 +339,26 @@ impl Sound {
     }
 }
 
+pub(super) fn export_service(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let mut mixer = Mixer::new(clips(true)?, RATE, 0.58)?;
+    let mut audio_pcm = Vec::new();
+    for cue in [LinkCue::RadioStatic, LinkCue::Start, LinkCue::RadioClear] {
+        mixer.play(link_clip(cue), 0.58)?;
+        for _ in 0..RATE * 2 {
+            for sample in mixer.next_frame() {
+                audio_pcm.extend_from_slice(&((sample * 32767.0).round() as i16).to_le_bytes());
+            }
+        }
+    }
+    if mixer.completed_voices() != 3 {
+        return Err("service audio omitted a cue".into());
+    }
+    save_pcm(path, &audio_pcm, 3, "nieves_service_foley")
+}
+
 /// Headless proof uses the same clips, mixer, and gain as live footsteps.
 pub(super) fn export_comparison(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let mut mixer = Mixer::new(clips()?, RATE, 0.58)?;
+    let mut mixer = Mixer::new(clips(false)?, RATE, 0.58)?;
     let mut pcm = Vec::new();
     let interval = RATE * 57 / 100;
     for surface in [Foley::Powder, Foley::Crust] {
@@ -295,7 +382,7 @@ pub(super) fn export_landings(
     path: &Path,
     landings: &[Landing],
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let mut mixer = Mixer::new(clips()?, RATE, 0.58)?;
+    let mut mixer = Mixer::new(clips(false)?, RATE, 0.58)?;
     let mut pcm = Vec::new();
     let mut voices = 0;
     for (i, &step) in landings.iter().enumerate() {
@@ -327,7 +414,7 @@ pub(super) fn export_door(
     let mut cam = room.door_camera(scene).map_err(|e| e.to_string())?;
     let eye = cam.view().0;
     let original = room.draft(eye);
-    let mut mixer = Mixer::new(clips()?, RATE, 0.58)?;
+    let mut mixer = Mixer::new(clips(false)?, RATE, 0.58)?;
     mixer.set_loop_level(original.gain * 1.60);
     mixer.set_loop_tone(original.tone);
     mixer.play_looped(0, 0.69)?;
@@ -420,13 +507,13 @@ mod tests {
     }
     #[test]
     fn wind_and_nine_foley_variants_are_bounded_pcm() {
-        let clips = clips().unwrap();
-        assert_eq!(clips.len(), 1 + STEP_VARIANTS + DOOR_VARIANTS + 3);
+        let clips = clips(true).unwrap();
+        assert_eq!(clips.len(), 1 + STEP_VARIANTS + DOOR_VARIANTS + 3 + 4);
         assert_eq!(clips[0].frame_count(), (RATE * 9) as usize);
         assert!(clips[1].frame_count() > clips[4].frame_count());
         assert!(clips[4].frame_count() > clips[7].frame_count());
         let attack = |surface| {
-            let mut mixer = Mixer::new(super::clips().unwrap(), RATE, 1.0).unwrap();
+            let mut mixer = Mixer::new(super::clips(false).unwrap(), RATE, 1.0).unwrap();
             mixer.play(clip_index(surface, 0), 1.0).unwrap();
             let mut last = 0.0;
             let mut energy = 0.0;

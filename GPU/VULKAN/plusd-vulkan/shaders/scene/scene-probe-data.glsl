@@ -47,4 +47,5 @@ layout(set=0,binding=SCENE_PROBE_BINDING,std140) uniform SceneProbeData {
     vec4 refugeWetBounds; // min xz, max xz; empty when all marks are dry
     vec4 refugeWetFeet[16]; // pairs of xz/wet/slush and heading/foot/pressure
     vec4 refugeRoute[2]; // shelter xz, portal xz; relay in portal-relative chart, enabled, reserved
+    vec4 serviceLights[5]; // state, bloom bypass, count, enabled; then four xyz/radius bulbs
 } probeData;

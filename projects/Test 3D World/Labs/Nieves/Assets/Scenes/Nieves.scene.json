@@ -10,6 +10,14 @@
     "ends": [[0, 14], [1024, -16]],
     "preload_radius_m": 24.0
   },
+  "service_link": {
+    "console": [0.0, 1.30, 1.28],
+    "receiver": [1.67, 1.49, -1.30],
+    "guides": [
+      [[-1.8, -2.6], [-3.6, -5.1], [-6.0, -7.2], [-8.4, -7.8]],
+      [[-0.6, 7.7], [0.7, -6.5], [3.1, -18.5], [6.1, -28.0]]
+    ]
+  },
   "terrain_surface": "snow",
   "snow_textures": [
     "Assets/Materials/SnowColor.png",

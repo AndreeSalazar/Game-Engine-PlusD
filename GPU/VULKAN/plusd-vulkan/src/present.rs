@@ -62,6 +62,8 @@ struct Terrain {
     fracture_rigid: Option<[[[f32; 4]; 2]; crate::pipeline::FRACTURE_PIECES]>,
     refuge_room: Option<[[f32; 4]; 3]>,
     refuge_route: [[f32; 4]; 2],
+    service_lights: [[f32; 4]; crate::pipeline::SERVICE_LIGHTS + 1],
+    previous_service_lights: std::cell::Cell<[[f32; 4]; crate::pipeline::SERVICE_LIGHTS + 1]>,
     refuge_route_previous: std::cell::Cell<[[f32; 4]; 2]>,
     refuge_wet: Option<[[f32; 4]; crate::pipeline::WET_FOOT_MARKS * 2 + 1]>,
     rubble_snow_burst: Option<FractureBurst>,

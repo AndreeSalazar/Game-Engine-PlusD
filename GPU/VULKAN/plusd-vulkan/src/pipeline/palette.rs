@@ -20,7 +20,9 @@ pub(crate) const REFUGE_WORD: usize = WINTER_GROUND_WORD + 75 * 4;
 pub(crate) const WET_FOOT_WORD: usize = REFUGE_WORD + 12;
 pub(crate) const WET_FOOT_MARKS: usize = 8;
 pub(crate) const REFUGE_ROUTE_WORD: usize = WET_FOOT_WORD + (WET_FOOT_MARKS * 2 + 1) * 4;
-pub(crate) const SCENE_UNIFORM_BYTES: usize = (REFUGE_ROUTE_WORD + 8) * 4;
+pub(crate) const SERVICE_LIGHT_WORD: usize = REFUGE_ROUTE_WORD + 8;
+pub(crate) const SERVICE_LIGHTS: usize = 4;
+pub(crate) const SCENE_UNIFORM_BYTES: usize = (SERVICE_LIGHT_WORD + (SERVICE_LIGHTS + 1) * 4) * 4;
 const _: () = assert!(SCENE_UNIFORM_BYTES <= 16_384);
 
 pub(super) struct PaletteSet {

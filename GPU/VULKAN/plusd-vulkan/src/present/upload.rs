@@ -421,6 +421,10 @@ impl<W> Present<W> {
             refuge_room: None,
             refuge_wet: None,
             refuge_route: [[0.0; 4]; 2],
+            service_lights: [[0.0; 4]; crate::pipeline::SERVICE_LIGHTS + 1],
+            previous_service_lights: std::cell::Cell::new(
+                [[0.0; 4]; crate::pipeline::SERVICE_LIGHTS + 1],
+            ),
             refuge_route_previous: std::cell::Cell::new([[0.0; 4]; 2]),
             rubble_snow_burst: None,
             step_snow_burst: None,
@@ -758,6 +762,12 @@ impl<W> Present<W> {
     pub fn set_refuge_wet(&mut self, packet: [[f32; 4]; crate::pipeline::WET_FOOT_MARKS * 2 + 1]) {
         if let Some(t) = self.terrain.as_mut() {
             t.refuge_wet = Some(packet);
+        }
+    }
+
+    pub fn set_service_lights(&mut self, packet: [[f32; 4]; crate::pipeline::SERVICE_LIGHTS + 1]) {
+        if let Some(t) = self.terrain.as_mut() {
+            t.service_lights = packet;
         }
     }
 

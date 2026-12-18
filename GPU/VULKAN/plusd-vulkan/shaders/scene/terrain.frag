@@ -175,6 +175,31 @@ void main() {
         float curtain=smoothstep(0.20,0.87,0.54+0.26*sin(uv.x*18.0+0.41)+0.12*frost);
         color=tint*(0.82+0.61*clear+0.21*curtain)+vec3(0.13,0.19,0.29)*(1.0-clear)*frost;
         sceneLight.rgb=color;
+    } else if(surface_type>=425.0&&surface_type<=428.0){
+        float stage=probeData.serviceLights[0].x;
+        vec3 n=normalize(surface_normal);
+        vec3 p=vec3(local_xz.x,altitude,local_xz.y);
+        vec3 ambient=skyLight()*mix(0.34,0.57,clamp(0.5+0.5*n.y,0.0,1.0));
+        localDirect=sampleLocalLights(p,n,-direction,tint,0.84,false);
+        if(surface_type==428.0){
+            float wear=groundNoise(p.xz*31.0+p.y*vec2(21.0,-13.0));
+            sceneLight.rgb=tint*ambient*(0.83+0.25*wear)+localDirect;
+            color=sceneLight.rgb+tint*keyLight()*direct*max(dot(n,sun),0.0)*0.60;
+        }else{
+            bool bulb=surface_type==425.0;
+            vec3 idle=bulb?vec3(0.0):vec3(0.51,0.10,0.027);
+            float pulse=0.40+0.60*smoothstep(-0.25,0.7,sin(clock_data.seconds*10.0));
+            vec3 start=bulb?vec3(0):vec3(0.95,0.36,0.055)*pulse;
+            vec2 uv=material_uv.xy;
+            float edge=min(min(uv.x,1.0-uv.x),min(uv.y,1.0-uv.y));
+            float diffuser=0.72+0.28*smoothstep(0.0,0.24,edge);
+            // Soft diffuser and a hairline dark bezel stay readable without bloom.
+            float ribs=0.94+0.06*cos(uv.x*75.398)*(1.0-smoothstep(0.20,1.10,fwidth(uv.x)*75.398));
+            vec3 on=vec3(0.36,1.36,1.03)*diffuser*ribs*(bulb?1.05:0.69);
+            vec3 emit=stage>=1.5?on:stage>=0.5?start:idle;
+            sceneLight.rgb=tint*ambient*0.29+emit;
+            color=sceneLight.rgb;
+        }
     } else if(surface_type==35.0) {
         float gain=probeData.refugeOriginLamp.w;
         color=mix(vec3(0.085,0.066,0.048),vec3(1.25,0.51,0.16),gain);

@@ -173,6 +173,14 @@ vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
         grainSlope+=vec2(wind*ribs.y+side*ribs.z)*0.034*relief;
         icy*=1.0+ribs.x*0.11*relief;
     }
+    // Keep the passage legible in flat weather using the existing trail/catchment,
+    // not a painted line. Fresh snowfall and deep lee drifts naturally hide it.
+    float pathWear=0.0;
+    if(probeData.serviceLights[0].w>0.5){
+        float dust=smoothstep(0.0,22.0,probeData.winterWeather.y);
+        pathWear=smoothstep(0.22,0.81,compacted)*(1.0-0.66*dust)*(1.0-looseBank);
+        icy*=mix(vec3(1),vec3(0.77,0.84,0.91),pathWear);
+    }
     vec3 albedo=mix(icy,rockAlbedo,stone);
 
     vec3 axis=abs(n.x)<0.98?vec3(1,0,0):vec3(0,0,1);
@@ -192,6 +200,7 @@ vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
     float ao=mix(snow.b,rock.b,stone);
     float roughness=clamp(mix(mix(snow.a,0.68,compacted),rock.a,stone)-wet*0.20,0.35,0.96);
     roughness=mix(clamp(roughness+0.16*powder-0.12*scour,0.32,0.99),0.985,looseBank);
+    roughness=mix(roughness,0.56,pathWear*0.44);
     vec3 skyTint=mix(vec3(0.24,0.30,0.40),vec3(0.58,0.67,0.80),0.5+0.5*n.y);
     indirect=albedo*skyTint*skyLight()*ao*(1.0-contacts.x)*(1.0-0.13*print)*(1.0-0.54*debrisContact)*(1.0-0.22*scour);
     float ndotl=max(dot(bent,sun),0.0);

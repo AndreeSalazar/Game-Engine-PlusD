@@ -1,0 +1,583 @@
+//! Nieves is the first level to bind a shared PlusD signal link to level assets.
+use super::{
+    scene::{AnyError, Mesh, Scene},
+    walk::Walk,
+};
+use plusd_game::{SignalLink, SignalStage, aimed_use};
+use serde::Deserialize;
+use std::time::Instant;
+
+const LENS: f32 = 425.0;
+const CONSOLE: f32 = 426.0;
+const RADIO: f32 = 427.0;
+const HOUSING: f32 = 428.0;
+pub(super) const GUIDES: usize = 4;
+
+#[derive(Deserialize)]
+pub(super) struct Authored {
+    console: [f32; 3],
+    receiver: [f32; 3],
+    guides: [Vec<[f32; 2]>; 2],
+}
+
+pub(super) struct Layout {
+    console: [f32; 3],
+    receiver: [f32; 3],
+    mast: [f32; 3],
+    guides: [Vec<[f32; 3]>; 2],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Cue {
+    Start,
+    RadioStatic,
+    RadioClear,
+    RadioSearching,
+}
+
+impl Layout {
+    pub(super) fn load(scene: &Scene, config: Authored) -> Result<Self, AnyError> {
+        if config
+            .guides
+            .iter()
+            .any(|g| g.is_empty() || g.len() > GUIDES)
+            || config
+                .console
+                .iter()
+                .chain(&config.receiver)
+                .any(|n| !n.is_finite() || n.abs() > 6.0)
+        {
+            return Err("invalid Nieves service link layout".into());
+        }
+        let anchor = |[x, z]: [f32; 2], p: [f32; 3]| -> Result<[f32; 3], AnyError> {
+            Ok([
+                x + p[0],
+                scene.floor([x, z]).ok_or("invalid service link floor")? + p[1],
+                z + p[2],
+            ])
+        };
+        let mut guides: [Vec<[f32; 3]>; 2] = Default::default();
+        for (i, sector) in config.guides.into_iter().enumerate() {
+            for [x, z] in sector {
+                if !x.is_finite() || !z.is_finite() || x.hypot(z) > 85.0 {
+                    return Err("service beacon is outside the loaded sector".into());
+                }
+                let [cx, cz] = scene.origins[i];
+                guides[i].push(anchor([x + cx, z + cz], [0.0, 1.08, 0.0])?);
+            }
+        }
+        Ok(Self {
+            console: anchor(scene.relay_position, config.console)?,
+            receiver: anchor(scene.refuge_position, config.receiver)?,
+            mast: anchor(scene.relay_position, [0.0, 10.08, 0.0])?,
+            guides,
+        })
+    }
+
+    pub(super) fn append(&self, sector: usize, mesh: &mut Mesh) {
+        for &center in &self.guides[sector] {
+            let [x, y, z] = center;
+            box_mesh(
+                mesh,
+                [x, y - 0.53, z],
+                [0.065, 0.55, 0.065],
+                HOUSING,
+                [0.16, 0.20, 0.19],
+            );
+            box_mesh(
+                mesh,
+                center,
+                [0.163, 0.116, 0.117],
+                HOUSING,
+                [0.31, 0.32, 0.24],
+            );
+            box_mesh(
+                mesh,
+                center,
+                [0.170, 0.074, 0.124],
+                LENS,
+                [0.17, 0.67, 0.57],
+            );
+            box_mesh(
+                mesh,
+                [x, y + 0.121, z],
+                [0.168, 0.032, 0.122],
+                HOUSING,
+                [0.48, 0.56, 0.61],
+            );
+        }
+        if sector == 0 {
+            let [x, y, z] = self.receiver;
+            box_mesh(
+                mesh,
+                [x, y, z - 0.107],
+                [0.177, 0.083, 0.104],
+                HOUSING,
+                [0.115, 0.155, 0.135],
+            );
+            box_mesh(
+                mesh,
+                [x + 0.078, y + 0.019, z + 0.001],
+                [0.062, 0.026, 0.009],
+                RADIO,
+                [0.11, 0.70, 0.44],
+            );
+            for i in 0..5 {
+                box_mesh(
+                    mesh,
+                    [x - 0.112 + i as f32 * 0.019, y, z + 0.001],
+                    [0.003, 0.041, 0.003],
+                    HOUSING,
+                    [0.044, 0.058, 0.051],
+                );
+            }
+            box_mesh(
+                mesh,
+                [x - 0.127, y + 0.19, z - 0.165],
+                [0.011, 0.18, 0.011],
+                HOUSING,
+                [0.16, 0.18, 0.17],
+            );
+            box_mesh(
+                mesh,
+                [x + 0.096, y - 0.038, z + 0.013],
+                [0.034, 0.024, 0.021],
+                HOUSING,
+                [0.23, 0.26, 0.23],
+            );
+        } else {
+            let [x, y, z] = self.console;
+            box_mesh(
+                mesh,
+                [x, y, z - 0.05],
+                [0.259, 0.196, 0.078],
+                HOUSING,
+                [0.20, 0.24, 0.22],
+            );
+            box_mesh(
+                mesh,
+                [x, y + 0.03, z + 0.035],
+                [0.189, 0.066, 0.014],
+                CONSOLE,
+                [0.18, 0.68, 0.56],
+            );
+            box_mesh(
+                mesh,
+                [x, y - 0.094, z + 0.038],
+                [0.075, 0.031, 0.021],
+                HOUSING,
+                [0.47, 0.49, 0.38],
+            );
+            box_mesh(
+                mesh,
+                self.mast,
+                [0.178, 0.128, 0.178],
+                LENS,
+                [0.18, 0.69, 0.56],
+            );
+        }
+    }
+
+    pub(super) fn frame(
+        &self,
+        sector: usize,
+        stage: SignalStage,
+        bloom: bool,
+    ) -> [[f32; 4]; GUIDES + 1] {
+        let mut out = [[0.0; 4]; GUIDES + 1];
+        let lamps = &self.guides[sector];
+        out[0] = [
+            match stage {
+                SignalStage::Offline => 0.0,
+                SignalStage::Starting => 1.0,
+                SignalStage::Online => 2.0,
+            },
+            if bloom { 0.0 } else { 1.0 },
+            lamps.len() as f32,
+            1.0,
+        ];
+        for (slot, &[x, y, z]) in out[1..].iter_mut().zip(lamps) {
+            *slot = [x, y, z, 4.0];
+        }
+        out
+    }
+
+    fn probe(&self, scene: &Scene, sector: usize, toward: [f32; 3]) -> Result<Walk, AnyError> {
+        let p = if sector == 0 {
+            [toward[0] - 0.20, toward[2] + 0.92]
+        } else {
+            [toward[0], toward[2] + 2.22]
+        };
+        let floor = scene.floor(p).ok_or("missing service camera floor")?
+            + if sector == 0 { 0.5 } else { 0.0 };
+        let mut walk = Walk::new(p, p, floor);
+        face(&mut walk, toward, 1.55);
+        Ok(walk)
+    }
+
+    pub(super) fn console_camera(&self, scene: &Scene) -> Result<Walk, AnyError> {
+        self.probe(scene, 1, self.console)
+    }
+
+    pub(super) fn receiver_camera(&self, scene: &Scene) -> Result<Walk, AnyError> {
+        self.probe(scene, 0, self.receiver)
+    }
+
+    pub(super) fn guide_camera(&self, scene: &Scene) -> Result<Walk, AnyError> {
+        let [x, y, z] = self.guides[0][1.min(self.guides[0].len() - 1)];
+        let p = [x + 3.0, z + 3.2];
+        let floor = scene.floor(p).ok_or("missing beacon camera floor")?;
+        let mut walk = Walk::new(p, p, floor);
+        face(&mut walk, [x - 1.2, y + 0.12, z - 1.9], 1.70);
+        Ok(walk)
+    }
+}
+
+fn face(walk: &mut Walk, at: [f32; 3], height: f32) {
+    walk.face([at[0], at[2]]);
+    walk.set_photo_pose(height, 0.0);
+    let eye = walk.view().0;
+    walk.set_photo_pose(
+        height,
+        (eye[1] - at[1]).atan2((eye[0] - at[0]).hypot(eye[2] - at[2])),
+    );
+}
+
+#[derive(Default)]
+pub(super) struct Link {
+    state: SignalLink,
+    heard_return: bool,
+    last_radio: Option<f64>,
+}
+
+impl Link {
+    pub(super) fn stage(&self, seconds: f64) -> SignalStage {
+        self.state.stage(seconds)
+    }
+
+    pub(super) fn press(
+        &mut self,
+        layout: &Layout,
+        sector: usize,
+        inside: bool,
+        walk: &Walk,
+        seconds: f64,
+    ) -> Option<Cue> {
+        let (eye, yaw, pitch) = walk.view();
+        let (sy, cy) = yaw.sin_cos();
+        let (sp, cp) = pitch.sin_cos();
+        let ray = [-sy * cp, -sp, -cy * cp];
+        if sector == 1 && aimed_use(eye, ray, layout.console, 0.44, 3.20).is_some() {
+            if self.state.request(seconds) {
+                return Some(Cue::Start);
+            }
+        } else if sector == 0
+            && inside
+            && aimed_use(eye, ray, layout.receiver, 0.19, 2.30).is_some()
+        {
+            return self.listen(seconds);
+        }
+        None
+    }
+
+    fn listen(&mut self, seconds: f64) -> Option<Cue> {
+        if self.last_radio.is_some_and(|last| seconds - last < 1.2) {
+            return None;
+        }
+        self.last_radio = Some(seconds);
+        Some(match self.stage(seconds) {
+            SignalStage::Offline => Cue::RadioStatic,
+            SignalStage::Starting => Cue::RadioSearching,
+            SignalStage::Online => {
+                self.heard_return = true;
+                Cue::RadioClear
+            }
+        })
+    }
+
+    pub(super) fn arrival(
+        &mut self,
+        layout: &Layout,
+        sector: usize,
+        inside: bool,
+        walk: &Walk,
+        seconds: f64,
+    ) -> Option<Cue> {
+        if sector != 0 || !inside || self.heard_return || self.stage(seconds) != SignalStage::Online
+        {
+            return None;
+        }
+        let [x, z] = walk.position();
+        let [rx, _, rz] = layout.receiver;
+        ((x - rx).hypot(z - rz) < 3.0)
+            .then(|| self.listen(seconds))
+            .flatten()
+    }
+}
+
+pub(super) fn seconds(start: Instant) -> f64 {
+    start.elapsed().as_secs_f64()
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) enum Shot {
+    Dark,
+    Lit,
+    Tower,
+    Radio,
+}
+
+pub(super) enum ReplayAction {
+    None,
+    Cross(usize),
+    Sound(Cue),
+}
+
+// Scenario uses the ordinary sector activation and the same sight-ray rule as F.
+// It stages cameras, not a walkability or human wayfinding test.
+pub(super) struct Replay {
+    shot: Shot,
+    phase: u8,
+    at: u32,
+    settled: bool,
+    crossings: u8,
+    gaps: Vec<f64>,
+    cpu: Vec<f64>,
+    last: Option<Instant>,
+}
+
+impl Replay {
+    pub(super) fn new(shot: Shot) -> Self {
+        Self {
+            shot,
+            phase: 0,
+            at: 0,
+            settled: false,
+            crossings: 0,
+            gaps: Vec::with_capacity(180),
+            cpu: Vec::with_capacity(180),
+            last: None,
+        }
+    }
+
+    pub(super) fn ready(&self) -> bool {
+        self.settled && self.gaps.len() >= 100
+    }
+
+    pub(super) fn step(
+        &mut self,
+        scene: &Scene,
+        link: &mut Link,
+        walk: &mut Walk,
+        sector: usize,
+        frame: u32,
+    ) -> Result<ReplayAction, AnyError> {
+        let layout = scene
+            .service
+            .as_ref()
+            .ok_or("service replay needs an authored link")?;
+        let t = f64::from(frame) / 60.0;
+        let event = match self.phase {
+            0 => {
+                *walk = layout.guide_camera(scene)?;
+                self.phase = 1;
+                if self.shot == Shot::Dark {
+                    self.settled = true;
+                }
+                ReplayAction::None
+            }
+            1 if !self.settled && frame >= 24 => {
+                self.phase = 2;
+                ReplayAction::Cross(1)
+            }
+            2 if sector == 1 => {
+                self.crossings += 1;
+                *walk = layout.console_camera(scene)?;
+                if link.press(layout, 1, false, walk, t) != Some(Cue::Start) {
+                    return Err("service console was not reachable by the use ray".into());
+                }
+                self.phase = 3;
+                self.at = frame;
+                ReplayAction::Sound(Cue::Start)
+            }
+            3 if frame - self.at >= 75 => {
+                if link.stage(t) != SignalStage::Online {
+                    return Err("service link failed to start".into());
+                }
+                if self.shot == Shot::Tower {
+                    self.settled = true;
+                    self.phase = 5;
+                    ReplayAction::None
+                } else {
+                    self.phase = 4;
+                    ReplayAction::Cross(0)
+                }
+            }
+            4 if sector == 0 => {
+                self.crossings += 1;
+                if link.stage(t) != SignalStage::Online {
+                    return Err("link was lost across the atlas".into());
+                }
+                if self.shot == Shot::Radio {
+                    *walk = layout.receiver_camera(scene)?;
+                } else {
+                    *walk = layout.guide_camera(scene)?;
+                }
+                self.phase = 5;
+                self.at = frame;
+                ReplayAction::None
+            }
+            5 if frame - self.at >= 24 => {
+                self.settled = true;
+                ReplayAction::None
+            }
+            _ => ReplayAction::None,
+        };
+        Ok(event)
+    }
+
+    pub(super) fn sample(&mut self, start: Instant, now: Instant) {
+        if !self.settled {
+            return;
+        }
+        if let Some(last) = self.last.replace(start) {
+            self.gaps.push((start - last).as_secs_f64() * 1000.0);
+            self.cpu.push((now - start).as_secs_f64() * 1000.0);
+        }
+    }
+
+    pub(super) fn report(
+        &self,
+        link: &Link,
+        frame: u32,
+        sector: usize,
+    ) -> Result<serde_json::Value, AnyError> {
+        if self.shot == Shot::Radio && !link.heard_return {
+            return Err("clean radio cue did not arrive in the refuge".into());
+        }
+        let pct = |series: &[f64]| {
+            let mut values = series.to_vec();
+            values.sort_unstable_by(f64::total_cmp);
+            values
+                .get((values.len() * 95).div_ceil(100).saturating_sub(1))
+                .copied()
+        };
+        Ok(
+            serde_json::json!({"type":"nieves_service","crossings":self.crossings,
+            "online":link.stage(f64::from(frame)/60.0)==SignalStage::Online,
+            "radio_clear":link.heard_return,"sector":sector,"samples":self.gaps.len(),
+            "frame_gap_p95_ms":pct(&self.gaps),"cpu_wall_p95_ms":pct(&self.cpu)}),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::refuge_room::{Room, Use};
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn walkable_nieves_route_reaches_panel_and_returns_to_workbench() {
+        let scene = Scene::load_variant(
+            Path::new("projects/Test 3D World/Labs/Nieves"),
+            true,
+            false,
+            true,
+            true,
+            super::super::scene::Art {
+                refuge: true,
+                window_light: true,
+                interior: true,
+                finish: 0,
+            },
+        )
+        .unwrap();
+        let layout = scene.service.as_ref().unwrap();
+        let mut room = Room::new(&scene).unwrap();
+        let mut link = Link::default();
+        let arrival = |sector: usize| {
+            let p = scene.targets[sector].map(|v| v as f32);
+            Walk::new(p, p, scene.floor(p).unwrap())
+        };
+        let follow = |walk: &mut Walk, p: [f32; 2], room: &Room| {
+            let mut obstacles = scene.obstacles.clone();
+            room.obstacles(&mut obstacles);
+            assert!(
+                (0..1300).any(|_| walk.guide(p, 1.0 / 60.0, &obstacles, |q| room.floor(&scene, q))),
+                "path stuck at {:?}, target {:?}",
+                walk.position(),
+                p
+            );
+        };
+        let mut tower = arrival(1);
+        for b in &layout.guides[1] {
+            follow(&mut tower, [b[0], b[2]], &room);
+        }
+        let [x, _, z] = layout.console;
+        follow(&mut tower, [x, z + 2.22], &room);
+        face(&mut tower, layout.console, 1.55);
+        assert_eq!(link.press(layout, 1, false, &tower, 1.0), Some(Cue::Start));
+        assert_eq!(link.stage(2.2), SignalStage::Online);
+        for b in layout.guides[1][..3].iter().rev() {
+            follow(&mut tower, [b[0], b[2]], &room);
+        }
+        follow(
+            &mut tower,
+            [scene.origins[1][0], scene.origins[1][1] + 1.2],
+            &room,
+        );
+        let mut walk = arrival(0);
+        follow(
+            &mut walk,
+            [scene.origins[0][0] + 0.7, scene.origins[0][1] + 1.0],
+            &room,
+        );
+        for b in &layout.guides[0] {
+            follow(&mut walk, [b[0], b[2]], &room);
+        }
+        let outside = room.world_xz([0.96, 3.47]);
+        follow(&mut walk, outside, &room);
+        room.aim_door(&mut walk);
+        assert_eq!(room.interact(&walk), Some(Use::Door));
+        for _ in 0..65 {
+            room.tick(1.0 / 60.0, walk.position());
+        }
+        follow(&mut walk, room.world_xz([1.0, 0.72]), &room);
+        assert!(room.inside(walk.position()));
+        assert_eq!(
+            link.arrival(layout, 0, true, &walk, 5.0),
+            Some(Cue::RadioClear)
+        );
+        assert_eq!(link.arrival(layout, 0, true, &walk, 7.0), None);
+    }
+}
+
+fn box_mesh(mesh: &mut Mesh, c: [f32; 3], h: [f32; 3], kind: f32, color: [f32; 3]) {
+    for axis in 0..3 {
+        let [u, v] = [(axis + 1) % 3, (axis + 2) % 3];
+        for plus in [false, true] {
+            let mut n = [0.0; 3];
+            n[axis] = if plus { 1.0 } else { -1.0 };
+            let first = mesh.vertices.len() as u32;
+            for [a, b] in [[-1., -1.], [1., -1.], [1., 1.], [-1., 1.]] {
+                let mut p = c;
+                p[axis] += n[axis] * h[axis];
+                p[u] += a * h[u];
+                p[v] += b * h[v];
+                mesh.vertices.push([
+                    p[0], p[1], p[2], n[0], n[1], n[2], kind, color[0], color[1], color[2],
+                ]);
+                mesh.uvs.push([0.5 + 0.5 * a, 0.5 + 0.5 * b, 0.0]);
+            }
+            mesh.indices.extend(
+                if plus {
+                    [0, 1, 2, 0, 2, 3]
+                } else {
+                    [0, 2, 1, 0, 3, 2]
+                }
+                .map(|i| first + i),
+            );
+        }
+    }
+}

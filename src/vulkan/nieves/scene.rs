@@ -36,6 +36,8 @@ struct Authored {
     grading: Grading,
     snow_trail: Vec<[f32; 4]>,
     decorations: Vec<Decoration>,
+    #[serde(default)]
+    service_link: Option<super::service::Authored>,
 }
 #[derive(Deserialize)]
 struct Portal {
@@ -119,6 +121,7 @@ pub(super) struct Scene {
     pub(super) refuge_wood: bool,
     pub(super) refuge_position: [f32; 2],
     pub(super) relay_position: [f32; 2],
+    pub(super) service: Option<super::service::Layout>,
     trail: Vec<[f32; 4]>,
     groups: [Vec<Decoration>; 2],
 }
@@ -477,7 +480,8 @@ impl Scene {
                 ]
             }));
         }
-        Ok(Self {
+        let mut scene = Self {
+            service: None,
             origins: ends,
             contacts,
             polished,
@@ -512,7 +516,11 @@ impl Scene {
             surface_maps,
             trail,
             groups,
-        })
+        };
+        if interior && let Some(layout) = a.service_link {
+            scene.service = Some(super::service::Layout::load(&scene, layout)?);
+        }
+        Ok(scene)
     }
 
     pub(super) fn packed_snow(&self, p: [f32; 2]) -> f32 {
@@ -688,6 +696,9 @@ impl Scene {
                 serde_json::json!({"type":"nieves_fab_contact","collar_triangles":collars,
                 "texture_bytes_added":0,"prop_pack_with_collars_ms":ms(collar_start)})
             );
+        }
+        if let Some(service) = &self.service {
+            service.append(sector, &mut mesh);
         }
         Ok(Props {
             mesh,
