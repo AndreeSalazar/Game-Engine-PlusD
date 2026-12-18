@@ -544,7 +544,9 @@ impl<W> Present<W> {
             t.fracture_burst = value.filter(|b| {
                 b.origin.iter().all(|v| v.is_finite())
                     && b.tint.iter().all(|v| (0.0..=1.0).contains(v))
-                    && (0.0..1.6).contains(&b.seconds)
+                    && b.ground.is_finite()
+                    && b.ground <= b.origin[1]
+                    && (0.0..2.5).contains(&b.seconds)
                     && (0.01..=1.0).contains(&b.strength)
             });
         }

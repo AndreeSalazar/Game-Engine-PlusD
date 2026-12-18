@@ -422,10 +422,10 @@ impl<W> Present<W> {
                     camera[1],
                     up,
                     forward,
-                    [x, y, z, 0.0],
+                    [x, y, z, burst.ground],
                     [r, g, b, f32::from(burst.fibres)],
                 ],
-                96,
+                super::FractureBurst::CANDIDATES,
             );
         }
         // SAFETY: el mismo command buffer tiene una instancia de rendering abierta.

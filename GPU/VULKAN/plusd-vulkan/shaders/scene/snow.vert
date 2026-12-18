@@ -28,28 +28,69 @@ uint hashSnow(uint x) {
 float randSnow(uint x){return float(hashSnow(x)>>8u)/16777216.0;}
 
 void fractureBurst() {
-    uint seed=uint(gl_InstanceIndex)*0x9e3779b9u;
-    float t=snow.forwardTime.w;
+    int id=gl_InstanceIndex;
+    uint eventSeed=uint(int(snow.shelterMin.x*111.0))^uint(int(snow.shelterMin.z*457.0));
+    uint seed=uint(id+1)*0x9e3779b9u^eventSeed;
+    bool grit=id<64;
+    bool settle=id>=176;
     float fibres=snow.shelterMax.w;
-    float life=mix(0.57,1.6,randSnow(seed+36u))*mix(1.0,0.69,fibres);
-    if(t>=life) return;
-    vec2 drift=vec2(randSnow(seed+3u)-0.5,randSnow(seed+7u)-0.5);
-    vec3 velocity=vec3(drift.x,0.20+0.63*randSnow(seed+11u),drift.y)
-        *mix(1.8,3.3,fibres)*(-snow.upStorm.w);
-    vec3 p=snow.shelterMin.xyz+vec3(drift.x,randSnow(seed+13u)-0.4,drift.y)*0.46
-        +velocity*t+vec3(0.30*t*t,-fibres*2.3*t*t,0.16*t*t);
+    float power=-snow.upStorm.w;
+    float delay=grit?0.041*randSnow(seed+1u)
+        :(settle?0.24+0.34*randSnow(seed+1u):0.112*randSnow(seed+1u));
+    float t=snow.forwardTime.w-delay;
+    float life=grit?mix(0.48,1.34,randSnow(seed+36u))
+        :(settle?mix(0.52,1.6,randSnow(seed+36u)):mix(0.55,1.65,randSnow(seed+36u)));
+    if(t<0.0 || t>=life) return;
+    float angle=randSnow(seed+3u)*6.2831853;
+    vec2 axis=vec2(cos(angle),sin(angle));
+    vec3 origin=snow.shelterMin.xyz;
+    float ground=snow.shelterMin.w;
+    float scale;
+    vec2 shape;
+    float spin=randSnow(seed+29u)*6.2831853;
+    vec3 p;
+    if(grit){
+        float h=max(origin.y-ground,0.05);
+        float speed=mix(1.4,5.5,randSnow(seed+11u))*sqrt(power);
+        float up=mix(0.50,2.9,randSnow(seed+13u))*power;
+        float land=(up+sqrt(up*up+19.62*h))/9.81;
+        float air=min(land,t);
+        float bounce=max(0.0,t-land);
+        float rebound=(land*9.81-up)*0.27;
+        float y=t<land?origin.y+up*t-4.905*t*t:ground+max(0.0,rebound*bounce-4.905*bounce*bounce);
+        vec2 shift=axis*(speed*(air+0.21*(1.0-exp(-5.0*bounce))));
+        p=vec3(origin.x+shift.x,y+0.012,origin.z+shift.y);
+        scale=mix(0.007,0.044,pow(randSnow(seed+51u),2.0))*mix(0.8,1.25,power);
+        shape=mix(vec2(0.66,1.0),vec2(0.39,1.45),fibres);
+        spin+=(2.0+10.0*randSnow(seed+10u))*(air+bounce*0.18);
+    }else if(settle){
+        vec2 shift=axis*(0.30+randSnow(seed+17u)*1.20+0.53*t)*power;
+        p=vec3(origin.x+shift.x,ground+0.04+t*0.10,origin.z+shift.y);
+        scale=mix(0.060,0.16,randSnow(seed+51u))*(1.0+t*0.95);
+        shape=vec2(1.52,0.53);
+        spin=0.0;
+    }else{
+        vec2 shift=axis*(0.06+randSnow(seed+17u)*0.42+t*mix(0.28,1.73,randSnow(seed+11u))*power);
+        vec2 wind=winterWindAxis()*t*t*.31;
+        p=vec3(origin.x+shift.x+wind.x,
+            max(ground+0.06,origin.y+(randSnow(seed+13u)-0.48)*0.65+t*(0.08+0.38*randSnow(seed+38u))-fibres*0.55*t*t),
+            origin.z+shift.y+wind.y);
+        scale=mix(0.028,0.146,pow(randSnow(seed+51u),0.77))*(1.0+0.75*t);
+        shape=mix(vec2(1.42,0.83),vec2(0.52,1.20),fibres);
+    }
     vec3 delta=p-snow.eyeAspect.xyz;
     float depth=dot(delta,snow.forwardTime.xyz);
-    if(depth<0.32) return;
+    if(depth<0.28 || depth>42.0) return;
     vec2 pos=vec2(dot(delta,snow.rightFocal.xyz),-dot(delta,snow.upStorm.xyz));
     uv=corners[gl_VertexIndex];
-    float scale=mix(0.034,0.179,pow(randSnow(seed+51u),0.57))*(1.0+0.6*t);
-    vec2 shape=mix(vec2(1.45,1),vec2(0.59,1.22),fibres);
-    gl_Position=vec4((pos+uv*shape*scale)*snow.rightFocal.w/vec2(snow.eyeAspect.w,1),depth*0.5,depth);
+    vec2 local=uv*shape*scale;
+    float cs=cos(spin),sn=sin(spin);
+    vec2 corner=mat2(cs,sn,-sn,cs)*local;
+    gl_Position=vec4((pos+corner)*snow.rightFocal.w/vec2(snow.eyeAspect.w,1),depth*0.5,depth);
     viewDepth=depth;
-    float fade=smoothstep(0.0,0.09,t)*(1.0-smoothstep(0.0,life,t));
-    style=vec2(fade*(-snow.upStorm.w)*mix(0.62,0.86,fibres),randSnow(seed+89u));
-    burstTint=vec4(snow.shelterMax.xyz,1.0+fibres);
+    float fade=(grit?1.0:smoothstep(0.0,0.07,t))*(1.0-smoothstep(life*0.36,life,t));
+    style=vec2(fade*mix(0.5,1.0,power),randSnow(seed+89u));
+    burstTint=vec4(snow.shelterMax.xyz,grit?3.0+fibres:(settle?5.0:1.0+fibres));
 }
 
 void main(){

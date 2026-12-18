@@ -72,10 +72,16 @@ struct Terrain {
 #[derive(Clone, Copy)]
 pub struct FractureBurst {
     pub origin: [f32; 3],
+    pub ground: f32,
     pub tint: [f32; 3],
     pub seconds: f32,
     pub strength: f32,
     pub fibres: bool,
+}
+
+#[cfg(feature = "preview")]
+impl FractureBurst {
+    pub const CANDIDATES: u32 = 224;
 }
 
 #[cfg(feature = "preview")]

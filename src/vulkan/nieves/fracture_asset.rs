@@ -449,13 +449,80 @@ impl Asset {
         )
         .ok_or_else(|| "invalid baked fracture support or collision proxies".into())
     }
-    pub(super) fn mesh(&self, origin: Point, profiles: Profiles) -> (Vec<[f32; 10]>, Vec<u32>) {
+    pub(super) fn detailed(&self, profiles: Profiles) -> bool {
+        profiles.for_material(self.material.material()).cuts > 0
+    }
+    fn break_faces(&self, id: usize, piece: &Fragment, profiles: Profiles) -> Vec<Face> {
+        let mut faces: Vec<_> = piece
+            .faces
+            .iter()
+            .map(|p| Face {
+                points: p.points.clone(),
+                normal: p.normal,
+                interior: p.inside,
+            })
+            .collect();
+        let profile = profiles.for_material(self.material.material());
+        let center = Bounds {
+            min: piece.min,
+            max: piece.max,
+        }
+        .center();
+        let half = std::array::from_fn::<_, 3, _>(|i| (piece.max[i] - piece.min[i]) * 0.5);
+        let seed = self
+            .seed
+            .wrapping_add((id as u32).wrapping_mul(0x9e37_79b9));
+        for step in 0..u32::from(profile.cuts.min(4)) {
+            let hash = seed.rotate_left(step * 7).wrapping_mul(0x85eb_ca6b);
+            let signs = (hash >> 21) ^ step;
+            let direction = if self.material.material() == Material::Timber {
+                [0.22, 1.0, 0.72]
+            } else {
+                [1.0, 0.92, 0.67]
+            };
+            let n = std::array::from_fn(|i| {
+                if signs & (1 << i) == 0 {
+                    direction[i] / half[i]
+                } else {
+                    -direction[i] / half[i]
+                }
+            });
+            let reach = direction.iter().sum::<f32>();
+            let cut = reach * (1.0 - profile.depth * (0.82 - step as f32 * 0.10));
+            clip_convex(&mut faces, n, dot(n, center) + cut);
+        }
+        faces
+    }
+    pub(super) fn mesh(
+        &self,
+        origin: Point,
+        profiles: Profiles,
+        detail: bool,
+    ) -> (Vec<[f32; 10]>, Vec<u32>) {
         let (mut vertices, mut indices) = (Vec::new(), Vec::new());
         let inside = profiles.for_material(self.material.material()).interior;
         for (id, piece) in self.fragments.iter().enumerate() {
-            for face in &piece.faces {
-                let tint = if face.inside { inside } else { self.exterior };
-                let tag = if face.inside { 168.0 } else { 40.0 };
+            let faces = if detail {
+                self.break_faces(id, piece, profiles)
+            } else {
+                piece
+                    .faces
+                    .iter()
+                    .map(|p| Face {
+                        points: p.points.clone(),
+                        normal: p.normal,
+                        interior: p.inside,
+                    })
+                    .collect()
+            };
+            for face in &faces {
+                let tint = if face.interior { inside } else { self.exterior };
+                let tag = match (detail, face.interior) {
+                    (false, false) => 40.0,
+                    (false, true) => 168.0,
+                    (true, false) => 104.0,
+                    (true, true) => 232.0,
+                };
                 let tag = tag + id as f32 + self.material.finish();
                 let finish = |p: Point| {
                     [
@@ -524,6 +591,29 @@ mod tests {
             [serde_json::to_vec(&asset).unwrap(), vec![b'\n']].concat()
         );
     }
+    #[test]
+    fn diagonal_finish_keeps_closed_meshes_inside_the_original_proxies() {
+        let asset = cooked();
+        let profiles = Profiles::default();
+        let mut trimmed = 0;
+        for (id, fragment) in asset.fragments.iter().enumerate() {
+            let mesh = asset.break_faces(id, fragment, profiles);
+            assert!(
+                welded_closed(mesh.iter().map(|face| face.points.as_slice())),
+                "open fragment {id}"
+            );
+            assert!(mesh.iter().flat_map(|face| &face.points).all(|p| {
+                (0..3).all(|i| (fragment.min[i] - 1e-4..=fragment.max[i] + 1e-4).contains(&p[i]))
+            }));
+            let caps = mesh
+                .iter()
+                .filter(|f| f.interior && f.normal.iter().filter(|x| x.abs() > 0.022).count() > 1)
+                .count();
+            trimmed += usize::from(caps > 0);
+        }
+        assert!(trimmed > 15);
+    }
+
     #[test]
     fn malformed_cached_asset_cannot_forge_bounds_or_remove_support() {
         let mut asset = cooked();

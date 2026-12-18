@@ -111,12 +111,14 @@ void main() {
     vec3 point=position;
     vec3 n=normal;
     float kind=material;
-    if(material>=40.0 && material<232.0){
+    if(material>=40.0 && material<296.0){
+        bool detailCap=material>=232.0;
         bool bakedCap=material>=168.0;
         bool detailed=!bakedCap && material>=104.0;
-        vec4 pose=probeData.fracturePoses[int(material)-(bakedCap?168:(detailed?104:40))];
-        bool chipped=pose.w>=1.5 && pose.w<2.5;
-        if(pose.w<0.5 || (bakedCap?pose.w<2.5:chipped!=detailed)){gl_Position=vec4(2,2,0,1);return;}
+        vec4 pose=probeData.fracturePoses[int(material)-(detailCap?232:(bakedCap?168:(detailed?104:40)))];
+        bool chipped=pose.w==2.0 || pose.w==4.0;
+        bool valid=detailCap?pose.w==4.0:(bakedCap?pose.w==3.0:(chipped==detailed));
+        if(pose.w<0.5 || !valid){gl_Position=vec4(2,2,0,1);return;}
         point+=pose.xyz;
         // Separate cut faces from the original surface; all remain out of static history.
         float code=fract(material)*4.0;

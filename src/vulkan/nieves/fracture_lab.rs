@@ -240,8 +240,14 @@ impl Lab {
             }
             if let Some(wall) = &self.wall {
                 let [x, y, z] = Self::origin(scene, index)?;
-                let (vertices, indices) = wall.mesh([x, y, z + 2.20], self.profiles);
+                let (vertices, indices) = wall.mesh([x, y, z + 2.20], self.profiles, false);
                 gpu.load_world_layer(LAYER, &vertices, &indices)?;
+                self.chip_mesh = if self.use_chips && wall.detailed(self.profiles) {
+                    let (vertices, indices) = wall.mesh([x, y, z + 2.20], self.profiles, true);
+                    Some(ChipMesh { vertices, indices })
+                } else {
+                    None
+                };
                 let (pieces, joints, _) = self.sites[index]
                     .as_ref()
                     .map(|s| (s.pieces().len(), s.intact_bonds(), s.moving()))
@@ -322,7 +328,9 @@ impl Lab {
                     p.translation[0],
                     p.translation[1],
                     p.translation[2],
-                    if opened {
+                    if opened && p.dynamic && self.chip_mesh.is_some() {
+                        4.0
+                    } else if opened {
                         3.0
                     } else if p.chipped && self.use_chips {
                         2.0
@@ -334,7 +342,7 @@ impl Lab {
         }
         // Retain a prepared CPU mesh, but submit no fractured geometry until it is needed.
         if !self.chip_uploaded
-            && poses.iter().any(|p| p[3] >= 1.5)
+            && poses.iter().any(|p| p[3] == 2.0 || p[3] == 4.0)
             && let Some(chips) = &self.chip_mesh
         {
             gpu.load_world_layer(CHIPPED_LAYER, &chips.vertices, &chips.indices)?;
@@ -371,7 +379,37 @@ impl Lab {
         }
     }
 
-    pub fn publish_burst(&self, gpu: &mut Present<Window>, fixed_age: Option<f32>, enabled: bool) {
+    pub fn frame_data(
+        &self,
+        frame: u32,
+        ticks: u32,
+        report: BreakReport,
+        effects: bool,
+    ) -> serde_json::Value {
+        let parts: Vec<_> = self
+            .displayed
+            .and_then(|i| self.sites[i].as_ref())
+            .into_iter()
+            .flat_map(Structure::pieces)
+            .map(|p| {
+                serde_json::json!({"id":p.id,"detached":p.dynamic,
+                "center_m":p.bounds().center(),"offset_m":p.translation})
+            })
+            .collect();
+        serde_json::json!({"type":"nieves_impact_frame","frame":frame,"fps":60,"physics_ticks":ticks,
+            "seconds":f64::from(ticks)/f64::from(STEP_HZ),"contacts_accumulated":self.contacts,
+            "bonds_broken":report.broken_bonds,"detached":report.detached,
+            "particle_candidates":if effects && report.cue.is_some() && ticks < STEP_HZ*5/2 {plusd_vulkan::FractureBurst::CANDIDATES} else {0},
+            "pieces":parts})
+    }
+
+    pub fn publish_burst(
+        &self,
+        gpu: &mut Present<Window>,
+        scene: &Scene,
+        fixed_age: Option<f32>,
+        enabled: bool,
+    ) {
         let value = self.burst.filter(|_| enabled).map(|(hint, start)| {
             let (tint, fibres) = match hint.debris {
                 Debris::BrickDust => ([0.47, 0.35, 0.26], false),
@@ -381,6 +419,10 @@ impl Lab {
             };
             FractureBurst {
                 origin: hint.point,
+                ground: scene
+                    .floor([hint.point[0], hint.point[2]])
+                    .unwrap_or(hint.point[1] - 0.9)
+                    .min(hint.point[1] - 0.05),
                 tint,
                 fibres,
                 seconds: fixed_age.unwrap_or_else(|| start.elapsed().as_secs_f32()),

@@ -21,7 +21,7 @@ La iluminación de escena actual pertenece a `scene/sondas.glsl` y se compila en
 | `winterWeather` | 16 B | intensidad de nevada, mm de nieve fresca, humedad y segundos |
 | `winterFootBounds` | 16 B | límites XZ de las huellas activas |
 | `winterFeet[32]` | 512 B | hasta 16 huellas temporales de Nieves |
-| `fracturePoses[64]` | 1024 B | traslaciones y visibilidad de piezas del laboratorio |
+| `fracturePoses[64]` | 1024 B | traslación XYZ; W: 0 oculto, 1 intacto, 2 taller desconchado, 3 GLB abierto y 4 GLB desconchado |
 | `eyeTorch` | 16 B | dirección e intensidad de linterna del taller |
 | **Total** | **11 392 B** | bloque `std140`, vectores de 16 B |
 

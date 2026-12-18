@@ -42,9 +42,10 @@ la GPU recibe la geometría preparada y las poses; la CPU comprueba las
 uniones y simula colisiones con el terreno, el jugador y otras piezas.
 
 Los perfiles de `ProjectSettings/FractureMaterials.json` controlan
-cohesión, densidad y color del corte en esta ruta. Los parámetros de
-desconchado (`chip_at`, `depth`, `cuts`) siguen siendo del taller
-procedural y no alteran el GLB horneado. El perfil acero es una variante
+cohesión, densidad y color del corte en esta ruta. En la [vista de impacto](NIEVES-IMPACTO.md), `depth` y `cuts`
+también crean la variante visual de las piezas ya sueltas, sin cambiar
+el GLB horneado ni sus colisiones. `chip_at` solo se usa en el taller
+procedural. El perfil acero es una variante
 de prueba del motor, no una simulación de deformación metálica.
 
 ## Límites de esta versión

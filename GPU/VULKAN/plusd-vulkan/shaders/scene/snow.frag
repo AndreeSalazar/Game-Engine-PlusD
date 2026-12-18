@@ -11,11 +11,26 @@ void main() {
     float visible=opaqueDepth>0.0?smoothstep(0.04,0.36,opaqueDepth-viewDepth):1.0;
     float r2=dot(uv,uv);
     if(burstTint.w>0.0){
-        float fibres=burstTint.w-1.0;
-        float soft=1.0-smoothstep(mix(0.01,0.29,fibres),0.96,r2);
-        float alpha=soft*visible*style.x*mix(0.21,0.63,fibres);
+        bool grit=burstTint.w>=3.0 && burstTint.w<5.0;
+        bool settle=burstTint.w>=5.0;
+        float fibres=grit?burstTint.w-3.0:(settle?0.0:burstTint.w-1.0);
+        float depthGap=opaqueDepth-viewDepth;
+        if(grit){
+            // Asymmetric, almost opaque flakes. No colliders or per-flake CPU updates.
+            float edge=max(abs(uv.x+0.23*uv.y)*0.76+abs(uv.y)*0.51,
+                abs(uv.y-0.14*uv.x)*0.84);
+            float alpha=(1.0-smoothstep(0.64,0.92,edge))*style.x
+                *(opaqueDepth>0.0?smoothstep(-0.005,0.035,depthGap):1.0);
+            if(alpha<0.025) discard;
+            float face=mix(0.65,1.18,style.y)*mix(0.71,1.31,step(-0.38,uv.x+0.58*uv.y));
+            target=vec4(burstTint.rgb*face,alpha);
+            return;
+        }
+        float rim=r2+0.08*sin(uv.x*17.0+style.y*23.0)*cos(uv.y*13.0);
+        float soft=1.0-smoothstep(mix(0.04,0.29,fibres),0.96,rim);
+        float alpha=soft*visible*style.x*(settle?0.16:mix(0.24,0.63,fibres));
         if(alpha<0.006) discard;
-        target=vec4(burstTint.rgb*mix(0.87,1.12,style.y),alpha);
+        target=vec4(burstTint.rgb*mix(0.81,1.16,style.y),alpha);
         return;
     }
     float coverage=1.0-smoothstep(0.14,0.91,r2);

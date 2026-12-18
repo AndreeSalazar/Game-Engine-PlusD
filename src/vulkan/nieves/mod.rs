@@ -76,8 +76,10 @@ struct Options {
     fracture_wall: bool,
     fracture_check: bool,
     fracture_preview: Option<FracturePreview>,
+    fracture_frame: Option<u32>,
     fracture_fx: bool,
     fracture_boxes: bool,
+    fracture_flat: bool,
     forecast: Option<u32>,
     snow_load: u32,
     eyes_off: bool,
@@ -107,8 +109,10 @@ impl Options {
         let mut fracture_wall = false;
         let mut fracture_check = false;
         let mut fracture_preview = None;
+        let mut fracture_frame = None;
         let mut fracture_fx = true;
         let mut fracture_boxes = false;
+        let mut fracture_flat = false;
         let mut forecast = None;
         let mut snow_load = 1;
         let mut eyes_off = false;
@@ -161,6 +165,10 @@ impl Options {
                 torch = true;
                 continue;
             }
+            if flag == "--fracture-flat" {
+                fracture_flat = true;
+                continue;
+            }
             if flag == "--fracture-boxes" {
                 fracture_boxes = true;
                 continue;
@@ -193,6 +201,11 @@ impl Options {
                 (Some("--fracture-preview"),Some("intact"))=>{fracture_lab=true;fracture_preview=Some(FracturePreview::Intact);}
                 (Some("--fracture-preview"),Some("broken"))=>{fracture_lab=true;fracture_preview=Some(FracturePreview::Broken);}
                 (Some("--fracture-preview"),Some("impact"))=>{fracture_lab=true;fracture_preview=Some(FracturePreview::Impact);}
+                (Some("--fracture-frame"),Some(value)) if fracture_frame.is_none() => {
+                    fracture_lab=true;
+                    fracture_frame=Some(value.parse::<u32>().ok().filter(|n|*n<=180)
+                        .ok_or("--fracture-frame requires 0..=180 at 60 fps")?);
+                }
                 (Some("--forecast"),Some(value))=>forecast=Some(value.parse().ok().filter(|n|*n<=9999).ok_or("forecast must be in 0..=9999")?),
                 (Some("--snow-load"),Some(value))=>snow_load=value.parse().ok().filter(|n|(1..=4).contains(n)).ok_or("snow-load must be in 1..=4")?,
                 (Some("--capture-yaw"),Some(value)) if capture_yaw.is_none()=>{
@@ -203,7 +216,7 @@ impl Options {
                     weather_at=Some(value.parse().ok().filter(|n|*n<=plusd_game::WINTER_DEMO_SECONDS)
                         .ok_or("--weather-at requires whole seconds in 0..=64")?);
                 }
-                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--capture-yaw <deg>] [--fracture-lab|--fracture-check] [--fracture-wall] [--fracture-preview intact|broken|impact] [--no-fracture-fx] [--fracture-boxes] [--forecast 0..=9999] [--snow-load 1..=4] [--eyes-off|--eyes-stats] [--torch]".into())
+                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--capture-yaw <deg>] [--fracture-lab|--fracture-check] [--fracture-wall] [--fracture-preview intact|broken|impact|--fracture-frame 0..=180] [--no-fracture-fx] [--fracture-boxes|--fracture-flat] [--forecast 0..=9999] [--snow-load 1..=4] [--eyes-off|--eyes-stats] [--torch]".into())
             }
         }
         if walk_check && cycles.is_some() {
@@ -227,6 +240,15 @@ impl Options {
         if capture_yaw.is_some() && capture.is_none() {
             return Err("--capture-yaw requires --capture".into());
         }
+        if fracture_frame.is_some() {
+            if fracture_preview.is_some() || capture.is_none() {
+                return Err(
+                    "--fracture-frame needs --capture and cannot mix with --fracture-preview"
+                        .into(),
+                );
+            }
+            fracture_preview = Some(FracturePreview::Impact);
+        }
         if fracture_lab
             && (!polished
                 || cycles.is_some()
@@ -244,6 +266,9 @@ impl Options {
         }
         if (eyes_off || eyes_stats || torch) && !fracture_lab {
             return Err("eye rule switches are for the fracture lab".into());
+        }
+        if fracture_flat && !fracture_wall {
+            return Err("--fracture-flat is only for the imported wall".into());
         }
         if fracture_wall && (eyes_stats || fracture_boxes) {
             return Err(
@@ -265,8 +290,10 @@ impl Options {
             fracture_wall,
             fracture_check,
             fracture_preview,
+            fracture_frame,
             fracture_fx,
             fracture_boxes,
+            fracture_flat,
             forecast,
             snow_load,
             snow_off,
@@ -588,7 +615,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
     let mut lab = if options.fracture_lab {
         let mut lab = fracture_lab::Lab::default();
         lab.use_eyes = !options.eyes_off;
-        lab.use_chips = !options.fracture_boxes;
+        lab.use_chips = !options.fracture_boxes && !options.fracture_flat;
         lab.profiles = fracture_data::load(&options.directory)?;
         if options.fracture_wall {
             lab.wall = Some(fracture_asset::Asset::load(&options.directory)?);
@@ -830,15 +857,32 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                     println!(
                                         "{}",
                                         json!({"type":"nieves_fracture_preview","chipped":report.chipped,
-                                        "detached":report.detached,"detailed":!options.fracture_boxes,
+                                        "detached":report.detached,"detailed":!options.fracture_boxes && !options.fracture_flat,
                                         "imported_wall":options.fracture_wall})
                                     );
-                                    for _ in 0..if stage == FracturePreview::Broken {
-                                        520
-                                    } else {
-                                        26
-                                    } {
+                                    let ticks = options.fracture_frame.map_or_else(
+                                        || {
+                                            if stage == FracturePreview::Broken {
+                                                520
+                                            } else {
+                                                26
+                                            }
+                                        },
+                                        |frame| frame * (plusd_destruction::STEP_HZ / 60),
+                                    );
+                                    for _ in 0..ticks {
                                         lab.simulated_tick(&scene, from);
+                                    }
+                                    if let Some(frame) = options.fracture_frame {
+                                        println!(
+                                            "{}",
+                                            lab.frame_data(
+                                                frame,
+                                                ticks,
+                                                report,
+                                                options.fracture_fx
+                                            )
+                                        );
                                     }
                                 }
                                 fracture_preview_ready = true;
@@ -860,14 +904,17 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 walk.frame(Instant::now(), &collision_view, |p| scene.floor(p));
                             }
                             lab.upload(&mut state.gpu)?;
-                            let age = options.fracture_preview.map(|stage| {
-                                if stage == FracturePreview::Impact {
-                                    0.25
-                                } else {
-                                    2.0
-                                }
-                            });
-                            lab.publish_burst(&mut state.gpu, age, options.fracture_fx);
+                            let age =
+                                options.fracture_frame.map(|n| n as f32 / 60.0).or_else(|| {
+                                    options.fracture_preview.map(|stage| {
+                                        if stage == FracturePreview::Impact {
+                                            26.0 / plusd_destruction::STEP_HZ as f32
+                                        } else {
+                                            3.0
+                                        }
+                                    })
+                                });
+                            lab.publish_burst(&mut state.gpu, &scene, age, options.fracture_fx);
                             state.gpu.set_eye_torch(torch);
                         } else if options.walk_check {
                             let destination = if !options.tour_check {
