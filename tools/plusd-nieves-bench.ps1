@@ -5,10 +5,15 @@ param(
     [switch] $StreamedFirst,
     [switch] $GpuMemory,
     [switch] $RebuildTerrain,
-    [switch] $VertexSnow
+    [switch] $VertexSnow,
+    [switch] $VertexProps,
+    [switch] $FabLocal
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Backend -ne 'ash' -and ($VertexProps -or $FabLocal)) {
+    throw '-VertexProps and -FabLocal require -Backend ash.'
+}
 $repo = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $repo 'projects\Test 3D World\Labs\Nieves'
 $target = Join-Path $repo 'target'
@@ -45,8 +50,10 @@ try {
             $quotedProject = '"' + $project + '"'
             $terrain = if ($RebuildTerrain) { 'rebuild' } else { 'cache' }
             $surface = if ($VertexSnow) { 'vertex' } else { 'pbr' }
+            $propMode = if ($VertexProps) { 'vertex' } else { 'pbr' }
             $launch = if ($Backend -eq 'ash') {
-                '--nieves', $quotedProject, '--cycles', $Cycles.ToString(), '--assets', $mode, '--terrain', $terrain, '--surface', $surface
+                '--nieves', $quotedProject, '--cycles', $Cycles.ToString(), '--assets', $mode, '--terrain', $terrain, '--surface', $surface, '--prop-material', $propMode
+                if ($FabLocal) { '--fab-local' }
             } else {
                 '--backend', $Backend, '--project', $quotedProject,
                 '--nieves-bench', $Cycles.ToString(), '--nieves-assets', $mode

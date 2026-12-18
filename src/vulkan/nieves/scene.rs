@@ -1,6 +1,6 @@
 //! Read the authored Nieves project, then build immutable CPU payloads for ash.
 use plusd_animation::{Node, Transform};
-use plusd_assets::{Texture, load_glb, load_png};
+use plusd_assets::{Texture, load_glb, load_glb_geometry, load_png};
 use plusd_terrain::Terrace;
 use serde::Deserialize;
 use std::{
@@ -14,7 +14,7 @@ use std::{
 use crate::{atlas_workers::PageWorkers, nieves_fixture as fixture, paged_terrain::PageWindow};
 
 pub(super) type AnyError = Box<dyn Error>;
-type ModelMesh = (Vec<[f32; 10]>, Vec<u32>);
+use super::props_pbr;
 
 #[derive(Deserialize)]
 struct Project {
@@ -72,6 +72,11 @@ pub(super) struct Scene {
     terrain: Terrace,
     vertex_maps: Option<[Texture; 2]>,
     pub(super) surface_maps: Option<[Vec<u8>; 4]>,
+    pub(super) prop_maps: Option<[Vec<u8>; 2]>,
+    pub(super) prop_tiles: usize,
+    pub(super) local_props: usize,
+    pub(super) prop_preparation_ms: f64,
+    prop_slots: Option<props_pbr::Slots>,
     trail: Vec<[f32; 4]>,
     groups: [Vec<Decoration>; 2],
 }
@@ -80,6 +85,7 @@ pub(super) struct Scene {
 pub(super) struct Mesh {
     pub(super) vertices: Vec<[f32; 10]>,
     pub(super) indices: Vec<u32>,
+    pub(super) uvs: Vec<[f32; 3]>,
 }
 
 pub(super) struct Ground {
@@ -98,7 +104,12 @@ pub(super) struct Props {
 }
 
 impl Scene {
-    pub(super) fn load(directory: &Path, per_pixel: bool) -> Result<Self, AnyError> {
+    pub(super) fn load(
+        directory: &Path,
+        per_pixel: bool,
+        pbr_props: bool,
+        fab_local: bool,
+    ) -> Result<Self, AnyError> {
         let root = directory.canonicalize()?;
         let p: Project = read(&root, Path::new("ProjectSettings/Project.json"))?;
         let a: Authored = read(&root, &p.start_scene)?;
@@ -170,6 +181,11 @@ impl Scene {
                 });
             }
         }
+        let local_props = if fab_local {
+            add_fab(&root, &mut groups)?
+        } else {
+            0
+        };
         let counts = groups.each_ref().map(Vec::len);
         for (index, position) in ends.into_iter().enumerate() {
             groups[index].push(Decoration {
@@ -207,7 +223,20 @@ impl Scene {
         } else {
             (Some([snow, rock]), None)
         };
+        let start = Instant::now();
+        let prop_atlas = pbr_props
+            .then(|| props_pbr::build(groups.iter().flatten().map(|d| d.model.as_path())))
+            .transpose()?;
+        let prop_preparation_ms = if pbr_props { ms(start) } else { 0.0 };
+        let (prop_slots, prop_maps, prop_tiles) = prop_atlas.map_or((None, None, 0), |atlas| {
+            (Some(atlas.slots), Some(atlas.maps), atlas.tiles)
+        });
         Ok(Self {
+            prop_maps,
+            prop_slots,
+            prop_tiles,
+            local_props,
+            prop_preparation_ms,
             size: p.window_size,
             seed: a.seed,
             targets: fixture::targets(ends),
@@ -272,7 +301,11 @@ impl Scene {
             .atlas_ground_at(world[0], world[1])
             .ok_or("invalid Nieves camera anchor")?;
         Ok(Ground {
-            mesh: Mesh { vertices, indices },
+            mesh: Mesh {
+                vertices,
+                indices,
+                uvs: Vec::new(),
+            },
             eye: [x, y + 7.5, z],
             build_ms,
             pages: build.generated,
@@ -286,14 +319,30 @@ impl Scene {
         let start = Instant::now();
         for item in items {
             if let Entry::Vacant(entry) = decoded.entry(&item.model) {
-                entry.insert(load_glb(&item.model)?);
+                let model = if self.prop_slots.is_some() {
+                    load_glb_geometry(&item.model)?
+                } else {
+                    load_glb(&item.model)?
+                };
+                entry.insert(model);
             }
         }
         let read_decode_ms = ms(start);
         let start = Instant::now();
         let prepared = decoded
             .iter()
-            .map(|(path, model)| Ok((*path, flatten(model)?)))
+            .map(|(path, model)| {
+                let slots = self
+                    .prop_slots
+                    .as_ref()
+                    .map(|map| {
+                        map.get(*path)
+                            .map(Vec::as_slice)
+                            .ok_or("Nieves GLB has no atlas slots")
+                    })
+                    .transpose()?;
+                Ok((*path, flatten(model, slots)?))
+            })
             .collect::<Result<HashMap<_, _>, AnyError>>()?;
         let mut mesh = Mesh::default();
         for item in items {
@@ -302,16 +351,17 @@ impl Scene {
                 .terrain
                 .atlas_ground_at(x.into(), z.into())
                 .ok_or("invalid Nieves prop height")?;
-            let (vertices, indices) = &prepared[&item.model];
+            let model = &prepared[&item.model];
             let base = mesh.vertices.len() as u32;
-            mesh.vertices.extend(vertices.iter().map(|v| {
+            mesh.vertices.extend(model.vertices.iter().map(|v| {
                 let mut out = *v;
                 out[0] += x;
                 out[1] += y;
                 out[2] += z;
                 out
             }));
-            mesh.indices.extend(indices.iter().map(|v| v + base));
+            mesh.indices.extend(model.indices.iter().map(|v| v + base));
+            mesh.uvs.extend(&model.uvs);
         }
         Ok(Props {
             mesh,
@@ -320,6 +370,48 @@ impl Scene {
             assemble_ms: ms(start),
         })
     }
+}
+
+#[derive(Deserialize)]
+struct LocalModels {
+    decorations: Vec<Decoration>,
+}
+
+fn add_fab(root: &Path, groups: &mut [Vec<Decoration>; 2]) -> Result<usize, AnyError> {
+    const IMPORTS: &str = "Assets/Imported/Fab";
+    let listing: LocalModels = read(root, Path::new("ProjectSettings/LocalModels.json"))?;
+    let folder = root.join(IMPORTS).canonicalize()?;
+    if !folder.starts_with(root) {
+        return Err("Fab import folder escapes Nieves".into());
+    }
+    let mut seen = std::collections::HashSet::new();
+    for mut item in listing.decorations {
+        let name = item.model.file_name().and_then(|s| s.to_str());
+        if item.model.parent() != Some(Path::new(IMPORTS))
+            || !matches!(
+                name,
+                Some("SnowEmbankment.glb" | "SnowPile.glb" | "RockySnowPile.glb")
+            )
+        {
+            continue;
+        }
+        if !item
+            .position
+            .into_iter()
+            .all(|v| (-100.0..=100.0).contains(&v))
+        {
+            return Err("Nieves Fab sample is outside the refuge fixture".into());
+        }
+        item.model = asset(root, &item.model)?;
+        if item.model.parent() != Some(folder.as_path()) || !seen.insert(item.model.clone()) {
+            return Err("Nieves Fab sample escaped its folder or was duplicated".into());
+        }
+        groups[0].push(item);
+    }
+    if seen.is_empty() {
+        return Err("No prepared local Fab snow scans in Nieves".into());
+    }
+    Ok(seen.len())
 }
 
 fn trail_weight([px, pz]: [f32; 2], entries: &[[f32; 4]]) -> f32 {
@@ -361,7 +453,10 @@ mod trail_tests {
     }
 }
 
-fn flatten(model: &plusd_assets::Model) -> Result<ModelMesh, AnyError> {
+fn flatten(model: &plusd_assets::Model, slots: Option<&[u16]>) -> Result<Mesh, AnyError> {
+    if slots.is_some_and(|slots| slots.len() != model.parts.len()) {
+        return Err("Nieves model changed after preparing its material atlas".into());
+    }
     if model.skin.is_some() {
         return Err("Nieves expects unskinned static GLB models".into());
     }
@@ -379,7 +474,8 @@ fn flatten(model: &plusd_assets::Model) -> Result<ModelMesh, AnyError> {
         .collect();
     let pose = plusd_animation::rest_pose(&nodes)?;
     let mut mesh = Mesh::default();
-    for part in &model.parts {
+    for (part_index, part) in model.parts.iter().enumerate() {
+        let slot = slots.map(|ids| ids[part_index]);
         let m = pose.get(part.node).ok_or("invalid Nieves GLB node")?;
         let first = part.indices.start as usize;
         let last = part.indices.end as usize;
@@ -400,20 +496,30 @@ fn flatten(model: &plusd_assets::Model) -> Result<ModelMesh, AnyError> {
                 let [x, y, z] = transform([x, y, z], 1.0);
                 let [nx, ny, nz] = transform([nx, ny, nz], 0.0);
                 let len = nx.hypot(ny).hypot(nz).max(0.0001);
-                let tex = part
-                    .texture
-                    .map_or([1.0; 3], |id| sample(&model.textures[id], model.uvs[i]));
+                let tex = if slot.is_some() {
+                    [1.0; 3]
+                } else {
+                    part.texture
+                        .map_or([1.0; 3], |id| sample(&model.textures[id], model.uvs[i]))
+                };
                 let [r, g, b] =
                     std::array::from_fn(|j| part.color[j] * tex[j] + part.emissive[j] * 0.35);
                 let next = mesh.vertices.len() as u32;
+                let kind = if let Some(slot) = slot {
+                    let [u, v] = model.uvs[i];
+                    mesh.uvs.push([u, v, f32::from(slot)]);
+                    17.0
+                } else {
+                    9.0
+                };
                 mesh.vertices
-                    .push([x, y, z, nx / len, ny / len, nz / len, 9.0, r, g, b]);
+                    .push([x, y, z, nx / len, ny / len, nz / len, kind, r, g, b]);
                 next
             });
             mesh.indices.push(mapped);
         }
     }
-    Ok((mesh.vertices, mesh.indices))
+    Ok(mesh)
 }
 
 fn sample(image: &Texture, uv: [f32; 2]) -> [f32; 3] {

@@ -34,10 +34,10 @@ se seleccionan los buffers residentes; no se vuelve a generar terreno ni a
 decodificar modelos. La caché tiene sólo dos destinos, no es un sistema de
 expulsión de recursos para mundos arbitrarios.
 
-**Alcance visual:** terreno paginado, nieve/roca por píxel, modelos estáticos
-con color por vértice y luz local. Siguen pendientes el PBR de las
-decoraciones GLB, las máscaras del follaje y el control de exploración del
-sandbox. No comparar FPS entre renderers como si dibujaran el mismo trabajo.
+**Alcance visual:** terreno paginado, nieve/roca por píxel, materiales en
+decoraciones GLB opacas y luz local. Siguen pendientes las máscaras del
+follaje en las sombras y el control de exploración del sandbox. No comparar
+FPS entre renderers como si dibujaran el mismo trabajo.
 
 ## Salida del carril
 
@@ -48,7 +48,7 @@ sandbox. No comparar FPS entre renderers como si dibujaran el mismo trabajo.
 - En modo caché, los regresos deben registrar cero páginas y modelos cargados.
   Sin caché, cada salto debe generar 169 páginas incluso si se conservan props.
 - Windows, RTX 3060, 1600 × 900: compilación sin WGPU, Clippy nativo sin
-  advertencias, 8 pruebas del binario nativo; 21 pruebas del sandbox en la base de referencia. La corrida corta con
+  advertencias, 9 pruebas del binario nativo; 21 pruebas del sandbox en la base de referencia. La corrida corta con
   validación Vulkan completó los 8 saltos sin mensajes de error de la capa.
   La prueba automática verifica presentación, no paridad visual.
 
@@ -110,3 +110,38 @@ sustituyen la revisión visual. Evidencia local:
 3. **Estabilidad:** comparar en movimiento y durante el salto, y preservar
    un p95 de intervalos de 16,7 ms o menos como primer objetivo de 60 FPS
    en la RTX 3060. Extender sólo los materiales y pases que pasen ese corte.
+
+## Materiales de los modelos GLB en ash
+
+El refugio, la torre y los abetos nativos usan albedo, normales y factores de
+rugosidad/metal del GLB por píxel. Los abetos propios usan geometría opaca y
+factores del material donde el GLB no trae mapa. El atlas común se prepara al
+abrir la escena: hasta 64 slots de 224 × 224 texels útiles con bordes y seis
+mips en dos imágenes de 2048². Una vez listo, las visitas cargan geometría y UV
+sin volver a decodificar sus imágenes. El modo de control es `--prop-material
+vertex` o `-VertexProps` en el script de benchmark ash.
+
+Es un corte de materiales **opacos**: no incluye todavía mallas con máscara
+de alpha en sombras, mapas de oclusión ni emisión por píxel en los modelos.
+El atlas del entorno no modifica el de personajes de Costa.
+
+### Fab local
+
+`tools\NievesVulkanFab.cmd` incluye los tres GLB de nieve ya preparados en
+`Assets/Imported/Fab/` y colocados con `ProjectSettings/LocalModels.json`:
+Snow Embankment, Snow Pile y Rocky Snow Pile. Son tres decoraciones adicionales
+del refugio (46), no de la torre (43). Si no están instalados, abre el lanzador
+normal `tools\NievesVulkan.cmd`. No hace falta abrir Epic para los ya
+descargados. Para una corrida automatizada, añade `-FabLocal` al script con
+`-Backend ash`.
+
+Para llevar otro recurso al proyecto, verifica que su adquisición permita
+usar los archivos fuera de Unreal. Si Fab ofrece GLB, Epic documenta la
+[exportación a disco](https://dev.epicgames.com/documentation/es-es/fab/exporting-assets-from-fab-in-launcher).
+Los recursos locales y el manifiesto local quedan ignorados por Git; la
+licencia de PlusD no los cubre.
+
+En el recorrido corto con los tres escaneos, quitar la segunda decodificación
+de imágenes redujo la primera llegada al refugio de **492 a 113 ms**. El
+atlas de los escaneos sigue teniendo coste al arrancar; la medición no implica
+leer de un SSD sin caché.

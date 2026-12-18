@@ -99,6 +99,7 @@ float dielectricSpec(vec3 n, vec3 view, vec3 sun, float roughness) {
 #include "materials/vegetacion.glsl"
 #include "materials/suelo.glsl"
 #include "materials/nieve.glsl"
+#include "materials/props-nieves.glsl"
 
 #include "atmosfera.glsl"
 #include "niebla.glsl"
@@ -145,6 +146,10 @@ void main() {
         // Water alone stores its unresolved wave footprint in motion.z. Its
         // temporal history is disabled; compose uses this to filter reflections.
         motion.z=subpixelWaves;
+    } else if(surface_type==17.0) {
+        color=shadeWinterProp(vec3(local_xz.x,altitude,local_xz.y),
+            normalize(surface_normal),material_uv,-direction,sun,direct,sceneLight.rgb,localDirect);
+        sceneLight.rgb+=localDirect;
     } else if(surface_type==16.0) {
         color=shadeWinterSurface(vec3(local_xz.x,altitude,local_xz.y),
             normalize(surface_normal),-direction,sun,direct,clamp(tint.r,0.0,1.0),

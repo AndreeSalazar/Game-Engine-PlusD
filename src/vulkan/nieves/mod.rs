@@ -1,6 +1,7 @@
 //! Native Nieves app. CPU pages/GLBs are prepared off the presentation thread.
 mod bench;
 mod materials;
+mod props_pbr;
 mod scene;
 
 use plusd_scene::View;
@@ -26,6 +27,8 @@ struct Options {
     directory: PathBuf,
     cycles: Option<u16>,
     per_pixel: bool,
+    pbr_props: bool,
+    fab_local: bool,
     resident: bool,
     cache_ground: bool,
 }
@@ -39,7 +42,13 @@ impl Options {
         let mut resident = false;
         let mut cache_ground = true;
         let mut per_pixel = true;
+        let mut pbr_props = true;
+        let mut fab_local = false;
         while let Some(flag) = args.next() {
+            if flag == "--fab-local" {
+                fab_local = true;
+                continue;
+            }
             let value = args.next().ok_or("missing Nieves option value")?;
             match (flag.to_str(), value.to_str()) {
                 (Some("--cycles"),Some(value)) if cycles.is_none() => {
@@ -52,13 +61,17 @@ impl Options {
                 (Some("--terrain"),Some("rebuild"))=>cache_ground=false,
                 (Some("--surface"),Some("pbr"))=>per_pixel=true,
                 (Some("--surface"),Some("vertex"))=>per_pixel=false,
-                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex]".into())
+                (Some("--prop-material"),Some("pbr"))=>pbr_props=true,
+                (Some("--prop-material"),Some("vertex"))=>pbr_props=false,
+                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local]".into())
             }
         }
         Ok(Self {
             directory,
             cycles,
             per_pixel,
+            pbr_props,
+            fab_local,
             resident,
             cache_ground,
         })
@@ -177,8 +190,12 @@ impl Runtime {
         props: Props,
     ) -> Result<(usize, f64, f64, f64), AnyError> {
         let start = Instant::now();
-        self.gpu
-            .prepare_static_props(index, &props.mesh.vertices, &props.mesh.indices)?;
+        self.gpu.prepare_static_props(
+            index,
+            &props.mesh.vertices,
+            &props.mesh.indices,
+            (!props.mesh.uvs.is_empty()).then_some(props.mesh.uvs.as_slice()),
+        )?;
         Ok((
             props.models,
             props.read_decode_ms,
@@ -245,7 +262,13 @@ impl Runtime {
 
 pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> {
     let options = Options::parse(args)?;
-    let mut scene = Scene::load(&options.directory, options.per_pixel)?;
+    let mut scene = Scene::load(
+        &options.directory,
+        options.per_pixel,
+        options.pbr_props,
+        options.fab_local,
+    )?;
+    let mut prop_maps = scene.prop_maps.take();
     let mut surface_maps = scene.surface_maps.take();
     let scene = Arc::new(scene);
     let worker_limit = atlas_workers::configured_count()?;
@@ -330,23 +353,23 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     let adapter = context.summary();
                     let mut gpu = Present::new(context, window.clone(), window.drawable_size())?;
                     let ground = first_ground.take().ok_or("missing Nieves start terrain")?;
-                    if let Some(maps) = surface_maps.take() {
-                        gpu.set_snow_surface(
-                            &ground.mesh.vertices,
-                            &ground.mesh.indices,
-                            &scene.lights,
-                            maps.each_ref().map(Vec::as_slice),
-                        )?;
-                    } else {
-                        gpu.set_surface_with_local_lights(
-                            &ground.mesh.vertices,
-                            &ground.mesh.indices,
-                            &[0; 9],
-                            &[],
-                            &[],
-                            &scene.lights,
-                        )?;
-                    }
+                    let terrain_atlas = surface_maps.take();
+                    let prop_atlas = prop_maps.take();
+                    gpu.set_winter_scene(
+                        &ground.mesh.vertices,
+                        &ground.mesh.indices,
+                        &scene.lights,
+                        terrain_atlas
+                            .as_ref()
+                            .map(|maps| maps.each_ref().map(Vec::as_slice)),
+                        prop_atlas
+                            .as_ref()
+                            .map(|maps| maps.each_ref().map(Vec::as_slice)),
+                    )?;
+                    eprintln!(
+                        "Nieves ash props: {} material tiles | {} local scans | atlas CPU {:.2} ms",
+                        scene.prop_tiles, scene.local_props, scene.prop_preparation_ms
+                    );
                     let mut eyes = [None; 2];
                     if manual && options.cache_ground {
                         gpu.remember_initial_static_ground(0)?;
@@ -391,7 +414,10 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 "api":"vulkan-ash","adapter":adapter,"resolution":size,"seed":scene.seed,
                                 "cycles":run.cycles,"worker_limit":worker_limit,"targets_m":scene.targets,
                                 "models_per_sector":scene.counts,"settle_frames_per_jump":20,
-                                "terrain_selector":"cpu-distance-preview","materials":if options.per_pixel {"snow-rock-pbr"} else {"vertex-control"},"terrain_cache":options.cache_ground
+                                "terrain_selector":"cpu-distance-preview","materials":if options.per_pixel {"snow-rock-pbr"} else {"vertex-control"},"terrain_cache":options.cache_ground,
+                                "prop_material":if options.pbr_props {"pbr"} else {"vertex-control"},
+                                "prop_atlas_tiles":scene.prop_tiles,"fab_local_models":scene.local_props,
+                                "prop_atlas_cpu_ms":scene.prop_preparation_ms
                             })
                         );
                     }
@@ -550,7 +576,7 @@ mod tests {
     fn real_nieves_has_two_disjoint_dense_sectors_and_paged_ground() {
         let p =
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("projects/Test 3D World/Labs/Nieves");
-        let scene = Scene::load(&p, true).unwrap();
+        let scene = Scene::load(&p, true, true, false).unwrap();
         assert_eq!(scene.counts, [43, 43]);
         let workers = PageWorkers::new(5).unwrap();
         for (i, target) in scene.targets.into_iter().enumerate() {
@@ -565,6 +591,15 @@ mod tests {
             );
             let props = scene.props(i).unwrap();
             assert_eq!(props.models, 43);
+            assert_eq!(props.mesh.uvs.len(), props.mesh.vertices.len());
+            assert!(props.mesh.vertices.iter().all(|v| v[6] == 17.0));
+            assert!(
+                props
+                    .mesh
+                    .uvs
+                    .iter()
+                    .all(|uv| (0.0..576.0).contains(&uv[2]))
+            );
             assert!(!props.mesh.indices.is_empty());
             assert!(
                 props

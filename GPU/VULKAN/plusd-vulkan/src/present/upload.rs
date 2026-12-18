@@ -103,12 +103,13 @@ impl<W> Present<W> {
 
     /// Nieves uses the four terrain image slots for snow color/surface and rock color/surface.
     /// Each map contains the tightly packed 512x512 through 1x1 RGBA mip levels.
-    pub fn set_snow_surface(
+    pub fn set_winter_scene(
         &mut self,
         vertices: &[[f32; 10]],
         indices: &[u32],
         local_lights: &[[[f32; 4]; 2]],
-        maps: [&[u8]; 4],
+        maps: Option<[&[u8]; 4]>,
+        prop_atlases: Option<[&[u8]; 2]>,
     ) -> Result<(), Error> {
         self.install_material_surface(
             vertices,
@@ -118,9 +119,9 @@ impl<W> Present<W> {
             &[],
             local_lights,
             None,
-            None,
-            None,
-            Some(maps),
+            prop_atlases.map(|a| a[0]),
+            prop_atlases.map(|a| a[1]),
+            maps,
         )
     }
 
@@ -234,8 +235,8 @@ impl<W> Present<W> {
         if ribbons > (vertices.len() - ribbon_start) / 16 {
             return Err(Error::Unsupported("tamaño de las hebras"));
         }
-        if material_uv.is_some() != character_color_atlas.is_some()
-            || material_uv.is_some() != character_surface_atlas.is_some()
+        if character_color_atlas.is_some() != character_surface_atlas.is_some()
+            || (material_uv.is_some() && character_color_atlas.is_none())
         {
             return Err(Error::Unsupported("atlas de personaje incompleto"));
         }

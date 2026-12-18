@@ -4,7 +4,7 @@ use plusd_assets::Texture;
 const SIDE: usize = 512;
 
 #[derive(Clone, Copy)]
-enum Map {
+pub(super) enum Map {
     Color,
     Surface,
 }
@@ -45,7 +45,7 @@ pub(super) fn cook(
     ])
 }
 
-fn mips(mut level: Vec<u8>, mut width: usize, map: Map) -> Vec<u8> {
+pub(super) fn mips(mut level: Vec<u8>, mut width: usize, map: Map) -> Vec<u8> {
     let to_linear: [f32; 256] = std::array::from_fn(|x| {
         let x = x as f32 / 255.0;
         if x <= 0.04045 {

@@ -77,16 +77,31 @@ impl fmt::Display for ImportError {
 impl Error for ImportError {}
 
 pub fn load_glb(path: &Path) -> Result<Model, ImportError> {
+    read_glb(path, true)
+}
+
+/// Read mesh data and UVs without decoding the embedded images.
+/// Use only when matching material images have already been validated and uploaded.
+/// The resulting parts do not contain texture indices.
+pub fn load_glb_geometry(path: &Path) -> Result<Model, ImportError> {
+    read_glb(path, false)
+}
+
+fn read_glb(path: &Path, decode_images: bool) -> Result<Model, ImportError> {
     let with_path =
         |message: &dyn fmt::Display| ImportError(format!("{}: {message}", path.display()));
     let mut bytes = Vec::new();
     File::open(path)
         .and_then(|file| file.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes))
         .map_err(|error| with_path(&error))?;
-    decode_glb(&bytes).map_err(|error| with_path(&error))
+    decode_glb_inner(&bytes, decode_images).map_err(|error| with_path(&error))
 }
 
 pub fn decode_glb(bytes: &[u8]) -> Result<Model, ImportError> {
+    decode_glb_inner(bytes, true)
+}
+
+fn decode_glb_inner(bytes: &[u8], decode_images: bool) -> Result<Model, ImportError> {
     let reject = |reason: &str| ImportError(reason.into());
     if bytes.len() > MAX_BYTES || !bytes.starts_with(b"glTF") {
         return Err(reject("expected a binary glTF asset of at most 32 MiB"));
@@ -143,7 +158,7 @@ pub fn decode_glb(bytes: &[u8]) -> Result<Model, ImportError> {
         clips: Vec::new(),
         skin: Skin::read(&asset.document, blob)?,
     };
-    let mut texture_slots = vec![None; asset.textures().len()];
+    let mut texture_slots = decode_images.then(|| vec![None; asset.textures().len()]);
     for node in asset.nodes() {
         let Transform::Decomposed {
             translation,
@@ -172,7 +187,7 @@ pub fn decode_glb(bytes: &[u8]) -> Result<Model, ImportError> {
                     node.index(),
                     primitive,
                     blob,
-                    &mut texture_slots,
+                    texture_slots.as_deref_mut(),
                 )?;
             }
         }
@@ -274,7 +289,7 @@ fn append_part(
     node: usize,
     primitive: gltf::Primitive<'_>,
     blob: &[u8],
-    texture_slots: &mut [Option<usize>],
+    mut texture_slots: Option<&mut [Option<usize>]>,
 ) -> Result<(), ImportError> {
     let reject = |reason: &str| ImportError(reason.into());
     let material = primitive.material();
@@ -287,11 +302,16 @@ fn append_part(
             "only opaque and alpha-masked triangles are supported",
         ));
     }
-    let mut register = |source: gltf::Texture<'_>, uv| -> Result<usize, ImportError> {
+    let mut needs_uv = false;
+    let mut register = |source: gltf::Texture<'_>, uv| -> Result<Option<usize>, ImportError> {
+        needs_uv = true;
         if uv != 0 {
             return Err(reject("material textures need TEXCOORD_0"));
         }
-        let slot = &mut texture_slots[source.index()];
+        let Some(slots) = texture_slots.as_deref_mut() else {
+            return Ok(None);
+        };
+        let slot = &mut slots[source.index()];
         if slot.is_none() {
             let used: u64 = model
                 .textures
@@ -302,30 +322,35 @@ fn append_part(
             *slot = Some(model.textures.len());
             model.textures.push(decoded);
         }
-        slot.ok_or_else(|| reject("missing texture slot"))
+        Ok(*slot)
     };
     let color_texture = base
         .base_color_texture()
         .map(|info| register(info.texture(), info.tex_coord()))
-        .transpose()?;
+        .transpose()?
+        .flatten();
     let normal = material.normal_texture();
     let occlusion = material.occlusion_texture();
     let maps = [
         normal
             .as_ref()
             .map(|info| register(info.texture(), info.tex_coord()))
-            .transpose()?,
+            .transpose()?
+            .flatten(),
         base.metallic_roughness_texture()
             .map(|info| register(info.texture(), info.tex_coord()))
-            .transpose()?,
+            .transpose()?
+            .flatten(),
         occlusion
             .as_ref()
             .map(|info| register(info.texture(), info.tex_coord()))
-            .transpose()?,
+            .transpose()?
+            .flatten(),
         material
             .emissive_texture()
             .map(|info| register(info.texture(), info.tex_coord()))
-            .transpose()?,
+            .transpose()?
+            .flatten(),
     ];
     let surface = [
         base.metallic_factor(),
@@ -394,7 +419,7 @@ fn append_part(
             }
             model.uvs.push(coordinate);
         }
-    } else if color_texture.is_some() || maps.iter().any(Option::is_some) {
+    } else if needs_uv {
         return Err(reject("textured mesh is missing TEXCOORD_0"));
     } else {
         model
@@ -476,6 +501,23 @@ mod tests {
     #[test]
     fn rejects_a_truncated_glb() {
         assert!(decode_glb(b"glTF\x02\0\0\0").is_err());
+    }
+
+    #[test]
+    fn geometry_only_keeps_exact_mesh_and_uvs_without_texture_allocations() {
+        let bytes = include_bytes!("../../../assets/demo/log.glb");
+        let full = decode_glb(bytes).unwrap();
+        let mesh = decode_glb_inner(bytes, false).unwrap();
+        assert_eq!(full.vertices, mesh.vertices);
+        assert_eq!(full.indices, mesh.indices);
+        assert_eq!(full.uvs, mesh.uvs);
+        assert_eq!(full.parts.len(), mesh.parts.len());
+        assert!(mesh.textures.is_empty());
+        assert!(
+            mesh.parts
+                .iter()
+                .all(|p| p.texture.is_none() && p.maps == [None; 4])
+        );
     }
 
     #[test]

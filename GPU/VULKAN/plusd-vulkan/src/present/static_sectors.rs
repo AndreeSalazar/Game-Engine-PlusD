@@ -94,6 +94,7 @@ impl<W> Present<W> {
         index: usize,
         vertices: &[[f32; 10]],
         indices: &[u32],
+        material_uv: Option<&[[f32; 3]]>,
     ) -> Result<(), Error> {
         let terrain = self
             .terrain
@@ -106,10 +107,11 @@ impl<W> Present<W> {
         if slot.is_some() || terrain.active_static_props == Some(index) {
             return Err(Error::Unsupported("static sector props already prepared"));
         }
-        *slot = Some(Mesh::new(
+        *slot = Some(Mesh::new_with_uv(
             &self.device,
             terrain.memory,
             vertices,
+            material_uv,
             indices,
             (0, 0),
         )?);

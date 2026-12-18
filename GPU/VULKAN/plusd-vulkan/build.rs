@@ -31,6 +31,7 @@ fn main() {
     println!("cargo:rerun-if-changed=shaders/scene/materials/vegetacion.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/materials/suelo.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/materials/nieve.glsl");
+    println!("cargo:rerun-if-changed=shaders/scene/materials/props-nieves.glsl");
     println!("cargo:rerun-if-changed=shaders/shadow/cascades.glsl");
     println!("cargo:rerun-if-changed=shaders/water/costa.glsl");
     println!("cargo:rerun-if-changed=shaders/water/reflejo-pantalla.glsl");
