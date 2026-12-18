@@ -3,6 +3,7 @@ use super::{
     Body, Bond, CookedPiece, MAX_PIECES, Material, Piece, Profiles, RigidHull, SleepSupport,
     Structure,
 };
+use crate::rubble_role::RetiredRole;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -25,6 +26,8 @@ struct BodyState {
     anchored: bool,
     dynamic: bool,
     chipped: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    retired: Option<RetiredRole>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -64,6 +67,7 @@ impl Structure {
                     anchored: b.anchored,
                     dynamic: b.piece.dynamic,
                     chipped: b.piece.chipped,
+                    retired: b.retired,
                     sleep: b.sleep_on.map(|s| match s {
                         SleepSupport::Terrain => Support::Terrain,
                         SleepSupport::Body(i) => Support::Body(i),
@@ -117,6 +121,7 @@ impl Structure {
                 || !(0.0..=1.0).contains(&b.tone)
                 || (b.anchored && (!part.anchored || b.dynamic))
                 || b.sleep.is_some() && !b.dynamic
+                || b.retired.is_some() && !matches!(b.sleep, Some(Support::Terrain))
                 || !part.volume.is_finite()
                 || part.volume <= 0.0
                 || !hull.fits(part.bounds)
@@ -152,6 +157,7 @@ impl Structure {
                 orientation: b.orientation,
                 quiet: b.quiet,
                 sleep_on,
+                retired: b.retired,
                 hull: None,
             });
             hulls.push(hull);
@@ -160,7 +166,9 @@ impl Structure {
             let mut current = id;
             for _ in 0..=count {
                 if let Some(SleepSupport::Body(next)) = bodies[current].sleep_on {
-                    if bodies[next].piece.dynamic && bodies[next].sleep_on.is_none() {
+                    if bodies[next].retired == Some(RetiredRole::Visual)
+                        || bodies[next].piece.dynamic && bodies[next].sleep_on.is_none()
+                    {
                         return None;
                     }
                     current = next;

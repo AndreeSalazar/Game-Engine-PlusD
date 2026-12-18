@@ -92,6 +92,7 @@ struct Options {
     fracture_cells: bool,
     fracture_volume: bool,
     fracture_proximity: bool,
+    rubble_roles: bool,
     fracture_save: Option<PathBuf>,
     fracture_restore_check: bool,
     structural_load: Option<f64>,
@@ -174,6 +175,7 @@ impl Options {
         let mut fracture_cells = false;
         let mut fracture_volume = false;
         let mut fracture_proximity = false;
+        let mut rubble_roles = false;
         let mut fracture_save = None;
         let mut fracture_restore_check = false;
         let mut structural_mode = false;
@@ -294,6 +296,10 @@ impl Options {
             }
             if flag == "--structural-control" {
                 structural_control = true;
+                continue;
+            }
+            if flag == "--rubble-roles" {
+                rubble_roles = true;
                 continue;
             }
             if flag == "--fracture-restore-check" {
@@ -593,6 +599,9 @@ impl Options {
         if collapse_varied && !collapse_demo {
             return Err("--collapse-varied needs --collapse-demo".into());
         }
+        if rubble_roles && !fracture_proximity {
+            return Err("--rubble-roles requires --fracture-proximity".into());
+        }
         if (fracture_save.is_some()
             && (!fracture_proximity || collapse_varied || random_seed_selected))
             || (fracture_restore_check && (fracture_save.is_none() || fracture_check))
@@ -709,6 +718,7 @@ impl Options {
             fracture_cells,
             fracture_volume,
             fracture_proximity,
+            rubble_roles,
             fracture_save,
             fracture_restore_check,
             structural_load: structural_mode.then_some(structural_stress.unwrap_or(38_000.0)),
@@ -1053,6 +1063,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         lab.live_cut = !options.fracture_no_live_cut;
         lab.cells = options.fracture_cells;
         lab.volume = options.fracture_volume;
+        lab.rubble_roles = options.rubble_roles;
         if options.fracture_proximity {
             lab.enable_proximity();
         }
@@ -1714,7 +1725,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 "push_m":check.push_m,"push_changed_bonds":false,
                                 "imported_wall":options.fracture_wall,"mesh_cuts":lab.active_cut_count(),
                                 "collapse_demo":options.collapse_demo,"snow_marks":lab.snow_mark_count(),
-                                "sleeping":lab.rest_counts().0,"moving":lab.rest_counts().1,"convex_prisms":lab.prism_count(),
+                                "sleeping":lab.rest_counts().0,"moving":lab.rest_counts().1,"convex_prisms":lab.prism_count(),"rubble_roles":lab.rubble_data(0),
                                 "volumetric_fragments":lab.volume_count(),"peak_out_of_plane_deg":lab.out_of_plane_deg(),
                                 "volume_cut":lab.last_cut,"volume_timing_ms":lab.volume_timing_ms,"structure_load":lab.support_data(),"structural_active_tick_max_ms":lab.support_tick_ms(),
                                 "walk_route":if check.detour {"detour"}else{"breach"},
@@ -1729,6 +1740,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             }
                             if let Some(path) = &options.fracture_save {
                                 lab.save_ruins(path, &scene)?;
+                            }
+                            if options.rubble_roles {
+                                lab.verify_role_wake()?;
                             }
                             if options.collapse_varied {
                                 let walk =
@@ -1876,6 +1890,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                     lab.support_overlay = !lab.support_overlay;
                                 } else if matches!(key, Key::F10) && options.fracture_proximity {
                                     if let Some(data) = lab.proximity_data(index) {
+                                        println!("{data}");
+                                    }
+                                    if let Some(data) = lab.rubble_data(index) {
                                         println!("{data}");
                                     }
                                 } else if matches!(key, Key::P) {

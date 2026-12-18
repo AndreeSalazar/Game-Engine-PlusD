@@ -5,6 +5,7 @@ use super::rigid_hull::{
     self as math, IDENTITY, Q, RigidHull, V, X, Y, add, advance, cap, cross, dot, rotate, scale,
     sub, unit,
 };
+use super::rubble_role::RetiredRole;
 use super::{
     Body, Bounds, CookedPiece, DT, MAX_PIECES, Material, SleepSupport, StepStats, Structure,
 };
@@ -470,7 +471,11 @@ fn prepare(c: &mut Contact, bodies: &mut [Body], state: &RigidState, density: &[
             for (i, k) in [(c.a, j), (j, c.a)] {
                 // A lightweight splinter cannot easily wake a heavy block.
                 let predicted = speed * density[i] / (density[i] + density[k]).max(1e-7);
-                if bodies[i].sleep_on.is_some() && speed > WAKE_SPEED && predicted > 0.20 {
+                if bodies[i].retired.is_none()
+                    && bodies[i].sleep_on.is_some()
+                    && speed > WAKE_SPEED
+                    && predicted > 0.20
+                {
                     bodies[i].wake();
                 }
             }
@@ -552,6 +557,7 @@ impl Structure {
                     angular: [0.0, 0.0, spin_rad_s],
                     quiet: 0,
                     sleep_on: None,
+                    retired: None,
                     hull: None,
                 }],
                 bonds: Vec::new(),
@@ -602,6 +608,9 @@ impl Structure {
 
     pub fn raycast_collider(&self, id: usize, eye: V, dir: V, max: f32) -> Option<f32> {
         let body = self.bodies.get(id)?;
+        if body.retired == Some(RetiredRole::Visual) {
+            return None;
+        }
         if let Some(state) = &self.rigid3 {
             state.hulls[id].ray(pivot(body), body.orientation, eye, dir, max)
         } else {
@@ -620,7 +629,8 @@ impl Structure {
     ) -> Option<Vec<usize>> {
         let state = self.rigid3.as_mut()?;
         let old = *self.bodies.get(id)?;
-        if !old.piece.dynamic
+        if old.retired.is_some()
+            || !old.piece.dynamic
             || !(2..=8).contains(&parts.len())
             || self.bodies.len() + parts.len() - 1 > MAX_PIECES
             || !impact.iter().all(|v| v.is_finite())
@@ -758,6 +768,9 @@ impl Structure {
         for _ in 0..substeps {
             support.fill(None);
             for (i, b) in self.bodies.iter_mut().enumerate() {
+                if b.retired == Some(RetiredRole::Visual) {
+                    continue;
+                }
                 let hull = &state.hulls[i];
                 if awake(b) {
                     b.velocity[1] = (b.velocity[1] - 9.81 * h).max(-18.0);
@@ -780,6 +793,9 @@ impl Structure {
             }
             contacts.clear();
             for i in 0..count {
+                if self.bodies[i].retired == Some(RetiredRole::Visual) {
+                    continue;
+                }
                 let a = &state.shapes[i];
                 let (f, r) = coefficients(self.bodies[i].piece.material);
                 let live = awake(&self.bodies[i]);
@@ -810,7 +826,9 @@ impl Structure {
                     }
                 }
                 for j in i + 1..count {
-                    if !live && !awake(&self.bodies[j]) {
+                    if self.bodies[j].retired == Some(RetiredRole::Visual)
+                        || !live && !awake(&self.bodies[j])
+                    {
                         continue;
                     }
                     let b = &state.shapes[j];

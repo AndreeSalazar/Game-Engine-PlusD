@@ -172,6 +172,7 @@ impl Lab {
             .ok_or("ruins save needs proximity")?;
         for (i, ready) in ready.into_iter().enumerate() {
             if let Some((site, mesh, cuts)) = ready {
+                self.role_dirty[i] = site.moving() > 0;
                 self.sites[i] = Some(site);
                 self.revisions[i] = Some(mesh);
                 self.split_counts[i] = cuts;
@@ -202,6 +203,7 @@ impl Lab {
             "digest": format!("{digest:016x}"), "pieces":site.pieces().len(),
             "sleeping":site.sleeping(), "moving":site.moving(), "joints":site.intact_bonds(),
             "cuts":self.split_counts[index], "impact_pending":self.burst.is_some(),
+            "rubble_roles":self.rubble_data(index),
         }))
     }
 }

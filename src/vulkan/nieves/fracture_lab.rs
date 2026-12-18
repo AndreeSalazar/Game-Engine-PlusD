@@ -7,6 +7,7 @@ use super::{
     walk::{Obstacle, Walk},
 };
 use plusd_destruction::activation::{Phase, Proximity};
+use plusd_destruction::rubble_role::{BodyRole, RetiredRole};
 use plusd_destruction::{
     Bounds, BreakReport, Debris, FractureCue, Impulse, MAX_PIECES, Material, Profiles, STEP_HZ,
     Structure, chipped_faces,
@@ -96,6 +97,8 @@ struct ChipMesh {
 pub(super) struct Lab {
     sites: [Option<Structure>; 2],
     proximity: Option<[ProximitySite; 2]>,
+    pub rubble_roles: bool,
+    role_dirty: [bool; 2],
     revisions: [Option<super::fracture_asset::Asset>; 2],
     split_counts: [usize; 2],
     topology_dirty: bool,
@@ -142,6 +145,8 @@ impl Default for Lab {
         Self {
             sites: [None, None],
             proximity: None,
+            rubble_roles: false,
+            role_dirty: [false; 2],
             revisions: [None, None],
             split_counts: [0; 2],
             topology_dirty: false,
@@ -730,6 +735,7 @@ impl Lab {
             self.topology_dirty = true;
         }
         self.split_counts[index] = 0;
+        self.role_dirty[index] = false;
         if let Some(p) = &mut self.proximity {
             p[index].changed = false;
         }
@@ -801,6 +807,32 @@ impl Lab {
                             .max(2.0 * q[0].hypot(q[1]).clamp(0.0, 1.0).asin());
                     }
                 }
+            }
+        }
+        if self.rubble_roles && self.role_dirty[index] && site.moving() == 0 {
+            self.role_dirty[index] = false;
+            let retired = site.retire_rubble(|volume, bounds| {
+                let span: [f32; 3] = std::array::from_fn(|i| bounds.max[i] - bounds.min[i]);
+                let c = bounds.center();
+                let low = [
+                    [c[0], c[2]],
+                    [bounds.min[0], bounds.min[2]],
+                    [bounds.min[0], bounds.max[2]],
+                    [bounds.max[0], bounds.min[2]],
+                    [bounds.max[0], bounds.max[2]],
+                ]
+                .into_iter()
+                .all(|p| scene.floor(p).is_some_and(|y| bounds.max[1] - y <= 0.60));
+                if volume <= 0.028 && span[0].max(span[2]) <= 0.75 && low {
+                    Some(RetiredRole::Visual)
+                } else if volume >= 0.18 {
+                    Some(RetiredRole::Fixed)
+                } else {
+                    None
+                }
+            });
+            if retired > 0 {
+                println!("{}", Self::role_data(site));
             }
         }
         if self.snow_reactive {
@@ -967,6 +999,54 @@ impl Lab {
             gpu.load_world_layer(SUPPORT_LAYER, &vertices, &indices)?;
         }
         self.support_overlay_key = Some(key);
+        Ok(())
+    }
+
+    fn role_data(site: &Structure) -> serde_json::Value {
+        let mut counts = [0; 5];
+        for piece in site.pieces() {
+            counts[match site.body_role(piece.id).expect("current piece") {
+                BodyRole::Attached => 0,
+                BodyRole::Active => 1,
+                BodyRole::Sleeping => 2,
+                BodyRole::Fixed => 3,
+                BodyRole::Visual => 4,
+            }] += 1;
+        }
+        serde_json::json!({"type":"nieves_rubble_roles",
+            "attached":counts[0],"active":counts[1],"sleeping":counts[2],"fixed":counts[3],
+            "visual":counts[4],"colliders":counts[0]+counts[1]+counts[2]+counts[3]})
+    }
+
+    pub fn rubble_data(&self, index: usize) -> Option<serde_json::Value> {
+        self.sites.get(index)?.as_ref().map(Self::role_data)
+    }
+
+    pub fn verify_role_wake(&mut self) -> Result<(), AnyError> {
+        let site = self.sites[0].as_mut().ok_or("role check needs the wall")?;
+        let first = |target| {
+            site.pieces()
+                .find(|p| site.body_role(p.id) == Some(target))
+                .map(|p| p.id)
+                .ok_or("role check did not produce all three settled roles")
+        };
+        let fixed = first(BodyRole::Fixed)?;
+        let visual = first(BodyRole::Visual)?;
+        let sleeper = first(BodyRole::Sleeping)?;
+        let push = Impulse::new([1.0, 0.0, 0.0], 430.0).unwrap();
+        if site.collider_bounds(fixed).is_none()
+            || site.collider_bounds(visual).is_some()
+            || site.push(fixed, push)
+            || site.push(visual, push)
+            || !site.push(sleeper, push)
+            || site.body_role(sleeper) != Some(BodyRole::Active)
+        {
+            return Err("fixed, sleeping or visual fragment broke its interaction contract".into());
+        }
+        println!(
+            "{}",
+            serde_json::json!({"type":"nieves_role_wake","fixed":fixed,"visual":visual,"awakened":sleeper})
+        );
         Ok(())
     }
 
@@ -1225,6 +1305,9 @@ impl Lab {
         {
             let moved = site.push(id, impulse);
             self.poses_dirty |= moved;
+            if moved && let Some(index) = self.displayed {
+                self.role_dirty[index] = true;
+            }
             return moved;
         }
         false
@@ -1249,6 +1332,12 @@ impl Lab {
         let Some(site) = self.sites[index].as_mut() else {
             return BreakReport::default();
         };
+        if matches!(
+            site.body_role(target),
+            Some(BodyRole::Fixed | BodyRole::Visual)
+        ) {
+            return BreakReport::default();
+        }
         if let Some(pressure) = self.structural_pressure_pa
             && let Some(set) = &self.wall
         {
@@ -1345,8 +1434,9 @@ impl Lab {
             }
         }
         if let Some(p) = &mut self.proximity {
-            p[index].changed |=
-                report.detached > 0 || report.chipped > 0 || report.broken_bonds > 0;
+            let changed = report.detached > 0 || report.chipped > 0 || report.broken_bonds > 0;
+            p[index].changed |= changed;
+            self.role_dirty[index] |= changed || site.moving() > 0;
         }
         if let Some(cue) = report.cue {
             self.burst = Some((cue, Instant::now()));

@@ -10,6 +10,7 @@ mod prism;
 mod recipe;
 mod rigid3;
 mod rigid_hull;
+pub mod rubble_role;
 pub mod solid;
 mod support;
 mod tumble;
@@ -56,6 +57,7 @@ struct Body {
     angular: [f32; 3],
     quiet: u8,
     sleep_on: Option<SleepSupport>,
+    retired: Option<rubble_role::RetiredRole>,
     hull: Option<PrismHull>,
 }
 
@@ -187,6 +189,7 @@ impl Structure {
                 angular: [0.0; 3],
                 quiet: 0,
                 sleep_on: None,
+                retired: None,
                 hull: None,
             });
         }
@@ -396,8 +399,12 @@ impl Structure {
     }
 
     pub fn collider_bounds(&self, id: usize) -> Option<Bounds> {
+        let b = self.bodies.get(id)?;
+        if b.retired == Some(rubble_role::RetiredRole::Visual) {
+            return None;
+        }
         self.rigid_bounds(id)
-            .or_else(|| self.bodies.get(id).map(|b| prism::bounds(b.piece, b.hull)))
+            .or_else(|| Some(prism::bounds(b.piece, b.hull)))
     }
 
     pub fn raycast_prism(&self, id: usize, eye: [f32; 3], dir: [f32; 3], max: f32) -> Option<f32> {
@@ -416,13 +423,13 @@ impl Structure {
     pub fn is_sleeping(&self, id: usize) -> bool {
         self.bodies
             .get(id)
-            .is_some_and(|b| self.body_is_sleeping(b))
+            .is_some_and(|b| b.retired.is_none() && self.body_is_sleeping(b))
     }
 
     pub fn sleeping(&self) -> usize {
         self.bodies
             .iter()
-            .filter(|b| self.body_is_sleeping(b))
+            .filter(|b| b.retired.is_none() && self.body_is_sleeping(b))
             .count()
     }
 
@@ -448,7 +455,7 @@ impl Structure {
         let Some(b) = self.bodies.get_mut(id) else {
             return false;
         };
-        if !b.piece.free_prop && !b.piece.dynamic {
+        if b.retired.is_some() || !b.piece.free_prop && !b.piece.dynamic {
             return false;
         }
         let mass = b.volume * self.profiles.for_material(b.piece.material).density;
@@ -489,6 +496,9 @@ impl Structure {
         let mut near = [false; MAX_PIECES];
         let mut newly_chipped = 0;
         for (id, body) in self.bodies.iter_mut().enumerate() {
+            if body.retired.is_some() {
+                continue;
+            }
             let b = if let Some(s) = &self.rigid3 {
                 rigid3::physical_bounds(body, &s.hulls[id])
             } else {
