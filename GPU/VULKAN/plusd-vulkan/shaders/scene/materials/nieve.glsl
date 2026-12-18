@@ -12,6 +12,7 @@ vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
     vec3 rockAlbedo=texture(pierColor,rockUV).rgb;
     vec2 contacts=vec2(0);
     float print=0.0;
+    float wet=0.0;
     if(polished){
         float broad=groundNoise(point.xz*0.073);
         float breakup=groundNoise(point.xz*0.27+vec2(7,-4));
@@ -34,6 +35,20 @@ vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
         icy=mix(icy,packed,0.78*compacted+0.22*print*(1.0-compacted));
         icy*=1.0-0.27*print;
         stone=exposed*(1.0-0.72*contacts.y);
+        vec4 front=probeData.winterWeather;
+        if(front.y>0.0 || front.z>0.0){
+            // The layer is world-locked and builds up on flat ground, lee
+            // patches and around props; steep/exposed rock sheds fresh snow.
+            float retention=(0.31+0.50*smoothstep(0.58,0.95,n.y))
+                           *(0.72+0.66*broad)+0.27*contacts.y;
+            float fresh=smoothstep(0.8,13.0,front.y*retention);
+            stone*=1.0-fresh;
+            icy=mix(icy,mix(icy,broadSnow,0.62)*1.10,fresh*0.78);
+            print*=1.0-fresh*0.8;
+            wet=front.z*(0.30+0.70*compacted)*(1.0-0.64*fresh);
+            icy*=1.0-0.17*wet;
+            rockAlbedo*=1.0-0.21*wet;
+        }
     }
     vec3 albedo=mix(icy,rockAlbedo,stone);
 
@@ -47,7 +62,7 @@ vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
     vec3 bent=normalize(n*sqrt(max(0.025,1.0-dot(tilt,tilt)))+T*tilt.x+B*tilt.y);
 
     float ao=mix(snow.b,rock.b,stone);
-    float roughness=clamp(mix(mix(snow.a,0.68,compacted),rock.a,stone),0.45,0.96);
+    float roughness=clamp(mix(mix(snow.a,0.68,compacted),rock.a,stone)-wet*0.20,0.35,0.96);
     vec3 skyTint=mix(vec3(0.24,0.30,0.40),vec3(0.58,0.67,0.80),0.5+0.5*n.y);
     indirect=albedo*skyTint*skyLight()*ao*(1.0-contacts.x)*(1.0-0.13*print);
     float ndotl=max(dot(bent,sun),0.0);

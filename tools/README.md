@@ -4,7 +4,7 @@
 | --- | --- |
 | Arranque | `plusd.ps1` verifica y ejecuta; los lanzadores `.cmd` conocidos se mantienen aquí. |
 | Rendimiento | `plusd-profile.ps1` y `plusd-nieves-bench.ps1`; no son parte del juego. |
-| Validación | `validation/`: ciclo de ventana ash y WGPU, SPIR-V, referencias de render y `nieves-look.ps1` (captura y paseo A/B). |
+| Validación | `validation/`: ciclo de ventana ash y WGPU, SPIR-V, referencias de render y `nieves-look.ps1` (captura y paseo A/B), y `nieves-weather.ps1` (clima y superficie). |
 | Inventario e importación | `inventory-assets.py`, `prepare-static-glb.py`, `recover-*.py`, `convert-*`. |
 | Generación de contenido | `make-*`, `write-*` y auxiliares compartidos. Varios consumen rutas relativas a `tools/`: no moverlos sin actualizar y probar al consumidor. |
 

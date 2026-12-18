@@ -46,6 +46,7 @@ struct Terrain {
     planar_pipeline: Option<Pipeline>,
     water_level: Option<f32>,
     winter_footprints: Option<[[[f32; 4]; 2]; winter::FOOT_COUNT]>,
+    winter_weather: [f32; 4],
     _palette: crate::memory::Buffer,
     previous_pose: crate::memory::Buffer,
     _material_maps: Vec<FrameImage>,

@@ -19,6 +19,7 @@ impl<W> Present<W> {
         info: vk::RenderingInfo<'_>,
     ) {
         let mut compose_params = [0.0; 27];
+        let mut compose_daylight = self.daylight;
         if let (Some(t), Some(cam)) = (self.terrain.as_ref(), camera) {
             if let Some(timer) = &self.timer {
                 timer.mark(command, 0);
@@ -149,7 +150,7 @@ impl<W> Present<W> {
                 );
                 if let Some(marks) = &t.winter_footprints {
                     let offset = (crate::pipeline::FOOT_WORD * 4) as u64;
-                    let mut packet = [0.0_f32; 4 + super::winter::FOOT_COUNT * 8];
+                    let mut packet = [0.0_f32; 8 + super::winter::FOOT_COUNT * 8];
                     let mut bounds = [f32::MAX, f32::MAX, -f32::MAX, -f32::MAX];
                     for [center, style] in marks.iter().filter(|m| m[1][2] > 0.0) {
                         for (i, v) in [center[0], center[2]].into_iter().enumerate() {
@@ -158,8 +159,9 @@ impl<W> Present<W> {
                         }
                         debug_assert!(style[2] <= 1.0);
                     }
-                    packet[..4].copy_from_slice(&bounds);
-                    packet[4..].copy_from_slice(marks.as_flattened().as_flattened());
+                    packet[..4].copy_from_slice(&t.winter_weather);
+                    packet[4..8].copy_from_slice(&bounds);
+                    packet[8..].copy_from_slice(marks.as_flattened().as_flattened());
                     let bytes = bytemuck::cast_slice(&packet);
                     self.device
                         .cmd_update_buffer(command, buffer, offset, bytes);
@@ -253,6 +255,14 @@ impl<W> Present<W> {
             } else if let Some(target) = &t.frame.planar {
                 target.color.prepare_history(command);
             }
+            // Winter has no planar water; use its compose slot for storm density.
+            // The daylight strength slot is unused with the default winter sun.
+            if t.winter_footprints.is_some() {
+                compose_params[25] = -t.winter_weather[0];
+                if self.daylight[0] == 0 {
+                    compose_daylight[3] = t.winter_weather[3].to_bits();
+                }
+            }
             // Write scene color, geometry, motion and split lighting for composition.
             let f = &t.frame;
             f.hdr.color_transition(command, false);
@@ -317,7 +327,7 @@ impl<W> Present<W> {
                 self.swapchain.extent(),
                 &self.actor_walk,
                 &compose_params,
-                &self.daylight,
+                &compose_daylight,
                 None,
             );
         // SAFETY: el mismo command buffer tiene una instancia de rendering abierta.

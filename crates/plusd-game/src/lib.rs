@@ -3,6 +3,8 @@
 
 mod construction;
 mod day;
+mod winter;
+pub use winter::{WEATHER_HZ, WINTER_DEMO_SECONDS, WinterFront, WinterSample};
 
 use construction::Construction;
 pub use construction::{BedWork, ConstructionConfig};

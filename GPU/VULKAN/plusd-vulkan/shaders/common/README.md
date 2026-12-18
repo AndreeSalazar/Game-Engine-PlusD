@@ -18,9 +18,10 @@ La iluminación de escena actual pertenece a `scene/sondas.glsl` y se compila en
 | `winterOrigins` | 16 B | origen XZ de las dos rejillas de contacto |
 | `winterContacts[256]` | 4096 B | 128 sellos de contacto y deriva |
 | `winterCells[256]` | 4096 B | hasta ocho índices de sello por celda, empaquetados en bytes |
+| `winterWeather` | 16 B | intensidad de nevada, mm de nieve fresca, humedad y segundos |
 | `winterFootBounds` | 16 B | límites XZ de las huellas activas |
 | `winterFeet[32]` | 512 B | hasta 16 huellas temporales de Nieves |
-| **Total** | **10 336 B** | bloque `std140`, vectores de 16 B |
+| **Total** | **10 352 B** | bloque `std140`, vectores de 16 B |
 
 La cámara y el ciclo de luz viajan en push constants del shader de escena. El
 binding 0 conserva la paleta de vértices; los bindings 1–4 son mapas de suelo y

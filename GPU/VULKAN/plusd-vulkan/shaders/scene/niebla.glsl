@@ -24,6 +24,11 @@ float coastalFog(float eyeHeight, float hitHeight, float distance, float sea, ui
     return 1.0-exp(-distance*extinction);
 }
 
+// Extra extinction for the winter front; used identically by lighting and compose.
+float winterStormHaze(float base, float distance, float storm) {
+    return 1.0-(1.0-base)*exp(-max(distance-3.0,0.0)*storm*0.016);
+}
+
 vec3 coastalAirlight(vec3 ambient, vec3 sunColor, float alignment, float sunElevation, float sea) {
     if(isinf(sea)&&sea>0.0) return vec3(0.48,0.61,0.76)*ambient;
     vec3 light = vec3(0.59,0.71,0.79)*ambient;

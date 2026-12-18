@@ -406,6 +406,7 @@ impl<W> Present<W> {
             planar_pipeline,
             water_level,
             winter_footprints: polished.then_some([[[0.0; 4]; 2]; super::winter::FOOT_COUNT]),
+            winter_weather: [0.0; 4],
             _palette: palette,
             previous_pose,
             _material_maps: maps,
@@ -415,6 +416,22 @@ impl<W> Present<W> {
             memory,
         }));
         Ok(())
+    }
+
+    /// Weather snapshot: snowfall, fresh snow in mm, wetness, animation seconds.
+    pub fn set_winter_weather(&mut self, value: [f32; 4]) {
+        if let Some(t) = self.terrain.as_mut()
+            && t.winter_footprints.is_some()
+            && value.iter().all(|v| v.is_finite())
+        {
+            let [storm, snow, wet, time] = value;
+            t.winter_weather = [
+                storm.clamp(0.0, 1.0),
+                snow.clamp(0.0, 40.0),
+                wet.clamp(0.0, 1.0),
+                time.rem_euclid(256.0),
+            ];
+        }
     }
 
     /// Snapshot of recent boot marks; submitted with the frame, never mapped while in use.

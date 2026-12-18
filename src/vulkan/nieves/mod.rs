@@ -57,6 +57,8 @@ struct Options {
     mute: bool,
     sound_check: bool,
     capture: Option<PathBuf>,
+    weather_demo: bool,
+    weather_at: Option<u32>,
 }
 impl Options {
     fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Self, AnyError> {
@@ -73,6 +75,8 @@ impl Options {
         let mut mute = false;
         let mut sound_check = false;
         let mut capture = None;
+        let mut weather_demo = false;
+        let mut weather_at = None;
         let mut per_pixel = true;
         let mut pbr_props = true;
         let mut fab_local = false;
@@ -94,6 +98,10 @@ impl Options {
                 sound_check = true;
                 continue;
             }
+            if flag == "--weather-demo" {
+                weather_demo = true;
+                continue;
+            }
             let value = args.next().ok_or("missing Nieves option value")?;
             match (flag.to_str(), value.to_str()) {
                 (Some("--cycles"),Some(value)) if cycles.is_none() => {
@@ -111,7 +119,11 @@ impl Options {
                 (Some("--look"),Some("original"))=>polished=false,
                 (Some("--look"),Some("polished"))=>polished=true,
                 (Some("--capture"),Some(_)) if capture.is_none()=>capture=Some(PathBuf::from(value)),
-                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>]".into())
+                (Some("--weather-at"),Some(value)) if weather_at.is_none()=>{
+                    weather_at=Some(value.parse().ok().filter(|n|*n<=plusd_game::WINTER_DEMO_SECONDS)
+                        .ok_or("--weather-at requires whole seconds in 0..=64")?);
+                }
+                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64]".into())
             }
         }
         if walk_check && cycles.is_some() {
@@ -123,8 +135,19 @@ impl Options {
         if capture.is_some() && (walk_check || cycles.is_some()) {
             return Err("--capture is a separate static camera run".into());
         }
+        if (weather_demo || weather_at.is_some())
+            && (!polished
+                || !per_pixel
+                || cycles.is_some()
+                || (weather_demo && weather_at.is_some())
+                || (weather_demo && capture.is_some()))
+        {
+            return Err("weather needs the polished PBR walk; capture with --weather-at and keep --cycles unchanged".into());
+        }
         Ok(Self {
             directory,
+            weather_demo,
+            weather_at,
             walk_check,
             capture,
             tour_check,
@@ -411,6 +434,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         .unwrap_or(0);
     let mut finished = false;
     let mut checkpoint = 0;
+    let mut weather = plusd_game::WinterFront::new(scene.seed);
+    let mut weather_start = None;
+    let mut last_weather = None;
     let mut portal_crossed = false;
     let mut walk_last = None;
     let mut walk_gaps: Vec<f64> = Vec::new();
@@ -533,6 +559,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         );
                     }
                     ready_size = Some(size);
+                    weather_start = Some(Instant::now());
                     runtime = Some(state);
                     if manual {
                         window.set_title(
@@ -637,6 +664,31 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             state.gpu.set_winter_footprints(&tracks.snapshot(now));
                         }
                     }
+                    if options.weather_demo || options.weather_at.is_some() {
+                        let seconds = options
+                            .weather_at
+                            .map_or_else(
+                                || weather_start.map_or(0.0, |t| t.elapsed().as_secs_f64()),
+                                f64::from,
+                            )
+                            .min(f64::from(plusd_game::WINTER_DEMO_SECONDS));
+                        let tick = (seconds * f64::from(plusd_game::WEATHER_HZ)) as u32;
+                        let sample = weather.advance_to(tick);
+                        last_weather = Some(sample);
+                        state.gpu.set_winter_weather([
+                            sample.snowfall,
+                            sample.fresh_snow_mm,
+                            sample.wetness,
+                            seconds as f32,
+                        ]);
+                        if options.capture.is_some() && frames == 0 {
+                            println!(
+                                "{}",
+                                json!({"type":"nieves_weather","seconds":sample.seconds,
+                                "snowfall":sample.snowfall,"fresh_snow_mm":sample.fresh_snow_mm,"wetness":sample.wetness})
+                            );
+                        }
+                    }
                     window.pre_present_notify();
                     match state.draw(options.capture.is_some() && frames >= 32) {
                         Ok(Some(rgba)) => {
@@ -715,6 +767,10 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                     "route":if options.tour_check {"refuge_portal_tower"} else {"refuge_path"},
                                     "look":if polished {"polished"} else {"original"},
                                     "steps":state.tracks.as_ref().map(|t|t.steps),
+                                    "weather":last_weather.map(|w| json!({
+                                        "seconds":w.seconds,"snowfall":w.snowfall,
+                                        "fresh_snow_mm":w.fresh_snow_mm,"wetness":w.wetness
+                                    })),
                                     "sound":state.sound.as_ref().map(|s| {
                                         let stats=s.stats();
                                         json!({ "callbacks":stats.callbacks,"signal_frames":stats.signal_frames,
@@ -752,6 +808,10 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     pressed,
                     repeat,
                 } if manual && !options.walk_check => {
+                    if pressed && !repeat && matches!(key, Key::F7) && options.weather_demo {
+                        weather = plusd_game::WinterFront::new(scene.seed);
+                        weather_start = Some(Instant::now());
+                    }
                     if pressed && matches!(key, Key::Escape) {
                         window.release_cursor();
                     }

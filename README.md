@@ -22,7 +22,7 @@ La meta inicial no es “tener todos los gráficos de un AAA”. Es completar un
 
 ## Estado actual
 
-Este inventario refleja el código y las bitácoras del repositorio al 15 de diciembre de 2026; no declara paridad con RAGE o Unreal.
+Este inventario refleja el código y las bitácoras del repositorio al 18 de diciembre de 2026; no declara paridad con RAGE o Unreal.
 
 - El workspace está en Rust 2024 y separa ventana, escena, terreno, juego, assets, animación, audio, vegetación, UI, visibilidad, sombras y render.
 - Existe una ruta Vulkan nativa con ash y una escena de Costa/Paseo. Sus notas describen cielo y clima, sombras direccionales, iluminación PBR, oclusión aproximada, reflejos en pantalla, agua, mapeo tonal, luces locales y una primera composición de piel.
@@ -46,6 +46,26 @@ Controles documentados para el Paseo: WASD mueve al personaje; las flechas orbit
 -Offline requiere que las dependencias estén en la caché local. La ejecución Vulkan requiere un driver y SDK Vulkan compatibles.
 
 Para registrar perfiles comparables de día y noche en Vulkan ash, consulta [docs/QUALITY-BASELINE.md](docs/QUALITY-BASELINE.md) y ejecuta `.\tools\plusd-profile.ps1`.
+
+## Nieves: laboratorio de calidad visual
+
+Nieves es el primer recorrido de referencia para llevar **PlusD Vulkan
+nativo** de una escena estática a un mundo que responde. El circuito
+Refugio → marco → Torre ya tiene materiales por píxel, luz local, sombra de
+contacto, bruma, pinos con viento, huellas y sonido. El paseo verificado
+en RTX 3060 a 1600×900 dio **13,55 ms de p95 entre presentaciones**;
+no es una cifra de todo el Atlas.
+
+- Ejecuta `tools\NievesVulkan.cmd` para probar el recorrido normal.
+- Ejecuta `tools\NievesVulkanClima.cmd` para ver cómo llega una nevada,
+  se deposita la cobertura y el deshielo modifica la superficie. **F7**
+  reinicia la secuencia. Es un prototipo de superficie, no una deformación
+  de la malla ni una simulación de erosión.
+- Consulta el [laboratorio por categorías](docs/NIEVES-LAB.md) para clima,
+  terreno, materiales, luz, vegetación, agua/hielo, estabilidad temporal,
+  sonido, mundo reactivo, streaming y criterios de aceptación.
+- La próxima prueba jugable es un circuito con dos desenlaces de energía
+  (calor o radio) y una consecuencia que persiste al volver al refugio.
 
 ## Estructura
 

@@ -168,6 +168,13 @@ cuadros, con validación Vulkan. No sustituye la revisión visual del farol
 desde ambos lados de la pared. Los datos se guardaron en
 `No incluye/Evidencia/Nieves-ash/2026-12-18/recorrido-exterior/`.
 
+### Clima procedural en el laboratorio
+
+El [laboratorio de Nieves](NIEVES-LAB.md) organiza los distintos carriles
+visuales y el cambio orgánico de terreno. El frente de clima es opt-in:
+muestra nevada, cobertura y deshielo en el material de superficie sin
+regenerar malla ni cambiar las mediciones del recorrido base.
+
 ### Recorrido pulido (predeterminado)
 
 El refugio tiene una vuelta exterior. **E** cruza al sector de la Torre; no

@@ -25,6 +25,7 @@ layout(set=0,binding=7,std140) uniform SceneProbeData {
     vec4 winterOrigins;
     vec4 winterContacts[256];
     uvec4 winterCells[256];
+    vec4 winterWeather;
     vec4 winterFootBounds;
     vec4 winterFeet[32];
 } probeData;

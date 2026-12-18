@@ -57,6 +57,18 @@ El lanzador `tools\NievesVulkanFab.cmd` añade los tres escaneos locales si
 ya están en `Assets/Imported/Fab/`. Añade `-VertexSnow` o `-VertexProps`
 para comparar cada material con su control por vértice en ash.
 
+## Laboratorio por categorías
+
+La ruta de construcción visual de Nieves está en
+[docs/NIEVES-LAB.md](../../../../docs/NIEVES-LAB.md). Separa terreno y
+materiales, clima, iluminación, vegetación, agua e hielo, estabilidad,
+audio, reactividad, streaming y herramientas. Cada carril tiene una prueba
+de salida; no se considera hecho sólo por añadir una opción al menú.
+
+Prueba `tools\NievesVulkanClima.cmd`: F7 reinicia el frente acelerado de
+nieve y deshielo. No cambia la geometría, la colisión ni el benchmark de
+teletransporte. El relieve dinámico y el guardado se desarrollan aparte.
+
 ## Benchmark automático de dos sectores
 
 Desde la raíz de PlusD, en Windows:

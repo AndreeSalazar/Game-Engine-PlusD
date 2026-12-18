@@ -337,6 +337,8 @@ void main() {
     origin=clock_data.waterLevel;
 #endif
     float haze=coastalFog(origin,altitude,distance,clock_data.waterLevel,clock_data.lightDir);
+    if(isinf(clock_data.waterLevel)&&clock_data.waterLevel>0.0&&probeData.winterWeather.x>0.0)
+        haze=winterStormHaze(haze,distance,probeData.winterWeather.x);
     vec3 air=coastalAirlight(skyLight(),keyLight(),dot(direction,sun),sun.y,clock_data.waterLevel);
     if(surface_type==1.0) sceneLight.a*=1.0-haze;
     else sceneLight*=1.0-haze;

@@ -1,0 +1,111 @@
+//! Renderer-independent prototype of a seeded winter front.
+pub const WEATHER_HZ: u32 = 10;
+pub const WINTER_DEMO_SECONDS: u32 = 64;
+const STEPS: u32 = WEATHER_HZ * WINTER_DEMO_SECONDS;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WinterSample {
+    pub snowfall: f32,
+    pub fresh_snow_mm: f32,
+    pub wetness: f32,
+    pub seconds: f32,
+}
+
+/// The prototype advances independently of render FPS and never advances past the demo.
+/// Keeping the owner above streaming means loading another sector does not reset its weather.
+pub struct WinterFront {
+    tick: u32,
+    seed: u32,
+    snow_mm: f32,
+    wetness: f32,
+}
+
+impl WinterFront {
+    pub const fn new(seed: u32) -> Self {
+        Self {
+            tick: 0,
+            seed,
+            snow_mm: 0.0,
+            wetness: 0.0,
+        }
+    }
+
+    fn factors(&self) -> (f32, f32) {
+        let t = self.tick as f32 / WEATHER_HZ as f32;
+        let onset = curve(t, 4.0, 14.0);
+        let clearing = 1.0 - curve(t, 23.0, 34.0);
+        let gust_tick = self.tick / 27;
+        let sub = (self.tick % 27) as f32 / 27.0;
+        let a = gust(self.seed, gust_tick);
+        let b = gust(self.seed, gust_tick + 1);
+        (
+            onset * clearing * (a + (b - a) * curve(sub, 0.0, 1.0)),
+            curve(t, 32.0, 44.0),
+        )
+    }
+
+    /// Advance to elapsed tenths of a second. Repeated frames or old timestamps do not
+    /// integrate the same snowfall twice. Running the whole scenario costs at most 640 steps.
+    pub fn advance_to(&mut self, tick: u32) -> WinterSample {
+        while self.tick < tick.min(STEPS) {
+            self.tick += 1;
+            let (snowfall, thaw) = self.factors();
+            let melt = self.snow_mm.min(thaw * 1.05 / WEATHER_HZ as f32);
+            self.snow_mm =
+                (self.snow_mm + snowfall * 1.20 / WEATHER_HZ as f32 - melt).clamp(0.0, 40.0);
+            let drying = if self.tick >= 490 { 0.046 } else { 0.007 };
+            self.wetness =
+                (self.wetness + melt * 0.063 - drying / WEATHER_HZ as f32).clamp(0.0, 1.0);
+        }
+        WinterSample {
+            snowfall: self.factors().0,
+            fresh_snow_mm: self.snow_mm,
+            wetness: self.wetness,
+            seconds: self.tick as f32 / WEATHER_HZ as f32,
+        }
+    }
+}
+
+fn curve(x: f32, lo: f32, hi: f32) -> f32 {
+    let t = ((x - lo) / (hi - lo)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn gust(seed: u32, tick: u32) -> f32 {
+    let bits = (seed ^ tick.wrapping_mul(0x9e37_79b9)).wrapping_mul(0x7feb_352d);
+    let bits = (bits ^ (bits >> 16)).wrapping_mul(0x846c_a68b);
+    0.69 + 0.30 * ((bits ^ (bits >> 16)) & 65535) as f32 / 65535.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn clear_snowfall_and_thaw_have_distinct_surface_states() {
+        let mut weather = WinterFront::new(8941);
+        let start = weather.advance_to(0);
+        assert_eq!(
+            [start.snowfall, start.fresh_snow_mm, start.wetness],
+            [0.0; 3]
+        );
+        let storm = weather.advance_to(220);
+        assert!(storm.snowfall > 0.65 && storm.fresh_snow_mm > 8.0);
+        let thaw = weather.advance_to(490);
+        assert_eq!(thaw.snowfall, 0.0);
+        assert!(thaw.fresh_snow_mm < storm.fresh_snow_mm && thaw.wetness > 0.4);
+        assert!(weather.advance_to(u32::MAX).wetness < thaw.wetness);
+    }
+
+    #[test]
+    fn the_same_seed_and_tick_give_the_same_trace_at_any_frame_cadence() {
+        let mut batched = WinterFront::new(8941);
+        let mut frequent = WinterFront::new(8941);
+        for tick in 0..280 {
+            frequent.advance_to(tick);
+        }
+        let checkpoint = frequent.advance_to(280);
+        assert_eq!(batched.advance_to(280), checkpoint);
+        assert_eq!(batched.advance_to(5), checkpoint);
+        assert_ne!(WinterFront::new(9900).advance_to(280), checkpoint);
+    }
+}
