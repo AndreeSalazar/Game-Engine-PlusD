@@ -4,7 +4,9 @@
 .\tools\NievesRestos.cmd --fracture-seed 21
 ```
 
-Acércate al muro, apunta dentro de 3 m y pulsa **R**. Espera a que se asiente; **F10** imprime el reparto de roles. **P** despierta un resto empujable; no puede mover uno fijo. Puedes añadir `--fracture-save .\target\nieves-restos.json` para guardar con **F9** o al cerrar.
+Acércate al muro, apunta dentro de 3 m y pulsa **R**. Espera a que se asiente; **F10** imprime los roles y la variante de corte. **P** despierta un resto empujable; no puede mover uno fijo. Puedes añadir `--fracture-save .\target\nieves-restos.json` para guardar con **F9** o al cerrar.
+
+**B** reconstruye el muro cuando no ocupas su espacio y avanza la variante volumétrica. El mismo punto y golpe ahora genera otro patrón de caras interiores. Un corte adicional en el mismo muro también incorpora el número de cortes aceptados. `--fracture-variation 0` o `1` fija la variante inicial para comparar; una partida existente restaura la que tenía. Esto varía el corte del fragmento afectado, no cambia el material, el muro intacto ni las reglas de fuerza. Para comparar a cámara fija: `pwsh -NoProfile -File tools/validation/nieves-variacion.ps1`.
 
 La malla, su pose y el ID no se modifican por cambiar de rol:
 

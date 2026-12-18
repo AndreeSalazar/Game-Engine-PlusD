@@ -208,6 +208,7 @@ impl Asset {
         local_hit: Point,
         profiles: Profiles,
         power: f32,
+        variation: u32,
     ) -> Option<VolumeCut> {
         let p = self.fragments.get(parent)?;
         let profile = profiles.for_material(self.material());
@@ -238,6 +239,7 @@ impl Asset {
         let hit_ticks = std::array::from_fn::<_, 3, _>(|i| (local_hit[i] * 192.0).round() as i32);
         let hit = hit_ticks.map(|v| v as f32 / 192.0);
         let seed = self.seed
+            ^ variation.wrapping_mul(0xc2b2_ae35)
             ^ (parent as u32).wrapping_mul(0x9e37_79b9)
             ^ (hit_ticks[0] as u32).rotate_left(9)
             ^ (hit_ticks[1] as u32).rotate_left(18)
@@ -400,20 +402,31 @@ mod tests {
         let parent = nearest(&a, hit);
         let profiles = Profiles::default();
         let cut = a
-            .prepare_volumes(parent, hit, profiles, 5.5)
+            .prepare_volumes(parent, hit, profiles, 5.5, 0)
             .expect("brick XYZ at left impact");
         let replay = a
-            .prepare_volumes(parent, hit, profiles, 5.5)
+            .prepare_volumes(parent, hit, profiles, 5.5, 0)
             .expect("repeat cut");
         let different_depth = a
-            .prepare_volumes(parent, [hit[0], hit[1], hit[2] - 0.117], profiles, 5.5)
+            .prepare_volumes(parent, [hit[0], hit[1], hit[2] - 0.117], profiles, 5.5, 0)
             .expect("different hit depth");
         assert_eq!(cut.sites, replay.sites);
         assert_ne!(cut.sites, different_depth.sites);
+        let variant = a
+            .prepare_volumes(parent, hit, profiles, 5.5, 1)
+            .expect("same hit, new variant");
+        let repeat = a
+            .prepare_volumes(parent, hit, profiles, 5.5, 1)
+            .expect("same variant replay");
+        assert_ne!(cut.sites, variant.sites);
+        assert_eq!(variant.sites, repeat.sites);
+        assert_eq!(variant.fragments.len(), cut.fragments.len());
+        let variant_volume: f32 = variant.fragments.iter().map(|f| f.volume).sum();
+        assert!((variant.before - variant_volume).abs() <= variant.before * 0.001);
         assert_eq!(cut.fragments.len(), 5);
         assert!(cut.depth_cells >= 2 && cut.depth_cap_pairs >= 2 && cut.oblique_cap_pairs >= 2);
         assert!(a.rigid_hulls().is_some());
-        assert!(a.prepare_volumes(parent, hit, profiles, 1.2).is_none());
+        assert!(a.prepare_volumes(parent, hit, profiles, 1.2, 0).is_none());
         let volume = cut.fragments.iter().map(|f| f.volume).sum::<f32>();
         assert!((cut.before - volume).abs() <= cut.before * 0.001);
         assert_eq!(cut.physics([4.0, 2.0, -3.0]).unwrap().len(), 5);
@@ -439,7 +452,9 @@ mod tests {
         for (id, hull) in asset.rigid_hulls().unwrap().into_iter().enumerate() {
             assert!(sim.set_rigid_hull(id, hull));
         }
-        let cut = asset.prepare_volumes(parent, hit, profiles, 5.5).unwrap();
+        let cut = asset
+            .prepare_volumes(parent, hit, profiles, 5.5, 0)
+            .unwrap();
         let specs = cut.physics([0.0; 3]).unwrap();
         let before = sim.pieces().len();
         assert!(sim.split_volumes(parent, &specs, hit, 1.2).is_none());
@@ -481,7 +496,7 @@ mod tests {
                         max: f.max,
                     }
                     .center();
-                    a.prepare_volumes(id, [center[0], center[1], f.max[2]], profiles, 5.5)
+                    a.prepare_volumes(id, [center[0], center[1], f.max[2]], profiles, 5.5, 0)
                 })
                 .expect("test material has at least one eligible closed cell");
             assert_eq!(cut.sites.len(), count);

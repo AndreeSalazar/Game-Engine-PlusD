@@ -92,6 +92,7 @@ struct Options {
     fracture_cells: bool,
     fracture_volume: bool,
     fracture_proximity: bool,
+    fracture_variation: Option<u32>,
     rubble_roles: bool,
     fracture_save: Option<PathBuf>,
     fracture_restore_check: bool,
@@ -176,6 +177,7 @@ impl Options {
         let mut fracture_cells = false;
         let mut fracture_volume = false;
         let mut fracture_proximity = false;
+        let mut fracture_variation = None;
         let mut rubble_roles = false;
         let mut fracture_save = None;
         let mut fracture_restore_check = false;
@@ -399,6 +401,9 @@ impl Options {
                 (Some("--solid-frame"),Some(value)) if solid_frame.is_none() => {
                     solid_frame=Some(value.parse::<u32>().ok().filter(|f|*f<=600).ok_or("--solid-frame needs 0..=600")?);
                 }
+                (Some("--fracture-variation"),Some(value)) if fracture_variation.is_none() => {
+                    fracture_variation=Some(value.parse::<u32>().map_err(|_| "--fracture-variation needs an unsigned integer")?);
+                }
                 (Some("--fracture-save"),Some(value)) if fracture_save.is_none() => {
                     fracture_save=Some(PathBuf::from(value));
                 }
@@ -605,6 +610,9 @@ impl Options {
         if collapse_varied && !collapse_demo {
             return Err("--collapse-varied needs --collapse-demo".into());
         }
+        if fracture_variation.is_some() && !fracture_volume {
+            return Err("--fracture-variation needs volumetric fracture".into());
+        }
         if rubble_roles && !fracture_proximity {
             return Err("--rubble-roles requires --fracture-proximity".into());
         }
@@ -725,6 +733,7 @@ impl Options {
             fracture_cells,
             fracture_volume,
             fracture_proximity,
+            fracture_variation,
             rubble_roles,
             fracture_save,
             fracture_restore_check,
@@ -1071,6 +1080,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         lab.live_cut = !options.fracture_no_live_cut;
         lab.cells = options.fracture_cells;
         lab.volume = options.fracture_volume;
+        lab.set_cut_variation(options.fracture_variation.unwrap_or(0));
         lab.rubble_roles = options.rubble_roles;
         if options.fracture_proximity {
             lab.enable_proximity();

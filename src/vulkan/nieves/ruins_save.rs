@@ -19,6 +19,8 @@ struct Save {
     scene_seed: u32,
     base: [[u64; 2]; 2],
     materials: u64,
+    #[serde(default)]
+    cut_variation: [u32; 2],
     ruins: [Option<Ruin>; 2],
 }
 
@@ -92,6 +94,7 @@ impl Lab {
             scene_seed: scene.seed,
             base: self.base_keys()?,
             materials: self.profiles.checkpoint_signature(),
+            cut_variation: self.cut_variation,
             ruins: [None, None],
         };
         for (i, p) in proximity.iter().enumerate() {
@@ -170,6 +173,7 @@ impl Lab {
             .proximity
             .as_mut()
             .ok_or("ruins save needs proximity")?;
+        self.cut_variation = save.cut_variation;
         for (i, ready) in ready.into_iter().enumerate() {
             if let Some((site, mesh, cuts)) = ready {
                 self.role_dirty[i] = site.moving() > 0;

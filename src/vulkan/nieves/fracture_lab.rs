@@ -100,6 +100,7 @@ pub(super) struct Lab {
     role_dirty: [bool; 2],
     revisions: [Option<super::fracture_asset::Asset>; 2],
     split_counts: [usize; 2],
+    cut_variation: [u32; 2],
     topology_dirty: bool,
     poses_dirty: bool,
     variety: Option<super::fracture_asset::Variety>,
@@ -148,6 +149,7 @@ impl Default for Lab {
             role_dirty: [false; 2],
             revisions: [None, None],
             split_counts: [0; 2],
+            cut_variation: [0; 2],
             topology_dirty: false,
             poses_dirty: true,
             variety: None,
@@ -190,6 +192,10 @@ impl Default for Lab {
 }
 
 impl Lab {
+    pub fn set_cut_variation(&mut self, first: u32) {
+        self.cut_variation = [first; 2];
+    }
+
     pub fn enable_proximity(&mut self) {
         self.proximity = Some(std::array::from_fn(|_| ProximitySite::default()));
     }
@@ -227,6 +233,7 @@ impl Lab {
         Some(serde_json::json!({
             "type": "nieves_proximity", "sector": index, "phase": p.bands.phase().label(),
             "render_resident": self.displayed == Some(index), "changed": p.changed,
+            "cut_variation":self.cut_variation[index],
             "preparations": p.prepared_count, "installed": site.is_some(),
             "moving": site.map_or(0, Structure::moving), "sleeping": site.map_or(0, Structure::sleeping),
             "collider": if self.displayed != Some(index) || p.bands.phase() == Phase::Distant { "none" }
@@ -757,6 +764,9 @@ impl Lab {
             self.topology_dirty = true;
         }
         self.split_counts[index] = 0;
+        if self.volume {
+            self.cut_variation[index] = self.cut_variation[index].wrapping_add(1);
+        }
         self.role_dirty[index] = false;
         if let Some(p) = &mut self.proximity {
             p[index].changed = false;
@@ -1408,7 +1418,15 @@ impl Lab {
             let wall = self.revisions[index].get_or_insert_with(|| set.asset(index).clone());
             if self.volume {
                 let start = Instant::now();
-                let cut = wall.prepare_volumes(target, local, self.profiles, self.impact_power);
+                let variation = self.cut_variation[index]
+                    ^ (self.split_counts[index] as u32).wrapping_mul(0x85eb_ca6b);
+                let cut = wall.prepare_volumes(
+                    target,
+                    local,
+                    self.profiles,
+                    self.impact_power,
+                    variation,
+                );
                 let cooked = Instant::now();
                 if let Some(cut) = cut
                     && let Some(specs) = cut.physics(origin)
@@ -1419,7 +1437,9 @@ impl Lab {
                         (0.23 * self.impact_power).min(1.75),
                     )
                 {
-                    self.last_cut = Some(wall.commit_volumes(cut, &ids));
+                    let mut report = wall.commit_volumes(cut, &ids);
+                    report["variation"] = serde_json::json!(variation);
+                    self.last_cut = Some(report);
                     self.volume_timing_ms = Some([
                         (cooked - start).as_secs_f64() * 1000.0,
                         cooked.elapsed().as_secs_f64() * 1000.0,
