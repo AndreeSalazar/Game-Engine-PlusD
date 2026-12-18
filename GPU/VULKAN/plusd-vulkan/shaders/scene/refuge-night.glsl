@@ -26,6 +26,12 @@ vec3 winterNightSky(vec3 sky, vec3 ray){
     float day=smoothstep(0.38,0.84,skyLight().b)*(1.0-night);
     vec3 visible=mix(twilight,dark,night);
     if(winterCloudFront()) visible=mix(visible,sky*(night>0.0?0.72:0.93),0.13+0.42*storm);
+    if(mod(probeData.winterMoonClock.w,8.0)>=4.0){
+        // The three color keys interpolate through weather and time, never a screen tint.
+        vec3 ink=vec3(0.82,0.91,1.06);
+        vec3 stormKey=vec3(0.77,0.95,1.01);
+        visible*=mix(mix(vec3(1.03,0.92,0.99),ink,night),stormKey,storm*0.75);
+    }
     return mix(visible,sky,day);
 }
 

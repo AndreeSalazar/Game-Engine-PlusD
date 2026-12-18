@@ -196,13 +196,23 @@ void main() {
             // Soft diffuser and a hairline dark bezel stay readable without bloom.
             float ribs=0.94+0.06*cos(uv.x*75.398)*(1.0-smoothstep(0.20,1.10,fwidth(uv.x)*75.398));
             vec3 on=vec3(0.36,1.36,1.03)*diffuser*ribs*(bulb?1.05:0.69);
+            if(bulb && mod(probeData.winterMoonClock.w,8.0)>=4.0){
+                // Mark the path without competing for the highest value in the shot.
+                on*=mix(vec3(0.42,0.245,0.30),vec3(0.44,0.245,0.33),probeData.winterNight.z);
+            }
             vec3 emit=stage>=1.5?on:stage>=0.5?start:idle;
             sceneLight.rgb=tint*ambient*0.29+emit;
             color=sceneLight.rgb;
         }
+    } else if(surface_type==429.0 || surface_type==430.0) {
+        bool lamp=surface_type==429.0;
+        bool powered=refugeStudioReady();
+        float facing=lamp?mix(0.45,1.0,max(-surface_normal.y,0.0)):1.0;
+        color=powered?(lamp?refugeStudioColor*(2.45*facing):vec3(1.6,0.095,0.018)):tint*0.15;
+        sceneLight.rgb=color;
     } else if(surface_type==35.0) {
         float gain=probeData.refugeOriginLamp.w;
-        color=mix(vec3(0.085,0.066,0.048),vec3(1.25,0.51,0.16),gain);
+        color=mix(vec3(0.085,0.066,0.048),vec3(1.25,0.51,0.16)*(refugeStudioReady()?0.68:1.0),gain);
         sceneLight.rgb=color;
     } else if(surface_type==32.0) {
         color=shadeRefugeWood(vec3(local_xz.x,altitude,local_xz.y),normalize(surface_normal),
@@ -218,11 +228,20 @@ void main() {
             normalize(surface_normal),material_uv,-direction,sun,direct,surface_type==36.0,sceneLight.rgb,localDirect);
         sceneLight.rgb+=localDirect;
     } else if(surface_type==16.0) {
+        vec3 coverage;
         color=shadeWinterSurface(vec3(local_xz.x,altitude,local_xz.y),
             normalize(surface_normal),-direction,sun,direct,clamp(tint.r,0.0,1.0),
             abs(material_uv.z-27.0)<0.25?vec2(0):clamp(tint.gb,0.0,1.0),
             abs(material_uv.z-31.0)<0.25?material_uv.x:0.0,
-            isinf(clock_data.waterLevel)&&clock_data.waterLevel>0.0,sceneLight.rgb,localDirect);
+            isinf(clock_data.waterLevel)&&clock_data.waterLevel>0.0,sceneLight.rgb,localDirect,coverage);
+#ifndef PLUSD_PLANAR
+        if(probeData.winterMoonClock.w>=8.0){
+            target=vec4(coverage.x*vec3(0.072,0.25,0.69)
+                       +coverage.y*vec3(0.12,0.57,0.24)
+                       +coverage.z*vec3(0.86,0.26,0.07),-1.0);
+            return;
+        }
+#endif
         sceneLight.rgb+=localDirect;
     } else if(surface_type==15.0) {
         vec3 n=normalize(surface_normal);

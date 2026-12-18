@@ -48,6 +48,7 @@ vec3 sampleIrradiance(vec3 point, vec3 normal, vec3 ambient) {
 
 #include "refuge-room.glsl"
 #include "refuge-lamp.glsl"
+#include "refuge-studio.glsl"
 
 // Isotropic practical lights use a finite-radius quadratic window and inverse-square
 // falloff. Their radiance is stored with the indirect channel so sun shadows do not
@@ -55,7 +56,7 @@ vec3 sampleIrradiance(vec3 point, vec3 normal, vec3 ambient) {
 vec3 sampleLocalLightsWithSpec(vec3 point, vec3 normal, vec3 view, vec3 albedo,
                                float roughness, bool twoSided, float specWeight) {
     vec3 sum = vec3(0.0);
-    float nightPools=probeData.winterMoonClock.w>=2.0?smoothstep(0.24,0.94,probeData.winterNight.x):0.0;
+    float nightPools=mod(probeData.winterMoonClock.w,4.0)>=2.0?smoothstep(0.24,0.94,probeData.winterNight.x):0.0;
     bool roomActive=dot(probeData.refugeDoor.zw,probeData.refugeDoor.zw)>0.5;
     vec3 q=point-probeData.refugeOriginLamp.xyz;
     // A warm pool on the landing. Preserve the authored fixture positions and occluders.
@@ -107,10 +108,42 @@ vec3 sampleLocalLightsWithSpec(vec3 point, vec3 normal, vec3 view, vec3 albedo,
             // The hood directs the extra light towards the snow, not into the sky.
             float under=smoothstep(-0.08,0.56,delta.y*invD);
             vec3 poolColor=vec3(0.15,0.80,0.62)+nightPools*vec3(0.18,0.20,0.21);
-            sum+=albedo*poolColor*((0.44+2.15*nightPools*under*(1.0-0.66*landing))*edge*edge*lambert/(0.48+d2));
+            sum+=albedo*poolColor*((0.44+2.15*nightPools*under*(1.0-0.66*landing)
+                     *(mod(probeData.winterMoonClock.w,8.0)>=4.0?0.24:1.0))*edge*edge*lambert/(0.48+d2));
         }
     }
-    float gain=indoors*probeData.refugeOriginLamp.w;
+    if(indoors>0.02 && refugeStudioReady()){
+        vec3 towards=refugeStudioCenter-q;
+        float d2=dot(towards,towards);
+        if(towards.y>0.018 && d2<11.5){
+            float d=sqrt(d2);
+            vec3 l=towards/max(d,0.09);
+            float hood=smoothstep(0.12,0.75,l.y);
+            float vis=1.0;
+            if(q.y<1.40){
+                vec3 dir=-l;
+                vec3 signs=mix(vec3(-1),vec3(1),greaterThanEqual(dir,vec3(0)));
+                LampRay lamp=LampRay(refugeStudioCenter,dir,signs/max(abs(dir),vec3(0.0001)),d-0.01);
+                vis=1.0-0.94*lampBox(lamp,vec3(2.27,1.36,-1.19),vec3(0.776,0.044,0.374));
+            }
+            float strength=hood*max(0.0,dot(normal,l))*vis*indoors*(1.0-smoothstep(7.0,11.5,d2));
+            float gloss=clamp(dielectricSpec(normal,view,l,roughness),0.0,0.88)*specWeight;
+            sum+=refugeStudioColor*(albedo*(4.65/(1.05+d2))+vec3(gloss*2.25))*strength;
+            // Extend the ceiling emitter analytically on worn horizontal boards.
+            // It evaluates an area-light highlight; it does not reflect scene geometry.
+            if(q.y<0.60 && normal.y>0.75 && roughness<0.70){
+                vec3 mirror=reflect(-view,normal);
+                if(mirror.y>0.19){
+                    vec2 emitter=q.xz+mirror.xz*(towards.y/mirror.y);
+                    vec2 uv=abs(emitter-refugeStudioCenter.xz)/vec2(0.63,0.41);
+                    float shine=1.0-smoothstep(0.36,2.45,max(uv.x,uv.y));
+                    float sheen=shine*vis*(1.0-smoothstep(0.27,0.68,roughness));
+                    sum+=refugeStudioColor*smoothstep(0.55,0.93,normal.y)*(0.20*sheen);
+                }
+            }
+        }
+    }
+    float gain=indoors*probeData.refugeOriginLamp.w*(refugeStudioReady()?0.64:1.0);
     if(gain>0.0001) {
         vec3 local=point-probeData.refugeOriginLamp.xyz;
         vec3 toLamp=refugeLampCenter-local;

@@ -15,7 +15,7 @@ try{
     $env:PLUSD_COMPARAR_PASEO='1';$env:PLUSD_VK_FRAMES=$null
     $dir=Join-Path $root ('target/nieves-light-pools/'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
     $null=New-Item -ItemType Directory -Path $dir
-    $base=@('--nieves','projects/Test 3D World/Labs/Nieves','--night-shot','--solar-hour','22.2',
+    $base=@('--nieves','projects/Test 3D World/Labs/Nieves','--night-shot','--night-plain-art','--solar-hour','22.2',
         '--deep-snow','--fab-local','--weather-dynamic','--ground-snow','--snow-drifts','--snow-banks',
         '--snow-load','3','--forecast','17','--weather-at','86','--wind-scale','2.4','--mute')
     $reports=[ordered]@{}

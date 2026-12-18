@@ -368,6 +368,41 @@ impl Room {
         Ok(shot)
     }
 
+    pub(super) fn studio_camera(&self, scene: &Scene) -> Result<Walk, AnyError> {
+        let p = self.world_xz([-0.83, 1.53]);
+        let mut shot = Walk::new(
+            p,
+            p,
+            self.floor(scene, p).ok_or("missing studio camera floor")?,
+        );
+        shot.set_photo_pose(1.62, 0.0);
+        self.aim(&mut shot, self.world([2.11, 1.71, -1.29]), 1.62);
+        Ok(shot)
+    }
+
+    pub(super) fn art_camera(&mut self, scene: &Scene, close: bool) -> Result<Walk, AnyError> {
+        let _ = self.night_camera(scene, true)?;
+        let local = if close { [3.45, 8.28] } else { [6.70, 14.6] };
+        let p = self.world_xz(local);
+        let mut shot = Walk::new(
+            p,
+            p,
+            self.floor(scene, p).ok_or("missing art camera floor")?,
+        );
+        let height = if close { 2.62 } else { 1.67 };
+        shot.set_photo_pose(height, 0.0);
+        self.aim(
+            &mut shot,
+            self.world(if close {
+                [1.3, 0.42, 4.86]
+            } else {
+                [1.65, 1.82, 1.3]
+            }),
+            height,
+        );
+        Ok(shot)
+    }
+
     pub(super) fn aim_door(&self, walk: &mut Walk) {
         let (sd, cd) = self.door.sin_cos();
         self.aim(

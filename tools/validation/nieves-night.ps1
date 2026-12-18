@@ -14,7 +14,7 @@ try{
     $env:PLUSD_VK_VALIDATION='1';$env:VK_LAYER_VALIDATE_SYNC='1';$env:PLUSD_COMPARAR_PASEO='1';$env:PLUSD_VK_FRAMES=$null
     $dir=Join-Path $root ('target/nieves-night/'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
     $null=New-Item -ItemType Directory -Path $dir
-    $base=@('--nieves','projects/Test 3D World/Labs/Nieves','--night-shot','--deep-snow',
+    $base=@('--nieves','projects/Test 3D World/Labs/Nieves','--night-shot','--night-plain-art','--deep-snow',
         '--fab-local','--weather-dynamic','--ground-snow','--snow-drifts','--snow-banks',
         '--snow-load','3','--forecast','17','--wind-scale','2.4','--mute')
     $reports=[ordered]@{}

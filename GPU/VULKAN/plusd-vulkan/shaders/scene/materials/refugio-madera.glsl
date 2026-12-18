@@ -109,8 +109,24 @@ vec3 shadeRefugeWood(vec3 p,vec3 n,vec3 local,vec3 view,vec3 sun,float direct,
     albedo=mix(albedo,vec3(0.41,0.49,0.56),snow);
     rough=mix(mix(rough,0.28,wet),0.94,snow);
     moisture=max(moisture,wet*0.95);
+    if(floorBoard && refugeStudioReady()){
+        vec2 lane=(p-probeData.refugeOriginLamp.xyz).xz-vec2(0.78,0.51);
+        float wear=(1.0-smoothstep(0.28,1.0,length(lane/vec2(1.84,1.17))))*(0.61+0.39*boards);
+        rough=mix(rough,0.24,wear*0.79);
+        moisture=max(moisture,0.83*wear);
+        albedo*=1.0-0.22*wear;
+    }
     vec3 skyTint=mix(vec3(0.26,0.30,0.37),vec3(0.46,0.51,0.59),0.5+0.5*n.y);
     indirect=albedo*skyTint*skyLight()*(1.0-0.18*joint)*mix(1.0,0.50,refugeInterior(p));
+    if(mod(probeData.winterMoonClock.w,8.0)>=4.0){
+        vec3 q=p-probeData.refugeOriginLamp.xyz;
+        float front=1.0-smoothstep(0.05,0.52,abs(q.z-2.66));
+        float below=1.0-smoothstep(0.76,2.39,q.y);
+        float pool=1.0-smoothstep(0.70,3.05,abs(q.x-0.98));
+        // Diffuse return from the amber pool. Anchored, shaded by board seams.
+        indirect+=albedo*vec3(0.32,0.13,0.043)*front*below*pool
+                  *max(n.z,0.0)*(1.0-0.65*joint)*(0.28+0.72*probeData.winterNight.x);
+    }
     localDirect=sampleLocalLightsWithSpec(p,normalize(mix(n,shade,0.38)),view,albedo,rough,false,
                                         mix(0.085,0.26,moisture));
     float ndl=max(dot(shade,sun),0.0);

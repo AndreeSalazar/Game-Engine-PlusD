@@ -9,10 +9,12 @@ vec3 snowPowderNoise(vec2 p,vec2 frequency,float footprint){
                        vec2(mix(b-a,d-c,f.y)*g.x,(cd-ab)*g.y)*frequency);
 }
 
+#include "snow-finish.glsl"
+
 // Nieves replaces the four ground/pier image slots only in its own scene.
 vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
                         float compacted, vec2 catchment, float moundDepth,
-                        bool polished, out vec3 indirect, out vec3 localDirect) {
+                        bool polished, out vec3 indirect, out vec3 localDirect, out vec3 coverage) {
     vec2 snowUV=point.xz/3.0;
     vec2 rockUV=point.xz/4.0;
     vec4 snow=texture(groundSurface,snowUV);
@@ -181,6 +183,18 @@ vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
         pathWear=smoothstep(0.22,0.81,compacted)*(1.0-0.66*dust)*(1.0-looseBank);
         icy*=mix(vec3(1),vec3(0.77,0.84,0.91),pathWear);
     }
+    vec4 art=vec4(1.0,0.0,0.0,0.0);
+    if(polished && mod(probeData.winterMoonClock.w,8.0)>=4.0
+       && dot(probeData.refugeDoor.zw,probeData.refugeDoor.zw)>0.5){
+        art=snowArtCoverage(point,n,compacted,pathMask,powder,moundDepth,wet,patchNoise);
+        float coat=1.0-0.73*stone;
+        // Powder reads by volume, crust by a silvery grain, melt by lost diffuse reflectance.
+        vec3 snowBody=icy*vec3(1.12,1.13,1.18);
+        vec3 crustBody=icy*vec3(0.81,0.94,1.07)*(1.0+0.16*patchNoise);
+        vec3 meltBody=icy*vec3(0.53,0.65,0.71);
+        icy=mix(icy,art.x*snowBody+art.y*crustBody+art.z*meltBody,art.w*coat);
+    }
+    coverage=art.xyz;
     vec3 albedo=mix(icy,rockAlbedo,stone);
 
     vec3 axis=abs(n.x)<0.98?vec3(1,0,0):vec3(0,0,1);
@@ -190,6 +204,7 @@ vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
     // The normal mips lose amplitude naturally; fade high frequencies at long range.
     float nearDetail=1.0-smoothstep(23.0,112.0,length(clock_data.eye.xyz-point));
     tilt*=mix(0.63,1.0,stone)*nearDetail*(1.0-0.40*windScour)*(1.0-0.66*looseBank);
+    tilt*=1.0-art.w*(0.27*art.x+0.43*art.z);
     vec3 bent=normalize(n*sqrt(max(0.025,1.0-dot(tilt,tilt)))+T*tilt.x+B*tilt.y
         -vec3(debrisSlope.x+grainSlope.x*(refugeLight?1.0:looseBank),0.0,debrisSlope.y+grainSlope.y*(refugeLight?1.0:looseBank)));
 
@@ -201,6 +216,7 @@ vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
     float roughness=clamp(mix(mix(snow.a,0.68,compacted),rock.a,stone)-wet*0.20,0.35,0.96);
     roughness=mix(clamp(roughness+0.16*powder-0.12*scour,0.32,0.99),0.985,looseBank);
     roughness=mix(roughness,0.56,pathWear*0.44);
+    roughness=mix(roughness,dot(art.xyz,vec3(0.94,0.67,0.41)),art.w*(1.0-0.73*stone));
     vec3 skyTint=mix(vec3(0.24,0.30,0.40),vec3(0.58,0.67,0.80),0.5+0.5*n.y);
     indirect=albedo*skyTint*skyLight()*ao*(1.0-contacts.x)*(1.0-0.13*print)*(1.0-0.54*debrisContact)*(1.0-0.22*scour);
     float ndotl=max(dot(bent,sun),0.0);

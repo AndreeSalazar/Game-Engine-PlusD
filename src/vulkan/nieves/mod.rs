@@ -104,6 +104,11 @@ struct Options {
     night_door_closed: bool,
     night_fog_off: bool,
     night_legacy_lights: bool,
+    art_shot: bool,
+    art_plain: bool,
+    art_mask: bool,
+    art_close: bool,
+    art_studio: bool,
     service_off: bool,
     refuge_door_wav: Option<PathBuf>,
     fab_contact_shot: Option<bool>,
@@ -348,6 +353,11 @@ impl Options {
         let mut night_door_closed = false;
         let mut night_fog_off = false;
         let mut night_legacy_lights = false;
+        let mut art_shot = false;
+        let mut art_plain = false;
+        let mut art_mask = false;
+        let mut art_close = false;
+        let mut art_studio = false;
         let mut service_off = false;
         let mut refuge_door_wav = None;
         let mut fab_contact_shot = None;
@@ -366,6 +376,26 @@ impl Options {
                 night_shot = true;
                 refuge_interior = true;
                 service_no_bloom = true;
+                continue;
+            }
+            if flag == "--art-shot" || flag == "--art-studio-shot" {
+                art_studio = flag == "--art-studio-shot";
+                art_shot = true;
+                night_shot = true;
+                refuge_interior = true;
+                service_no_bloom = true;
+                continue;
+            }
+            if flag == "--art-close" {
+                art_close = true;
+                continue;
+            }
+            if flag == "--art-surface-mask" {
+                art_mask = true;
+                continue;
+            }
+            if flag == "--night-plain-art" {
+                art_plain = true;
                 continue;
             }
             if flag == "--night-legacy-lights" {
@@ -1445,6 +1475,11 @@ impl Options {
             night_door_closed,
             night_fog_off,
             night_legacy_lights,
+            art_shot,
+            art_plain,
+            art_mask,
+            art_close,
+            art_studio,
             service_off,
             refuge_door_wav,
             fab_contact_shot,
@@ -1711,7 +1746,15 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
     }
     let mut service_replay = options
         .service_shot
-        .or_else(|| options.night_shot.then_some(service::Shot::Doorway))
+        .or_else(|| {
+            options.night_shot.then_some(if options.art_studio {
+                service::Shot::Studio
+            } else if options.art_shot {
+                service::Shot::Art
+            } else {
+                service::Shot::Doorway
+            })
+        })
         .map(service::Replay::new);
     let night_active = options.night_cycle || options.solar_hour.is_some() || options.night_shot;
     let mut solar_elapsed = 0.0_f64;
@@ -2435,6 +2478,18 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     {
                         match replay.step(&scene, &mut service_link, walk, index, frames)? {
                             service::ReplayAction::None => {}
+                            service::ReplayAction::Studio => {
+                                *walk = room
+                                    .as_ref()
+                                    .ok_or("studio shot requires room")?
+                                    .studio_camera(&scene)?;
+                            }
+                            service::ReplayAction::Art => {
+                                *walk = room
+                                    .as_mut()
+                                    .ok_or("art shot requires room")?
+                                    .art_camera(&scene, options.art_mask || options.art_close)?;
+                            }
                             service::ReplayAction::Doorway => {
                                 *walk = room
                                     .as_mut()
@@ -3104,8 +3159,12 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             valley_floor[index],
                             storm,
                             travel,
-                            !options.night_fog_off,
-                            !options.night_legacy_lights,
+                            night::Look {
+                                fog: !options.night_fog_off,
+                                pools: !options.night_legacy_lights,
+                                art: !options.art_plain,
+                                mask: options.art_mask && options.art_shot,
+                            },
                         ));
                         night_report = Some((light.hour, light.night, ev, storm));
                     }
@@ -3131,7 +3190,8 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                     json!({"type":"nieves_night","hour":hour,"night":night,
                                     "eye_ev":ev,"storm":storm,"door_open":opening>0.5,
                                     "valley_fog":!options.night_fog_off,"bloom":!options.service_no_bloom,
-                                    "practical_pools":!options.night_legacy_lights})
+                                    "practical_pools":!options.night_legacy_lights,"color_script":!options.art_plain,
+                                    "snow_mask":options.art_mask && options.art_shot})
                                 );
                             }
                             if let Some(detail) = &bank_detail {

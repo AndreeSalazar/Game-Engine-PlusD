@@ -32,6 +32,8 @@ baja valida por separado que la bruma atenúa la baliza distante. El p95
 es de ese encuadre,
 no de una caminata completa.
 
+El [guion de color](NIEVES-GUION-COLOR.md) documenta las tres tomas y el acabado localizado de las superficies.
+
 Las balizas iluminan hacia abajo y dejan manchas turquesa sobre el camino.
 El farol del porche conserva sus oclusores y refuerza el ámbar de los
 escalones, mientras que el haz interior sigue la abertura de la hoja.

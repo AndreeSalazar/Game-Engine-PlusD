@@ -24,6 +24,7 @@ pub(super) struct Layout {
     console: [f32; 3],
     receiver: [f32; 3],
     mast: [f32; 3],
+    studio: [f32; 3],
     guides: [Vec<[f32; 3]>; 2],
 }
 
@@ -70,6 +71,7 @@ impl Layout {
             console: anchor(scene.relay_position, config.console)?,
             receiver: anchor(scene.refuge_position, config.receiver)?,
             mast: anchor(scene.relay_position, [0.0, 10.08, 0.0])?,
+            studio: anchor(scene.refuge_position, [2.26, 2.91, -1.14])?,
             guides,
         })
     }
@@ -107,7 +109,47 @@ impl Layout {
             );
         }
         if sector == 0 {
+            let [sx, sy, sz] = self.studio;
+            box_mesh(
+                mesh,
+                [sx, sy + 0.15, sz],
+                [0.66, 0.051, 0.39],
+                HOUSING,
+                [0.16, 0.21, 0.19],
+            );
+            for side in [-1.0, 1.0] {
+                box_mesh(
+                    mesh,
+                    [sx + side * 0.651, sy + 0.073, sz],
+                    [0.025, 0.065, 0.40],
+                    HOUSING,
+                    [0.12, 0.17, 0.16],
+                );
+                box_mesh(
+                    mesh,
+                    [sx + side * 0.41, sy + 0.31, sz],
+                    [0.021, 0.13, 0.028],
+                    HOUSING,
+                    [0.16, 0.20, 0.18],
+                );
+            }
+            for row in 0..5 {
+                box_mesh(
+                    mesh,
+                    [sx, sy + 0.097, sz - 0.301 + row as f32 * 0.151],
+                    [0.608, 0.018, 0.049],
+                    429.0,
+                    [0.19, 0.78, 0.90],
+                );
+            }
             let [x, y, z] = self.receiver;
+            box_mesh(
+                mesh,
+                [x + 0.125, y - 0.038, z + 0.035],
+                [0.017, 0.009, 0.004],
+                430.0,
+                [0.70, 0.10, 0.05],
+            );
             box_mesh(
                 mesh,
                 [x, y, z - 0.107],
@@ -326,11 +368,15 @@ pub(super) enum Shot {
     Tower,
     Radio,
     Doorway,
+    Art,
+    Studio,
 }
 
 pub(super) enum ReplayAction {
     None,
     Doorway,
+    Art,
+    Studio,
     Cross(usize),
     Sound(Cue),
 }
@@ -424,6 +470,8 @@ impl Replay {
                 self.at = frame;
                 match self.shot {
                     Shot::Doorway => ReplayAction::Doorway,
+                    Shot::Art => ReplayAction::Art,
+                    Shot::Studio => ReplayAction::Studio,
                     Shot::Radio => {
                         *walk = layout.receiver_camera(scene)?;
                         ReplayAction::None
