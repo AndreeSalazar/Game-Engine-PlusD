@@ -16,6 +16,7 @@ pub struct WinterSample {
 pub struct WinterFront {
     tick: u32,
     seed: u32,
+    forecast: u32,
     snow_mm: f32,
     wetness: f32,
 }
@@ -25,8 +26,18 @@ impl WinterFront {
         Self {
             tick: 0,
             seed,
+            forecast: 0,
             snow_mm: 0.0,
             wetness: 0.0,
+        }
+    }
+
+    /// Forecast zero keeps the reference scenario. Other forecasts can split
+    /// the front or move its timing; a seed and forecast still reproduce a run.
+    pub fn forecast(seed: u32, forecast: u32) -> Self {
+        Self {
+            forecast,
+            ..Self::new(seed)
         }
     }
 
@@ -38,10 +49,24 @@ impl WinterFront {
         let sub = (self.tick % 27) as f32 / 27.0;
         let a = gust(self.seed, gust_tick);
         let b = gust(self.seed, gust_tick + 1);
-        (
-            onset * clearing * (a + (b - a) * curve(sub, 0.0, 1.0)),
-            curve(t, 32.0, 44.0),
-        )
+        let gust = a + (b - a) * curve(sub, 0.0, 1.0);
+        if self.forecast == 0 {
+            return (onset * clearing * gust, curve(t, 32.0, 44.0));
+        }
+        let pattern = self.seed.rotate_left(7) ^ self.forecast.wrapping_mul(0x9e3779b9);
+        let onset = 2.5 + (pattern & 7) as f32;
+        let crest = onset + 6.0 + ((pattern >> 3) & 7) as f32;
+        let clear = crest + 4.0 + ((pattern >> 6) & 7) as f32;
+        let first = curve(t, onset, crest) * (1.0 - curve(t, clear, clear + 6.0));
+        let returns = (pattern >> 9) & 1 == 1;
+        let second = if returns {
+            0.73 * curve(t, clear + 7.0, clear + 10.0)
+                * (1.0 - curve(t, clear + 12.0, clear + 17.0))
+        } else {
+            0.0
+        };
+        let warm = clear + if returns { 15.0 } else { 5.0 };
+        (first.max(second) * gust, curve(t, warm, warm + 9.0))
     }
 
     /// Advance to elapsed tenths of a second. Repeated frames or old timestamps do not
@@ -94,6 +119,20 @@ mod tests {
         assert_eq!(thaw.snowfall, 0.0);
         assert!(thaw.fresh_snow_mm < storm.fresh_snow_mm && thaw.wetness > 0.4);
         assert!(weather.advance_to(u32::MAX).wetness < thaw.wetness);
+    }
+
+    #[test]
+    fn forecasts_change_the_timeline_but_repeat_exactly() {
+        let mut a = WinterFront::forecast(8941, 3);
+        let mut b = WinterFront::forecast(8941, 3);
+        let mut c = WinterFront::forecast(8941, 4);
+        let mut differ = false;
+        for tick in (10..=640).step_by(10) {
+            let sample = a.advance_to(tick);
+            assert_eq!(sample, b.advance_to(tick));
+            differ |= sample != c.advance_to(tick);
+        }
+        assert!(differ);
     }
 
     #[test]

@@ -9,7 +9,7 @@ layout(push_constant) uniform SnowView {
     vec4 upStorm;
     vec4 forwardTime;
     vec4 shelterMin; // .w: bit-cast project seed
-    vec4 shelterMax; // .w: shelter present
+    vec4 shelterMax; // .w: signed load scale; positive when the shelter is present
 } snow;
 layout(location=0) out vec2 uv;
 layout(location=1) flat out float viewDepth;
@@ -18,7 +18,6 @@ layout(location=2) flat out vec2 style;
 const vec2 corners[6]=vec2[](vec2(-1,-1),vec2(1,-1),vec2(1,1),
     vec2(-1,-1),vec2(1,1),vec2(-1,1));
 const int side=9;
-const int perCell=16;
 const float cellM=5.0;
 uint hashSnow(uint x) {
     x=(x^(x>>16u))*0x7feb352du;
@@ -32,6 +31,7 @@ void main(){
     uv=vec2(0);
     viewDepth=1.0;
     style=vec2(0);
+    int perCell=16*max(1,int(abs(snow.shelterMax.w)));
     int id=gl_InstanceIndex/perCell;
     int slot=gl_InstanceIndex%perCell;
     ivec3 offset=ivec3(id%side,(id/side)%side,id/(side*side))-ivec3(side/2);

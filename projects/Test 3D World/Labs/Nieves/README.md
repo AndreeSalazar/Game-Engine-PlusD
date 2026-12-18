@@ -71,6 +71,13 @@ desaparecen detrás de objetos. El viento alinea la caída, las copas y el
 barrido sobre el sendero. No cambia la geometría, la colisión ni el benchmark de
 teletransporte. El relieve dinámico y el guardado se desarrollan aparte.
 
+## Talleres de fractura procedural
+
+Arranca `tools\NievesVulkanFractura.cmd`. Acércate al taller a la derecha
+del Refugio y pulsa **R** apuntando a una pieza; **B** lo reconstruye si
+no ocupas el muro. **E** cruza a la zona de Torre, donde hay otro taller.
+Consulta el [contrato y las pruebas](../../../../docs/NIEVES-FRACTURA.md).
+
 ## Benchmark automático de dos sectores
 
 Desde la raíz de PlusD, en Windows:

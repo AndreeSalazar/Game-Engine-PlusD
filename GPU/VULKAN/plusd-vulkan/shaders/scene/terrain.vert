@@ -111,6 +111,13 @@ void main() {
     vec3 point=position;
     vec3 n=normal;
     float kind=material;
+    if(material>=40.0 && material<104.0){
+        vec4 pose=probeData.fracturePoses[int(material)-40];
+        if(pose.w<0.5){ gl_Position=vec4(2,2,0,1); return; }
+        point+=pose.xyz;
+        // 18/19/20 preserve the material without putting moving pieces in static history.
+        kind=18.0+round(fract(material)*4.0);
+    }
     if(material==3.0 && motion.data[1]>0u && uint(gl_VertexIndex)>=motion.data[0]){
         uint vertex=uint(gl_VertexIndex)-motion.data[0];
         vec3 animation=vec3(camera.walk_time,camera.walk_weight,camera.idle_time);

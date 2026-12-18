@@ -1,0 +1,360 @@
+//! Seeded modular fracture and a bounded, fixed-step AABB solver.
+//! Renderer-independent: a piece has a stable ID, material, bounds and translation.
+mod recipe;
+
+pub const MAX_PIECES: usize = 64;
+pub const STEP_HZ: u32 = 120;
+const DT: f32 = 1.0 / STEP_HZ as f32;
+const EPS: f32 = 0.0004;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bounds {
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+}
+impl Bounds {
+    pub fn from_center(center: [f32; 3], half: [f32; 3]) -> Self {
+        Self {
+            min: std::array::from_fn(|a| center[a] - half[a]),
+            max: std::array::from_fn(|a| center[a] + half[a]),
+        }
+    }
+
+    pub fn center(self) -> [f32; 3] {
+        std::array::from_fn(|a| (self.min[a] + self.max[a]) * 0.5)
+    }
+
+    pub fn overlaps(self, b: Self) -> bool {
+        (0..3).all(|axis| self.overlap_on(b, axis))
+    }
+
+    fn overlap_on(self, b: Self, axis: usize) -> bool {
+        self.max[axis] > b.min[axis] + EPS && self.min[axis] < b.max[axis] - EPS
+    }
+
+    pub fn distance_sq(self, p: [f32; 3]) -> f32 {
+        (0..3)
+            .map(|i| (p[i] - p[i].clamp(self.min[i], self.max[i])).powi(2))
+            .sum()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Material {
+    Masonry,
+    Timber,
+    Steel,
+}
+
+impl Material {
+    fn cohesion(self) -> f32 {
+        match self {
+            Self::Masonry => 0.85,
+            Self::Timber => 0.64,
+            Self::Steel => 1.24,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Piece {
+    pub id: usize,
+    pub original: Bounds,
+    pub material: Material,
+    pub tone: f32,
+    pub dynamic: bool,
+    pub translation: [f32; 3],
+}
+
+impl Piece {
+    pub fn bounds(self) -> Bounds {
+        Bounds {
+            min: std::array::from_fn(|i| self.original.min[i] + self.translation[i]),
+            max: std::array::from_fn(|i| self.original.max[i] + self.translation[i]),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Body {
+    piece: Piece,
+    anchored: bool,
+    velocity: [f32; 3],
+    quiet: u8,
+}
+
+#[derive(Clone, Copy)]
+struct Bond {
+    a: usize,
+    b: usize,
+    strength: f32,
+    intact: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BreakReport {
+    pub broken_bonds: usize,
+    pub detached: usize,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct StepStats {
+    pub moving: usize,
+    pub contacts: u32,
+}
+
+pub struct Structure {
+    bodies: Vec<Body>,
+    bonds: Vec<Bond>,
+}
+
+impl Structure {
+    /// Builds a small maintenance shelter with masonry rows, timber roof and a metal prop.
+    pub fn shelter(seed: u32, origin: [f32; 3]) -> Option<Self> {
+        if origin.iter().any(|p| !(-1.0e6..=1.0e6).contains(p)) {
+            return None;
+        }
+        Some(recipe::shelter(seed, origin))
+    }
+
+    pub fn pieces(&self) -> impl ExactSizeIterator<Item = Piece> + '_ {
+        self.bodies.iter().map(|body| body.piece)
+    }
+
+    pub fn intact_bonds(&self) -> usize {
+        self.bonds.iter().filter(|b| b.intact).count()
+    }
+
+    pub fn moving(&self) -> usize {
+        self.bodies
+            .iter()
+            .filter(|b| b.piece.dynamic && b.quiet < 30)
+            .count()
+    }
+
+    /// Releases supports in a local material-dependent stress field. The
+    /// debug interaction is independent of any weapon or real-world model.
+    pub fn fracture(&mut self, point: [f32; 3], energy: f32) -> BreakReport {
+        if !point.iter().all(|v| v.is_finite()) || !(0.05..=8.0).contains(&energy) {
+            return BreakReport::default();
+        }
+        let mut near = [false; MAX_PIECES];
+        for (id, body) in self.bodies.iter_mut().enumerate() {
+            let b = body.piece.bounds();
+            let score = energy / (0.75 + b.distance_sq(point));
+            near[id] = score >= body.piece.material.cohesion();
+            if near[id] {
+                body.anchored = false;
+            }
+            if near[id] && body.piece.dynamic {
+                body.quiet = 0;
+                Self::kick(body, point, 0.55 * energy);
+            }
+        }
+        let mut report = BreakReport::default();
+        for link in &mut self.bonds {
+            let a = self.bodies[link.a].piece.bounds().center();
+            let b = self.bodies[link.b].piece.bounds().center();
+            let distance2 = (0..3)
+                .map(|i| ((a[i] + b[i]) * 0.5 - point[i]).powi(2))
+                .sum::<f32>();
+            if link.intact
+                && (near[link.a] || near[link.b] || energy / (1.3 + distance2) > link.strength)
+            {
+                link.intact = false;
+                report.broken_bonds += 1;
+            }
+        }
+        let mut supported = [false; MAX_PIECES];
+        for (id, b) in self.bodies.iter().enumerate() {
+            supported[id] = b.anchored && !b.piece.dynamic;
+        }
+        for _ in 0..self.bodies.len() {
+            let mut dirty = false;
+            for link in &self.bonds {
+                if link.intact
+                    && !self.bodies[link.a].piece.dynamic
+                    && !self.bodies[link.b].piece.dynamic
+                    && supported[link.a] != supported[link.b]
+                {
+                    supported[link.a] = true;
+                    supported[link.b] = true;
+                    dirty = true;
+                }
+            }
+            if !dirty {
+                break;
+            }
+        }
+        for (i, b) in self.bodies.iter_mut().enumerate() {
+            if !b.piece.dynamic && !supported[i] {
+                b.piece.dynamic = true;
+                if near[i] {
+                    Self::kick(b, point, energy);
+                }
+                report.detached += 1;
+            }
+        }
+        report
+    }
+
+    fn kick(body: &mut Body, point: [f32; 3], energy: f32) {
+        let [x, y, z] = body.piece.bounds().center();
+        let direction = [x - point[0], z - point[2]];
+        let len = direction[0].hypot(direction[1]).max(0.23);
+        let breakup = 0.71 + 0.33 * body.piece.tone + 0.15 * (y - point[1]).clamp(-0.8, 1.5);
+        let push = (energy * 2.7 * breakup / (0.75 + len)).min(9.0);
+        body.velocity = [
+            (body.velocity[0] + push * direction[0] / len).clamp(-9.0, 9.0),
+            (0.8 + (y - point[1]) * 0.44 + body.piece.tone * 0.2).clamp(0.0, 2.3),
+            (body.velocity[2] + push * direction[1] / len).clamp(-9.0, 9.0),
+        ];
+    }
+
+    /// Advance one tick. Resolve swept translations separately on each axis;
+    /// matter keeps a matching collider before, during and after fracture.
+    pub fn step(
+        &mut self,
+        ground: impl Fn([f32; 2]) -> Option<f32>,
+        static_obstacles: &[Bounds],
+    ) -> StepStats {
+        let mut stats = StepStats::default();
+        for i in 0..self.bodies.len() {
+            if !self.bodies[i].piece.dynamic || self.bodies[i].quiet >= 30 {
+                continue;
+            }
+            stats.moving += 1;
+            self.bodies[i].velocity[1] = (self.bodies[i].velocity[1] - 9.81 * DT).max(-18.0);
+            let mut settled = false;
+            for axis in [0, 2, 1] {
+                let bounds = self.bodies[i].piece.bounds();
+                let velocity = self.bodies[i].velocity[axis];
+                let desired = velocity * DT;
+                if desired == 0.0 {
+                    continue;
+                }
+                let mut shift = desired;
+                let colliders = self
+                    .bodies
+                    .iter()
+                    .enumerate()
+                    .filter(|(j, _)| *j != i)
+                    .map(|(_, b)| b.piece.bounds())
+                    .chain(static_obstacles.iter().copied());
+                for other in colliders {
+                    if (0..3)
+                        .filter(|&j| j != axis)
+                        .all(|j| bounds.overlap_on(other, j))
+                    {
+                        if shift > 0.0 && bounds.max[axis] <= other.min[axis] + EPS {
+                            shift = shift.min((other.min[axis] - bounds.max[axis]).max(0.0));
+                        } else if shift < 0.0 && bounds.min[axis] >= other.max[axis] - EPS {
+                            shift = shift.max((other.max[axis] - bounds.min[axis]).min(0.0));
+                        }
+                    }
+                }
+                if axis != 1 {
+                    // Uphill translations must leave room for the terrain at the swept endpoint.
+                    let mut next = bounds;
+                    next.min[axis] += shift;
+                    next.max[axis] += shift;
+                    if terrain_support(next, &ground) > bounds.min[1] + 0.09 {
+                        shift = 0.0;
+                    }
+                } else if shift < 0.0 {
+                    shift = shift.max((terrain_support(bounds, &ground) - bounds.min[1]).min(0.0));
+                }
+                self.bodies[i].piece.translation[axis] += shift;
+                if (shift - desired).abs() > EPS {
+                    stats.contacts += 1;
+                    let b = &mut self.bodies[i];
+                    b.velocity[axis] = if velocity.abs() > 0.5 {
+                        -0.16 * velocity
+                    } else {
+                        0.0
+                    };
+                    if axis == 1 && velocity < 0.0 {
+                        settled = true;
+                        b.velocity[0] *= 0.972;
+                        b.velocity[2] *= 0.972;
+                    }
+                }
+            }
+            let b = &mut self.bodies[i];
+            if settled && b.velocity.iter().all(|v| v.abs() < 0.065) {
+                b.quiet = b.quiet.saturating_add(1);
+            } else {
+                b.quiet = 0;
+            }
+        }
+        stats
+    }
+}
+
+fn terrain_support(b: Bounds, ground: &impl Fn([f32; 2]) -> Option<f32>) -> f32 {
+    let [x, _, z] = b.center();
+    let probes = [
+        [x, z],
+        [b.min[0], b.min[2]],
+        [b.max[0], b.min[2]],
+        [b.min[0], b.max[2]],
+        [b.max[0], b.max[2]],
+    ];
+    probes
+        .into_iter()
+        .filter_map(ground)
+        .filter(|y| y.is_finite())
+        .fold(f32::NEG_INFINITY, f32::max)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn deterministic_recipe_keeps_ids_and_materials() {
+        let build = |seed| {
+            Structure::shelter(seed, [0.0; 3])
+                .unwrap()
+                .pieces()
+                .collect::<Vec<_>>()
+        };
+        let a = build(7);
+        assert_eq!(a, build(7));
+        assert_ne!(a, build(8));
+        assert!(a.len() >= 40 && a.len() <= MAX_PIECES);
+        assert!(a.iter().enumerate().all(|(id, p)| p.id == id && !p.dynamic));
+    }
+
+    #[test]
+    fn fracture_propagates_and_keeps_real_colliders() {
+        let mut s = Structure::shelter(21, [0.0; 3]).unwrap();
+        let report = s.fracture([-0.9, 0.85, 2.9], 5.5);
+        assert!(report.broken_bonds > 0 && report.detached > 1);
+        assert!(s.pieces().any(|p| !p.dynamic));
+        let mut contacts = 0;
+        for _ in 0..900 {
+            contacts += s.step(|_| Some(0.0), &[]).contacts;
+        }
+        assert!(contacts > 0);
+        assert!(
+            s.pieces()
+                .filter(|p| p.dynamic)
+                .any(|p| p.translation[2].abs() > 0.1)
+        );
+        assert!(s.pieces().all(|p| p.bounds().min[1] >= -0.001));
+        let pieces = s.pieces().collect::<Vec<_>>();
+        assert!(!pieces.iter().enumerate().any(|(i, p)| {
+            pieces[i + 1..]
+                .iter()
+                .any(|b| p.bounds().overlaps(b.bounds()))
+        }));
+    }
+
+    #[test]
+    fn far_or_invalid_stress_does_not_break_the_structure() {
+        let mut s = Structure::shelter(17, [0.0; 3]).unwrap();
+        assert_eq!(s.fracture([100.0; 3], 4.0), BreakReport::default());
+        assert_eq!(s.fracture([f32::NAN; 3], 1.0), BreakReport::default());
+        assert_eq!(s.moving(), 0);
+    }
+}

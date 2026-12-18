@@ -17,7 +17,7 @@ pub(super) struct Obstacle {
 }
 
 impl Obstacle {
-    fn intersects(self, point: [f32; 2]) -> bool {
+    pub(super) fn intersects(self, point: [f32; 2]) -> bool {
         (0..2).all(|a| point[a] > self.min[a] - RADIUS && point[a] < self.max[a] + RADIUS)
     }
 }

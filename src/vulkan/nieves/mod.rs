@@ -1,5 +1,6 @@
 //! Native Nieves app. CPU pages/GLBs are prepared off the presentation thread.
 mod bench;
+mod fracture_lab;
 mod look;
 mod materials;
 mod props_pbr;
@@ -61,6 +62,11 @@ struct Options {
     weather_at: Option<u32>,
     snow_off: bool,
     capture_yaw: Option<f32>,
+    fracture_lab: bool,
+    fracture_check: bool,
+    fracture_preview: Option<bool>,
+    forecast: Option<u32>,
+    snow_load: u32,
 }
 impl Options {
     fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Self, AnyError> {
@@ -81,6 +87,11 @@ impl Options {
         let mut weather_at = None;
         let mut snow_off = false;
         let mut capture_yaw = None;
+        let mut fracture_lab = false;
+        let mut fracture_check = false;
+        let mut fracture_preview = None;
+        let mut forecast = None;
+        let mut snow_load = 1;
         let mut per_pixel = true;
         let mut pbr_props = true;
         let mut fab_local = false;
@@ -106,6 +117,11 @@ impl Options {
                 weather_demo = true;
                 continue;
             }
+            if flag == "--fracture-lab" || flag == "--fracture-check" {
+                fracture_lab = true;
+                fracture_check |= flag == "--fracture-check";
+                continue;
+            }
             if flag == "--snow-off" {
                 snow_off = true;
                 continue;
@@ -127,6 +143,10 @@ impl Options {
                 (Some("--look"),Some("original"))=>polished=false,
                 (Some("--look"),Some("polished"))=>polished=true,
                 (Some("--capture"),Some(_)) if capture.is_none()=>capture=Some(PathBuf::from(value)),
+                (Some("--fracture-preview"),Some("intact"))=>{fracture_lab=true;fracture_preview=Some(false);}
+                (Some("--fracture-preview"),Some("broken"))=>{fracture_lab=true;fracture_preview=Some(true);}
+                (Some("--forecast"),Some(value))=>forecast=Some(value.parse().ok().filter(|n|*n<=9999).ok_or("forecast must be in 0..=9999")?),
+                (Some("--snow-load"),Some(value))=>snow_load=value.parse().ok().filter(|n|(1..=4).contains(n)).ok_or("snow-load must be in 1..=4")?,
                 (Some("--capture-yaw"),Some(value)) if capture_yaw.is_none()=>{
                     capture_yaw=Some(value.parse().ok().filter(|v|(-180.0..=180.0).contains(v))
                         .ok_or("--capture-yaw requires degrees in -180..=180")?);
@@ -135,7 +155,7 @@ impl Options {
                     weather_at=Some(value.parse().ok().filter(|n|*n<=plusd_game::WINTER_DEMO_SECONDS)
                         .ok_or("--weather-at requires whole seconds in 0..=64")?);
                 }
-                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--capture-yaw <deg>]".into())
+                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--capture-yaw <deg>] [--fracture-lab|--fracture-check] [--fracture-preview intact|broken] [--forecast 0..=9999] [--snow-load 1..=4]".into())
             }
         }
         if walk_check && cycles.is_some() {
@@ -159,8 +179,28 @@ impl Options {
         if capture_yaw.is_some() && capture.is_none() {
             return Err("--capture-yaw requires --capture".into());
         }
+        if fracture_lab
+            && (!polished
+                || cycles.is_some()
+                || walk_check
+                || (capture.is_some() && fracture_preview.is_none())
+                || (fracture_preview.is_some() && (capture.is_none() || fracture_check)))
+        {
+            return Err("fracture lab is a separate polished walking route; use --fracture-preview with --capture".into());
+        }
+        if fracture_check && capture.is_some() {
+            return Err("fracture checking and capture are separate".into());
+        }
+        if (forecast.is_some() || snow_load > 1) && !weather_demo && weather_at.is_none() {
+            return Err("--forecast and --snow-load require a weather mode".into());
+        }
         Ok(Self {
             directory,
+            fracture_lab,
+            fracture_check,
+            fracture_preview,
+            forecast,
+            snow_load,
             snow_off,
             capture_yaw,
             weather_demo,
@@ -451,7 +491,27 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         .unwrap_or(0);
     let mut finished = false;
     let mut checkpoint = 0;
-    let mut weather = plusd_game::WinterFront::new(scene.seed);
+    let mut forecast = options.forecast.unwrap_or_else(|| {
+        if options.fracture_lab && options.weather_demo {
+            let n = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |t| t.as_nanos());
+            1 + (n % 9999) as u32
+        } else {
+            0
+        }
+    });
+    if options.weather_demo {
+        eprintln!("Nieves weather forecast {forecast}");
+    }
+    let mut weather = plusd_game::WinterFront::forecast(scene.seed, forecast);
+    let mut lab = options.fracture_lab.then(fracture_lab::Lab::default);
+    let mut fracture_check = options
+        .fracture_check
+        .then(fracture_lab::FractureCheck::default);
+    let mut fracture_finished = false;
+    let mut fracture_preview_ready = false;
+    let mut collision_view = Vec::with_capacity(144);
     let mut weather_start = None;
     let mut last_weather = None;
     let mut portal_crossed = false;
@@ -494,6 +554,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     )?;
                     if (options.weather_demo || options.weather_at.is_some()) && !options.snow_off {
                         gpu.set_winter_snow_seed(Some(scene.seed));
+                        gpu.set_winter_snow_load(options.snow_load);
                     }
                     eprintln!(
                         "Nieves ash props: {} material tiles | {} local scans | atlas CPU {:.2} ms",
@@ -505,16 +566,22 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         eyes[0] = Some(ground.eye);
                     }
                     let walk = if manual {
+                        let start = if options.fracture_preview.is_some() {
+                            fracture_lab::Lab::test_point(&scene, 0, 7.2)
+                        } else {
+                            scene.spawn
+                        };
                         let mut walk = Walk::new(
                             scene.targets[0].map(|v| v as f32),
-                            scene.spawn,
-                            scene
-                                .floor(scene.spawn)
-                                .ok_or("invalid Nieves walking spawn")?,
+                            start,
+                            scene.floor(start).ok_or("invalid Nieves walking spawn")?,
                         );
+                        if options.fracture_preview.is_some() {
+                            walk.face(fracture_lab::Lab::anchor(&scene, 0));
+                        }
                         if let Some(yaw) = options.capture_yaw {
                             let (s, c) = yaw.to_radians().sin_cos();
-                            walk.face([scene.spawn[0] - s, scene.spawn[1] - c]);
+                            walk.face([start[0] - s, start[1] - c]);
                         }
                         Some(walk)
                     } else {
@@ -524,6 +591,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         && !options.mute
                         && (!options.walk_check || options.sound_check)
                         && options.capture.is_none()
+                        && !options.fracture_check
                     {
                         match sound::Sound::open() {
                             Ok(sound) => Some(sound),
@@ -588,7 +656,11 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     runtime = Some(state);
                     if manual {
                         window.set_title(
-                            "PlusD | Nieves - Refugio | WASD: caminar | clic: mirar | F6: altura | E: cruzar",
+                            if options.fracture_lab {
+                                "PlusD | Nieves - Fractura | WASD: caminar | R: fracturar al mirar | B: reconstruir | E: cruzar"
+                            } else {
+                                "PlusD | Nieves - Refugio | WASD: caminar | clic: mirar | F6: altura | E: cruzar"
+                            },
                         );
                     }
                     window.request_redraw();
@@ -650,7 +722,40 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     }
                     if let Some(walk) = &mut state.walk {
                         let from = walk.position();
-                        if options.walk_check {
+                        if let Some(lab) = &mut lab {
+                            lab.stream(&mut state.gpu, &scene, index, from)?;
+                            if let Some(break_it) = options.fracture_preview
+                                && !fracture_preview_ready
+                            {
+                                if break_it {
+                                    let y = scene
+                                        .floor(fracture_lab::Lab::anchor(&scene, index))
+                                        .ok_or("preview floor")?;
+                                    lab.hit_test(&scene, index, y);
+                                    for _ in 0..520 {
+                                        lab.simulated_tick(&scene, from);
+                                    }
+                                }
+                                fracture_preview_ready = true;
+                            }
+                            if options.fracture_check {
+                                for _ in 0..2 {
+                                    lab.simulated_tick(&scene, from);
+                                }
+                            } else if options.fracture_preview.is_none() {
+                                lab.frame(&scene, from, Instant::now());
+                            }
+                            collision_view.clear();
+                            collision_view.extend_from_slice(&scene.obstacles);
+                            lab.block_walk(&scene, from, &mut collision_view);
+                            if let Some(check) = &mut fracture_check {
+                                fracture_finished =
+                                    check.frame(lab, &scene, walk, &collision_view)?;
+                            } else if options.capture.is_none() {
+                                walk.frame(Instant::now(), &collision_view, |p| scene.floor(p));
+                            }
+                            lab.upload(&mut state.gpu);
+                        } else if options.walk_check {
                             let destination = if !options.tour_check {
                                 REFUGE_ROUTE.get(checkpoint).copied()
                             } else if index == 0 {
@@ -767,6 +872,28 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             ms(item.requested)
                         );
                     }
+                    if options.fracture_check {
+                        if let Some(last) = walk_last.replace(now) {
+                            walk_gaps.push((now - last).as_secs_f64() * 1000.0);
+                        }
+                        if fracture_finished {
+                            let check = fracture_check.as_ref().expect("fracture probe");
+                            let lab = lab.as_ref().expect("fracture lab");
+                            let (pieces, bonds, dynamic) = lab.counts();
+                            walk_gaps.sort_unstable_by(f64::total_cmp);
+                            let i = (walk_gaps.len() * 95).div_ceil(100).saturating_sub(1);
+                            println!(
+                                "{}",
+                                json!({"type":"nieves_fracture_check","generated":lab.generated,
+                                "pieces":pieces,"bonds":bonds,"dynamic":dynamic,"broken_bonds":check.report.broken_bonds,
+                                "blocked_m":check.blocked_at,"end_m":state.walk.as_ref().map(Walk::position),
+                                "contacts":lab.contacts,"frames":frames,"p95_ms":walk_gaps.get(i),
+                                "snow_load":options.snow_load,"forecast":forecast,"resolution":ready_size})
+                            );
+                            window.request_exit();
+                            return Ok(());
+                        }
+                    }
                     if options.walk_check {
                         if let Some(last) = walk_last.replace(now) {
                             walk_gaps.push((now - last).as_secs_f64() * 1000.0);
@@ -819,6 +946,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     if manual
                         && options.capture.is_none()
                         && !options.walk_check
+                        && !options.fracture_check
                         && limit > 0
                         && frames >= limit
                     {
@@ -832,9 +960,17 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     key,
                     pressed,
                     repeat,
-                } if manual && !options.walk_check => {
+                } if manual
+                    && !options.walk_check
+                    && !options.fracture_check
+                    && options.capture.is_none() =>
+                {
                     if pressed && !repeat && matches!(key, Key::F7) && options.weather_demo {
-                        weather = plusd_game::WinterFront::new(scene.seed);
+                        if options.fracture_lab || forecast > 0 {
+                            forecast = 1 + forecast % 9999;
+                            eprintln!("Nieves weather forecast {forecast}");
+                        }
+                        weather = plusd_game::WinterFront::forecast(scene.seed, forecast);
                         weather_start = Some(Instant::now());
                     }
                     if pressed && matches!(key, Key::Escape) {
@@ -843,6 +979,24 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     if let Some(state) = &mut runtime {
                         if let Some(walk) = &mut state.walk {
                             walk.key(key, pressed, repeat);
+                            if pressed
+                                && !repeat
+                                && let Some(lab) = &mut lab
+                            {
+                                if matches!(key, Key::R) {
+                                    let hit = lab.hit_view(walk);
+                                    if hit.detached > 0 || hit.broken_bonds > 0 {
+                                        eprintln!(
+                                            "Nieves fracture: {} detached, {} bonds broken",
+                                            hit.detached, hit.broken_bonds
+                                        );
+                                    }
+                                } else if matches!(key, Key::B)
+                                    && lab.set_reset(&mut state.gpu, &scene, walk)?
+                                {
+                                    eprintln!("Nieves fracture: shelter rebuilt");
+                                }
+                            }
                         }
                         if pressed
                             && !repeat

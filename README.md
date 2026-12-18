@@ -57,6 +57,7 @@ en RTX 3060 a 1600×900 dio **13,55 ms de p95 entre presentaciones**;
 no es una cifra de todo el Atlas.
 
 - Ejecuta `tools\NievesVulkan.cmd` para probar el recorrido normal.
+- Ejecuta `tools\NievesVulkanFractura.cmd` para el [laboratorio de destrucción](docs/NIEVES-FRACTURA.md): talleres procedurales, colisión y carga GPU opcional.
 - Ejecuta `tools\NievesVulkanClima.cmd` para ver cómo llega una nevada,
   se deposita la cobertura y el deshielo modifica la superficie. **F7**
   reinicia la secuencia. Es un prototipo de superficie, no una deformación

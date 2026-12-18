@@ -1,0 +1,465 @@
+//! Interactive fracture fixture: streamed procedural shelter + render/physics snapshot.
+use super::{
+    scene::{AnyError, Scene},
+    walk::{Obstacle, Walk},
+};
+use plusd_destruction::{Bounds, BreakReport, MAX_PIECES, Material, STEP_HZ, Structure};
+use plusd_scene::View;
+use plusd_vulkan::Present;
+use plusd_window::Window;
+use std::time::Instant;
+
+const LAYER: usize = 817;
+const SPAWN_M: f32 = 17.0;
+const RETAIN_M: f32 = 26.0;
+const TARGET_X: f32 = -0.85;
+
+pub(super) struct Lab {
+    sites: [Option<Structure>; 2],
+    displayed: Option<usize>,
+    pub generated: usize,
+    pub contacts: u32,
+    clock: Option<Instant>,
+    debt: f32,
+}
+
+impl Default for Lab {
+    fn default() -> Self {
+        Self {
+            sites: [None, None],
+            displayed: None,
+            generated: 0,
+            contacts: 0,
+            clock: None,
+            debt: 0.0,
+        }
+    }
+}
+
+impl Lab {
+    pub fn anchor(scene: &Scene, i: usize) -> [f32; 2] {
+        let [x, z] = scene.origins[i];
+        if i == 0 {
+            [x + 12.4, z - 9.0]
+        } else {
+            [x - 12.4, z - 10.0]
+        }
+    }
+    pub fn test_point(scene: &Scene, i: usize, z: f32) -> [f32; 2] {
+        let [x, a] = Self::anchor(scene, i);
+        [x + TARGET_X, a + z]
+    }
+
+    fn build(scene: &Scene, index: usize) -> Result<Structure, AnyError> {
+        let [x, z] = Self::anchor(scene, index);
+        let mut y = f32::NEG_INFINITY;
+        // The shelter's shallow foundation is placed on the highest corner
+        // of this small author-selected pad, never inside the terrain.
+        for dx in [-2.7, 0.0, 2.7] {
+            for dz in [-2.45, 0.0, 2.45] {
+                y = y.max(
+                    scene
+                        .floor([x + dx, z + dz])
+                        .ok_or("invalid fracture pad")?,
+                );
+            }
+        }
+        Structure::shelter(
+            scene.seed.wrapping_add((index as u32 + 1) * 7411),
+            [x, y, z],
+        )
+        .ok_or_else(|| "invalid shelter recipe".into())
+    }
+
+    fn render_structure(gpu: &mut Present<Window>, structure: &Structure) -> Result<(), AnyError> {
+        let mut vertices = Vec::with_capacity(structure.pieces().len() * 24);
+        let mut indices = Vec::with_capacity(structure.pieces().len() * 36);
+        for p in structure.pieces() {
+            let mid = p.original.center();
+            // Render thin seams while keeping contact bounds flush.
+            let min: [f32; 3] =
+                std::array::from_fn(|a| (p.original.min[a] - mid[a]) * 0.987 + mid[a]);
+            let max: [f32; 3] =
+                std::array::from_fn(|a| (p.original.max[a] - mid[a]) * 0.987 + mid[a]);
+            let (base, finish) = match p.material {
+                Material::Masonry => ([0.37, 0.38, 0.39], 0.0),
+                Material::Timber => ([0.22, 0.115, 0.049], 0.25),
+                Material::Steel => ([0.16, 0.22, 0.23], 0.5),
+            };
+            for axis in 0..3 {
+                let u = (axis + 1) % 3;
+                let v = (axis + 2) % 3;
+                for side in [false, true] {
+                    let start = vertices.len() as u32;
+                    let mut normal = [0.0; 3];
+                    normal[axis] = if side { 1.0 } else { -1.0 };
+                    let tint = base.map(|c| c * (0.77 + 0.37 * p.tone));
+                    let tint = if axis == 1 && side && matches!(p.material, Material::Timber) {
+                        [0.64, 0.70, 0.76]
+                    } else {
+                        tint
+                    };
+                    for [j, k] in [[false, false], [true, false], [true, true], [false, true]] {
+                        let mut point = [0.0; 3];
+                        point[axis] = if side { max[axis] } else { min[axis] };
+                        point[u] = if j { max[u] } else { min[u] };
+                        point[v] = if k { max[v] } else { min[v] };
+                        vertices.push([
+                            point[0],
+                            point[1],
+                            point[2],
+                            normal[0],
+                            normal[1],
+                            normal[2],
+                            40.0 + p.id as f32 + finish,
+                            tint[0],
+                            tint[1],
+                            tint[2],
+                        ]);
+                    }
+                    let order = if side {
+                        [0, 1, 2, 0, 2, 3]
+                    } else {
+                        [0, 2, 1, 0, 3, 2]
+                    };
+                    indices.extend(order.map(|id| start + id));
+                }
+            }
+        }
+        gpu.load_world_layer(LAYER, &vertices, &indices)?;
+        Ok(())
+    }
+
+    pub fn stream(
+        &mut self,
+        gpu: &mut Present<Window>,
+        scene: &Scene,
+        index: usize,
+        eye: [f32; 2],
+    ) -> Result<(), AnyError> {
+        let [x, z] = Self::anchor(scene, index);
+        let distance = (eye[0] - x).hypot(eye[1] - z);
+        if self
+            .displayed
+            .is_some_and(|active| active != index || distance > RETAIN_M)
+        {
+            gpu.release_world_layer(LAYER)?;
+            self.displayed = None;
+            self.clock = None;
+            self.debt = 0.0;
+        }
+        if self.displayed.is_none() && distance < SPAWN_M {
+            if self.sites[index].is_none() {
+                self.sites[index] = Some(Self::build(scene, index)?);
+                self.generated += 1;
+            }
+            Self::render_structure(gpu, self.sites[index].as_ref().expect("site built"))?;
+            self.displayed = Some(index);
+            self.upload(gpu);
+        }
+        Ok(())
+    }
+
+    pub fn set_reset(
+        &mut self,
+        gpu: &mut Present<Window>,
+        scene: &Scene,
+        walk: &Walk,
+    ) -> Result<bool, AnyError> {
+        let Some(index) = self.displayed else {
+            return Ok(false);
+        };
+        let next = Self::build(scene, index)?;
+        let player = avatar(scene, walk.position());
+        if next.pieces().any(|p| p.bounds().overlaps(player)) {
+            return Ok(false);
+        }
+        self.sites[index] = Some(next);
+        self.clock = None;
+        self.debt = 0.0;
+        self.upload(gpu);
+        Ok(true)
+    }
+
+    pub fn simulated_tick(&mut self, scene: &Scene, player: [f32; 2]) {
+        let Some(site) = self.displayed.and_then(|i| self.sites[i].as_mut()) else {
+            return;
+        };
+        if site.moving() == 0 {
+            return;
+        }
+        let obstacles = [avatar(scene, player)];
+        let result = site.step(|p| scene.floor(p), &obstacles);
+        self.contacts = self.contacts.saturating_add(result.contacts);
+    }
+
+    pub fn frame(&mut self, scene: &Scene, player: [f32; 2], now: Instant) {
+        let elapsed = self
+            .clock
+            .replace(now)
+            .map_or(0.0, |t| now.saturating_duration_since(t).as_secs_f32());
+        self.debt = (self.debt + elapsed.min(0.05)).min(0.05);
+        let step = 1.0 / STEP_HZ as f32;
+        while self.debt >= step {
+            self.simulated_tick(scene, player);
+            self.debt -= step;
+        }
+    }
+
+    pub fn upload(&self, gpu: &mut Present<Window>) {
+        let mut poses = [[0.0; 4]; MAX_PIECES];
+        if let Some(site) = self.displayed.and_then(|i| self.sites[i].as_ref()) {
+            for p in site.pieces() {
+                poses[p.id] = [p.translation[0], p.translation[1], p.translation[2], 1.0];
+            }
+        }
+        gpu.set_fracture_poses(&poses);
+    }
+
+    pub fn counts(&self) -> (usize, usize, usize) {
+        self.displayed
+            .and_then(|i| self.sites[i].as_ref())
+            .map_or((0, 0, 0), |site| {
+                (
+                    site.pieces().len(),
+                    site.intact_bonds(),
+                    site.pieces().filter(|p| p.dynamic).count(),
+                )
+            })
+    }
+
+    pub fn block_walk(&self, scene: &Scene, pos: [f32; 2], obstacles: &mut Vec<Obstacle>) {
+        let y = scene.floor(pos).unwrap_or_default();
+        if let Some(site) = self.displayed.and_then(|i| self.sites[i].as_ref()) {
+            obstacles.extend(
+                site.pieces()
+                    .map(|p| p.bounds())
+                    .filter(|b| b.max[1] > y + 0.19 && b.min[1] < y + 1.81)
+                    .map(|b| Obstacle {
+                        min: [b.min[0], b.min[2]],
+                        max: [b.max[0], b.max[2]],
+                    }),
+            );
+        }
+    }
+
+    pub fn hit_view(&mut self, walk: &Walk) -> BreakReport {
+        let (eye, yaw, pitch) = walk.view();
+        let ray = View::from_eye(eye, yaw, pitch).forward;
+        let Some(site) = self.displayed.and_then(|i| self.sites[i].as_mut()) else {
+            return BreakReport::default();
+        };
+        let Some(distance) = site
+            .pieces()
+            .filter_map(|p| slab(p.bounds(), eye, ray))
+            .min_by(f32::total_cmp)
+        else {
+            return BreakReport::default();
+        };
+        let point = std::array::from_fn(|i| eye[i] + ray[i] * (distance - 0.22).max(0.0));
+        site.fracture(point, 5.5)
+    }
+
+    pub fn hit_test(&mut self, scene: &Scene, index: usize, ground: f32) -> BreakReport {
+        let [x, z] = Self::test_point(scene, index, 2.85);
+        self.displayed
+            .and_then(|i| self.sites[i].as_mut())
+            .map_or(BreakReport::default(), |site| {
+                site.fracture([x, ground + 0.87, z], 5.5)
+            })
+    }
+}
+
+#[derive(Default)]
+pub(super) struct FractureCheck {
+    stage: u8,
+    frames: u32,
+    pub report: BreakReport,
+    pub blocked_at: Option<[f32; 2]>,
+    route: std::collections::VecDeque<[f32; 2]>,
+}
+
+impl FractureCheck {
+    pub fn frame(
+        &mut self,
+        lab: &mut Lab,
+        scene: &Scene,
+        walk: &mut Walk,
+        obstacles: &[Obstacle],
+    ) -> Result<bool, AnyError> {
+        const DT: f32 = 1.0 / 60.0;
+        self.frames += 1;
+        let points = |z| Lab::test_point(scene, 0, z);
+        let height = |p| scene.floor(p);
+        match self.stage {
+            0 => {
+                if walk.guide(points(3.28), DT, obstacles, height) {
+                    self.stage = 1;
+                    self.frames = 0;
+                }
+            }
+            1 => {
+                if walk.guide(points(0.5), DT, obstacles, height) {
+                    return Err("intact shelter did not block the actual walking camera".into());
+                }
+                if self.frames >= 38 {
+                    let [_, z] = walk.position();
+                    if (z - Lab::anchor(scene, 0)[1]) < 2.35 || lab.generated != 1 {
+                        return Err("shelter did not stream before blocking the path".into());
+                    }
+                    self.blocked_at = Some(walk.position());
+                    let ground = scene
+                        .floor(Lab::anchor(scene, 0))
+                        .ok_or("fracture check ground")?;
+                    self.report = lab.hit_test(scene, 0, ground);
+                    if self.report.detached == 0 {
+                        return Err("fracture check detached no pieces".into());
+                    }
+                    self.stage = 2;
+                    self.frames = 0;
+                }
+            }
+            2 => {
+                if self.frames >= 184 {
+                    self.stage = 3;
+                    self.frames = 0;
+                }
+            }
+            3 => {
+                if walk.guide(points(3.28), DT, obstacles, height) {
+                    self.route = breach_route(scene, lab, walk.position())
+                        .ok_or("rubble left no passable opening")?;
+                    self.stage = 4;
+                    self.frames = 0;
+                }
+            }
+            _ => {
+                if let Some(&goal) = self.route.front()
+                    && walk.guide(goal, DT, obstacles, height)
+                {
+                    self.route.pop_front();
+                }
+                if self.route.is_empty() {
+                    if lab.contacts == 0 {
+                        return Err("debris did not make any physical contacts".into());
+                    }
+                    return Ok(true);
+                }
+            }
+        }
+        if self.frames > 510 {
+            return Err(format!(
+                "fracture walking check stalled in stage {} at {:?}",
+                self.stage,
+                walk.position()
+            )
+            .into());
+        }
+        Ok(false)
+    }
+}
+
+// Test-only route search. It never disables a collider or teleports the player.
+// Samples share the same body clearance as Walk::guide; the actual walking
+// camera must then follow every waypoint through the live debris.
+fn breach_route(
+    scene: &Scene,
+    lab: &Lab,
+    start: [f32; 2],
+) -> Option<std::collections::VecDeque<[f32; 2]>> {
+    use std::collections::VecDeque;
+    const W: usize = 27;
+    const H: usize = 23;
+    const STEP: f32 = 0.18;
+    let [cx, cz] = Lab::anchor(scene, 0);
+    let grid = [cx - (W as f32 / 2.0) * STEP, cz + 0.42];
+    let point = |i: usize| {
+        [
+            grid[0] + (i % W) as f32 * STEP,
+            grid[1] + (i / W) as f32 * STEP,
+        ]
+    };
+    let mut free = [false; W * H];
+    let mut boxes = Vec::with_capacity(96);
+    for (i, allowed) in free.iter_mut().enumerate() {
+        let p = point(i);
+        boxes.clear();
+        boxes.extend_from_slice(&scene.obstacles);
+        lab.block_walk(scene, p, &mut boxes);
+        *allowed = scene.floor(p).is_some() && !boxes.iter().any(|o| o.intersects(p));
+    }
+    let dist = |i| {
+        let [x, z] = point(i);
+        (x - start[0]).hypot(z - start[1])
+    };
+    let root = (0..W * H)
+        .filter(|&i| free[i] && dist(i) < 0.31)
+        .min_by(|a, b| dist(*a).total_cmp(&dist(*b)))?;
+    let mut parent = [usize::MAX; W * H];
+    parent[root] = root;
+    let mut wait = VecDeque::from([root]);
+    while let Some(i) = wait.pop_front() {
+        let (x, z) = (i % W, i / W);
+        if z <= 2 {
+            let mut at = i;
+            let mut route = VecDeque::from([point(at)]);
+            while at != root {
+                at = parent[at];
+                route.push_front(point(at));
+            }
+            return Some(route);
+        }
+        for (dx, dz) in [(0, -1), (-1, 0), (1, 0), (0, 1)] {
+            let [a, b] = [x as isize + dx, z as isize + dz];
+            if !(0..W as isize).contains(&a) || !(0..H as isize).contains(&b) {
+                continue;
+            }
+            let child = b as usize * W + a as usize;
+            if free[child] && parent[child] == usize::MAX {
+                parent[child] = i;
+                wait.push_back(child);
+            }
+        }
+    }
+    None
+}
+
+fn avatar(scene: &Scene, [x, z]: [f32; 2]) -> Bounds {
+    let y = scene.floor([x, z]).unwrap_or_default();
+    Bounds {
+        min: [x - 0.30, y + 0.06, z - 0.30],
+        max: [x + 0.30, y + 1.78, z + 0.30],
+    }
+}
+
+fn slab(bounds: Bounds, eye: [f32; 3], ray: [f32; 3]) -> Option<f32> {
+    let [mut low, mut high] = [0.0_f32, 8.0_f32];
+    for i in 0..3 {
+        if ray[i].abs() < 1e-5 {
+            if eye[i] < bounds.min[i] || eye[i] > bounds.max[i] {
+                return None;
+            }
+        } else {
+            let a = (bounds.min[i] - eye[i]) / ray[i];
+            let b = (bounds.max[i] - eye[i]) / ray[i];
+            low = low.max(a.min(b));
+            high = high.min(a.max(b));
+        }
+    }
+    (low <= high).then_some(low)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn debug_pointer_respects_distance_and_stays_on_nearest_face() {
+        let b = Bounds {
+            min: [-1.0, 0.0, -1.0],
+            max: [1.0; 3],
+        };
+        assert_eq!(slab(b, [0.0, 0.5, 5.0], [0.0, 0.0, -1.0]), Some(4.0));
+        assert!(slab(b, [0.0, 2.0, 5.0], [0.0, 0.0, -1.0]).is_none());
+        assert!(slab(b, [0.0, 0.5, 11.0], [0.0, 0.0, -1.0]).is_none());
+    }
+}

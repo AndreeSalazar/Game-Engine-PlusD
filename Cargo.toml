@@ -8,6 +8,7 @@ members = [
     "crates/plusd-scene",
     "crates/plusd-terrain",
     "crates/plusd-game",
+    "crates/plusd-destruction",
     "crates/plusd-assets",
     "crates/plusd-animation",
     "crates/plusd-audio",
@@ -47,6 +48,7 @@ wgpu-game = [
 ]
 vulkan-preview = [
     "plusd-vulkan/preview",
+    "dep:plusd-destruction",
     "dep:plusd-audio",
     "dep:plusd-game",
     "dep:plusd-host-port",
@@ -86,6 +88,7 @@ plusd-animation = { path = "crates/plusd-animation", optional = true }
 plusd-assets = { path = "crates/plusd-assets", optional = true }
 plusd-audio = { path = "crates/plusd-audio", features = ["device"], optional = true }
 plusd-game = { path = "crates/plusd-game", optional = true }
+plusd-destruction = { path = "crates/plusd-destruction", optional = true }
 plusd-window = { path = "crates/plusd-window" }
 plusd-vulkan = { path = "GPU/VULKAN/plusd-vulkan" }
 plusd-render = { path = "GPU/WGPU/plusd-render", optional = true }

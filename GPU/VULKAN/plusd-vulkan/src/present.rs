@@ -47,6 +47,8 @@ struct Terrain {
     water_level: Option<f32>,
     winter_footprints: Option<[[[f32; 4]; 2]; winter::FOOT_COUNT]>,
     winter_weather: [f32; 4],
+    fracture_poses: Option<[[f32; 4]; crate::pipeline::FRACTURE_PIECES]>,
+    snow_load: u32,
     winter_snow_seed: Option<u32>,
     winter_shelter: Option<[[f32; 4]; 2]>,
     _palette: crate::memory::Buffer,

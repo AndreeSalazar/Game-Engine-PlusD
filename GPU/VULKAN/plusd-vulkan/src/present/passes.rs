@@ -171,6 +171,21 @@ impl<W> Present<W> {
                     );
                 }
             }
+            if let Some(poses) = &t.fracture_poses {
+                let offset = (crate::pipeline::FRACTURE_WORD * 4) as u64;
+                let bytes = bytemuck::cast_slice(poses);
+                let barrier = [dependency[0].offset(offset).size(bytes.len() as u64)];
+                // SAFETY: this range is reserved for piece translations in the same
+                // frame-synchronized uniform buffer. It is visible to the shadow and scene passes.
+                unsafe {
+                    self.device
+                        .cmd_update_buffer(command, buffer, offset, bytes);
+                    self.device.cmd_pipeline_barrier2(
+                        command,
+                        &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
+                    );
+                }
+            }
             // Reconstruct up from right and sun in the composite.
             let eye = std::array::from_fn::<_, 3, _>(|i| cam[0][i] + sun[i] * 400.0);
             // Shadows write depth, then transition each cascade for sampling.
@@ -332,14 +347,22 @@ impl<W> Present<W> {
         {
             let [mut lower, mut upper] = t.winter_shelter.unwrap_or_default();
             lower[3] = f32::from_bits(seed);
-            upper[3] = f32::from(t.winter_shelter.is_some());
+            upper[3] = if t.winter_shelter.is_some() {
+                t.snow_load as f32
+            } else {
+                -(t.snow_load as f32)
+            };
             // The authored refuge box describes the walls; extend it to reject flakes in the roof.
             upper[1] += 0.72;
             let mut up = camera[2];
             up[3] = t.winter_weather[0];
             let mut forward = camera[3];
             forward[3] = t.winter_weather[3];
-            snow.draw_snow(command, &[camera[0], camera[1], up, forward, lower, upper]);
+            snow.draw_snow(
+                command,
+                &[camera[0], camera[1], up, forward, lower, upper],
+                t.snow_load,
+            );
         }
         // SAFETY: el mismo command buffer tiene una instancia de rendering abierta.
         unsafe { self.device.cmd_end_rendering(command) };

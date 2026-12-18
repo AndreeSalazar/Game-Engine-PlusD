@@ -408,6 +408,8 @@ impl<W> Present<W> {
             water_level,
             winter_footprints: polished.then_some([[[0.0; 4]; 2]; super::winter::FOOT_COUNT]),
             winter_weather: [0.0; 4],
+            fracture_poses: None,
+            snow_load: 1,
             winter_snow_seed: None,
             winter_shelter: if polished {
                 blockers.first().copied()
@@ -423,6 +425,21 @@ impl<W> Present<W> {
             memory,
         }));
         Ok(())
+    }
+
+    /// World-layer translations for fracture material IDs 40..103.
+    /// The last component indicates whether that piece is visible.
+    pub fn set_fracture_poses(&mut self, current: &[[f32; 4]; crate::pipeline::FRACTURE_PIECES]) {
+        if let Some(t) = self.terrain.as_mut() {
+            t.fracture_poses = Some(*current);
+        }
+    }
+
+    /// Debug load scale; never affects other render backends or the default demo.
+    pub fn set_winter_snow_load(&mut self, scale: u32) {
+        if let Some(t) = self.terrain.as_mut() {
+            t.snow_load = scale.clamp(1, 4);
+        }
     }
 
     /// Enable GPU world-space precipitation with the scene's deterministic seed.

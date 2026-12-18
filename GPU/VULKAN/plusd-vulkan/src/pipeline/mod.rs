@@ -1,8 +1,8 @@
 mod palette;
 use palette::PaletteSet;
 pub(crate) use palette::{
-    FOOT_WORD, LOCAL_LIGHT_WORD, MAX_LOCAL_LIGHTS, MAX_PROBE_BLOCKERS, MAX_PROBES,
-    PROBE_BLOCKER_WORD, SCENE_UNIFORM_BYTES, WINTER_WORD,
+    FOOT_WORD, FRACTURE_PIECES, FRACTURE_WORD, LOCAL_LIGHT_WORD, MAX_LOCAL_LIGHTS,
+    MAX_PROBE_BLOCKERS, MAX_PROBES, PROBE_BLOCKER_WORD, SCENE_UNIFORM_BYTES, WINTER_WORD,
 };
 use std::io::Cursor;
 
@@ -282,7 +282,7 @@ impl Pipeline {
         })
     }
 
-    pub(crate) fn draw_snow(&self, command: vk::CommandBuffer, packet: &[[f32; 4]; 6]) {
+    pub(crate) fn draw_snow(&self, command: vk::CommandBuffer, packet: &[[f32; 4]; 6], load: u32) {
         let set = self.palette.as_ref().expect("snow depth set");
         // SAFETY: the compose pass left a full-frame dynamic viewport and scissor,
         // and geometry is in sampled layout; this draw targets the same swapchain.
@@ -304,7 +304,8 @@ impl Pipeline {
                 0,
                 bytemuck::bytes_of(packet),
             );
-            self.device.cmd_draw(command, 6, 9 * 9 * 9 * 16, 0, 0);
+            self.device
+                .cmd_draw(command, 6, 9 * 9 * 9 * 16 * load, 0, 0);
         }
     }
 

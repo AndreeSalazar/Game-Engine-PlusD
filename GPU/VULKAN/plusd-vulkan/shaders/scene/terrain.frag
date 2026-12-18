@@ -186,10 +186,11 @@ void main() {
         color=shadeFoliage(vec3(local_xz.x,altitude,local_xz.y),n,tint,-direction,sun,direct,
                            sceneLight.rgb,localDirect);
         sceneLight.rgb+=localDirect;
-    } else if(surface_type>=8.0 && surface_type<=10.0) {
+    } else if((surface_type>=8.0 && surface_type<=10.0) || (surface_type>=18.0 && surface_type<=20.0)) {
         vec3 n=normalize(surface_normal);
         vec3 geometric=n;
-        bool wood=surface_type!=9.0;
+        bool wood=surface_type==8.0 || surface_type==10.0 || surface_type==19.0;
+        bool metal=surface_type==20.0;
         vec2 metres=vec2(local_xz.x+local_xz.y*0.37,local_xz.y-local_xz.x*0.21+altitude*0.79);
         float grain=wood?groundNoise(metres*vec2(48.0,3.5)):groundNoise(metres*19.0);
         float pores=groundNoise(metres*61.0);
@@ -202,7 +203,7 @@ void main() {
         float cavity=mix(0.69,1.0,smoothstep(0.16,0.76,0.65*grain+0.35*pores));
         vec3 albedo=tint*(0.67+0.28*grain+0.29*broad)*mix(1.0,0.68,wet);
         vec3 ambient=mix(vec3(0.21,0.17,0.11),vec3(0.46,0.52,0.61),0.5+0.5*n.y);
-        float roughness=mix((wood?0.54:0.75)+0.1*(grain-0.5),0.31,wet);
+        float roughness=mix((metal?0.37:(wood?0.54:0.75))+0.1*(grain-0.5),0.31,wet);
         float spec=dielectricSpec(n,-direction,sun,roughness);
         sceneLight.rgb=albedo*ambient*skyLight()*cavity;
         color=sceneLight.rgb

@@ -108,6 +108,10 @@ de máximo, con validación Vulkan. Evidencia en
 
 ## Qué corre ahora
 
+El [laboratorio de fractura](NIEVES-FRACTURA.md) prueba piezas, apoyos,
+colisiones y salvado de estado al salir del sector durante la sesión.
+Tiene pronósticos alternativos y un modo de carga GPU de copos.
+
 - La secuencia de laboratorio de 64 s tiene cielo claro, nevada, deshielo y
   secado. Las tasas están aceleradas para ver el cambio; no son meteorología
   real. No hay nubes volumétricas, dinámica de fluidos, erosión geométrica,

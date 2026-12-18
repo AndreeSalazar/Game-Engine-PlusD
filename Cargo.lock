@@ -522,6 +522,7 @@ dependencies = [
  "plusd-animation",
  "plusd-assets",
  "plusd-audio",
+ "plusd-destruction",
  "plusd-game",
  "plusd-host-port",
  "plusd-kernel-gpu",
@@ -1424,6 +1425,10 @@ dependencies = [
  "cpal",
  "rtrb",
 ]
+
+[[package]]
+name = "plusd-destruction"
+version = "0.1.0"
 
 [[package]]
 name = "plusd-game"
