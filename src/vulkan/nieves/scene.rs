@@ -91,6 +91,8 @@ pub(super) struct Scene {
     pub(super) origins: [[f32; 2]; 2],
     pub(super) contacts: [Vec<plusd_vulkan::WinterContact>; 2],
     polished: bool,
+    pub(super) snow_drifts: bool,
+    pub(super) drift_patches: Option<[super::deep_snow::Patch; 2]>,
     pub(super) spawn: [f32; 2],
     terrain: Terrace,
     vertex_maps: Option<[Texture; 2]>,
@@ -388,6 +390,8 @@ impl Scene {
             origins: ends,
             contacts,
             polished,
+            snow_drifts: false,
+            drift_patches: None,
             prop_maps,
             prop_slots,
             refuge_art,
@@ -433,6 +437,32 @@ impl Scene {
         let [ox, oz] = window.origin().map(|v| v as f32);
         let [x, z] = world.map(|v| v as f32);
         let build_ms = ms(start);
+        let drifts = if self.snow_drifts {
+            let drift_start = Instant::now();
+            let mut lo = [f32::INFINITY; 2];
+            let mut hi = [f32::NEG_INFINITY; 2];
+            for chunk in &source.chunks {
+                for (axis, j) in [0, 2].into_iter().enumerate() {
+                    lo[axis] = lo[axis].min(chunk.min[j]);
+                    hi[axis] = hi[axis].max(chunk.max[j]);
+                }
+            }
+            let field = super::snow_drifts::Field::new(
+                [lo[0] + ox, lo[1] + oz],
+                [hi[0] + ox, hi[1] + oz],
+                |p| self.floor(p),
+            )?;
+            println!(
+                "{}",
+                serde_json::json!({"type":"nieves_snow_drifts","origin":world,
+                "lattice_m":4,"cells":field.len(),"field_ms":ms(drift_start),
+                "vertices":source.vertices.len(),"additional_gpu_bytes":0})
+            );
+            Some(field)
+        } else {
+            None
+        };
+        let drift_packing = Instant::now();
         let vertices = source
             .vertices
             .into_iter()
@@ -447,11 +477,20 @@ impl Scene {
                         std::array::from_fn(|i| snow[i] + (rock[i] - snow[i]) * blend);
                     [px, y, pz, nx, ny, nz, 15.0, tint[0], tint[1], tint[2]]
                 } else {
-                    // Red is a geometry-derived trail coverage mask; the shader owns material sampling.
-                    [px, y, pz, nx, ny, nz, 16.0, path, 0.0, 0.0]
+                    // Reuse the two spare tint channels; zero denotes legacy material.
+                    let [catch, scour] = drifts.as_ref().map_or([0.0; 2], |field| {
+                        field.material(self, self.drift_patches, [px, y, pz], path)
+                    });
+                    [px, y, pz, nx, ny, nz, 16.0, path, catch, scour]
                 }
             })
             .collect();
+        if drifts.is_some() {
+            println!(
+                "{}",
+                serde_json::json!({"type":"nieves_snow_drift_pack","pack_ms":ms(drift_packing)})
+            );
+        }
         let mut indices = Vec::new();
         for chunk in source.chunks {
             let distance = (0.5 * (chunk.min[0] + chunk.max[0]) + ox - x)

@@ -1,6 +1,6 @@
 // Nieves replaces the four ground/pier image slots only in its own scene.
 vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
-                        float compacted, bool polished, out vec3 indirect, out vec3 localDirect) {
+                        float compacted, vec2 catchment, bool polished, out vec3 indirect, out vec3 localDirect) {
     vec2 snowUV=point.xz/3.0;
     vec2 rockUV=point.xz/4.0;
     vec4 snow=texture(groundSurface,snowUV);
@@ -15,6 +15,7 @@ vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
     float driftRelief=0.0;
     float powder=0.0;
     float scour=0.0;
+    float windScour=0.0;
     float print=0.0;
     float debrisContact=0.0;
     vec2 debrisSlope=vec2(0.0);
@@ -72,6 +73,22 @@ vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
             driftRelief=(0.077*powder-0.026*scour+0.025*trailRim)*(0.74+0.26*edge);
         }
         vec4 front=probeData.winterWeather;
+        // Broad world-locked spines are irregular and aligned to the dominant wind.
+        // Geometry coverage and collision remain untouched, including deep-snow relief.
+        float bank=0.0, stripped=0.0;
+        if(catchment.x+catchment.y>0.0001) {
+            vec2 axis=winterWindAxis(), across=vec2(-axis.y,axis.x);
+            vec2 q=vec2(dot(point.xz,axis),dot(point.xz,across));
+            float crest=groundNoise(q*vec2(0.13,0.47)+0.88*breakup);
+            float outside=1.0-0.72*contacts.y;
+            float dose=0.27+0.73*smoothstep(0.0,26.0,front.y);
+            bank=smoothstep(0.07,0.73,catchment.x)*dose
+                *smoothstep(0.24,0.79,crest+0.22*breakup)*outside;
+            float seams=smoothstep(0.27,0.68,0.31*edge+0.69*crest);
+            stripped=smoothstep(0.08,0.69,catchment.y)*(0.57+0.43*seams)
+                *(1.0-0.62*bank);
+            driftRelief+=0.23*bank-0.07*stripped;
+        }
         if(front.y>0.0 || front.z>0.0){
             // The layer is world-locked and builds up on flat ground, lee
             // patches and around props; steep/exposed rock sheds fresh snow.
@@ -95,6 +112,23 @@ vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
             icy*=1.0-0.17*wet;
             rockAlbedo*=1.0-0.21*wet;
         }
+        vec2 brokenRockUV=mat2(0.80,0.60,-0.60,0.80)*point.xz/7.0+0.23*point.y;
+        vec2 rockDx=dFdx(brokenRockUV),rockDy=dFdy(brokenRockUV);
+        if(catchment.x+catchment.y>0.0001) {
+            if(stripped>0.016) {
+                // Prevent the high-contrast exposed rock from repeating the same tile.
+                vec3 brokenRock=textureGrad(pierColor,brokenRockUV,rockDx,rockDy).rgb;
+                rockAlbedo=mix(rockAlbedo,brokenRock,0.74*stripped);
+            }
+            stone=clamp(stone+0.89*stripped*(1.0-0.72*print),0.0,1.0);
+            stone*=1.0-min(0.97,1.34*bank);
+            icy=mix(icy,mix(icy,broadSnow,0.53)*vec3(1.22,1.25,1.27),0.90*bank);
+            icy=mix(icy,icy*vec3(0.66,0.75,0.84),0.55*stripped);
+            powder=max(powder,bank*0.82);
+            scour=max(scour,0.62*stripped);
+            windScour=stripped;
+            wet*=1.0-0.46*bank;
+        }
     }
     vec3 albedo=mix(icy,rockAlbedo,stone);
 
@@ -104,7 +138,7 @@ vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
     vec2 tilt=mix(snow.rg,rock.rg,stone)*2.0-1.0;
     // The normal mips lose amplitude naturally; fade high frequencies at long range.
     float nearDetail=1.0-smoothstep(23.0,112.0,length(clock_data.eye.xyz-point));
-    tilt*=mix(0.63,1.0,stone)*nearDetail;
+    tilt*=mix(0.63,1.0,stone)*nearDetail*(1.0-0.40*windScour);
     vec3 bent=normalize(n*sqrt(max(0.025,1.0-dot(tilt,tilt)))+T*tilt.x+B*tilt.y
         -vec3(debrisSlope.x,0.0,debrisSlope.y));
 

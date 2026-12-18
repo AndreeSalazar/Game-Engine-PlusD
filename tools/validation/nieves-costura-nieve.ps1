@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$SkipBuild)
+param([switch]$SkipBuild,[switch]$Drifts)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Drawing
 $root=Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -16,10 +16,12 @@ try {
     $env:PLUSD_VK_VALIDATION='1';$env:VK_LAYER_VALIDATE_SYNC='1'
     $dir=Join-Path $root ('target/nieves-costura/' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
     $null=New-Item -ItemType Directory -Path $dir
+    $terrain=@()
+    if($Drifts){$terrain+='--snow-drifts'}
     foreach($kind in 'en-refugio','regreso'){
         $png=Join-Path $dir "$kind.png"
         $flag=if($kind -eq 'regreso'){'--deep-snow-roundtrip'}else{'--deep-snow-seam'}
-        $run=@(& target/release/plusd-vulkan.exe --nieves 'projects/Test 3D World/Labs/Nieves' --weather-at 0 --snow-off $flag --capture $png 2>&1)
+        $run=@(& target/release/plusd-vulkan.exe --nieves 'projects/Test 3D World/Labs/Nieves' --weather-at 0 --snow-off @terrain $flag --capture $png 2>&1)
         $code=$LASTEXITCODE
         $run|Set-Content -LiteralPath (Join-Path $dir "$kind.log") -Encoding utf8
         if($code -or $run -match 'Validation Error|VUID-|SYNC-HAZARD' -or !(Test-Path -LiteralPath $png)){

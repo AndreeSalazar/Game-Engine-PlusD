@@ -268,6 +268,14 @@ impl Patch {
         Self([x + 3.3, z + 1.95])
     }
 
+    // Don't sharpen the terrain material at the join with its detailed local cover.
+    pub(super) fn drift_feather(self, p: [f32; 2]) -> f32 {
+        let [x, z] = [p[0] - self.0[0], p[1] - self.0[1]];
+        let distance = (-x).max(x - 6.0).max(-z).max(z - 9.0);
+        let t = ((distance - 1.05) / 2.8).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+
     pub(super) fn contact(self, scene: &Scene, p: [f32; 2]) -> Option<[f32; 3]> {
         let [ox, oz] = self.0;
         let edge = feather(p[0] - ox, p[1] - oz);
