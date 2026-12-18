@@ -1313,6 +1313,7 @@ impl Lab {
                     .unwrap_or(hint.point[1] - 0.9)
                     .min(hint.point[1] - 0.05),
                 snow_cover: None,
+                boot_hardness: 0.0,
                 tint,
                 fibres,
                 seconds: fixed_age.unwrap_or_else(|| start.elapsed().as_secs_f32()),

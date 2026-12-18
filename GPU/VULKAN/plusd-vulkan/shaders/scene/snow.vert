@@ -37,7 +37,8 @@ void fractureBurst() {
     bool boot=snow.cover.w>1.5;
     bool grit=!boot && id<64;
     bool settle=!boot && id>=176;
-    float fibres=snow.shelterMax.w;
+    float hardness=boot?snow.shelterMax.w:0.0;
+    float fibres=boot?0.0:snow.shelterMax.w;
     float power=-snow.upStorm.w;
     float delay=boot?0.039*randSnow(seed+1u):grit?0.041*randSnow(seed+1u)
         :(settle?0.24+0.34*randSnow(seed+1u):0.112*randSnow(seed+1u));
@@ -59,9 +60,10 @@ void fractureBurst() {
     float spin=randSnow(seed+29u)*6.2831853;
     vec3 p;
     if(boot) {
-        vec2 shift=axis*(0.025+t*mix(0.18,0.74,randSnow(seed+11u)));
-        p=vec3(origin.x+shift.x,origin.y+t*mix(0.16,0.56,randSnow(seed+13u)),origin.z+shift.y);
-        scale=mix(0.015,0.051,randSnow(seed+51u))*(1.0+t*0.75);
+        float loose=mix(1.0,0.42,hardness);
+        vec2 shift=axis*(0.025+t*mix(0.18,0.74,randSnow(seed+11u))*loose);
+        p=vec3(origin.x+shift.x,origin.y+t*mix(0.16,0.56,randSnow(seed+13u))*loose,origin.z+shift.y);
+        scale=mix(0.015,0.051,randSnow(seed+51u))*(1.0+t*0.75)*loose;
         shape=vec2(1.24,0.80);
     }else if(grit){
         float h=max(origin.y-ground,0.05);

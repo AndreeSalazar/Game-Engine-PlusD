@@ -39,6 +39,7 @@ vec4 winterContacts(vec3 point) {
 
 // Recent boots and persistent debris use a single bounded packet. Debris has
 // a positive lateral width; the longitudinal radius is stored in center.w.
+// Boots instead put pressure in center.w and negative hardness in style.w.
 struct SnowMarks {
     float boot;
     float tread;
@@ -65,14 +66,15 @@ SnowMarks winterMarks(vec3 point, bool rubble) {
             float side=dot(delta.xz,vec2(style.y,-style.x));
             float r=length(vec2(side/0.082,heel/0.155));
             float tread=mix(0.77,1.0,smoothstep(-0.4,0.55,cos(heel*103.0)));
-            result.boot=max(result.boot,style.z*(1.0-smoothstep(0.63,1.12,r))*tread);
+            float printStrength=style.z*mix(1.0,0.54,clamp(-style.w,0.0,1.0));
+            result.boot=max(result.boot,printStrength*(1.0-smoothstep(0.63,1.12,r))*tread);
             if(probeData.winterContactLook.z>0.5) {
                 // Stepped herringbone moulded into the bottom; fade before it goes sub-pixel.
                 float resolved=1.0-smoothstep(0.006,0.021,texel);
                 float bars=smoothstep(-0.12,0.59,cos(heel*120.0+abs(side)*82.0));
                 float edges=smoothstep(0.007,0.020,abs(side))*(1.0-smoothstep(0.058,0.078,abs(side)));
                 float core=1.0-smoothstep(0.60,0.98,r);
-                result.tread=max(result.tread,resolved*edges*bars*core*style.z*fade);
+                result.tread=max(result.tread,resolved*edges*bars*core*printStrength*fade);
             }
             continue;
         }

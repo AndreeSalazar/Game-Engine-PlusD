@@ -465,6 +465,7 @@ impl<W> Present<W> {
                         .is_none_or(|cover| cover.iter().all(|v| (0.0..=1.0).contains(v)))
                     && b.ground <= b.origin[1]
                     && b.tint.iter().all(|v| (0.0..=1.0).contains(v))
+                    && (0.0..=1.0).contains(&b.boot_hardness)
                     && (0.0..0.48).contains(&b.seconds)
                     && (0.01..=0.45).contains(&b.strength)
             });

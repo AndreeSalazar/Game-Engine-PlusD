@@ -278,16 +278,18 @@ pub(super) fn boot_puff(
     point: [f32; 3],
     seconds: f32,
     cover: Option<[f32; 3]>,
+    hardness: f32,
 ) -> plusd_vulkan::FractureBurst {
     let [x, y, z] = point;
     plusd_vulkan::FractureBurst {
         origin: [x, y + 0.033, z],
         ground: y,
         snow_cover: cover,
+        boot_hardness: hardness,
         tint: [0.83, 0.90, 0.99],
         fibres: false,
         seconds,
-        strength: 0.39 - 0.18 * cover.map_or(0.0, |params| params[0]),
+        strength: 0.42 - 0.28 * hardness,
     }
 }
 
@@ -316,10 +318,11 @@ pub(super) fn stamp_seam(
     tracks: &mut Tracks,
     scene: &Scene,
     now: Instant,
+    surface: super::snow_surface::Surface,
 ) -> Result<[f32; 2], AnyError> {
     let p = [scene.origins[0][0] - 0.08, seam_z(scene)];
     let floor = scene.floor(p).ok_or("seam proof floor")?;
-    tracks.stamp_probe(p, floor, now);
+    tracks.stamp_probe(p, floor, surface.hardness(scene.packed_snow(p), p), now);
     Ok(p)
 }
 
@@ -343,7 +346,12 @@ pub(super) fn aim(shot: &mut Walk, scene: &Scene, overhead: bool) {
     }
 }
 
-pub(super) fn stamp_capture(tracks: &mut Tracks, scene: &Scene, now: Instant) {
+pub(super) fn stamp_capture(
+    tracks: &mut Tracks,
+    scene: &Scene,
+    now: Instant,
+    surface: super::snow_surface::Surface,
+) {
     let [x, z] = scene.origins[0];
     let mut from = [x - 0.22, z + 8.65];
     for i in 1..=84 {
@@ -351,7 +359,7 @@ pub(super) fn stamp_capture(tracks: &mut Tracks, scene: &Scene, now: Instant) {
             x - 0.22 + (i as f32 * 0.04).sin() * 0.13,
             z + 8.65 - i as f32 * 0.065,
         ];
-        tracks.step(from, to, now, scene);
+        tracks.step(from, to, now, scene, surface);
         from = to;
     }
 }

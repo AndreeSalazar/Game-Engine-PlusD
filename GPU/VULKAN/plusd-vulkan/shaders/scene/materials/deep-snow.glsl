@@ -62,13 +62,16 @@ vec3 deepSnowStep(vec3 point) {
         vec2 inside=deepSnowRamp(polished?0.02:0.16,polished?1.24:1.0,r2);
         vec2 rise=deepSnowRamp(polished?0.79:0.61,1.14,r2), fall=deepSnowRamp(1.14,outer,r2);
         float strength=clamp(style.z,0.0,1.0)*(rock?0.78:1.0);
-        float depth=(polished?0.085*clamp(center.w,0.72,1.18):0.108)*strength;
+        // For boots w is negative hardness; positive w still means a rubble stamp.
+        float hardness=clamp(-style.w,0.0,1.0);
+        float depth=(polished?0.085*clamp(center.w,0.72,1.18):0.108)*strength*mix(1.0,0.26,hardness);
         float recess=-depth*(1.0-inside.x);
         if(recess<trough.x) trough=vec3(recess,depth*inside.y*gradient);
         float shape=rise.x*(1.0-fall.x);
-        float rim=0.026*strength*shape*push;
-        float slope=0.026*strength*(rise.y*(1.0-fall.x)-rise.x*fall.y)*push;
-        if(rim>berm.x) berm=vec3(rim,slope*gradient+0.026*strength*shape*pushSlope);
+        float lift=0.026*strength*mix(1.0,0.15,hardness);
+        float rim=lift*shape*push;
+        float slope=lift*(rise.y*(1.0-fall.x)-rise.x*fall.y)*push;
+        if(rim>berm.x) berm=vec3(rim,slope*gradient+lift*shape*pushSlope);
     }
     float fresh=1.0-0.62*smoothstep(2.0,22.0,probeData.winterWeather.y);
     return (trough+berm)*fresh;

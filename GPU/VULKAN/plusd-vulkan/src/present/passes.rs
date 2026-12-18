@@ -481,11 +481,20 @@ impl<W> Present<W> {
                         up,
                         forward,
                         [x, y, z, burst.ground],
-                        [r, g, b, f32::from(burst.fibres)],
+                        [
+                            r,
+                            g,
+                            b,
+                            if boot {
+                                burst.boot_hardness
+                            } else {
+                                f32::from(burst.fibres)
+                            },
+                        ],
                         cover,
                     ],
                     if boot {
-                        36
+                        super::FractureBurst::boot_candidates(burst.boot_hardness)
                     } else {
                         super::FractureBurst::CANDIDATES
                     },

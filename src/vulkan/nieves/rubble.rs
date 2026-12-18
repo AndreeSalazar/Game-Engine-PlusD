@@ -119,6 +119,7 @@ impl RubbleSnow {
             origin,
             ground: origin[1] - 0.105,
             snow_cover: None,
+            boot_hardness: 0.0,
             tint: [0.68, 0.77, 0.86],
             fibres: false,
             seconds: (self.tick - start) as f32 / STEP_HZ as f32,

@@ -1,8 +1,21 @@
 //! Local procedural snow Foley. Audio callbacks use the engine's bounded mixer.
-use plusd_audio::{Clip, Output};
+use super::snow_surface::{Foley, foley};
+use plusd_audio::{Clip, Mixer, Output};
+use std::{fs::OpenOptions, io::Write, path::Path};
 
 const RATE: u32 = 24_000;
-const STEP_VARIANTS: usize = 6;
+const VARIANTS: usize = 3;
+const STEP_VARIANTS: usize = VARIANTS * 3;
+
+fn clip_index(surface: Foley, step: usize) -> usize {
+    1 + VARIANTS
+        * match surface {
+            Foley::Powder => 0,
+            Foley::Packed => 1,
+            Foley::Crust => 2,
+        }
+        + step % VARIANTS
+}
 
 struct Noise {
     state: u32,
@@ -61,14 +74,38 @@ fn clips() -> Result<Vec<Clip>, &'static str> {
         .collect();
     let mut out = vec![Clip::from_stereo_pcm(RATE, wind)?];
     for variant in 0..STEP_VARIANTS {
-        let packed = variant >= STEP_VARIANTS / 2;
+        let packed = (VARIANTS..VARIANTS * 2).contains(&variant);
+        let crust = variant >= VARIANTS * 2;
         let mut grit = Noise::new(0x61be_ef24 ^ (variant as u32).wrapping_mul(0xa65d_ac91));
-        let duration = if packed { 0.24 } else { 0.33 };
+        let duration = if crust {
+            0.155
+        } else if packed {
+            0.24
+        } else {
+            0.33
+        };
         let seed = variant as f32 * 0.031;
         let frames = (0..(RATE as f32 * duration) as usize)
             .map(|i| {
                 let t = i as f32 / RATE as f32;
                 let (low, high) = grit.bands();
+                if crust {
+                    let mut chip = 0.0;
+                    for (delay, amp) in [
+                        (0.002, 0.38),
+                        (0.011 + seed * 0.066, 0.26),
+                        (0.03 + seed * 0.08, 0.21),
+                    ] {
+                        let age = t - delay;
+                        if age >= 0.0 {
+                            let snapped =
+                                (age * (2540.0 + seed * 1800.0)).sin() * 0.44 + grit.next() * 0.56;
+                            chip += amp * (age * 1700.0).min(1.0) * (-age * 220.0).exp() * snapped;
+                        }
+                    }
+                    let tail = (high - low) * 0.19 * (t * 200.0).min(1.0) * (-t * 44.0).exp();
+                    return [chip + tail, chip + tail];
+                }
                 let crackle = grit.next() * ((t * (388.0 + seed * 90.0)).sin().max(0.0)).powi(4);
                 let envelope =
                     (t * 145.0).min(1.0) * (-t * (if packed { 25.0 } else { 15.0 })).exp();
@@ -97,11 +134,8 @@ impl Sound {
         })
     }
 
-    pub(super) fn foot(&mut self, packed: f32) {
-        let material = usize::from(packed > 0.55) * (STEP_VARIANTS / 2);
-        let _ = self
-            .wind
-            .play(1 + material + self.step % (STEP_VARIANTS / 2), 0.69);
+    pub(super) fn foot(&mut self, hardness: f32) {
+        let _ = self.wind.play(clip_index(foley(hardness), self.step), 0.69);
         self.step += 1;
     }
 
@@ -110,14 +144,75 @@ impl Sound {
     }
 }
 
+/// Headless proof uses the same clips, mixer, and gain as live footsteps.
+pub(super) fn export_comparison(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let mut mixer = Mixer::new(clips()?, RATE, 0.58)?;
+    let mut pcm = Vec::new();
+    let interval = RATE * 57 / 100;
+    for surface in [Foley::Powder, Foley::Crust] {
+        for n in 0..VARIANTS {
+            mixer.play(clip_index(surface, n), 0.69)?;
+            for _ in 0..interval {
+                for v in mixer.next_frame() {
+                    pcm.extend_from_slice(&((v * 32_767.0).round() as i16).to_le_bytes());
+                }
+            }
+        }
+        pcm.resize(pcm.len() + (RATE as usize * 4 * 40 / 100), 0);
+    }
+    let n = pcm.len() as u32;
+    let mut header = Vec::new();
+    header.extend_from_slice(b"RIFF");
+    header.extend_from_slice(&(n + 36).to_le_bytes());
+    header.extend_from_slice(b"WAVEfmt ");
+    header.extend_from_slice(&16u32.to_le_bytes());
+    header.extend_from_slice(&1u16.to_le_bytes());
+    header.extend_from_slice(&2u16.to_le_bytes());
+    header.extend_from_slice(&RATE.to_le_bytes());
+    header.extend_from_slice(&(RATE * 4).to_le_bytes());
+    header.extend_from_slice(&4u16.to_le_bytes());
+    header.extend_from_slice(&16u16.to_le_bytes());
+    header.extend_from_slice(b"data");
+    header.extend_from_slice(&n.to_le_bytes());
+    header.extend_from_slice(&pcm);
+    let clip = Clip::from_wav(&header)?;
+    if clip.frame_count() != n as usize / 4 || mixer.completed_voices() != 6 {
+        return Err("snow Foley export omitted a voice".into());
+    }
+    let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
+    file.write_all(&header)?;
+    file.flush()?;
+    println!(
+        "{}",
+        serde_json::json!({"type":"nieves_snow_foley","rate":RATE,"frames":clip.frame_count(),"voices":6})
+    );
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
-    fn wind_and_six_foley_variants_are_bounded_pcm() {
+    fn wind_and_nine_foley_variants_are_bounded_pcm() {
         let clips = clips().unwrap();
         assert_eq!(clips.len(), 1 + STEP_VARIANTS);
         assert_eq!(clips[0].frame_count(), (RATE * 9) as usize);
         assert!(clips[1].frame_count() > clips[4].frame_count());
+        assert!(clips[4].frame_count() > clips[7].frame_count());
+        let attack = |surface| {
+            let mut mixer = Mixer::new(super::clips().unwrap(), RATE, 1.0).unwrap();
+            mixer.play(clip_index(surface, 0), 1.0).unwrap();
+            let mut last = 0.0;
+            let mut energy = 0.0;
+            let mut derivative = 0.0;
+            for _ in 0..RATE * 55 / 1000 {
+                let x = mixer.next_frame()[0];
+                energy += x * x;
+                derivative += (x - last) * (x - last);
+                last = x;
+            }
+            derivative / energy
+        };
+        assert!(attack(Foley::Crust) > attack(Foley::Powder) * 1.4);
     }
 }

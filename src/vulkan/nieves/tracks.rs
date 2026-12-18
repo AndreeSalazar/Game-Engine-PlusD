@@ -1,10 +1,15 @@
 //! Bounded sector-local boot trail; only nearby marks reach the shared GPU packet.
-use super::scene::Scene;
+use super::{scene::Scene, snow_surface::Surface};
 use std::time::Instant;
 
 const GPU_MARKS: usize = 16;
 const SECTOR_CAPACITY: usize = 256;
 pub(super) type Mark = [[f32; 4]; 2];
+
+pub(super) struct Step {
+    pub(super) point: [f32; 3],
+    pub(super) hardness: f32,
+}
 
 #[derive(Clone, Copy)]
 struct Impression {
@@ -66,6 +71,7 @@ impl Tracks {
         y: f32,
         direction: [f32; 2],
         mut pressure: f32,
+        mut hardness: f32,
         now: Instant,
     ) {
         let capacity = if self.deep {
@@ -80,14 +86,17 @@ impl Tracks {
             .iter()
             .position(|m| same_print(&m.mark, at, direction))
         {
-            pressure = (pressure.max(marks.remove(index).mark[0][3]) + 0.08).min(1.18);
+            let previous = marks.remove(index).mark;
+            pressure = (pressure.max(previous[0][3]) + 0.08).min(1.18);
+            // A harder repeat cannot fill the depression made by an earlier softer step.
+            hardness = hardness.min(-previous[1][3]);
         } else if marks.len() == capacity {
             marks.remove(0);
         }
         marks.push(Impression {
             mark: [
                 [at[0], y, at[1], pressure],
-                [direction[0], direction[1], 1.0, 0.0],
+                [direction[0], direction[1], 1.0, -hardness],
             ],
             placed: now,
         });
@@ -99,7 +108,8 @@ impl Tracks {
         to: [f32; 2],
         now: Instant,
         scene: &Scene,
-    ) -> Option<(f32, [f32; 3])> {
+        surface: Surface,
+    ) -> Option<Step> {
         let [dx, dz] = [to[0] - from[0], to[1] - from[1]];
         let dist = dx.hypot(dz);
         self.travelled += dist;
@@ -126,13 +136,17 @@ impl Tracks {
             }
         }
         self.last_step = Some((now, direction));
-        self.place(step, y, direction, pressure, now);
+        let hardness = surface.hardness(scene.packed_snow(step), step);
+        self.place(step, y, direction, pressure, hardness, now);
         self.steps += 1;
-        Some((scene.packed_snow(step), [step[0], y, step[1]]))
+        Some(Step {
+            point: [step[0], y, step[1]],
+            hardness,
+        })
     }
 
-    pub(super) fn stamp_probe(&mut self, at: [f32; 2], y: f32, now: Instant) {
-        self.place(at, y, [0.0, -1.0], 1.0, now);
+    pub(super) fn stamp_probe(&mut self, at: [f32; 2], y: f32, hardness: f32, now: Instant) {
+        self.place(at, y, [0.0, -1.0], 1.0, hardness, now);
     }
 
     pub(super) fn snapshot(&self, now: Instant, eye: [f32; 2]) -> [Mark; GPU_MARKS] {
@@ -177,10 +191,12 @@ mod tests {
         let t = Instant::now();
         let mut trail = Tracks::new(true);
         for _ in 0..20 {
-            trail.place([0.0, 0.0], 4.0, [0.0, 1.0], 0.9, t);
+            trail.place([0.0, 0.0], 4.0, [0.0, 1.0], 0.9, 0.31, t);
         }
         assert_eq!(trail.stored(), [1, 0]);
         assert_eq!(trail.snapshot(t, [0.0, 0.0])[0][0][3], 1.18);
+        trail.place([0.0, 0.0], 4.0, [0.0, 1.0], 0.90, 0.96, t);
+        assert_eq!(trail.snapshot(t, [0.0, 0.0])[0][1][3], -0.31);
     }
     #[test]
     fn nearby_marks_return_with_the_sector_without_exceeding_budget() {
@@ -188,7 +204,7 @@ mod tests {
         let t = Instant::now();
         let mut trail = Tracks::new(true);
         for i in 0..300 {
-            trail.place([i as f32 * 0.6, 0.0], 4.0, [1.0, 0.0], 0.9, t);
+            trail.place([i as f32 * 0.6, 0.0], 4.0, [1.0, 0.0], 0.9, 0.82, t);
         }
         assert_eq!(trail.stored(), [256, 0]);
         let eye = [30.0, 0.0];
@@ -196,6 +212,7 @@ mod tests {
         let on = trail.snapshot(late, eye);
         assert!((on[0][0][0] - 30.0).abs() < 0.0001);
         assert!(on[0][1][2] > 0.0);
+        assert_eq!(on[0][1][3], -0.82);
         trail.enter_sector(1);
         assert_eq!(trail.snapshot(late, eye), [Mark::default(); GPU_MARKS]);
         trail.enter_sector(0);

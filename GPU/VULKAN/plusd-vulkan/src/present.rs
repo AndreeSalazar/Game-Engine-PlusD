@@ -82,6 +82,7 @@ pub struct FractureBurst {
     pub ground: f32,
     /// Packed path, feather, and uncompressed depth at a snow contact.
     pub snow_cover: Option<[f32; 3]>,
+    pub boot_hardness: f32,
     pub tint: [f32; 3],
     pub seconds: f32,
     pub strength: f32,
@@ -91,6 +92,10 @@ pub struct FractureBurst {
 #[cfg(feature = "preview")]
 impl FractureBurst {
     pub const CANDIDATES: u32 = 224;
+
+    pub fn boot_candidates(hardness: f32) -> u32 {
+        36 - (hardness.clamp(0.0, 1.0) * 30.0).round() as u32
+    }
 }
 
 #[cfg(feature = "preview")]
