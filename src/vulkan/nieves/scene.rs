@@ -320,6 +320,9 @@ impl Scene {
             } else if item.model.ends_with("Rele.glb") {
                 relay_position = item.position;
                 Some([2.4, 2.4])
+            } else if item.model.ends_with("EntradaRocaFab.glb") {
+                // The larger rock blocks only its middle; the doorstep stays clear.
+                Some([0.96, 0.91])
             } else {
                 None
             };
@@ -684,7 +687,13 @@ fn add_fab(root: &Path, groups: &mut [Vec<Decoration>; 2]) -> Result<usize, AnyE
         if item.model.parent() != Some(Path::new(IMPORTS))
             || !matches!(
                 name,
-                Some("SnowEmbankment.glb" | "SnowPile.glb" | "RockySnowPile.glb")
+                Some(
+                    "SnowEmbankment.glb"
+                        | "SnowPile.glb"
+                        | "RockySnowPile.glb"
+                        | "EntradaRocaFab.glb"
+                        | "EntradaNieveFab.glb"
+                )
             )
         {
             continue;
