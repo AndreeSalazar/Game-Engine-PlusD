@@ -104,6 +104,7 @@ pub(super) struct Scene {
     prop_slots: Option<props_pbr::Slots>,
     pub(super) refuge_art: bool,
     pub(super) refuge_position: [f32; 2],
+    pub(super) relay_position: [f32; 2],
     trail: Vec<[f32; 4]>,
     groups: [Vec<Decoration>; 2],
 }
@@ -251,6 +252,7 @@ impl Scene {
         }
         let refuge_art = polished && refuge_art;
         let mut refuge_position = [-10.2, 2.6];
+        let mut relay_position = ends[1];
         let mut lights = Vec::new();
         let mut light_blockers = Vec::new();
         let mut obstacles = Vec::new();
@@ -278,6 +280,7 @@ impl Scene {
                 }
                 Some([4.2, 2.8])
             } else if item.model.ends_with("Rele.glb") {
+                relay_position = item.position;
                 Some([2.4, 2.4])
             } else {
                 None
@@ -396,6 +399,7 @@ impl Scene {
             prop_slots,
             refuge_art,
             refuge_position,
+            relay_position,
             prop_tiles,
             local_props,
             prop_preparation_ms,

@@ -615,6 +615,23 @@ impl<W> Present<W> {
         Ok(())
     }
 
+    /// Toggle a resident direct layer in the scene and shadow passes, without a GPU wait.
+    pub fn set_world_layer_visible(&mut self, id: usize, visible: bool) -> Result<(), Error> {
+        let terrain = self
+            .terrain
+            .as_mut()
+            .ok_or(Error::Unsupported("capa sin terreno"))?;
+        if terrain.eyes.as_ref().is_some_and(|(layer, _)| *layer == id) {
+            return Err(Error::Unsupported("visibility on an indirect layer"));
+        }
+        let layer = terrain
+            .layers
+            .get_mut(&id)
+            .ok_or(Error::Unsupported("unknown layer"))?;
+        layer.visible = visible;
+        Ok(())
+    }
+
     /// Select a triangle-aligned submesh already resident in the layer.
     /// This only changes parameters for future command recording, not GPU memory.
     pub fn set_world_layer_index_window(

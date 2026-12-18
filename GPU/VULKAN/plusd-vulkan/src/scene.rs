@@ -10,6 +10,7 @@ pub(crate) struct Mesh {
     pub(crate) indices: Buffer,
     pub(crate) count: u32,
     pub(crate) index_window: Option<(u32, u32)>,
+    pub(crate) visible: bool,
     pub(crate) vertex_count: usize,
 }
 
@@ -73,6 +74,7 @@ impl Mesh {
             )?,
             count,
             index_window: None,
+            visible: true,
             vertex_count: vertices.len(),
         })
     }

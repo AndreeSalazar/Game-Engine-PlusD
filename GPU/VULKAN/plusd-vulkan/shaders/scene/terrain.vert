@@ -112,6 +112,21 @@ void main() {
     vec3 point=position;
     vec3 n=normal;
     float kind=material;
+    if(material==30.0) {
+        // cam from the visible scene, not the light-space camera of the shadow pass.
+        vec2 delta=point.xz-probeData.winterSkyCamera[0].xz;
+        float d=max(0.001,length(delta));
+        float t=clamp((d-15.0)/12.0,0.0,1.0);
+        float dose=mix(0.51,1.0,smoothstep(0.0,27.0,probeData.winterWeather.y));
+        float fade=dose*(1.0-t*t*(3.0-2.0*t));
+        vec2 slope=normal.xy+fade*vec2(normal.z,base_color.x);
+        slope-=base_color.y*dose*(6.0*t*(1.0-t)/12.0)*(delta/d);
+        point.y+=base_color.y*fade;
+        n=normalize(vec3(-slope.x,1.0,-slope.y));
+        tint=vec3(0.0,base_color.z,0.0);
+        material_uv.z=30.0;
+        kind=16.0;
+    }
     if(material==27.0) {
         material_uv.z=27.0;
         vec3 cover=deepSnowSurface(point,base_color);

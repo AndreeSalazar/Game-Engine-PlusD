@@ -415,7 +415,7 @@ impl Pipeline {
                 for mesh in std::iter::once(mesh).chain(
                     layers
                         .iter()
-                        .filter(|(id, _)| Some(**id) != indirect_layer)
+                        .filter(|(id, layer)| layer.visible && Some(**id) != indirect_layer)
                         .map(|(_, m)| m),
                 ) {
                     self.device

@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$SkipBuild,[switch]$Drifts)
+param([switch]$SkipBuild,[switch]$Drifts,[switch]$Banks)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Drawing
 $root=Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -18,6 +18,7 @@ try {
     $null=New-Item -ItemType Directory -Path $dir
     $terrain=@()
     if($Drifts){$terrain+='--snow-drifts'}
+    if($Banks){$terrain+='--snow-banks'}
     foreach($kind in 'en-refugio','regreso'){
         $png=Join-Path $dir "$kind.png"
         $flag=if($kind -eq 'regreso'){'--deep-snow-roundtrip'}else{'--deep-snow-seam'}
@@ -38,6 +39,13 @@ try {
         @($arrivals|Where-Object {$_.tiles -ne 3 -or $_.shared_rows -ne 2 -or $_.triangles -ne 184320}).Count -ne 0 -or
         !$packet.same_print -or ($before.world_xz -join ',') -ne ($after.world_xz -join ',') -or $before.world_xz[1] -ne 21){
         throw 'No se recompusieron las mismas teselas y huella al volver'
+    }
+    if($Banks){
+        $bankSectors=@($rows['regreso']|Where-Object type -eq nieves_snow_banks_mesh)
+        if(($bankSectors.sector -join ',') -ne '0,1,0' -or
+           @($bankSectors|Where-Object {$_.triangles -ne 3168 -or $_.texture_bytes -ne 0}).Count){
+            throw 'El portal no reemplazó los montículos según el sector'
+        }
     }
     $a=$shots['en-refugio'];$b=$shots['regreso']
     if($a.Size -ne $b.Size){throw 'Tamaños distintos'}
