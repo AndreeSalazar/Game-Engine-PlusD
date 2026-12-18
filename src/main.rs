@@ -7,12 +7,15 @@ use plusd_visibility::Frustum;
 use plusd_window::{Event, Key, Window, WindowConfig};
 
 mod animated_prop;
+mod atlas_bench;
+mod atlas_workers;
 mod audio;
 mod explore;
 mod grass;
 mod ground_layout;
 mod local_lighting;
 mod model_asset;
+mod nieves_bench;
 mod paged_terrain;
 mod play;
 mod portal_stream;
@@ -47,6 +50,12 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
         None => Project::default(),
     };
+    if options.nieves_bench.is_some() && project.trial.is_some() {
+        return Err("--nieves-bench requires the Nieves explore project".into());
+    }
+    if options.atlas_bench.is_some() && project.trial.is_some() {
+        return Err("--atlas-bench requires an Atlas explore project".into());
+    }
     let seed = options.seed.unwrap_or(project.seed);
     let Some((layout, prop_position)) = project.trial else {
         return explore::run(project, options);
@@ -539,6 +548,9 @@ struct Options {
     prop_path: Option<PathBuf>,
     terrain_culling: bool,
     terrain_lod_pixels: Option<f32>,
+    atlas_bench: Option<u16>,
+    nieves_bench: Option<u16>,
+    nieves_assets: Option<nieves_bench::Assets>,
 }
 
 fn options() -> Result<Options, Box<dyn Error>> {
@@ -550,6 +562,9 @@ fn options() -> Result<Options, Box<dyn Error>> {
         prop_path: None,
         terrain_culling: true,
         terrain_lod_pixels: None,
+        atlas_bench: None,
+        nieves_bench: None,
+        nieves_assets: None,
     };
     let mut args = std::env::args().skip(1);
     while let Some(argument) = args.next() {
@@ -558,6 +573,30 @@ fn options() -> Result<Options, Box<dyn Error>> {
             ("--backend", Some("vulkan")) => options.backend = Backend::Vulkan,
             ("--seed", Some(value)) => {
                 options.seed = Some(value.parse().map_err(|_| "seed must be a u32")?)
+            }
+            ("--atlas-bench", Some(value)) => {
+                options.atlas_bench = Some(
+                    value
+                        .parse()
+                        .ok()
+                        .filter(|cycles| (1..=atlas_bench::MAX_CYCLES).contains(cycles))
+                        .ok_or("--atlas-bench takes 1..=100 cycles")?,
+                );
+            }
+            ("--nieves-bench", Some(value)) => {
+                options.nieves_bench = Some(
+                    value
+                        .parse()
+                        .ok()
+                        .filter(|cycles| (1..=atlas_bench::MAX_CYCLES).contains(cycles))
+                        .ok_or("--nieves-bench takes 1..=100 cycles")?,
+                );
+            }
+            ("--nieves-assets", Some("resident")) => {
+                options.nieves_assets = Some(nieves_bench::Assets::Resident);
+            }
+            ("--nieves-assets", Some("streamed")) => {
+                options.nieves_assets = Some(nieves_bench::Assets::Streamed);
             }
             ("--project", Some(path)) => options.project_path = Some(PathBuf::from(path)),
             ("--model", Some(path)) => options.model_path = Some(PathBuf::from(path)),
@@ -575,10 +614,16 @@ fn options() -> Result<Options, Box<dyn Error>> {
             }
             _ => {
                 return Err(
-                    "usage: sandbox [--project <directory>] [--backend dx12|vulkan] [--seed <u32>] [--model <glb>] [--prop <glb>] [--terrain-culling on|off] [--terrain-lod-pixels <pixels>]".into(),
+                    "usage: sandbox [--project <directory>] [--backend dx12|vulkan] [--seed <u32>] [--model <glb>] [--prop <glb>] [--terrain-culling on|off] [--terrain-lod-pixels <pixels>] [--atlas-bench <cycles> | --nieves-bench <cycles> [--nieves-assets resident|streamed]]".into(),
                 );
             }
         }
+    }
+    if options.nieves_bench.is_some() && options.atlas_bench.is_some() {
+        return Err("--nieves-bench and --atlas-bench cannot be combined".into());
+    }
+    if options.nieves_assets.is_some() && options.nieves_bench.is_none() {
+        return Err("--nieves-assets requires --nieves-bench".into());
     }
     Ok(options)
 }

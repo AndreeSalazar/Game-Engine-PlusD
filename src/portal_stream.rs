@@ -136,8 +136,15 @@ fn prepare(
     seed: u32,
     terrace: Option<Terrace>,
 ) -> Result<PreparedSector, &'static str> {
-    let sector =
-        PreparedSector::prepare(uploader, PageWindow::default(), None, world, seed, terrace)?;
+    let sector = PreparedSector::prepare(
+        uploader,
+        PageWindow::default(),
+        None,
+        world,
+        seed,
+        terrace,
+        None,
+    )?;
     eprintln!(
         "PlusD portal standby {}: {} pages, {} geometry bytes, {} ms build, {} ms buffer preparation",
         index + 1,

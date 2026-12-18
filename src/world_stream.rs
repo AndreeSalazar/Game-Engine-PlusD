@@ -8,13 +8,17 @@ use std::{
 use plusd_render::{PreparedTerrain, TerrainUploader};
 use plusd_terrain::{Chunk, PageCoord, Terrace};
 
-use crate::paged_terrain::{HALF_EXTENT, PageWindow};
+use crate::{
+    atlas_workers::PageWorkers,
+    paged_terrain::{HALF_EXTENT, PageWindow},
+};
 
 pub(crate) struct PreparedSector {
     pub(crate) pages: PageWindow,
     pub(crate) terrain: PreparedTerrain,
     pub(crate) chunks: Vec<Chunk>,
     pub(crate) generated: usize,
+    pub(crate) workers: usize,
     pub(crate) bytes: usize,
     pub(crate) build_ms: u128,
     pub(crate) buffer_ms: u128,
@@ -28,11 +32,12 @@ impl PreparedSector {
         world: [f64; 2],
         seed: u32,
         terrace: Option<Terrace>,
+        workers: Option<&PageWorkers>,
     ) -> Result<Self, &'static str> {
         let start = Instant::now();
         let reference = previous.as_ref().map(|_| pages.clone());
-        let (mesh, generated) = pages
-            .update(seed, world, terrace)?
+        let (mesh, build) = pages
+            .update_with_workers(seed, world, terrace, workers)?
             .ok_or("sector already matches the active window")?;
         let build_ms = start.elapsed().as_millis();
         let start = Instant::now();
@@ -53,7 +58,8 @@ impl PreparedSector {
             pages,
             terrain,
             chunks: mesh.chunks,
-            generated,
+            generated: build.generated,
+            workers: build.workers,
             bytes,
             build_ms,
             buffer_ms: start.elapsed().as_millis(),
@@ -75,15 +81,24 @@ impl WorldStream {
         uploader: TerrainUploader,
         seed: u32,
         terrace: Option<Terrace>,
+        worker_count: usize,
     ) -> io::Result<Self> {
+        let workers = PageWorkers::new(worker_count)?;
         let (jobs, inbox) = mpsc::sync_channel::<Job>(1);
         let (outbox, results) = mpsc::sync_channel(1);
         thread::Builder::new()
             .name("plusd-world-stream".into())
             .spawn(move || {
                 while let Ok((pages, target, previous)) = inbox.recv() {
-                    let result =
-                        PreparedSector::prepare(&uploader, pages, previous, target, seed, terrace);
+                    let result = PreparedSector::prepare(
+                        &uploader,
+                        pages,
+                        previous,
+                        target,
+                        seed,
+                        terrace,
+                        Some(&workers),
+                    );
                     if outbox.send(result).is_err() {
                         break;
                     }

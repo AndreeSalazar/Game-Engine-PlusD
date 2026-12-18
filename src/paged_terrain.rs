@@ -2,6 +2,14 @@ use std::{collections::HashMap, sync::Arc};
 
 use plusd_terrain::{CHUNK_SIZE, Chunk, PageCoord, TerrainMesh, TerrainPage};
 
+use crate::atlas_workers::{self, PageWorkers};
+
+#[derive(Debug)]
+pub(crate) struct PageBuild {
+    pub(crate) generated: usize,
+    pub(crate) workers: usize,
+}
+
 pub const HALF_EXTENT: i64 = 2_070_000;
 const RADIUS: i64 = 6;
 const DIAMETER: i64 = 2 * RADIUS + 1;
@@ -86,6 +94,18 @@ impl PageWindow {
         world: [f64; 2],
         terrace: Option<plusd_terrain::Terrace>,
     ) -> Result<Option<(TerrainMesh, usize)>, &'static str> {
+        Ok(self
+            .update_with_workers(seed, world, terrace, None)?
+            .map(|(mesh, build)| (mesh, build.generated)))
+    }
+
+    pub(crate) fn update_with_workers(
+        &mut self,
+        seed: u32,
+        world: [f64; 2],
+        terrace: Option<plusd_terrain::Terrace>,
+        workers: Option<&PageWorkers>,
+    ) -> Result<Option<(TerrainMesh, PageBuild)>, &'static str> {
         let center = Self::address(world);
         if self.center == Some(center) {
             return Ok(None);
@@ -97,29 +117,31 @@ impl PageWindow {
                     && anchor.z.abs_diff(center.z) <= ANCHOR_RADIUS
             })
             .unwrap_or(center);
+        let missing: Vec<_> = (-RADIUS..=RADIUS)
+            .flat_map(|z| {
+                (-RADIUS..=RADIUS).map(move |x| PageCoord::new(center.x + x, center.z + z))
+            })
+            .filter(|coord| !self.cache.contains_key(coord))
+            .collect();
+        let (pages, workers) = atlas_workers::build(workers, &missing, seed, terrace)?;
+        let generated = missing.len();
         self.cache.retain(|coord, _| {
             (coord.x - center.x).abs() <= RADIUS && (coord.z - center.z).abs() <= RADIUS
         });
+        self.cache
+            .extend(missing.into_iter().zip(pages.into_iter().map(Arc::new)));
         let mut mesh = TerrainMesh {
             vertices: Vec::new(),
             indices: Vec::new(),
             chunks: Vec::new(),
         };
-        let mut generated = 0;
         for z in -RADIUS..=RADIUS {
             for x in -RADIUS..=RADIUS {
                 let coord = PageCoord::new(center.x + x, center.z + z);
-                let page = match self.cache.entry(coord) {
-                    std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-                    std::collections::hash_map::Entry::Vacant(entry) => {
-                        generated += 1;
-                        let page = match terrace {
-                            Some(site) => site.atlas_page(coord),
-                            None => plusd_terrain::generate_page(seed, coord),
-                        }?;
-                        entry.insert(Arc::new(page))
-                    }
-                };
+                let page = self
+                    .cache
+                    .get(&coord)
+                    .ok_or("Atlas page missing after generation")?;
                 let [dx, dz] = [coord.x - anchor.x, coord.z - anchor.z]
                     .map(|value| value as f32 * CHUNK_SIZE as f32);
                 let vertex_start = mesh.vertices.len() as u32;
@@ -149,7 +171,7 @@ impl PageWindow {
         }
         self.center = Some(center);
         self.anchor = Some(anchor);
-        Ok(Some((mesh, generated)))
+        Ok(Some((mesh, PageBuild { generated, workers })))
     }
 
     pub fn origin(&self) -> [f64; 2] {
@@ -164,6 +186,52 @@ fn page_origin(page: PageCoord) -> [f64; 2] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn worker_counts_produce_identical_meshes_and_keep_crossings_serial() {
+        let mut serial = PageWindow::default();
+        let mut five = PageWindow::default();
+        let mut eleven = PageWindow::default();
+        let workers_five = PageWorkers::new(5).unwrap();
+        let workers_eleven = PageWorkers::new(11).unwrap();
+        for (world, expected) in [
+            ([0.0, 0.0], 169),
+            ([-1.0, 0.0], 13),
+            ([2_060_000.0, -2_060_000.0], 169),
+        ] {
+            let (reference, generated) = serial.update(8941, world, None).unwrap().unwrap();
+            assert_eq!(generated, expected);
+            for (pages, workers, count) in [
+                (&mut five, &workers_five, 5),
+                (&mut eleven, &workers_eleven, 11),
+            ] {
+                let (mesh, build) = pages
+                    .update_with_workers(8941, world, None, Some(workers))
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(build.generated, expected);
+                assert_eq!(build.workers, if expected == 13 { 1 } else { count });
+                assert_eq!(mesh.vertices.len(), reference.vertices.len());
+                assert!(
+                    mesh.vertices
+                        .iter()
+                        .zip(&reference.vertices)
+                        .all(|(a, b)| { a.map(f32::to_bits) == b.map(f32::to_bits) })
+                );
+                assert_eq!(mesh.indices, reference.indices);
+                assert_eq!(mesh.chunks.len(), reference.chunks.len());
+                for (chunk, reference) in mesh.chunks.iter().zip(&reference.chunks) {
+                    assert_eq!(chunk.indices, reference.indices);
+                    assert_eq!(chunk.min, reference.min);
+                    assert_eq!(chunk.max, reference.max);
+                    for (lod, reference) in chunk.lods.iter().zip(&reference.lods) {
+                        assert_eq!(lod.indices, reference.indices);
+                        assert_eq!(lod.error_meters.to_bits(), reference.error_meters.to_bits());
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn keeps_a_bounded_window_on_crossing_and_large_jump() {

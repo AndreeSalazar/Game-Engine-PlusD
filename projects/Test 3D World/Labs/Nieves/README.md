@@ -42,6 +42,48 @@ Los materiales con máscara descartan píxeles sin cobertura antes de evaluar la
 
 Los marcos dejan ver el terreno inmediato. La vista del destino a través de la abertura, el cruce continuo con cuerpos físicos y la herramienta gravitatoria requieren profundidad de portal, colisión y un contrato de pose y velocidades. El laboratorio independiente [Atlas Boreal](../Atlas%20Boreal/README.md) conserva sus saltos de diagnóstico.
 
+## Benchmark automático de dos sectores
+
+Desde la raíz de PlusD, en Windows:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\plusd-nieves-bench.ps1 -Cycles 21 -GpuMemory
+```
+
+Para una verificación rápida: `-Cycles 2`. En una segunda medición usa `-StreamedFirst`
+para invertir el orden y reducir el sesgo de la caché del sistema operativo. No redimensiones
+ni minimices la ventana. Los informes aparecen en `target/nieves-bench/<fecha>/`. Conserva el
+JSONL de cada modo y sus resúmenes. En equipos sin NVIDIA se puede omitir `-GpuMemory`.
+
+- **Qué hace y por qué:** alterna entre Refugio y Torre (~1 km) en un corte exclusivo del
+  benchmark. Traslada parte del contenido original a Torre y agrega 32 instancias de abeto
+  por sector usando la ruta actual por modelo. Los modelos GLB del refugio y la torre son
+  conjuntos distintos. No se modifican la escena normal, el portal E ni Atlas Boreal.
+- **Qué consume:** el nivel versionado de Nieves, la misma ventana de terreno de 169 páginas
+  y el mismo recorrido en ambos modos. Los dos marcos y los mapas de nieve y roca son
+  comunes y se cargan al iniciar. `resident` prepara los modelos de ambos sectores al inicio.
+  `streamed` abre y decodifica cada GLB al entrar por primera vez al sector, y sube sus
+  recursos antes del primer cuadro del destino. La carga de modelos de esta prueba es
+  síncrona a propósito: mide el costo base, no es un streamer asíncrono de producción.
+  Los sectores ya visitados se conservan en GPU (máximo dos); el terreno sigue su propio
+  camino y puede volver a construirse. No se fuerza el vaciado de la caché de Windows:
+  “primera visita” no equivale a “SSD frío”.
+- **Qué entrega:** `nieves_jump` separa construcción de malla, preparación de buffers,
+  lectura + decodificación de GLB, creación/subida de modelos por CPU, activación
+  (incluye los modelos) y solicitud → primer cuadro **enviado** a presentación.
+  No es tiempo de escaneo en pantalla ni una medida aislada de GPU/SSD. `nieves_summary`
+  reporta primera visita, mediana/p95 de repeticiones y p95/p99 de intervalos entre cuadros
+  tanto durante el salto como en los 20 cuadros siguientes a cada llegada. El primer salto
+  sale de un punto intermedio; los restantes cruzan de extremo a extremo.
+  El script registra el pico observado del working set del proceso y, con `nvidia-smi`,
+  el uso total del adaptador (incluye escritorio/otras apps; muestreo cada 200 ms).
+- **Dueños:** `src/nieves_bench.rs` define ruta y métricas, `src/explore.rs` integra
+  activación/presentación, y `tools/plusd-nieves-bench.ps1` ejecuta el par y guarda informes.
+- **Salida del carril:** cada modo debe emitir 42 saltos con 21 ciclos, dos primeras visitas
+  y dos resúmenes de 20 regresos. Resident no debe subir modelos en los saltos; streamed los
+  sube sólo en las dos primeras llegadas. Confirmar a ojo que refugio y torre aparecen en
+  sus respectivas llegadas; el marcador de software no certifica qué quedó dentro del encuadre.
+
 ## Lista de calidad del mapa
 
 | Elemento | Qué aplica este corte | Qué mirar al abrirlo |

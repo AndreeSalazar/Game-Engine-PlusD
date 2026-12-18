@@ -8,8 +8,11 @@ use plusd_window::{Event, Key, WindowConfig};
 
 use crate::{
     Options, Project, TerrainView,
+    atlas_bench::{Action, Jump, JumpBuild, Samples, Schedule, Stop, TIMEOUT},
+    atlas_workers,
     grass::Grass,
     ground_layout, model_asset,
+    nieves_bench::NievesBench,
     paged_terrain::PageWindow,
     portal_stream::{PortalStream, arrival},
     tree::TreeAsset,
@@ -17,7 +20,7 @@ use crate::{
     world_stream::{WorldStream, advance},
 };
 
-pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
+pub fn run(mut project: Project, options: Options) -> Result<(), Box<dyn Error>> {
     if options.model_path.is_some() || options.prop_path.is_some() {
         return Err("explore uses scene decorations instead of game model overrides".into());
     }
@@ -29,6 +32,22 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
         .grading
         .as_ref()
         .map(|grading| ground_layout::prepare(seed, grading))
+        .transpose()?;
+    let atlas_ground = |x, z| match terrace {
+        Some(site) => site.atlas_ground_at(x, z),
+        None => plusd_terrain::page_ground_at(seed, x, z),
+    };
+    let benchmark_ground = |x: f32, z: f32| atlas_ground(x.into(), z.into());
+    let mut nieves = options
+        .nieves_bench
+        .map(|cycles| {
+            NievesBench::new(
+                &mut project,
+                cycles,
+                options.nieves_assets.unwrap_or_default(),
+                benchmark_ground,
+            )
+        })
         .transpose()?;
     let ground = |x, z| {
         terrace.map_or_else(
@@ -70,10 +89,6 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
         .then_some(y)
     };
     let [x, z] = project.spawn;
-    let atlas_ground = |x, z| match terrace {
-        Some(site) => site.atlas_ground_at(x, z),
-        None => plusd_terrain::page_ground_at(seed, x, z),
-    };
     let mut atlas = project.atlas_origin_m.map(|origin| {
         let world = [
             origin[0] as f64 + f64::from(x),
@@ -81,6 +96,22 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
         ];
         (PageWindow::default(), world)
     });
+    if options.atlas_bench.is_some()
+        && (project.atlas_portal.is_some()
+            || !atlas
+                .as_ref()
+                .is_some_and(|(_, world)| *world == Stop::Origin.world()))
+    {
+        return Err("--atlas-bench requires a portal-free Atlas scene starting at [0, 0]".into());
+    }
+    let worker_count = if atlas.is_some() {
+        atlas_workers::configured_count()?
+    } else {
+        1
+    };
+    let mut schedule = options.atlas_bench.map(Schedule::new);
+    let benchmark = schedule.is_some() || nieves.is_some();
+    let mut samples = Samples::new(atlas.as_ref().map(|(_, world)| *world));
     let mut eye = [
         x,
         if let Some((_, world)) = &atlas {
@@ -92,7 +123,7 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
         },
         z,
     ];
-    let (mut yaw, mut pitch) = (0.0_f32, 0.0_f32);
+    let (mut yaw, mut pitch) = (0.0_f32, if nieves.is_some() { 0.13_f32 } else { 0.0 });
     let mut held = [false; 6];
     let mut tick = None;
     let mut water_phase = 0.0;
@@ -101,7 +132,7 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
     let mut terrain_on_gpu = false;
     let mut portal_stream = None;
     let mut world_stream = None;
-    let mut atlas_jump = None;
+    let mut atlas_jump: Option<Jump> = None;
     let mut portal_request = None;
     let mut portal_frame: Option<Instant> = None;
     let mut grass = None;
@@ -254,6 +285,9 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                                 pages,
                                 project.water,
                             )?;
+                            if let Some(bench) = &mut nieves {
+                                bench.preload(&mut renderer, pages, benchmark_ground)?;
+                            }
                         } else {
                             for decoration in decorations.drain(..) {
                                 decoration.submit(&mut renderer)?;
@@ -270,7 +304,9 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                         }
                     }
                     eprintln!("PlusD explore decorations: {}", project.decorations.len());
-                    if let Some(portal) = &project.atlas_portal {
+                    if nieves.is_none()
+                        && let Some(portal) = &project.atlas_portal
+                    {
                         match PortalStream::start(
                             renderer.terrain_uploader(),
                             portal.ends,
@@ -287,12 +323,24 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                             renderer.terrain_uploader(),
                             seed,
                             terrace,
+                            worker_count,
                         )?);
+                        eprintln!("PlusD Atlas terrain worker limit: {worker_count}");
                     }
                     gpu = Some(renderer);
                 }
                 Event::RedrawRequested => {
                     let size = window.drawable_size();
+                    if benchmark && presented.is_some_and(|initial| initial != size) {
+                        return Err("benchmark interrupted: drawable size changed".into());
+                    }
+                    if benchmark
+                        && atlas_jump
+                            .as_ref()
+                            .is_some_and(|jump| jump.requested.elapsed() >= TIMEOUT)
+                    {
+                        return Err("benchmark timed out waiting for a destination frame".into());
+                    }
                     if size.contains(&0) {
                         held.fill(false);
                         tick = None;
@@ -390,9 +438,12 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                     let delta = velocity.map(|axis| axis * dt);
                     if let Some((pages, world)) = &mut atlas {
                         let horizontal = [velocity[0], velocity[2]];
-                        let target = atlas_jump.unwrap_or_else(|| advance(*world, horizontal, dt));
-                        let forecast =
-                            atlas_jump.unwrap_or_else(|| advance(*world, horizontal, 1.5));
+                        let target = atlas_jump
+                            .as_ref()
+                            .map_or_else(|| advance(*world, horizontal, dt), Jump::target);
+                        let forecast = atlas_jump
+                            .as_ref()
+                            .map_or_else(|| advance(*world, horizontal, 1.5), Jump::target);
                         if let (Some(renderer), Some(stream)) = (&mut gpu, &mut world_stream)
                             && let Some(next) = stream
                                 .update(pages, target, forecast, || renderer.terrain_snapshot())?
@@ -405,25 +456,37 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                                 &next.chunks,
                                 terrain_on_gpu,
                             )?;
-                            *pages = next.pages;
                             rebase_content(
                                 renderer,
                                 &placed,
                                 &local_lighting,
-                                pages,
+                                &next.pages,
                                 project.water,
                             )?;
-                            if atlas_jump.take().is_some() {
+                            if let Some(bench) = &mut nieves {
+                                bench.activate(renderer, &next, benchmark_ground, start)?;
+                            }
+                            *pages = next.pages;
+                            if let Some(jump) = &mut atlas_jump
+                                && pages.center() == Some(PageWindow::address(jump.target()))
+                            {
                                 eye[1] = atlas_ground(target[0], target[1])
                                     .ok_or("invalid atlas destination")?
-                                    + 1.75;
+                                    + if nieves.is_some() { 7.5 } else { 1.75 };
+                                *world = target;
+                                jump.activated = Some(JumpBuild {
+                                    workers: next.workers,
+                                    generated: next.generated,
+                                    mesh_build_ms: next.build_ms,
+                                });
                             }
                             eprintln!(
-                                "PlusD world stream: page {:?}, origin {:?}, {} generated, {} host geometry bytes, {} ms build, {} ms buffer preparation, {} us activation",
+                                "PlusD world stream: page {:?}, origin {:?}, {} generated, {} host geometry bytes, {} workers, {} ms build, {} ms buffer preparation, {} us activation",
                                 pages.center(),
                                 pages.origin(),
                                 next.generated,
                                 next.bytes,
+                                next.workers,
                                 next.build_ms,
                                 next.buffer_ms,
                                 start.elapsed().as_micros()
@@ -516,7 +579,41 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                                 window.pre_present_notify()
                             })?
                         {
+                            let frame_at = Instant::now();
+                            if let Some(jump) = &mut atlas_jump {
+                                jump.submitted_frame(frame_at);
+                            }
+                            let arrived = atlas_jump.take_if(|jump| jump.activated.is_some());
+                            let completed = arrived.is_some();
+                            if let Some(jump) = arrived {
+                                if let Some(bench) = &mut nieves {
+                                    bench.arrived(&jump, frame_at)?;
+                                } else {
+                                    samples.record(jump, frame_at);
+                                }
+                            }
                             if presented != Some(size) {
+                                if let Some(bench) = &nieves {
+                                    bench.config(
+                                        &label,
+                                        seed,
+                                        size,
+                                        &renderer.adapter_summary().to_string(),
+                                        (worker_count, terrain_on_gpu, lod),
+                                    );
+                                } else if schedule.is_some() {
+                                    println!(
+                                        "{}",
+                                        serde_json::json!({
+                                            "type": "atlas_config", "seed": seed, "resolution": size,
+                                            "adapter": renderer.adapter_summary().to_string(),
+                                            "cycles": options.atlas_bench,
+                                            "worker_limit": worker_count,
+                                            "terrain_lod_pixels": lod,
+                                            "terrain_selector": if terrain_on_gpu { "gpu" } else { "cpu" },
+                                        })
+                                    );
+                                }
                                 eprintln!(
                                     "PlusD explore presented: {}x{} {format:?}",
                                     size[0], size[1]
@@ -533,10 +630,42 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                                     requested.elapsed().as_millis()
                                 );
                             }
+                            if let Some(bench) = &mut nieves {
+                                match bench.frame(atlas_jump.is_some(), completed, frame_at) {
+                                    Action::Wait => {}
+                                    Action::Jump => {
+                                        let (_, world) =
+                                            atlas.as_ref().ok_or("Nieves atlas is missing")?;
+                                        atlas_jump = Some(bench.jump(*world, frame_at));
+                                    }
+                                    Action::Finish => {
+                                        bench.summarize();
+                                        window.request_exit();
+                                        return Ok(());
+                                    }
+                                }
+                            }
+                            if let Some(run) = &mut schedule {
+                                match run.frame(atlas_jump.is_some(), completed) {
+                                    Action::Wait => {}
+                                    Action::Jump => {
+                                        let (_, world) =
+                                            atlas.as_ref().expect("validated Atlas scene");
+                                        atlas_jump = Some(Jump::new(*world, Instant::now()));
+                                    }
+                                    Action::Finish => {
+                                        samples.summarize();
+                                        window.request_exit();
+                                        return Ok(());
+                                    }
+                                }
+                            }
                         }
                         window.request_redraw();
                     }
                 }
+                Event::PrimaryClick | Event::MouseMotion { .. } | Event::Key { .. }
+                    if benchmark => {}
                 Event::PrimaryClick => {
                     if let Err(error) = window.capture_cursor() {
                         eprintln!("PlusD explore cursor: {error}");
@@ -579,13 +708,7 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                         if let Some((_, world)) = &atlas
                             && atlas_jump.is_none()
                         {
-                            atlas_jump = Some(if world[0].abs() < 512.0 {
-                                [1024.0, -16.0]
-                            } else if world[0] < 1_000_000.0 {
-                                [2_060_000.0, -2_060_000.0]
-                            } else {
-                                [0.0, 0.0]
-                            });
+                            atlas_jump = Some(Jump::new(*world, Instant::now()));
                         }
                     }
                     _ => {}
@@ -598,6 +721,9 @@ pub fn run(project: Project, options: Options) -> Result<(), Box<dyn Error>> {
                     window.request_redraw();
                 }
                 Event::CloseRequested => {
+                    if benchmark {
+                        return Err("benchmark closed before collecting all samples".into());
+                    }
                     drop(gpu.take());
                 }
                 _ => {}

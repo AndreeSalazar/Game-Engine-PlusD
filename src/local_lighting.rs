@@ -42,10 +42,18 @@ impl LocalLighting {
         [x, z]: [f32; 2],
         [cx, cz]: [f32; 2],
     ) -> Result<(), &'static str> {
-        let offset = |[px, y, pz]: [f32; 3]| [px - x, y, pz - z];
         if cx.abs().max(cz.abs()) > 300.0 {
             return gpu.set_local_lighting(&[], &[], &[]);
         }
+        self.upload_at_origin(gpu, [x, z])
+    }
+
+    pub(crate) fn upload_at_origin(
+        &self,
+        gpu: &mut Renderer<Window>,
+        [x, z]: [f32; 2],
+    ) -> Result<(), &'static str> {
+        let offset = |[px, y, pz]: [f32; 3]| [px - x, y, pz - z];
         let lights: Vec<_> = self
             .lights
             .iter()
