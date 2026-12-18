@@ -6,11 +6,15 @@ vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
     vec4 snow=texture(groundSurface,snowUV);
     vec4 rock=texture(pierSurface,rockUV);
     float patchNoise=groundNoise(point.xz*0.52)-0.5;
+    float pathMask=compacted;
     float exposed=smoothstep(0.12,0.40,1.0-n.y+patchNoise*0.11);
     float stone=max(exposed,compacted*0.65);
     vec3 icy=texture(groundColor,snowUV).rgb*mix(1.0,0.81,compacted);
     vec3 rockAlbedo=texture(pierColor,rockUV).rgb;
-    vec2 contacts=vec2(0);
+    vec4 contacts=vec4(0);
+    float driftRelief=0.0;
+    float powder=0.0;
+    float scour=0.0;
     float print=0.0;
     float debrisContact=0.0;
     vec2 debrisSlope=vec2(0.0);
@@ -43,6 +47,27 @@ vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
         icy=mix(icy,icy*vec3(0.50,0.61,0.73),0.70*displaced);
         icy+=vec3(0.23,0.25,0.27)*marks.rim*(0.60+0.40*edge);
         stone=exposed*(1.0-0.72*contacts.y);
+        if(probeData.winterContactLook.x>0.5){
+            // Exposed cores are cold, compact and a little dirty. Powder piles up
+            // on the lee side. Both masks are spatial; they do not follow the eye.
+            float grain=groundNoise(point.xz*5.6+vec2(13.2,-8.1));
+            float loose=1.0-0.76*compacted;
+            powder=clamp(contacts.z*(0.92+0.50*edge)*loose
+                         +0.35*marks.rim*loose,0.0,1.0);
+            scour=clamp(contacts.w*(0.97+0.60*grain)
+                        +0.34*debrisContact,0.0,1.0);
+            float scuffed=smoothstep(0.35,0.79,pathMask+(edge-0.5)*0.12);
+            float trailRim=smoothstep(0.16,0.38,pathMask)*(1.0-smoothstep(0.44,0.66,pathMask));
+            float worn=0.62*scuffed*(0.62+0.38*breakup);
+            vec3 crust=icy*vec3(0.58,0.71,0.87);
+            icy=mix(icy,crust,worn);
+            icy=mix(icy,mix(icy*1.17,broadSnow*1.25,0.5),powder*0.93);
+            icy+=vec3(0.075,0.090,0.11)*trailRim*(0.44+0.56*edge);
+            icy=mix(icy,icy*vec3(0.44,0.52,0.64),scour*0.79);
+            stone=mix(stone,max(stone,0.31*scour*(0.6+0.4*grain)),1.0-powder);
+            // A visual normal from a continuous surface profile, not deformation.
+            driftRelief=(0.077*powder-0.026*scour+0.025*trailRim)*(0.74+0.26*edge);
+        }
         vec4 front=probeData.winterWeather;
         if(front.y>0.0 || front.z>0.0){
             // The layer is world-locked and builds up on flat ground, lee
@@ -80,10 +105,15 @@ vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
     vec3 bent=normalize(n*sqrt(max(0.025,1.0-dot(tilt,tilt)))+T*tilt.x+B*tilt.y
         -vec3(debrisSlope.x,0.0,debrisSlope.y));
 
+    if(polished && probeData.winterContactLook.x>0.5) {
+        vec3 shaped=detailNormal(bent,driftRelief,dFdx(point),dFdy(point));
+        bent=normalize(mix(bent,shaped,0.63*nearDetail));
+    }
     float ao=mix(snow.b,rock.b,stone);
     float roughness=clamp(mix(mix(snow.a,0.68,compacted),rock.a,stone)-wet*0.20,0.35,0.96);
+    roughness=clamp(roughness+0.16*powder-0.12*scour,0.32,0.99);
     vec3 skyTint=mix(vec3(0.24,0.30,0.40),vec3(0.58,0.67,0.80),0.5+0.5*n.y);
-    indirect=albedo*skyTint*skyLight()*ao*(1.0-contacts.x)*(1.0-0.13*print)*(1.0-0.54*debrisContact);
+    indirect=albedo*skyTint*skyLight()*ao*(1.0-contacts.x)*(1.0-0.13*print)*(1.0-0.54*debrisContact)*(1.0-0.22*scour);
     float ndotl=max(dot(bent,sun),0.0);
     float spec=min(dielectricSpec(bent,view,sun,roughness),0.6);
     localDirect=sampleLocalLights(point,polished?normalize(mix(n,bent,0.35)):bent,

@@ -1,6 +1,9 @@
 // Static stamps from the scene contact grid. Two packed words per 10m cell.
-vec2 winterContacts(vec3 point) {
-    vec2 result=vec2(0);
+vec4 winterContacts(vec3 point) {
+    // X: ambient contact, Y: legacy brim, Z: lee drift, W: eroded contact core.
+    vec4 result=vec4(0);
+    bool detail=probeData.winterContactLook.x>0.5;
+    vec2 wind=winterWindAxis();
     for(int sector=0;sector<2;++sector) {
         vec2 origin=sector==0?probeData.winterOrigins.xy:probeData.winterOrigins.zw;
         vec2 cell=floor((point.xz-origin)*0.1);
@@ -21,6 +24,13 @@ vec2 winterContacts(vec3 point) {
                 result.x=max(result.x,center.w*grounded*(1.0-smoothstep(0.10,1.0,r2)));
                 float drift=(1.0-smoothstep(0.69,1.72,r2))*smoothstep(0.12,0.54,r2);
                 result.y=max(result.y,drift*grounded*params.w);
+                if(detail && r2<1.72) {
+                    float lee=smoothstep(-0.28,0.74,dot(delta,wind));
+                    float shoulder=smoothstep(0.16,0.52,r2)*(1.0-smoothstep(0.84,1.72,r2));
+                    float scour=1.0-smoothstep(0.13,0.68,r2);
+                    result.z=max(result.z,shoulder*lee*grounded*params.w);
+                    result.w=max(result.w,scour*(1.0-0.48*lee)*grounded*center.w);
+                }
             }
         }
     }

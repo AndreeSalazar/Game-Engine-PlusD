@@ -408,6 +408,7 @@ impl<W> Present<W> {
             water_level,
             winter_footprints: polished.then_some([[[0.0; 4]; 2]; super::winter::FOOT_COUNT]),
             winter_weather: [0.0; 4],
+            winter_contact_look: false,
             fracture_poses: None,
             fracture_rolls: None,
             fracture_rigid: None,
@@ -482,6 +483,12 @@ impl<W> Present<W> {
     pub fn set_winter_snow_seed(&mut self, seed: Option<u32>) {
         if let Some(t) = self.terrain.as_mut() {
             t.winter_snow_seed = seed;
+        }
+    }
+
+    pub fn set_winter_contact_look(&mut self, enabled: bool) {
+        if let Some(t) = self.terrain.as_mut() {
+            t.winter_contact_look = enabled && t.winter_footprints.is_some();
         }
     }
 

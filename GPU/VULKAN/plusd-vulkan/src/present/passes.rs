@@ -149,7 +149,8 @@ impl<W> Present<W> {
                 );
                 if let Some(marks) = &t.winter_footprints {
                     let offset = (crate::pipeline::FOOT_WORD * 4) as u64;
-                    let mut packet = [0.0_f32; 8 + super::winter::FOOT_COUNT * 8];
+                    let mark_end = 8 + super::winter::FOOT_COUNT * 8;
+                    let mut packet = [0.0_f32; 8 + super::winter::FOOT_COUNT * 8 + 4];
                     let mut bounds = [f32::MAX, f32::MAX, -f32::MAX, -f32::MAX];
                     for [center, style] in marks.iter().filter(|m| m[1][2] > 0.0) {
                         // Debris marks include a raised rim outside their core ellipse.
@@ -167,7 +168,8 @@ impl<W> Present<W> {
                     }
                     packet[..4].copy_from_slice(&t.winter_weather);
                     packet[4..8].copy_from_slice(&bounds);
-                    packet[8..].copy_from_slice(marks.as_flattened().as_flattened());
+                    packet[8..mark_end].copy_from_slice(marks.as_flattened().as_flattened());
+                    packet[mark_end] = f32::from(t.winter_contact_look);
                     let bytes = bytemuck::cast_slice(&packet);
                     self.device
                         .cmd_update_buffer(command, buffer, offset, bytes);

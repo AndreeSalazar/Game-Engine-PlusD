@@ -7,6 +7,7 @@ float propWrap(float v,int mode) {
 
 vec3 shadeWinterProp(vec3 p,vec3 n,vec3 uv,vec3 view,vec3 sun,float direct,
                      out vec3 indirect,out vec3 localDirect) {
+    float exposedSky=n.y;
     int code=int(round(uv.z));
     int slot=code % 64;
     int wrap=code / 64;
@@ -36,6 +37,20 @@ vec3 shadeWinterProp(vec3 p,vec3 n,vec3 uv,vec3 view,vec3 sun,float direct,
     }
     float metal=surface.a;
     float rough=clamp(surface.b,0.12,1.0);
+    if(probeData.winterContactLook.x>0.5) {
+        vec4 contact=winterContacts(p);
+        float dust=clamp(contact.z*(0.5+0.5*smoothstep(-0.15,0.78,n.y)),0.0,0.44);
+        // Catch on upper faces, not on walls, bare undersides or metal.
+        float flakes=0.66*groundNoise(p.xz*1.9+vec2(p.y*0.7,-3.8))
+                     +0.34*groundNoise(p.xz*6.7+vec2(8.4,p.y*1.1));
+        float mask=smoothstep(0.46,0.77,flakes);
+        float settled=smoothstep(0.57,0.92,exposedSky)*(1.0-smoothstep(0.08,0.31,metal));
+        float lid=mask*settled*mix(0.53,0.77,smoothstep(0.0,19.0,probeData.winterWeather.y));
+        float coat=max(dust,lid);
+        albedo=mix(albedo,vec3(0.63,0.74,0.86)*(0.92+0.15*flakes),coat);
+        rough=mix(rough,0.91,coat);
+        metal*=1.0-coat;
+    }
     vec3 diffuse=albedo*(1.0-metal);
     vec3 f0=mix(vec3(0.04),albedo,metal);
     vec3 h=normalize(sun+view+vec3(1e-5));
