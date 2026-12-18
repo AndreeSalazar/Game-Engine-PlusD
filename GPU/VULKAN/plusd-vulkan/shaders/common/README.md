@@ -21,7 +21,7 @@ La iluminación de escena actual pertenece a `scene/sondas.glsl` y se compila en
 | `winterWeather` | 16 B | intensidad de nevada, mm de nieve fresca, humedad y segundos |
 | `winterFootBounds` | 16 B | límites XZ de las huellas activas |
 | `winterFeet[32]` | 512 B | hasta 16 huellas temporales de Nieves |
-| `winterContactLook` | 16 B | X: contacto y acumulación visual; Y: deformación geométrica de la cubierta |
+| `winterContactLook` | 16 B | X: contacto y acumulación visual; Y: deformación geométrica de la cubierta; Z: perfil de suela; W: recorrido del viento en metros |
 | `winterFootFill[4]` | 64 B | 16 alturas de relleno, en metros, una por huella |
 | `fracturePoses[64]` | 1024 B | traslación XYZ; W: 0 oculto, 1 intacto, 2 taller desconchado, 3 GLB abierto y 4 GLB desconchado |
 | `fractureRolls[64]` | 1024 B | tras la linterna: pivote XY, seno y coseno del giro sobre Z |

@@ -140,6 +140,7 @@ struct Options {
     fracture_flat: bool,
     forecast: Option<u32>,
     snow_load: u32,
+    wind_scale: f32,
     eyes_off: bool,
     eyes_stats: bool,
     torch: bool,
@@ -246,6 +247,7 @@ impl Options {
         let mut fracture_flat = false;
         let mut forecast = None;
         let mut snow_load = 1;
+        let mut wind_scale = 1.0;
         let mut eyes_off = false;
         let mut eyes_stats = false;
         let mut torch = false;
@@ -594,6 +596,7 @@ impl Options {
                 }
                 (Some("--forecast"),Some(value))=>forecast=Some(value.parse().ok().filter(|n|*n<=9999).ok_or("forecast must be in 0..=9999")?),
                 (Some("--snow-load"),Some(value))=>snow_load=value.parse().ok().filter(|n|(1..=4).contains(n)).ok_or("snow-load must be in 1..=4")?,
+                (Some("--wind-scale"),Some(value))=>wind_scale=value.parse().ok().filter(|n|(0.5..=3.0).contains(n)).ok_or("wind-scale must be in 0.5..=3")?,
                 (Some("--snow-burial-close"),Some(value))=>{
                     burial_close=Some(match value { "sheltered"=>0,"open"=>1,
                         _=>return Err("--snow-burial-close needs sheltered or open".into()) });
@@ -621,7 +624,7 @@ impl Options {
                     weather_at=Some(value.parse().ok().filter(|n|*n<=plusd_game::WINTER_DEMO_SECONDS)
                         .ok_or("--weather-at requires whole seconds in 0..=64")?);
                 }
-                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--snow-contact-off] [--deep-snow|--deep-snow-flat|--deep-snow-classic|--deep-snow-shot|--deep-snow-overhead|--deep-snow-seam|--deep-snow-roundtrip|--deep-snow-fixed|--deep-snow-mixed-seam|--deep-snow-impact|--deep-snow-impact-base] [--capture-yaw <deg>] [--refuge-classic|--refuge-no-window-light] [--refuge-shot] [--snow-surface auto|powder|crust] [--snow-burial-shot <0..64> [--snow-burial-close sheltered|open] [--snow-burial-clean]] [--snow-foley-export <wav>] [--solid-lab [--solid-mode tension|compression|spin|rotated-tension] [--solid-strain <fraction>] [--solid-mesh coarse|fine|mirrored] [--solid-notch] [--solid-cutaway] [--solid-stress|--solid-mises] [--solid-frame <0..600>|--solid-check] [--solid-export <json>]] [--beam-lab [--beam-force <N>] [--beam-spread <N/m>] [--beam-point <fraction>] [--beam-material timber|stone|steel] [--beam-uniform-material] [--beam-dynamic|--beam-pulse] [--beam-stress] [--beam-frame <0..600>|--beam-check]] [--fracture-lab|--fracture-check] [--fracture-wall|--fracture-wall-baked|--collapse-demo] [--fracture-material brick|stone|wood] [--collapse-no-snow] [--collapse-varied|--collapse-chaos] [--collapse-generation 0..=999] [--collapse-wake] [--fracture-cells|--fracture-volume] [--structural-load [--structural-stress <Pa>] [--structural-pressure <Pa>] [--structural-overlay] [--structural-control]] [--fracture-seed <u32|random>] [--fracture-no-live-cut] [--fracture-hit left|center|right|high] [--fracture-power 0.25..=8] [--fracture-preview intact|broken|impact|--fracture-frame 0..=600] [--no-fracture-fx] [--fracture-boxes|--fracture-flat] [--forecast 0..=9999] [--snow-load 1..=4] [--eyes-off|--eyes-stats] [--torch]".into())
+                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--snow-contact-off] [--deep-snow|--deep-snow-flat|--deep-snow-classic|--deep-snow-shot|--deep-snow-overhead|--deep-snow-seam|--deep-snow-roundtrip|--deep-snow-fixed|--deep-snow-mixed-seam|--deep-snow-impact|--deep-snow-impact-base] [--capture-yaw <deg>] [--refuge-classic|--refuge-no-window-light] [--refuge-shot] [--snow-surface auto|powder|crust] [--snow-burial-shot <0..64> [--snow-burial-close sheltered|open] [--snow-burial-clean]] [--snow-foley-export <wav>] [--solid-lab [--solid-mode tension|compression|spin|rotated-tension] [--solid-strain <fraction>] [--solid-mesh coarse|fine|mirrored] [--solid-notch] [--solid-cutaway] [--solid-stress|--solid-mises] [--solid-frame <0..600>|--solid-check] [--solid-export <json>]] [--beam-lab [--beam-force <N>] [--beam-spread <N/m>] [--beam-point <fraction>] [--beam-material timber|stone|steel] [--beam-uniform-material] [--beam-dynamic|--beam-pulse] [--beam-stress] [--beam-frame <0..600>|--beam-check]] [--fracture-lab|--fracture-check] [--fracture-wall|--fracture-wall-baked|--collapse-demo] [--fracture-material brick|stone|wood] [--collapse-no-snow] [--collapse-varied|--collapse-chaos] [--collapse-generation 0..=999] [--collapse-wake] [--fracture-cells|--fracture-volume] [--structural-load [--structural-stress <Pa>] [--structural-pressure <Pa>] [--structural-overlay] [--structural-control]] [--fracture-seed <u32|random>] [--fracture-no-live-cut] [--fracture-hit left|center|right|high] [--fracture-power 0.25..=8] [--fracture-preview intact|broken|impact|--fracture-frame 0..=600] [--no-fracture-fx] [--fracture-boxes|--fracture-flat] [--forecast 0..=9999] [--snow-load 1..=4] [--wind-scale 0.5..=3] [--eyes-off|--eyes-stats] [--torch]".into())
             }
         }
         if walk_check && cycles.is_some() {
@@ -749,7 +752,10 @@ impl Options {
         if fracture_check && capture.is_some() {
             return Err("fracture checking and capture are separate".into());
         }
-        if (forecast.is_some() || snow_load > 1) && !weather_demo && weather_at.is_none() {
+        if (forecast.is_some() || snow_load > 1 || wind_scale != 1.0)
+            && !weather_demo
+            && weather_at.is_none()
+        {
             return Err("--forecast and --snow-load require a weather mode".into());
         }
         if (eyes_off || eyes_stats || torch) && !fracture_lab {
@@ -910,6 +916,7 @@ impl Options {
             fracture_flat,
             forecast,
             snow_load,
+            wind_scale,
             snow_off,
             snow_contact_off,
             deep_snow,
@@ -1249,7 +1256,8 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
     if options.weather_demo {
         eprintln!("Nieves weather forecast {forecast}");
     }
-    let mut weather = plusd_game::WinterFront::forecast(scene.seed, forecast);
+    let mut weather =
+        plusd_game::WinterFront::forecast(scene.seed, forecast).with_wind_scale(options.wind_scale);
     let mut snow_contact = polished && !options.snow_contact_off;
     let mut deep_relief = options.deep_snow && !options.deep_snow_flat;
     let mut sole_polish = options.deep_snow && !options.deep_snow_classic;
@@ -1678,6 +1686,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         let tick = (seconds * f64::from(plusd_game::WEATHER_HZ)) as u32;
                         let sample = weather.advance_to(tick);
                         last_weather = Some(sample);
+                        state
+                            .gpu
+                            .set_winter_air(sample.wind_travel_m, sample.wind_mps);
                         state.gpu.set_winter_weather([
                             sample.snowfall,
                             sample.fresh_snow_mm,
@@ -1688,7 +1699,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             println!(
                                 "{}",
                                 json!({"type":"nieves_weather","seconds":sample.seconds,
-                                "snowfall":sample.snowfall,"fresh_snow_mm":sample.fresh_snow_mm,"wetness":sample.wetness})
+                                "snowfall":sample.snowfall,"fresh_snow_mm":sample.fresh_snow_mm,"wetness":sample.wetness,
+                                "deposition_mm":sample.deposition_mm,"wind_mps":sample.wind_mps,"wind_travel_m":sample.wind_travel_m,
+                                "candidate_flakes":plusd_vulkan::storm_slots(sample.snowfall,options.snow_load)*729})
                             );
                         }
                     }

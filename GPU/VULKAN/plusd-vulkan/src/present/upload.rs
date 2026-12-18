@@ -421,6 +421,7 @@ impl<W> Present<W> {
             eye_torch: [0.0; 4],
             fracture_burst: None,
             snow_load: 1,
+            winter_air: [0.0; 2],
             winter_snow_seed: None,
             winter_shelter: if polished {
                 blockers.first().copied()
@@ -523,6 +524,16 @@ impl<W> Present<W> {
     pub fn set_winter_sole_polish(&mut self, enabled: bool) {
         if let Some(t) = self.terrain.as_mut() {
             t.winter_sole_polish = enabled && t.winter_footprints.is_some();
+        }
+    }
+
+    /// Integrated travel and current speed from the same weather clock.
+    pub fn set_winter_air(&mut self, travel_m: f32, speed_mps: f32) {
+        if let Some(t) = self.terrain.as_mut()
+            && travel_m.is_finite()
+            && speed_mps.is_finite()
+        {
+            t.winter_air = [travel_m.max(0.0), speed_mps.max(0.0)];
         }
     }
 

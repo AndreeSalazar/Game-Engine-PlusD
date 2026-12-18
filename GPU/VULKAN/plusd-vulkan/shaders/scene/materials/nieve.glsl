@@ -86,7 +86,7 @@ vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
             if(front.x>0.0){
                 vec2 direction=winterWindAxis();
                 vec2 crossWind=vec2(-direction.y,direction.x);
-                vec2 flow=vec2(dot(point.xz,direction)-winterWindTravel(front.w),dot(point.xz,crossWind));
+                vec2 flow=vec2(dot(point.xz,direction)-probeData.winterContactLook.w,dot(point.xz,crossWind));
                 float wake=smoothstep(0.52,0.86,groundNoise(flow*vec2(0.38,1.65)));
                 float loose=(1.0-compacted*0.61)*smoothstep(0.70,0.97,n.y);
                 icy+=vec3(0.14,0.17,0.20)*wake*front.x*loose*(0.32+0.68*winterWindGust(front.w));

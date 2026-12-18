@@ -64,6 +64,7 @@ struct Terrain {
     eye_torch: [f32; 4],
     fracture_burst: Option<FractureBurst>,
     snow_load: u32,
+    winter_air: [f32; 2],
     winter_snow_seed: Option<u32>,
     winter_shelter: Option<[[f32; 4]; 2]>,
     _palette: crate::memory::Buffer,
@@ -101,6 +102,16 @@ impl FractureBurst {
 
 #[cfg(feature = "preview")]
 const HDR: vk::Format = vk::Format::R16G16B16A16_SFLOAT;
+
+#[cfg(feature = "preview")]
+pub fn storm_slots(snowfall: f32, load: u32) -> u32 {
+    (storm_budget(snowfall, load) / 2.0).ceil() as u32 * 2
+}
+
+#[cfg(feature = "preview")]
+fn storm_budget(snowfall: f32, load: u32) -> f32 {
+    ((8.0 + 24.0 * snowfall.clamp(0.0, 1.0)) * load.clamp(1, 4) as f32).clamp(8.0, 64.0)
+}
 
 #[cfg(feature = "preview")]
 struct PlanarTarget {

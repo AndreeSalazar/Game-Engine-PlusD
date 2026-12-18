@@ -172,6 +172,7 @@ impl<W> Present<W> {
                     packet[mark_end] = f32::from(t.winter_contact_look);
                     packet[mark_end + 1] = f32::from(t.winter_deep_relief);
                     packet[mark_end + 2] = f32::from(t.winter_sole_polish);
+                    packet[mark_end + 3] = t.winter_air[0];
                     packet[mark_end + 4..].copy_from_slice(&t.winter_foot_fill);
                     let bytes = bytemuck::cast_slice(&packet);
                     self.device
@@ -435,10 +436,12 @@ impl<W> Present<W> {
         {
             let [mut lower, mut upper] = t.winter_shelter.unwrap_or_default();
             lower[3] = f32::from_bits(seed);
+            // Bounded candidates; reserve even slots for two fall-speed families.
+            let slots = super::storm_slots(t.winter_weather[0], t.snow_load);
             upper[3] = if t.winter_shelter.is_some() {
-                t.snow_load as f32
+                slots as f32
             } else {
-                -(t.snow_load as f32)
+                -(slots as f32)
             };
             // The authored refuge box describes the walls; extend it to reject flakes in the roof.
             upper[1] += 0.72;
@@ -448,8 +451,21 @@ impl<W> Present<W> {
             forward[3] = t.winter_weather[3];
             snow.draw_particles(
                 command,
-                &[camera[0], camera[1], up, forward, lower, upper, [0.0; 4]],
-                9 * 9 * 9 * 16 * t.snow_load,
+                &[
+                    camera[0],
+                    camera[1],
+                    up,
+                    forward,
+                    lower,
+                    upper,
+                    [
+                        t.winter_air[0],
+                        t.winter_air[1],
+                        super::storm_budget(t.winter_weather[0], t.snow_load),
+                        0.0,
+                    ],
+                ],
+                9 * 9 * 9 * slots,
             );
         }
         if let (Some(t), Some(camera)) = (&self.terrain, camera)

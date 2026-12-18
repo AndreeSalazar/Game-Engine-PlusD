@@ -14,6 +14,6 @@ El modelo usa la pendiente, las depresiones pequeñas, la compactación del send
 pwsh -NoProfile -File tools/validation/nieves-relleno.ps1
 ```
 
-Compara las dos ubicaciones a 0, 18 y 64 s del frente contra una toma sin marcas. El diagnóstico coloca temporalmente la misma cubierta cerca del refugio y congela cámara, iluminación y clima visual; solo cambia el depósito acumulado. En el claro la huella vuelve a la nieve intacta; al final todavía se reconoce la marca junto al refugio. Los milímetros son del modelo del juego, no una predicción física.
+Compara las dos ubicaciones a 0, 18 y 64 s del frente contra una toma sin marcas. El diagnóstico coloca temporalmente la misma cubierta cerca del refugio y congela cámara, iluminación y clima visual; solo cambia el depósito acumulado. En el claro la huella vuelve a la nieve intacta; al final todavía se reconoce la marca junto al refugio. Los milímetros son del modelo del juego, no una predicción física. Para ver el viento que transporta ese depósito en vivo, usa [Nieves: ventisca](NIEVES-VENTISCA.md).
 
 El frente registra el depósito a 10 Hz; no crece si repites un cuadro y no depende de los FPS. El modelo trata las huellas visuales de botas y no simula ventisqueros de gran escala, el deslizamiento del jugador ni el peso de la nieve sobre los edificios. Fuera de las teselas instrumentadas no hay un relieve geométrico generalizado.

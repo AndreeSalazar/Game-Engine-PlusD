@@ -11,6 +11,8 @@ pub struct WinterSample {
     pub deposition_mm: f32,
     pub wetness: f32,
     pub seconds: f32,
+    pub wind_mps: f32,
+    pub wind_travel_m: f32,
 }
 
 /// The prototype advances independently of render FPS and never advances past the demo.
@@ -22,6 +24,8 @@ pub struct WinterFront {
     snow_mm: f32,
     deposition_mm: f32,
     wetness: f32,
+    wind_scale: f32,
+    wind_travel_m: f32,
 }
 
 impl WinterFront {
@@ -33,6 +37,8 @@ impl WinterFront {
             snow_mm: 0.0,
             deposition_mm: 0.0,
             wetness: 0.0,
+            wind_scale: 1.0,
+            wind_travel_m: 0.0,
         }
     }
 
@@ -43,6 +49,24 @@ impl WinterFront {
             forecast,
             ..Self::new(seed)
         }
+    }
+
+    /// Set before advancing so the accumulated trajectory stays continuous.
+    pub fn with_wind_scale(mut self, scale: f32) -> Self {
+        if self.tick == 0 && scale.is_finite() {
+            self.wind_scale = scale.clamp(0.5, 3.0);
+        }
+        self
+    }
+
+    fn wind_speed(&self, snowfall: f32) -> f32 {
+        let gust_tick = self.tick / 17;
+        let t = curve((self.tick % 17) as f32 / 17.0, 0.0, 1.0);
+        let seed = self.seed ^ self.forecast.rotate_left(9) ^ 0x578f_33bd;
+        let a = gust(seed, gust_tick);
+        let b = gust(seed, gust_tick + 1);
+        let wind_gust = ((a + (b - a) * t) - 0.69) / 0.30;
+        self.wind_scale * (0.92 + 4.35 * snowfall + 1.05 * wind_gust)
     }
 
     fn factors(&self) -> (f32, f32) {
@@ -77,22 +101,29 @@ impl WinterFront {
     /// integrate the same snowfall twice. Running the whole scenario costs at most 640 steps.
     pub fn advance_to(&mut self, tick: u32) -> WinterSample {
         while self.tick < tick.min(STEPS) {
+            let prior_wind = self.wind_speed(self.factors().0);
             self.tick += 1;
             let (snowfall, thaw) = self.factors();
+            self.wind_travel_m +=
+                (prior_wind + self.wind_speed(snowfall)) * 0.5 / WEATHER_HZ as f32;
             let melt = self.snow_mm.min(thaw * 1.05 / WEATHER_HZ as f32);
             let deposited = snowfall * 1.20 / WEATHER_HZ as f32;
             self.snow_mm = (self.snow_mm + deposited - melt).clamp(0.0, 40.0);
-            self.deposition_mm += deposited;
+            // A bounded delivery factor for windborne snow into recesses, not added snowfall.
+            self.deposition_mm += deposited * (0.40 + 0.60 * self.wind_scale);
             let drying = if self.tick >= 490 { 0.046 } else { 0.007 };
             self.wetness =
                 (self.wetness + melt * 0.063 - drying / WEATHER_HZ as f32).clamp(0.0, 1.0);
         }
+        let snowfall = self.factors().0;
         WinterSample {
-            snowfall: self.factors().0,
+            snowfall,
             fresh_snow_mm: self.snow_mm,
             deposition_mm: self.deposition_mm,
             wetness: self.wetness,
             seconds: self.tick as f32 / WEATHER_HZ as f32,
+            wind_mps: self.wind_speed(snowfall),
+            wind_travel_m: self.wind_travel_m,
         }
     }
 }
@@ -126,6 +157,23 @@ mod tests {
         assert!(thaw.fresh_snow_mm < storm.fresh_snow_mm && thaw.wetness > 0.4);
         assert!(thaw.deposition_mm >= storm.deposition_mm);
         assert!(weather.advance_to(u32::MAX).wetness < thaw.wetness);
+    }
+
+    #[test]
+    fn wind_changes_speed_travel_and_delivery_without_creating_snowfall() {
+        let mut calm = WinterFront::new(8941).with_wind_scale(0.5);
+        let mut gust = WinterFront::new(8941).with_wind_scale(2.0);
+        let [a, b] = [calm.advance_to(220), gust.advance_to(220)];
+        assert_eq!(a.snowfall, b.snowfall);
+        assert_eq!(a.fresh_snow_mm, b.fresh_snow_mm);
+        assert!((b.wind_mps / a.wind_mps - 4.0).abs() < 1e-5);
+        assert!((b.wind_travel_m / a.wind_travel_m - 4.0).abs() < 1e-5);
+        assert!(b.deposition_mm > a.deposition_mm);
+        let next = gust.advance_to(221);
+        assert!(
+            (next.wind_travel_m - b.wind_travel_m - (next.wind_mps + b.wind_mps) * 0.05).abs()
+                < 0.0001
+        );
     }
 
     #[test]
