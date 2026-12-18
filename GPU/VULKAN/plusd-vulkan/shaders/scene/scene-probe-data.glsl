@@ -44,4 +44,6 @@ layout(set=0,binding=SCENE_PROBE_BINDING,std140) uniform SceneProbeData {
     vec4 refugeOriginLamp; // origin xyz, lantern gain
     vec4 refugeDoor;       // pivot xz, cosine sine (zero for exterior-only scenes)
     vec4 refugeChest;     // pivot yz, cosine sine
+    vec4 refugeWetBounds; // min xz, max xz; empty when all marks are dry
+    vec4 refugeWetFeet[16]; // pairs of xz/wet/slush and heading/foot/pressure
 } probeData;

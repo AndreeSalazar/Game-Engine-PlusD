@@ -1,7 +1,35 @@
 // Repeating specular bands from the common prop atlas are intentionally not
 // sampled on this larch. Coordinates are in the authored refuge, in metres.
+vec2 slushOnBoards(vec3 p){
+    vec4 bounds=probeData.refugeWetBounds;
+    if(any(lessThan(p.xz,bounds.xy)) || any(greaterThan(p.xz,bounds.zw))) return vec2(0);
+    vec2 mask=vec2(0);
+    float pixel=max(length(dFdx(p.xz)),length(dFdy(p.xz)));
+    for(int i=0;i<8;++i) {
+        vec4 stamp=probeData.refugeWetFeet[i*2];
+        if(stamp.z<0.001) continue;
+        vec2 d=p.xz-stamp.xy;
+        if(dot(d,d)>0.054) continue;
+        vec4 style=probeData.refugeWetFeet[i*2+1];
+        vec2 q=vec2(dot(d,vec2(style.y,-style.x)),dot(d,style.xy));
+        q.x+=style.z*0.013*smoothstep(-0.05,0.14,q.y);
+        float heel=length((q-vec2(0,-0.072))/vec2(0.069,0.090));
+        float toe=length((q-vec2(0,0.055))/vec2(0.082,0.108));
+        float r=min(heel,toe);
+        float jag=groundNoise(p.xz*91.0)-0.5;
+        float edge=1.0-smoothstep(0.78,1.11,r+jag*0.18);
+        float bars=0.60+0.40*smoothstep(-0.28,0.43,cos(q.y*149.0+abs(q.x)*98.0));
+        bars=mix(bars,0.80,smoothstep(0.004,0.023,pixel));
+        float grain=smoothstep(0.20,0.68,groundNoise(p.xz*44.0+vec2(8.5,-7.2)));
+        mask=max(mask,vec2(stamp.z*edge*bars,stamp.w*edge*bars*grain)*mix(0.83,1.12,style.w-0.55));
+    }
+    return clamp(mask,vec2(0),vec2(1));
+}
+
 vec3 shadeRefugeWood(vec3 p,vec3 n,vec3 local,vec3 view,vec3 sun,float direct,
                      out vec3 indirect,out vec3 localDirect) {
+    bool floorBoard=n.y>0.94 && abs(local.y-0.5005)<0.016
+                 && abs(local.x)<3.84 && abs(local.z)<2.44;
     bool side=abs(n.x)>abs(n.z);
     float face=side?(n.x>0.0?0.0:3.0):(n.z>0.0?6.0:9.0);
     float along=side?local.z:local.x;
@@ -12,12 +40,13 @@ vec3 shadeRefugeWood(vec3 p,vec3 n,vec3 local,vec3 view,vec3 sun,float direct,
     bool jamb=local.z>2.60 && local.y>1.49 && local.y<2.37 && postDistance<0.065;
     bool rail=local.z>2.60 && windowDistance<0.84 && abs(abs(local.y-1.94)-0.49)<0.055;
     bool trim=jamb || rail;
+    if(floorBoard){along=local.x;across=local.z;face=25.0;}
     if(jamb){along=local.y;across=local.x;face+=12.0;}
     else if(rail){face+=17.0;}
 
     vec2 q=vec2(along,across);
-    float rowPitch=0.167;
-    float rowCoord=(across-0.4565)/rowPitch;
+    float rowPitch=floorBoard?0.190:0.167;
+    float rowCoord=(across-(floorBoard?2.475:0.4565))/rowPitch;
     float row=trim ? floor(across * 3.0+0.5) : floor(rowCoord);
     float choice=hash(vec2(row,face+53.3));
     float twist=hash(vec2(row+13.6,face));
@@ -73,6 +102,13 @@ vec3 shadeRefugeWood(vec3 p,vec3 n,vec3 local,vec3 view,vec3 sun,float direct,
     // Use a lightly perturbed normal for diffuse spill, not a deep comb of ribs.
     float moisture=bottom*(0.52+0.48*probeData.winterWeather.z);
     float rough=clamp(0.83+0.13*wear-0.09*moisture,0.78,0.98);
+    vec2 boot=floorBoard?slushOnBoards(p):vec2(0.0);
+    float wet=(1.0-exp(-4.7*boot.x))*(1.0-0.40*joint);
+    float snow=clamp(boot.y*2.20,0.0,0.90);
+    albedo*=1.0-wet*0.46;
+    albedo=mix(albedo,vec3(0.41,0.49,0.56),snow);
+    rough=mix(mix(rough,0.28,wet),0.94,snow);
+    moisture=max(moisture,wet*0.95);
     vec3 skyTint=mix(vec3(0.26,0.30,0.37),vec3(0.46,0.51,0.59),0.5+0.5*n.y);
     indirect=albedo*skyTint*skyLight()*(1.0-0.18*joint)*mix(1.0,0.50,refugeInterior(p));
     localDirect=sampleLocalLightsWithSpec(p,normalize(mix(n,shade,0.38)),view,albedo,rough,false,

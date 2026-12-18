@@ -302,6 +302,20 @@ impl<W> Present<W> {
                     );
                 }
             }
+            if let Some(wet) = &t.refuge_wet {
+                let offset = (crate::pipeline::WET_FOOT_WORD * 4) as u64;
+                let bytes = bytemuck::cast_slice(wet);
+                let barrier = [dependency[0].offset(offset).size(bytes.len() as u64)];
+                // SAFETY: this tail of the frame-fenced buffer is disjoint from the outdoor marks.
+                unsafe {
+                    self.device
+                        .cmd_update_buffer(command, buffer, offset, bytes);
+                    self.device.cmd_pipeline_barrier2(
+                        command,
+                        &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
+                    );
+                }
+            }
             if let Some((_, eyes)) = &t.eyes {
                 eyes.select(command, cam);
             }

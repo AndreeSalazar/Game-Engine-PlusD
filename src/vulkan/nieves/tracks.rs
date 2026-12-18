@@ -10,6 +10,15 @@ pub(super) struct Step {
     pub(super) point: [f32; 3],
     pub(super) hardness: f32,
     pub(super) landing: super::snow_surface::Landing,
+    pub(super) foot: usize,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Stride {
+    pub(super) at: [f32; 2],
+    pub(super) dir: [f32; 2],
+    pub(super) pressure: f32,
+    pub(super) foot: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -28,6 +37,7 @@ pub(super) struct Tracks {
     last_step: Option<(Instant, [f32; 2])>,
     deposition_mm: f32,
     pub(super) steps: usize,
+    cadence: usize,
 }
 
 fn same_print(mark: &Mark, at: [f32; 2], dir: [f32; 2]) -> bool {
@@ -46,6 +56,7 @@ impl Tracks {
             last_step: None,
             deposition_mm: 0.0,
             steps: 0,
+            cadence: 0,
         }
     }
 
@@ -119,14 +130,7 @@ impl Tracks {
         });
     }
 
-    pub(super) fn step(
-        &mut self,
-        from: [f32; 2],
-        to: [f32; 2],
-        now: Instant,
-        scene: &Scene,
-        surface: Surface,
-    ) -> Option<Step> {
+    pub(super) fn stride(&mut self, from: [f32; 2], to: [f32; 2], now: Instant) -> Option<Stride> {
         let [dx, dz] = [to[0] - from[0], to[1] - from[1]];
         let dist = dx.hypot(dz);
         self.travelled += dist;
@@ -135,13 +139,10 @@ impl Tracks {
         }
         self.travelled %= 0.58;
         let direction = [dx / dist, dz / dist];
-        let side = if self.steps.is_multiple_of(2) {
-            0.12
-        } else {
-            -0.12
-        };
+        let foot = self.cadence % 2;
+        self.cadence = self.cadence.wrapping_add(1);
+        let side = if foot == 0 { 0.12 } else { -0.12 };
         let step = [to[0] + direction[1] * side, to[1] - direction[0] * side];
-        let y = scene.floor(step)?;
         let mut pressure = 0.90;
         if let Some((previous, heading)) = self.last_step {
             let dt = now.saturating_duration_since(previous).as_secs_f32();
@@ -153,6 +154,29 @@ impl Tracks {
             }
         }
         self.last_step = Some((now, direction));
+        Some(Stride {
+            at: step,
+            dir: direction,
+            pressure,
+            foot,
+        })
+    }
+
+    pub(super) fn step(
+        &mut self,
+        from: [f32; 2],
+        to: [f32; 2],
+        now: Instant,
+        scene: &Scene,
+        surface: Surface,
+    ) -> Option<Step> {
+        let Stride {
+            at: step,
+            dir: direction,
+            pressure,
+            foot,
+        } = self.stride(from, to, now)?;
+        let y = scene.floor(step)?;
         let packed = scene.packed_snow(step);
         let bank = if self.sector == 0 && scene.snow_step_response {
             scene
@@ -178,6 +202,7 @@ impl Tracks {
             point: [step[0], y, step[1]],
             hardness,
             landing,
+            foot,
         })
     }
 

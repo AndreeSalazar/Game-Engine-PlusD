@@ -14,6 +14,33 @@ const DOOR_VARIANTS: usize = 2;
 fn door_clip(cue: DoorCue) -> usize {
     1 + STEP_VARIANTS + usize::from(cue == DoorCue::Latch)
 }
+const SOLID_FOLEY: usize = 1 + STEP_VARIANTS + 2;
+fn solid_step_pcm(style: usize) -> Vec<[f32; 2]> {
+    let mut noise = Noise::new(0x1dfdb121u32.wrapping_add(style as u32 * 713));
+    let wood = style != 2;
+    (0..RATE / 4)
+        .map(|i| {
+            let t = i as f32 / RATE as f32;
+            let (low, high) = noise.bands();
+            let body = ((t * if wood { 695.0 } else { 1340.0 }).sin() * 0.28
+                + (t * 428.0).sin() * if wood { 0.25 } else { 0.09 })
+                * (t * 460.0).min(1.0)
+                * (-t * 43.0).exp();
+            let heel = (high - low)
+                * 0.36
+                * (t * 2350.0).min(1.0)
+                * (-t * if wood { 93.0 } else { 59.0 }).exp();
+            let damp = style == 1;
+            let brush = if damp {
+                0.14 * high * (t * 140.0).min(1.0) * (-t * 22.0).exp()
+            } else {
+                0.0
+            };
+            let y = body + heel * if damp { 0.45 } else { 1.0 } + brush;
+            [y, y * 0.96]
+        })
+        .collect()
+}
 fn door_pcm(cue: DoorCue) -> Vec<[f32; 2]> {
     let shut = cue == DoorCue::Latch;
     let mut noise = Noise::new(if shut { 0x17ca4235 } else { 0xace59113 });
@@ -156,6 +183,9 @@ fn clips() -> Result<Vec<Clip>, &'static str> {
     for cue in [DoorCue::Unlatch, DoorCue::Latch] {
         out.push(Clip::from_stereo_pcm(RATE, door_pcm(cue))?);
     }
+    for style in 0..3 {
+        out.push(Clip::from_stereo_pcm(RATE, solid_step_pcm(style))?);
+    }
     Ok(out)
 }
 
@@ -212,6 +242,26 @@ impl Sound {
             let _ = self.wind.play(clip, gain);
         }
         self.step += 1;
+    }
+
+    pub(super) fn foot_solid(
+        &mut self,
+        floor: super::wet_trail::Floor,
+        moisture: f32,
+        pressure: f32,
+    ) {
+        use super::wet_trail::Floor;
+        let gain = (0.47 + 0.19 * pressure).clamp(0.45, 0.72);
+        if floor == Floor::Stone {
+            let _ = self.wind.play(SOLID_FOLEY + 2, gain);
+        } else if floor == Floor::Wood {
+            let wet = (moisture * 2.9).clamp(0.0, 1.0);
+            let _ = self.wind.play(SOLID_FOLEY, gain * (1.0 - wet).sqrt());
+            if wet > 0.02 {
+                let _ = self.wind.play(SOLID_FOLEY + 1, gain * wet.sqrt());
+            }
+        }
+        self.step = self.step.wrapping_add(1);
     }
 
     pub(super) fn stats(&self) -> plusd_audio::OutputStats {
@@ -371,7 +421,7 @@ mod tests {
     #[test]
     fn wind_and_nine_foley_variants_are_bounded_pcm() {
         let clips = clips().unwrap();
-        assert_eq!(clips.len(), 1 + STEP_VARIANTS + DOOR_VARIANTS);
+        assert_eq!(clips.len(), 1 + STEP_VARIANTS + DOOR_VARIANTS + 3);
         assert_eq!(clips[0].frame_count(), (RATE * 9) as usize);
         assert!(clips[1].frame_count() > clips[4].frame_count());
         assert!(clips[4].frame_count() > clips[7].frame_count());

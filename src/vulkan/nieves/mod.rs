@@ -27,6 +27,8 @@ mod sound;
 mod spindrift;
 mod tracks;
 mod walk;
+mod wet_probe;
+mod wet_trail;
 
 use plusd_scene::View;
 use plusd_vulkan::{Context, Present, TerrainView};
@@ -87,6 +89,7 @@ struct Options {
     refuge_finish: u8,
     refuge_finish_shot: bool,
     refuge_draft_shot: Option<u8>,
+    refuge_wet_shot: Option<(bool, u64)>,
     refuge_door_wav: Option<PathBuf>,
     fab_contact_shot: Option<bool>,
     fab_fracture: bool,
@@ -317,6 +320,7 @@ impl Options {
         let mut refuge_finish = 4;
         let mut refuge_finish_shot = false;
         let mut refuge_draft_shot = None;
+        let mut refuge_wet_shot = None;
         let mut refuge_door_wav = None;
         let mut fab_contact_shot = None;
         let mut fab_fracture = false;
@@ -324,6 +328,17 @@ impl Options {
         while let Some(flag) = args.next() {
             if flag == "--snow-step-classic" {
                 snow_step_classic = true;
+                continue;
+            }
+            if flag == "--refuge-wet-shot" {
+                refuge_wet_shot = Some(match args.next().as_deref().and_then(|v| v.to_str()) {
+                    Some("dry") => (true, 0),
+                    Some("fresh") => (false, 0),
+                    Some("thaw") => (false, 7),
+                    Some("gone") => (false, 34),
+                    _ => return Err("--refuge-wet-shot requires dry, fresh, thaw or gone".into()),
+                });
+                refuge_interior = true;
                 continue;
             }
             if flag == "--refuge-door-wav" {
@@ -1306,6 +1321,7 @@ impl Options {
             refuge_finish,
             refuge_finish_shot,
             refuge_draft_shot,
+            refuge_wet_shot,
             refuge_door_wav,
             fab_contact_shot,
             fab_fracture,
@@ -1593,6 +1609,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         return sound::export_door(path, &scene)
             .map_err(|e| format!("could not export door audio: {e}").into());
     }
+    if options.refuge_wet_shot.is_some() && options.capture.is_none() {
+        return Err("--refuge-wet-shot requires --capture".into());
+    }
     if options.refuge_draft_shot.is_some() && options.capture.is_none() {
         return Err("--refuge-draft-shot requires --capture".into());
     }
@@ -1603,6 +1622,8 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         .refuge_interior
         .then(|| refuge_room::Room::new(&scene))
         .transpose()?;
+    let mut boot_water = wet_trail::WetTrail::default();
+    let mut wet_compare_time = None;
     let mut room_check_phase = 0;
     let mut room_ready_frame = None;
     let worker_limit = atlas_workers::configured_count()?;
@@ -1989,6 +2010,13 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 let _ = r.take_cue();
                                 walk = r.door_camera(&scene)?;
                             }
+                        }
+                        if let Some((dry, age)) = options.refuge_wet_shot
+                            && let Some(r) = &mut room
+                        {
+                            wet_compare_time =
+                                Some(wet_probe::run(&scene, r, &mut boot_water, dry, age)?);
+                            walk = wet_probe::camera(&scene, r)?;
                         }
                         if options.snow_step_shot {
                             walk = snow_step_probe::camera(&scene)?;
@@ -2524,9 +2552,16 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 snow_policy,
                             )?;
                         }
-                        let indoors = room
+                        let floor = room
                             .as_ref()
-                            .is_some_and(|r| index == 0 && r.inside(walk.position()));
+                            .filter(|_| index == 0)
+                            .map_or(wet_trail::Floor::Snow, |r| {
+                                r.walking_surface(walk.position())
+                            });
+                        let indoors = floor == wet_trail::Floor::Wood;
+                        if index != 0 {
+                            boot_water.leave_sector();
+                        }
                         if scene.snow_step_response && options.capture.is_none() {
                             let p = walk.position();
                             let snow = last_weather.map_or(0.0, |w| w.fresh_snow_mm);
@@ -2633,12 +2668,35 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                     })
                                 );
                             }
-                            if !indoors
+                            if floor != wet_trail::Floor::Snow
+                                && options.refuge_wet_shot.is_none()
+                                && let Some(contact) = tracks.stride(from, walk.position(), now)
+                            {
+                                let material = room
+                                    .as_ref()
+                                    .map_or(floor, |r| r.walking_surface(contact.at));
+                                let mut moisture = boot_water.solid(contact, material, now);
+                                if material == wet_trail::Floor::Snow {
+                                    moisture = 0.0;
+                                }
+                                if let Some(sound) = &mut state.sound {
+                                    sound.foot_solid(material, moisture, contact.pressure);
+                                }
+                            }
+                            if floor == wet_trail::Floor::Snow
+                                && options.refuge_wet_shot.is_none()
                                 && !options.snow_step_shot
                                 && let Some(step) =
                                     tracks.step(from, walk.position(), now, &scene, surface)
                             {
                                 let point = step.point;
+                                if index == 0
+                                    && let Some(r) = &room
+                                    && r.walking_surface([point[0], point[2]])
+                                        == wet_trail::Floor::Snow
+                                {
+                                    boot_water.snow(step.foot, step.landing, now);
+                                }
                                 snow_steps[snow_surface::foley(step.hardness) as usize] += 1;
                                 if scene.snow_step_response {
                                     walk.snow_land(now, step.landing.sink);
@@ -2720,6 +2778,10 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     }
                     if let Some(room) = &mut room {
                         state.gpu.set_refuge_room(room.packet(index == 0));
+                        state.gpu.set_refuge_wet(
+                            boot_water
+                                .packet(wet_compare_time.unwrap_or_else(Instant::now), index == 0),
+                        );
                         state
                             .gpu
                             .set_refuge_draft(index == 0 && options.refuge_draft_shot != Some(2));

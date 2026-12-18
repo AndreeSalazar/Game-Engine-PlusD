@@ -103,6 +103,17 @@ impl Room {
         x.abs() < 3.82 && z.abs() < 2.42
     }
 
+    pub(super) fn walking_surface(&self, p: [f32; 2]) -> super::wet_trail::Floor {
+        use super::wet_trail::Floor;
+        if self.inside(p) {
+            Floor::Wood
+        } else if self.height(p).is_some() {
+            Floor::Stone
+        } else {
+            Floor::Snow
+        }
+    }
+
     pub(super) fn floor(&self, scene: &Scene, p: [f32; 2]) -> Option<f32> {
         self.height(p).or_else(|| scene.floor(p))
     }
