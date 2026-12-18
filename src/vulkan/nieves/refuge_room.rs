@@ -250,6 +250,25 @@ impl Room {
         Some(what)
     }
 
+    pub(super) fn lamp_camera(
+        &mut self,
+        scene: &Scene,
+        on: bool,
+        side: bool,
+    ) -> Result<Walk, AnyError> {
+        self.lamp = if on { 1.0 } else { 0.0 };
+        self.lamp_on = on;
+        let p = self.world_xz(if side { [0.89, -0.05] } else { [2.23, 0.82] });
+        let mut walk = Walk::new(
+            p,
+            p,
+            self.floor(scene, p).ok_or("missing lamp probe floor")?,
+        );
+        walk.set_photo_pose(1.53, 0.0);
+        self.aim(&mut walk, self.world([2.37, 1.28, -1.39]), 1.53);
+        Ok(walk)
+    }
+
     pub(super) fn door_camera(&self, scene: &Scene) -> Result<Walk, AnyError> {
         let p = self.world_xz([1.35, 0.99]);
         let mut walk = Walk::new(

@@ -90,6 +90,7 @@ struct Options {
     refuge_finish_shot: bool,
     refuge_draft_shot: Option<u8>,
     refuge_wet_shot: Option<(bool, u64)>,
+    refuge_lamp_shot: Option<(bool, bool)>,
     refuge_door_wav: Option<PathBuf>,
     fab_contact_shot: Option<bool>,
     fab_fracture: bool,
@@ -321,6 +322,7 @@ impl Options {
         let mut refuge_finish_shot = false;
         let mut refuge_draft_shot = None;
         let mut refuge_wet_shot = None;
+        let mut refuge_lamp_shot = None;
         let mut refuge_door_wav = None;
         let mut fab_contact_shot = None;
         let mut fab_fracture = false;
@@ -328,6 +330,16 @@ impl Options {
         while let Some(flag) = args.next() {
             if flag == "--snow-step-classic" {
                 snow_step_classic = true;
+                continue;
+            }
+            if flag == "--refuge-lamp-shot" {
+                refuge_lamp_shot = Some(match args.next().as_deref().and_then(|v| v.to_str()) {
+                    Some("on") => (true, false),
+                    Some("off") => (false, false),
+                    Some("side") => (true, true),
+                    _ => return Err("--refuge-lamp-shot requires on, off or side".into()),
+                });
+                refuge_interior = true;
                 continue;
             }
             if flag == "--refuge-wet-shot" {
@@ -1322,6 +1334,7 @@ impl Options {
             refuge_finish_shot,
             refuge_draft_shot,
             refuge_wet_shot,
+            refuge_lamp_shot,
             refuge_door_wav,
             fab_contact_shot,
             fab_fracture,
@@ -1608,6 +1621,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
     if let Some(path) = &options.refuge_door_wav {
         return sound::export_door(path, &scene)
             .map_err(|e| format!("could not export door audio: {e}").into());
+    }
+    if options.refuge_lamp_shot.is_some() && options.capture.is_none() {
+        return Err("--refuge-lamp-shot requires --capture".into());
     }
     if options.refuge_wet_shot.is_some() && options.capture.is_none() {
         return Err("--refuge-wet-shot requires --capture".into());
@@ -2010,6 +2026,11 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 let _ = r.take_cue();
                                 walk = r.door_camera(&scene)?;
                             }
+                        }
+                        if let Some((on, side)) = options.refuge_lamp_shot
+                            && let Some(r) = &mut room
+                        {
+                            walk = r.lamp_camera(&scene, on, side)?;
                         }
                         if let Some((dry, age)) = options.refuge_wet_shot
                             && let Some(r) = &mut room

@@ -1,10 +1,12 @@
 // Estimate the obscured hemisphere with two world-space neighbourhoods.
 // The plane bias suppresses self-occlusion from depth quantisation.
-float ambientVisibility(ivec2 pixel, ivec2 size, vec3 position, vec3 normal, float scale) {
+float ambientVisibility(ivec2 pixel, ivec2 size, vec3 position, vec3 normal, float scale, float room) {
     vec2 slope = (vec2(pixel)+0.5-0.5*vec2(size))/scale;
     float obscurance = 0.0;
     for (int band=0; band<2; ++band) {
-        float radius = band==0 ? 0.18 : 1.15;
+        float bandStrength=band==0?mix(0.30,0.10,room):0.23*(1.0-room);
+        if(bandStrength<0.001) continue;
+        float radius = band==0 ? mix(0.18,0.075,room) : 1.15;
         float projected = radius*scale/position.z;
         float bandFade = smoothstep(1.0,3.0,projected);
         float sum = 0.0;
@@ -27,7 +29,7 @@ float ambientVisibility(ivec2 pixel, ivec2 size, vec3 position, vec3 normal, flo
                              * inversesqrt(distanceSquared+bias*bias);
             sum += hemisphere*falloff*falloff;
         }
-        obscurance += sum*bandFade*(band==0?0.30:0.23);
+        obscurance += sum*bandFade*bandStrength;
     }
     return exp(-obscurance);
 }
@@ -42,7 +44,7 @@ float materialAoWeight(float layer) {
 }
 
 float materialAmbientVisibility(ivec2 pixel, ivec2 size, vec3 position,
-                                vec3 normal, float scale, float layer) {
-    float rawVisibility = ambientVisibility(pixel, size, position, normal, scale);
+                                vec3 normal, float scale, float layer, float room) {
+    float rawVisibility = ambientVisibility(pixel, size, position, normal, scale, room);
     return mix(1.0, rawVisibility, materialAoWeight(layer));
 }

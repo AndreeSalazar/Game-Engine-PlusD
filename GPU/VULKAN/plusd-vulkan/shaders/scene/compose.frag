@@ -193,6 +193,7 @@ float winterSkyNoise(vec2 p){
 
 #define SCENE_PROBE_BINDING 9
 #include "scene-probe-data.glsl"
+#include "refuge-room.glsl"
 bool hasCycle(){return settings.lightDir!=0u;}
 vec3 skyLight(){vec4 s=unpackUnorm4x8(settings.skyAmbient);return hasCycle()?s.rgb*(5.0*s.a):vec3(1.0);}
 vec3 keyLight(){return hasCycle()?unpackUnorm4x8(settings.keyCloud).rgb*settings.strength:vec3(1.0);}
@@ -271,6 +272,11 @@ void main(){
  }
  bool effects=(settings.lightDir & 0x04000000u)==0u;
  bool opaque=center.w>0.0 && scene.a!=1.0;
+ float room=0.0;
+ if(opaque && isinf(sea) && sea>0.0){
+    vec3 world=probeData.winterSkyCamera[0].xyz+winterWorldRay(slope)*length(position);
+    room=refugeInterior(world);
+ }
  bool bounceView=settings.materialView==9.0;
  if(bounceView && !opaque){
     result=vec4(0.0,0.0,0.0,1.0);
@@ -295,7 +301,7 @@ void main(){
     return;
  }
  if(settings.materialView==6.0){
-    float visibility=opaque?materialAmbientVisibility(pixel,size,position,center.xyz,scale,scene.a):1.0;
+    float visibility=opaque?materialAmbientVisibility(pixel,size,position,center.xyz,scale,scene.a,room):1.0;
     result=vec4(vec3(visibility),1.0);
     return;
  }
@@ -356,7 +362,7 @@ void main(){
     vec3 airlight=min(color,coastalAirlight(skyTint,solar,dot(direction,sun),dot(worldUp,sun),sea)*haze);
     vec3 indirect=min(light.rgb,color-airlight);
     vec3 direct=max(color-airlight-indirect,vec3(0.0));
-    float visibility=materialAmbientVisibility(pixel,size,position,center.xyz,scale,scene.a);
+    float visibility=materialAmbientVisibility(pixel,size,position,center.xyz,scale,scene.a,room);
     color=airlight+indirect*visibility+direct*sunVisibility;
     if(scene.a==4.0 && settings.materialView!=5.0){
         vec3 specularColor=skinSpecularColor();
@@ -364,7 +370,7 @@ void main(){
         vec3 diffusion=skinDiffusion(pixel,size,center,diffuse,scale,specularColor);
         color+=diffusion*mix(visibility,sunVisibility,0.55);
     }
-    if(settings.materialView!=10.0){
+    if(settings.materialView!=10.0 && (room<0.999 || bounceView)){
         vec3 lightRight=vec3(settings.rightX,settings.rightY,settings.rightZ);
         BounceLight lighting=BounceLight(sun,lightRight,worldUp,skyTint,solar,eyeHeight,sea);
         vec3 bounce=sceneBounce(pixel,size,position,center.xyz,scale,light.rgb,visibility,lighting);
@@ -372,7 +378,9 @@ void main(){
             result=vec4(1.0-exp(-bounce*30.0),1.0);
             return;
         }
-        color+=bounce;
+        // Broad sparse screen taps repeat nearby silhouettes. The refuge uses its
+        // world-space practical and a diffuse fill instead of this approximation.
+        color+=bounce*(1.0-room);
     }
  }
  if(isinf(sea)&&sea>0.0&&probeData.winterGroundParams.x>0.018){
