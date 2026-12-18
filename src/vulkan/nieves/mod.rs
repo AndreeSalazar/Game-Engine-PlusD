@@ -10,6 +10,7 @@ mod fracture_lab;
 mod look;
 mod materials;
 mod props_pbr;
+mod refuge_art;
 mod scene;
 mod solid_lab;
 mod sound;
@@ -86,6 +87,9 @@ struct Options {
     deep_snow_fixed: bool,
     deep_snow_mixed: bool,
     deep_snow_impact: Option<bool>,
+    refuge_classic: bool,
+    refuge_shot: bool,
+    refuge_no_window_light: bool,
     capture_yaw: Option<f32>,
     beam: Option<beam_lab::Config>,
     solid: Option<solid_lab::Config>,
@@ -169,6 +173,9 @@ impl Options {
         let mut deep_snow_fixed = false;
         let mut deep_snow_mixed = false;
         let mut deep_snow_impact = None;
+        let mut refuge_classic = false;
+        let mut refuge_shot = false;
+        let mut refuge_no_window_light = false;
         let mut capture_yaw = None;
         let mut fracture_lab = false;
         let mut solid_lab_enabled = false;
@@ -359,6 +366,15 @@ impl Options {
                     || deep_snow_impact.is_some();
                 deep_snow_shot |=
                     flag == "--deep-snow-shot" || deep_snow_overhead || deep_snow_seam;
+                continue;
+            }
+            if flag == "--refuge-classic"
+                || flag == "--refuge-shot"
+                || flag == "--refuge-no-window-light"
+            {
+                refuge_classic |= flag == "--refuge-classic";
+                refuge_shot |= flag == "--refuge-shot";
+                refuge_no_window_light |= flag == "--refuge-no-window-light";
                 continue;
             }
             if flag == "--snow-contact-off" {
@@ -570,7 +586,7 @@ impl Options {
                     weather_at=Some(value.parse().ok().filter(|n|*n<=plusd_game::WINTER_DEMO_SECONDS)
                         .ok_or("--weather-at requires whole seconds in 0..=64")?);
                 }
-                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--snow-contact-off] [--deep-snow|--deep-snow-flat|--deep-snow-classic|--deep-snow-shot|--deep-snow-overhead|--deep-snow-seam|--deep-snow-roundtrip|--deep-snow-fixed|--deep-snow-mixed-seam|--deep-snow-impact|--deep-snow-impact-base] [--capture-yaw <deg>] [--solid-lab [--solid-mode tension|compression|spin|rotated-tension] [--solid-strain <fraction>] [--solid-mesh coarse|fine|mirrored] [--solid-notch] [--solid-cutaway] [--solid-stress|--solid-mises] [--solid-frame <0..600>|--solid-check] [--solid-export <json>]] [--beam-lab [--beam-force <N>] [--beam-spread <N/m>] [--beam-point <fraction>] [--beam-material timber|stone|steel] [--beam-uniform-material] [--beam-dynamic|--beam-pulse] [--beam-stress] [--beam-frame <0..600>|--beam-check]] [--fracture-lab|--fracture-check] [--fracture-wall|--fracture-wall-baked|--collapse-demo] [--fracture-material brick|stone|wood] [--collapse-no-snow] [--collapse-varied|--collapse-chaos] [--collapse-generation 0..=999] [--collapse-wake] [--fracture-cells|--fracture-volume] [--structural-load [--structural-stress <Pa>] [--structural-pressure <Pa>] [--structural-overlay] [--structural-control]] [--fracture-seed <u32|random>] [--fracture-no-live-cut] [--fracture-hit left|center|right|high] [--fracture-power 0.25..=8] [--fracture-preview intact|broken|impact|--fracture-frame 0..=600] [--no-fracture-fx] [--fracture-boxes|--fracture-flat] [--forecast 0..=9999] [--snow-load 1..=4] [--eyes-off|--eyes-stats] [--torch]".into())
+                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--snow-contact-off] [--deep-snow|--deep-snow-flat|--deep-snow-classic|--deep-snow-shot|--deep-snow-overhead|--deep-snow-seam|--deep-snow-roundtrip|--deep-snow-fixed|--deep-snow-mixed-seam|--deep-snow-impact|--deep-snow-impact-base] [--capture-yaw <deg>] [--refuge-classic|--refuge-no-window-light] [--refuge-shot] [--solid-lab [--solid-mode tension|compression|spin|rotated-tension] [--solid-strain <fraction>] [--solid-mesh coarse|fine|mirrored] [--solid-notch] [--solid-cutaway] [--solid-stress|--solid-mises] [--solid-frame <0..600>|--solid-check] [--solid-export <json>]] [--beam-lab [--beam-force <N>] [--beam-spread <N/m>] [--beam-point <fraction>] [--beam-material timber|stone|steel] [--beam-uniform-material] [--beam-dynamic|--beam-pulse] [--beam-stress] [--beam-frame <0..600>|--beam-check]] [--fracture-lab|--fracture-check] [--fracture-wall|--fracture-wall-baked|--collapse-demo] [--fracture-material brick|stone|wood] [--collapse-no-snow] [--collapse-varied|--collapse-chaos] [--collapse-generation 0..=999] [--collapse-wake] [--fracture-cells|--fracture-volume] [--structural-load [--structural-stress <Pa>] [--structural-pressure <Pa>] [--structural-overlay] [--structural-control]] [--fracture-seed <u32|random>] [--fracture-no-live-cut] [--fracture-hit left|center|right|high] [--fracture-power 0.25..=8] [--fracture-preview intact|broken|impact|--fracture-frame 0..=600] [--no-fracture-fx] [--fracture-boxes|--fracture-flat] [--forecast 0..=9999] [--snow-load 1..=4] [--eyes-off|--eyes-stats] [--torch]".into())
             }
         }
         if walk_check && cycles.is_some() {
@@ -599,6 +615,15 @@ impl Options {
                 "deep snow needs polished Nieves; the snow shot needs a plain walking capture"
                     .into(),
             );
+        }
+        if refuge_shot
+            && (capture.is_none()
+                || deep_snow_shot
+                || fracture_lab
+                || beam_mode
+                || solid_lab_enabled)
+        {
+            return Err("--refuge-shot needs a dedicated outdoor capture".into());
         }
         if capture_yaw.is_some() && capture.is_none() {
             return Err("--capture-yaw requires --capture".into());
@@ -851,6 +876,9 @@ impl Options {
             deep_snow_fixed,
             deep_snow_mixed,
             deep_snow_impact,
+            refuge_classic,
+            refuge_shot,
+            refuge_no_window_light,
             capture_yaw,
             weather_demo,
             weather_at,
@@ -1083,6 +1111,8 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         options.pbr_props,
         options.fab_local,
         polished,
+        !options.refuge_classic,
+        !options.refuge_no_window_light,
     )?;
     let mut prop_maps = scene.prop_maps.take();
     let mut surface_maps = scene.surface_maps.take();
@@ -1360,7 +1390,10 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         eyes[0] = Some(ground.eye);
                     }
                     let walk = if manual {
-                        let start = if options.deep_snow_shot {
+                        let start = if options.refuge_shot {
+                            let [x, z] = scene.refuge_position;
+                            [x + 5.15, z + 12.70]
+                        } else if options.deep_snow_shot {
                             deep_snow::camera(&scene, options.deep_snow_overhead)
                         } else if options.solid.is_some() {
                             solid_lab::Lab::camera(&scene).0
@@ -1387,7 +1420,11 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             start,
                             scene.floor(start).ok_or("invalid Nieves walking spawn")?,
                         );
-                        if options.deep_snow_seam {
+                        if options.refuge_shot {
+                            let [x, z] = scene.refuge_position;
+                            walk.face([x + 0.35, z + 0.4]);
+                            walk.set_photo_pose(4.5, 0.18);
+                        } else if options.deep_snow_seam {
                             walk = deep_snow::seam_camera(&scene, 0)?;
                         } else if options.deep_snow_shot {
                             deep_snow::aim(&mut walk, &scene, options.deep_snow_overhead);
@@ -2335,10 +2372,31 @@ mod tests {
     fn polish_keeps_both_fixtures_and_places_contact_and_paths() {
         let p =
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("projects/Test 3D World/Labs/Nieves");
-        let scene = Scene::load(&p, true, true, false, true).unwrap();
+        let scene = Scene::load(&p, true, true, false, true, true, true).unwrap();
         assert_eq!(scene.counts, [43, 43]);
         assert!(scene.contacts.iter().all(|stamps| stamps.len() >= 43));
-        assert_eq!(scene.lights.len(), 2);
+        assert_eq!(scene.lights.len(), 4);
+        assert!(
+            scene
+                .lights
+                .iter()
+                .all(|v| v[0][2] > scene.light_blockers[0][1][2])
+        );
+        let props = scene.props(0).unwrap();
+        assert!(
+            props
+                .mesh
+                .vertices
+                .iter()
+                .any(|v| v[6] == refuge_art::WINDOW_KIND)
+        );
+        assert!(
+            props
+                .mesh
+                .vertices
+                .iter()
+                .any(|v| v[6] == refuge_art::ROOF_SNOW_KIND)
+        );
         assert_eq!(scene.packed_snow([-15.2, 6.2]), 1.0);
         assert_eq!(scene.packed_snow([1028.0, -33.0]), 1.0);
         assert_eq!(scene.packed_snow([-30.0, 6.2]), 0.0);
@@ -2351,7 +2409,7 @@ mod tests {
     fn real_nieves_has_two_disjoint_dense_sectors_and_paged_ground() {
         let p =
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("projects/Test 3D World/Labs/Nieves");
-        let scene = Scene::load(&p, true, true, false, false).unwrap();
+        let scene = Scene::load(&p, true, true, false, false, false, false).unwrap();
         assert_eq!(scene.counts, [43, 43]);
         assert_eq!(scene.light_blockers.len(), 1);
         assert_eq!(scene.obstacles.len(), 2);

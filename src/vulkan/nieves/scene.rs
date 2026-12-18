@@ -100,6 +100,8 @@ pub(super) struct Scene {
     pub(super) local_props: usize,
     pub(super) prop_preparation_ms: f64,
     prop_slots: Option<props_pbr::Slots>,
+    pub(super) refuge_art: bool,
+    pub(super) refuge_position: [f32; 2],
     trail: Vec<[f32; 4]>,
     groups: [Vec<Decoration>; 2],
 }
@@ -133,6 +135,8 @@ impl Scene {
         pbr_props: bool,
         fab_local: bool,
         polished: bool,
+        refuge_art: bool,
+        window_light: bool,
     ) -> Result<Self, AnyError> {
         let root = directory.canonicalize()?;
         let p: Project = read(&root, Path::new("ProjectSettings/Project.json"))?;
@@ -243,6 +247,8 @@ impl Scene {
                 light_blockers: Vec::new(),
             });
         }
+        let refuge_art = polished && refuge_art;
+        let mut refuge_position = [-10.2, 2.6];
         let mut lights = Vec::new();
         let mut light_blockers = Vec::new();
         let mut obstacles = Vec::new();
@@ -255,6 +261,19 @@ impl Scene {
             let [x, z] = item.position;
             // Exterior proxies follow the plinth and tower footing in make-winter-station.py.
             let footprint = if item.model.ends_with("Refugio.glb") {
+                refuge_position = item.position;
+                if refuge_art && window_light {
+                    let y = terrain
+                        .atlas_ground_at(x.into(), z.into())
+                        .ok_or("invalid refuge floor")?;
+                    for (i, [dx, dy, dz]) in super::refuge_art::WINDOWS.into_iter().enumerate() {
+                        // Exterior proxy for the transmission through each opening, not a lamp inside the blocker.
+                        lights.push([
+                            [x + dx, y + dy, z + dz, 5.15],
+                            [1.0, 0.58, 0.27, [155.0, 205.0][i]],
+                        ]);
+                    }
+                }
                 Some([4.2, 2.8])
             } else if item.model.ends_with("Rele.glb") {
                 Some([2.4, 2.4])
@@ -371,6 +390,8 @@ impl Scene {
             polished,
             prop_maps,
             prop_slots,
+            refuge_art,
+            refuge_position,
             prop_tiles,
             local_props,
             prop_preparation_ms,
@@ -489,7 +510,14 @@ impl Scene {
                             .ok_or("Nieves GLB has no atlas slots")
                     })
                     .transpose()?;
-                Ok((*path, flatten(model, slots)?))
+                Ok((
+                    *path,
+                    flatten(
+                        model,
+                        slots,
+                        self.refuge_art && path.ends_with("Refugio.glb"),
+                    )?,
+                ))
             })
             .collect::<Result<HashMap<_, _>, AnyError>>()?;
         let mut mesh = Mesh::default();
@@ -511,13 +539,20 @@ impl Scene {
             let turn = |x: f32, z: f32| [cos * x - sin * z, sin * x + cos * z];
             mesh.vertices.extend(model.vertices.iter().map(|v| {
                 let mut out = *v;
-                let [dx, dz] = turn(v[0] * style.scale[0], v[2] * style.scale[2]);
-                let [nx, nz] = turn(v[3] / style.scale[0], v[5] / style.scale[2]);
-                let ny = v[4] / style.scale[1];
+                let p = [v[0], v[1], v[2]];
+                let n = [v[3], v[4], v[5]];
+                let ([px, py, pz], [ax, ay, az]) = if self.refuge_art && style.pine {
+                    look::crown(p, n, item.position)
+                } else {
+                    (p, n)
+                };
+                let [dx, dz] = turn(px * style.scale[0], pz * style.scale[2]);
+                let [nx, nz] = turn(ax / style.scale[0], az / style.scale[2]);
+                let ny = ay / style.scale[1];
                 let len = nx.hypot(ny).hypot(nz).max(0.0001);
                 out[..6].copy_from_slice(&[
                     x + dx,
-                    y + v[1] * style.scale[1] - style.sink,
+                    y + py * style.scale[1] - style.sink,
                     z + dz,
                     nx / len,
                     ny / len,
@@ -629,7 +664,12 @@ mod trail_tests {
     }
 }
 
-fn flatten(model: &plusd_assets::Model, slots: Option<&[u16]>) -> Result<Mesh, AnyError> {
+fn flatten(
+    model: &plusd_assets::Model,
+    slots: Option<&[u16]>,
+    refuge: bool,
+) -> Result<Mesh, AnyError> {
+    use super::refuge_art as art;
     if slots.is_some_and(|slots| slots.len() != model.parts.len()) {
         return Err("Nieves model changed after preparing its material atlas".into());
     }
@@ -652,6 +692,11 @@ fn flatten(model: &plusd_assets::Model, slots: Option<&[u16]>) -> Result<Mesh, A
     let mut mesh = Mesh::default();
     for (part_index, part) in model.parts.iter().enumerate() {
         let slot = slots.map(|ids| ids[part_index]);
+        if refuge && part.material_name.as_deref() == Some(art::ROOF_POWDER) {
+            art::append_roof(&mut mesh, slot);
+            continue;
+        }
+        let window = refuge && part.material_name.as_deref() == Some(art::GLAZING);
         let m = pose.get(part.node).ok_or("invalid Nieves GLB node")?;
         let first = part.indices.start as usize;
         let last = part.indices.end as usize;
@@ -678,10 +723,24 @@ fn flatten(model: &plusd_assets::Model, slots: Option<&[u16]>) -> Result<Mesh, A
                     part.texture
                         .map_or([1.0; 3], |id| sample(&model.textures[id], model.uvs[i]))
                 };
-                let [r, g, b] =
-                    std::array::from_fn(|j| part.color[j] * tex[j] + part.emissive[j] * 0.35);
+                let [r, g, b] = if window {
+                    if x < 0.0 {
+                        [0.65, 0.26, 0.073]
+                    } else {
+                        [0.82, 0.34, 0.115]
+                    }
+                } else {
+                    std::array::from_fn(|j| part.color[j] * tex[j] + part.emissive[j] * 0.35)
+                };
                 let next = mesh.vertices.len() as u32;
-                let kind = if let Some(slot) = slot {
+                let kind = if window {
+                    if slot.is_some() {
+                        let center = art::WINDOWS[usize::from(x >= 0.0)][0];
+                        mesh.uvs
+                            .push([(x - center) / 1.49 + 0.5, (y - 1.94) / 0.91 + 0.5, 0.0]);
+                    }
+                    art::WINDOW_KIND
+                } else if let Some(slot) = slot {
                     let [u, v] = model.uvs[i];
                     mesh.uvs.push([u, v, f32::from(slot)]);
                     17.0

@@ -150,6 +150,30 @@ void main() {
         // Water alone stores its unresolved wave footprint in motion.z. Its
         // temporal history is disabled; compose uses this to filter reflections.
         motion.z=subpixelWaves;
+    } else if(surface_type==29.0) {
+        // Soft powder uses world grain instead of the old prop texture's repeated embossing.
+        vec3 p=vec3(local_xz.x,altitude,local_xz.y);
+        vec3 n=normalize(surface_normal);
+        vec2 q=vec2(p.x*0.82+p.z*0.57,p.z*0.82-p.x*0.57);
+        float drift=groundNoise(q*1.37)+0.45*groundNoise(q*3.8+vec2(3.7,-4.5));
+        float grain=groundNoise(q*24.0+vec2(p.y*5.1,-p.y*8.3));
+        n=detailNormal(n,0.007*drift+0.0013*grain,dFdx(p),dFdy(p));
+        float fresh=smoothstep(0.0,28.0,probeData.winterWeather.y);
+        vec3 powder=tint*vec3(0.74,0.80,0.88)*(0.85+0.105*drift+0.045*grain+0.07*fresh);
+        vec3 sky=skyLight()*mix(vec3(0.29,0.33,0.39),vec3(0.47,0.51,0.57),max(n.y,0.0));
+        localDirect=sampleLocalLights(p,n,-direction,powder,0.94,false)*0.58;
+        sceneLight.rgb=powder*sky+localDirect;
+        color=sceneLight.rgb+powder*keyLight()*direct*(0.07+0.71*max(dot(n,sun),0.0));
+    } else if(surface_type==28.0) {
+        // Opaque frosted glazing lit from a warm interior. Local spill is authored separately.
+        vec2 uv=fract(material_uv.xy);
+        float border=min(min(uv.x,1.0-uv.x),min(uv.y,1.0-uv.y));
+        float clear=smoothstep(0.0,0.28,border);
+        vec3 p=vec3(local_xz.x,altitude,local_xz.y);
+        float frost=groundNoise(p.xy*13.0)*0.49+groundNoise(p.xy*39.0)*0.51;
+        float curtain=smoothstep(0.20,0.87,0.54+0.26*sin(uv.x*18.0+0.41)+0.12*frost);
+        color=tint*(0.82+0.61*clear+0.21*curtain)+vec3(0.13,0.19,0.29)*(1.0-clear)*frost;
+        sceneLight.rgb=color;
     } else if(surface_type==17.0) {
         color=shadeWinterProp(vec3(local_xz.x,altitude,local_xz.y),
             normalize(surface_normal),material_uv,-direction,sun,direct,sceneLight.rgb,localDirect);

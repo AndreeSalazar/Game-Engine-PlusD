@@ -37,6 +37,7 @@ pub struct Node {
 
 pub struct Part {
     pub node: usize,
+    pub material_name: Option<String>,
     pub indices: core::ops::Range<u32>,
     pub color: [f32; 3],
     pub texture: Option<usize>,
@@ -467,6 +468,7 @@ fn append_part(
     }
     model.parts.push(Part {
         node,
+        material_name: material.name().map(str::to_owned),
         indices: begin..end,
         color: [r, g, b],
         texture: color_texture,

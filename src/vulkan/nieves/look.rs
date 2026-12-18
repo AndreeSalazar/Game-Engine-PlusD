@@ -67,6 +67,32 @@ pub(super) fn planted_trees([x, z]: [f32; 2]) -> impl Iterator<Item = [f32; 2]> 
     })
 }
 
+/// Bend and redistribute the crown without adding vertices. The inverse-transpose
+/// of the local warp keeps the branch normals consistent with the deformed mesh.
+pub(super) fn crown(point: [f32; 3], normal: [f32; 3], seed: [f32; 2]) -> ([f32; 3], [f32; 3]) {
+    let [x, y, z] = point;
+    let [nx, ny, nz] = normal;
+    let bits = seed[0].to_bits().wrapping_mul(0x7feb_352d).rotate_left(7)
+        ^ seed[1].to_bits().wrapping_mul(0x846c_a68b);
+    let (width, bend) = match (bits ^ (bits >> 15)) % 3 {
+        0 => ([0.39, 0.26], [0.23, -0.29]),
+        1 => ([-0.40, -0.30], [-0.28, 0.33]),
+        _ => ([-0.19, 0.36], [0.84, 0.41]),
+    };
+    let t = ((y - 0.85) / 7.4).clamp(0.0, 1.0);
+    let active = 1.0 / 7.4;
+    let shape = t * t * (3.0 - 2.0 * t);
+    let deriv = 6.0 * t * (1.0 - t) * active;
+    let sx = 1.0 + width[0] * shape;
+    let sz = 1.0 + width[1] * shape;
+    let [nx, nz] = [nx / sx, nz / sz];
+    let ny = ny - nx * (x * width[0] + bend[0]) * deriv - nz * (z * width[1] + bend[1]) * deriv;
+    (
+        [x * sx + bend[0] * shape, y, z * sz + bend[1] * shape],
+        [nx, ny, nz],
+    )
+}
+
 pub(super) const REFUGE_TRAIL: [[f32; 4]; 4] = [
     [-9.2, 6.0, -15.2, 6.2],
     [-15.2, 6.2, -16.0, -3.8],
