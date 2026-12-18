@@ -91,6 +91,7 @@ struct Options {
     collapse_wake: bool,
     fracture_cells: bool,
     fracture_volume: bool,
+    fracture_proximity: bool,
     structural_load: Option<f64>,
     structural_control: bool,
     structural_reserve: bool,
@@ -170,6 +171,7 @@ impl Options {
         let mut collapse_wake = false;
         let mut fracture_cells = false;
         let mut fracture_volume = false;
+        let mut fracture_proximity = false;
         let mut structural_mode = false;
         let mut structural_stress = None;
         let mut structural_pressure_pa = None;
@@ -288,6 +290,14 @@ impl Options {
             }
             if flag == "--structural-control" {
                 structural_control = true;
+                continue;
+            }
+            if flag == "--fracture-proximity" {
+                fracture_proximity = true;
+                fracture_volume = true;
+                collapse_demo = true;
+                fracture_wall = true;
+                fracture_lab = true;
                 continue;
             }
             if flag == "--fracture-volume" {
@@ -555,6 +565,11 @@ impl Options {
         {
             return Err("fracture lab is a separate polished walking route; use --fracture-preview with --capture".into());
         }
+        if fracture_proximity
+            && (structural_mode || fracture_preview.is_some() || fracture_wall_baked)
+        {
+            return Err("--fracture-proximity is a walking mode for the procedural 3D wall".into());
+        }
         if fracture_check && capture.is_some() {
             return Err("fracture checking and capture are separate".into());
         }
@@ -675,6 +690,7 @@ impl Options {
             collapse_wake,
             fracture_cells,
             fracture_volume,
+            fracture_proximity,
             structural_load: structural_mode.then_some(structural_stress.unwrap_or(38_000.0)),
             structural_control,
             structural_reserve: structural_stress.is_none(),
@@ -1017,6 +1033,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         lab.live_cut = !options.fracture_no_live_cut;
         lab.cells = options.fracture_cells;
         lab.volume = options.fracture_volume;
+        if options.fracture_proximity {
+            lab.enable_proximity();
+        }
         lab.structural_load = options.structural_load;
         lab.structural_reserve = options.structural_reserve;
         lab.structural_pressure_pa = options.structural_pressure_pa;
@@ -1164,6 +1183,8 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             solid_lab::Lab::camera(&scene).0
                         } else if options.beam.is_some() {
                             beam_lab::Lab::camera(&scene).0
+                        } else if options.fracture_proximity && options.fracture_check {
+                            fracture_lab::Lab::test_point(&scene, 0, 25.5)
                         } else if options.fracture_preview.is_some() {
                             fracture_lab::Lab::test_point(&scene, 0, 7.2)
                         } else {
@@ -1664,6 +1685,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 "impact_cpu_submit_ms":impact_submit.first(),
                                 "fracture_fx":check.report.cue.map(|c|format!("{:?}",c.debris))})
                             );
+                            if options.fracture_proximity {
+                                lab.verify_proximity_return(&mut state.gpu, &scene)?;
+                            }
                             if options.collapse_varied {
                                 let walk =
                                     state.walk.as_ref().ok_or("missing rebuild check camera")?;
@@ -1799,6 +1823,10 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             {
                                 if matches!(key, Key::F9) && options.structural_load.is_some() {
                                     lab.support_overlay = !lab.support_overlay;
+                                } else if matches!(key, Key::F10) && options.fracture_proximity {
+                                    if let Some(data) = lab.proximity_data(index) {
+                                        println!("{data}");
+                                    }
                                 } else if matches!(key, Key::P) {
                                     if lab.push_view(walk) {
                                         eprintln!("Nieves: objeto empujado, sin romper uniones");

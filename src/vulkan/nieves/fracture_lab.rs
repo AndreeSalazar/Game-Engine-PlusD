@@ -3,6 +3,7 @@ use super::{
     scene::{AnyError, Scene},
     walk::{Obstacle, Walk},
 };
+use plusd_destruction::activation::{Phase, Proximity};
 use plusd_destruction::{
     Bounds, BreakReport, Debris, FractureCue, Impulse, MAX_PIECES, Material, Profiles, STEP_HZ,
     Structure, chipped_faces,
@@ -18,6 +19,33 @@ const SUPPORT_LAYER: usize = 819;
 const SPAWN_M: f32 = 17.0;
 const RETAIN_M: f32 = 26.0;
 const TARGET_X: f32 = -0.85;
+const PROX_DRAW_M: f32 = 31.0;
+const PROX_DRAW_RETAIN_M: f32 = 36.0;
+const PROX_HIT_M: f32 = 3.0;
+
+type PreparedWall = Result<Structure, String>;
+
+struct ProximitySite {
+    bands: Proximity,
+    job: Option<std::sync::mpsc::Receiver<PreparedWall>>,
+    prepared: Option<Structure>,
+    changed: bool,
+    coarse: Option<Bounds>,
+    prepared_count: u32,
+}
+
+impl Default for ProximitySite {
+    fn default() -> Self {
+        Self {
+            bands: Proximity::new([24.0, 12.0, 6.5], [28.0, 15.0, 8.0]).unwrap(),
+            job: None,
+            prepared: None,
+            changed: false,
+            coarse: None,
+            prepared_count: 0,
+        }
+    }
+}
 const MAX_LIVE_CUTS: usize = 8;
 
 pub(super) enum WallSet {
@@ -64,6 +92,7 @@ struct ChipMesh {
 
 pub(super) struct Lab {
     sites: [Option<Structure>; 2],
+    proximity: Option<[ProximitySite; 2]>,
     revisions: [Option<super::fracture_asset::Asset>; 2],
     split_counts: [usize; 2],
     topology_dirty: bool,
@@ -109,6 +138,7 @@ impl Default for Lab {
     fn default() -> Self {
         Self {
             sites: [None, None],
+            proximity: None,
             revisions: [None, None],
             split_counts: [0; 2],
             topology_dirty: false,
@@ -153,6 +183,117 @@ impl Default for Lab {
 }
 
 impl Lab {
+    pub fn enable_proximity(&mut self) {
+        self.proximity = Some(std::array::from_fn(|_| ProximitySite::default()));
+    }
+
+    pub fn proximity_data(&self, index: usize) -> Option<serde_json::Value> {
+        let p = &self.proximity.as_ref()?[index];
+        let site = self.sites[index].as_ref();
+        Some(serde_json::json!({
+            "type": "nieves_proximity", "sector": index, "phase": p.bands.phase().label(),
+            "visible": self.displayed == Some(index), "changed": p.changed,
+            "preparations": p.prepared_count, "installed": site.is_some(),
+            "moving": site.map_or(0, Structure::moving), "sleeping": site.map_or(0, Structure::sleeping),
+            "collider": if self.displayed != Some(index) { "none" }
+                else if p.changed || p.bands.phase() == Phase::Active { "pieces" } else { "shell" },
+        }))
+    }
+
+    fn update_proximity(
+        &mut self,
+        scene: &Scene,
+        index: usize,
+        distance: f32,
+    ) -> Result<bool, AnyError> {
+        let p = &mut self.proximity.as_mut().expect("proximity enabled")[index];
+        let before = p.bands.phase();
+        let wall = self.wall.as_ref().ok_or("proximity needs a wall")?;
+        let asset = wall.asset(index);
+        if p.coarse.is_none() && distance < PROX_DRAW_M {
+            let [x, y, z] = Self::origin(scene, index)?;
+            p.coarse = Some(asset.intact_bounds([x, y, z + 2.20]));
+        }
+        if let Some(job) = &p.job {
+            match job.try_recv() {
+                Ok(result) => {
+                    p.job = None;
+                    p.prepared = Some(result?);
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    return Err("proximity wall preparation stopped unexpectedly".into());
+                }
+            }
+        }
+        let after = p.bands.update(
+            distance,
+            self.sites[index].is_some() || p.prepared.is_some(),
+        );
+        if after >= Phase::Prepare
+            && p.job.is_none()
+            && p.prepared.is_none()
+            && self.sites[index].is_none()
+        {
+            let [x, y, z] = Self::origin(scene, index)?;
+            let profiles = self.profiles;
+            let generated = wall.procedural();
+            let asset = asset.clone();
+            let (send, recv) = std::sync::mpsc::sync_channel(1);
+            std::thread::Builder::new()
+                .name("nieves-wall-prepare".into())
+                .spawn(move || {
+                    let _ = send.send(Self::prepare_rigid_wall(
+                        &asset,
+                        [x, y, z + 2.20],
+                        profiles,
+                        generated,
+                    ));
+                })?;
+            p.job = Some(recv);
+            p.prepared_count += 1;
+        }
+        if after >= Phase::Armed && self.sites[index].is_none() {
+            self.sites[index] = p.prepared.take();
+            if self.sites[index].is_some() {
+                self.generated += 1;
+                self.poses_dirty = true;
+            }
+        }
+        Ok(before != after)
+    }
+
+    fn prepare_rigid_wall(
+        asset: &super::fracture_asset::Asset,
+        origin: [f32; 3],
+        profiles: Profiles,
+        generated: bool,
+    ) -> PreparedWall {
+        let mut body = asset
+            .structure(origin, profiles)
+            .map_err(|e| e.to_string())?
+            .with_rigid3()
+            .with_material_spall();
+        if generated {
+            body = body.with_impact_field(asset.signature().0);
+        }
+        let hulls = asset
+            .rigid_hulls()
+            .ok_or("source pieces must have valid convex 3D hulls")?;
+        for (id, hull) in hulls.into_iter().enumerate() {
+            if !body.set_rigid_hull(id, hull) {
+                return Err("initial rigid hull could not be attached".into());
+            }
+        }
+        Ok(body)
+    }
+
+    fn can_interact(&self, index: usize) -> bool {
+        self.proximity
+            .as_ref()
+            .is_none_or(|p| p[index].bands.phase() == Phase::Active)
+    }
+
     pub fn anchor(scene: &Scene, i: usize) -> [f32; 2] {
         let [x, z] = scene.origins[i];
         if i == 0 {
@@ -385,6 +526,57 @@ impl Lab {
         Ok(indices.len() / 3)
     }
 
+    /// Exercise the same unload/re-entry path as the player, without advancing physics.
+    pub fn verify_proximity_return(
+        &mut self,
+        gpu: &mut Present<Window>,
+        scene: &Scene,
+    ) -> Result<(), AnyError> {
+        let snapshot = |lab: &Self| {
+            lab.sites[0].as_ref().map(|s| {
+                (
+                    s.pieces()
+                        .map(|p| (p, s.orientation_3d(p.id), s.collider_bounds(p.id)))
+                        .collect::<Vec<_>>(),
+                    s.intact_bonds(),
+                    s.sleeping(),
+                    s.moving(),
+                    lab.split_counts[0],
+                )
+            })
+        };
+        let before = snapshot(self).ok_or("proximity check missing fractured wall")?;
+        if before.2 == 0 || before.4 == 0 {
+            return Err("proximity check needs sleeping rubble and a live cut".into());
+        }
+        let [x, z] = Self::anchor(scene, 0);
+        self.stream(gpu, scene, 0, [x, z + PROX_DRAW_RETAIN_M + 4.0])?;
+        let mut blocks = Vec::new();
+        let near = Self::test_point(scene, 0, 3.3);
+        self.block_walk(scene, near, &mut blocks);
+        if self.displayed.is_some() || !blocks.is_empty() {
+            return Err("unloaded wall still contributes collision or rendering".into());
+        }
+        self.stream(gpu, scene, 0, near)?;
+        self.block_walk(scene, near, &mut blocks);
+        if self.displayed != Some(0)
+            || blocks.is_empty()
+            || self.burst.is_some()
+            || snapshot(self).as_ref() != Some(&before)
+            || self.generated != 1
+        {
+            return Err("return did not preserve rubble/collision, or replayed the impact".into());
+        }
+        println!(
+            "{}",
+            serde_json::json!({
+                "type": "nieves_proximity_return", "same_poses": true,
+                "replayed_impact": false, "colliders": blocks.len(), "sleeping": before.2,
+            })
+        );
+        Ok(())
+    }
+
     pub fn active_cut_count(&self) -> usize {
         self.displayed.map_or(0, |index| self.split_counts[index])
     }
@@ -398,9 +590,21 @@ impl Lab {
     ) -> Result<(), AnyError> {
         let [x, z] = Self::anchor(scene, index);
         let distance = (eye[0] - x).hypot(eye[1] - z);
+        let (draw, retain, announce) = if self.proximity.is_some() {
+            if let Some(old) = self.displayed.filter(|old| *old != index) {
+                self.update_proximity(scene, old, f32::INFINITY)?;
+            }
+            (
+                PROX_DRAW_M,
+                PROX_DRAW_RETAIN_M,
+                self.update_proximity(scene, index, distance)?,
+            )
+        } else {
+            (SPAWN_M, RETAIN_M, false)
+        };
         if self
             .displayed
-            .is_some_and(|active| active != index || distance > RETAIN_M)
+            .is_some_and(|active| active != index || distance > retain)
         {
             gpu.release_world_layer(LAYER)?;
             if self.chip_uploaded {
@@ -414,8 +618,8 @@ impl Lab {
             self.clock = None;
             self.debt = 0.0;
         }
-        if self.displayed.is_none() && distance < SPAWN_M {
-            if self.sites[index].is_none() {
+        if self.displayed.is_none() && distance < draw {
+            if self.proximity.is_none() && self.sites[index].is_none() {
                 self.sites[index] = Some(self.build(scene, index)?);
                 self.generated += 1;
             }
@@ -427,11 +631,12 @@ impl Lab {
                     .as_ref()
                     .unwrap_or_else(|| set.asset(index));
                 let interior = wall.interior_count();
+                let fragments = wall.fragment_count();
                 let triangles = self.reload_wall_meshes(gpu, scene, index)?;
                 let (pieces, joints, _) = self.sites[index]
                     .as_ref()
                     .map(|s| (s.pieces().len(), s.intact_bonds(), s.moving()))
-                    .ok_or("cooked wall not built")?;
+                    .unwrap_or((fragments, 0, 0));
                 println!(
                     "{}",
                     serde_json::json!({"type":"nieves_glb_wall","sector":index,
@@ -447,6 +652,9 @@ impl Lab {
             self.poses_dirty = true;
             self.upload(gpu, scene)?;
         }
+        if announce {
+            println!("{}", self.proximity_data(index).expect("proximity data"));
+        }
         Ok(())
     }
 
@@ -459,6 +667,9 @@ impl Lab {
         let Some(index) = self.displayed else {
             return Ok(false);
         };
+        if !self.can_interact(index) {
+            return Ok(false);
+        }
         let generation = self.generations[index].wrapping_add(1);
         let variant = self
             .variety
@@ -496,6 +707,9 @@ impl Lab {
             self.topology_dirty = true;
         }
         self.split_counts[index] = 0;
+        if let Some(p) = &mut self.proximity {
+            p[index].changed = false;
+        }
         if self.support_overlay_key.take().is_some() {
             gpu.release_world_layer(SUPPORT_LAYER)?;
         }
@@ -628,6 +842,15 @@ impl Lab {
                 ];
             }
         }
+        if let Some(index) = self.displayed
+            && self.proximity.is_some()
+            && self.sites[index].is_none()
+            && let Some(wall) = &self.wall
+        {
+            for pose in poses.iter_mut().take(wall.asset(index).fragment_count()) {
+                pose[3] = 1.0;
+            }
+        }
         // Retain a prepared CPU mesh, but submit no fractured geometry until it is needed.
         if !self.chip_uploaded
             && poses.iter().any(|p| p[3] == 2.0 || p[3] == 4.0)
@@ -738,6 +961,21 @@ impl Lab {
 
     pub fn block_walk(&self, scene: &Scene, pos: [f32; 2], obstacles: &mut Vec<Obstacle>) {
         let y = scene.floor(pos).unwrap_or_default();
+        if let (Some(index), Some(p)) = (self.displayed, &self.proximity)
+            && !p[index].changed
+            && p[index].bands.phase() != Phase::Active
+        {
+            if let Some(b) = p[index]
+                .coarse
+                .filter(|b| b.max[1] > y + 0.19 && b.min[1] < y + 1.81)
+            {
+                obstacles.push(Obstacle {
+                    min: [b.min[0], b.min[2]],
+                    max: [b.max[0], b.max[2]],
+                });
+            }
+            return;
+        }
         if let Some(site) = self.displayed.and_then(|i| self.sites[i].as_ref()) {
             obstacles.extend(
                 site.pieces()
@@ -940,6 +1178,9 @@ impl Lab {
     }
 
     pub fn push_view(&mut self, walk: &Walk) -> bool {
+        if !self.displayed.is_some_and(|i| self.can_interact(i)) {
+            return false;
+        }
         let (eye, yaw, pitch) = walk.view();
         let ray = View::from_eye(eye, yaw, pitch).forward;
         let Some(site) = self.displayed.and_then(|index| self.sites[index].as_mut()) else {
@@ -973,12 +1214,15 @@ impl Lab {
         cut_point: [f32; 3],
         target: usize,
     ) -> BreakReport {
-        self.last_cut = None;
-        self.volume_timing_ms = None;
-        self.last_impact = Some(point);
         let Some(index) = self.displayed else {
             return BreakReport::default();
         };
+        if !self.can_interact(index) {
+            return BreakReport::default();
+        }
+        self.last_cut = None;
+        self.volume_timing_ms = None;
+        self.last_impact = Some(point);
         let Some(site) = self.sites[index].as_mut() else {
             return BreakReport::default();
         };
@@ -1077,6 +1321,10 @@ impl Lab {
                 }
             }
         }
+        if let Some(p) = &mut self.proximity {
+            p[index].changed |=
+                report.detached > 0 || report.chipped > 0 || report.broken_bonds > 0;
+        }
         if let Some(cue) = report.cue {
             self.burst = Some((cue, Instant::now()));
         }
@@ -1087,14 +1335,23 @@ impl Lab {
         self.last_cut = None;
         let (eye, yaw, pitch) = walk.view();
         let ray = View::from_eye(eye, yaw, pitch).forward;
-        let Some(site) = self.displayed.and_then(|i| self.sites[i].as_ref()) else {
+        let Some(site) = self
+            .displayed
+            .filter(|&i| self.can_interact(i))
+            .and_then(|i| self.sites[i].as_ref())
+        else {
             return BreakReport::default();
+        };
+        let reach = if self.proximity.is_some() {
+            PROX_HIT_M
+        } else {
+            8.0
         };
         let Some((id, distance)) = site
             .pieces()
             .filter_map(|p| {
                 let distance = if self.cells || self.volume {
-                    site.raycast_prism(p.id, eye, ray, 8.0)
+                    site.raycast_prism(p.id, eye, ray, reach)
                 } else {
                     slab(p.bounds(), eye, ray)
                 };
@@ -1139,6 +1396,7 @@ pub(super) struct FractureCheck {
     route: std::collections::VecDeque<[f32; 2]>,
     push_probe: Option<(usize, usize)>,
     pub push_m: Option<f32>,
+    seen_phases: u8,
 }
 
 impl FractureCheck {
@@ -1153,6 +1411,30 @@ impl FractureCheck {
         self.frames += 1;
         let points = |z| Lab::test_point(scene, 0, z);
         let height = |p| scene.floor(p);
+        if self.stage <= 1
+            && let Some(p) = &lab.proximity
+        {
+            let phase = p[0].bands.phase();
+            let bit = 1 << phase as u8;
+            if lab.counts().2 != 0 || p[0].changed {
+                return Err("approaching the wall activated bodies without impact".into());
+            }
+            if phase == Phase::Armed && self.seen_phases & bit == 0 {
+                let ground = scene
+                    .floor(Lab::anchor(scene, 0))
+                    .ok_or("proximity check floor")?;
+                let before = lab.counts();
+                let hit = lab.hit_test(scene, 0, ground);
+                if hit.detached != 0
+                    || hit.chipped != 0
+                    || hit.broken_bonds != 0
+                    || before != lab.counts()
+                {
+                    return Err("strong impact reached a wall in the arming band".into());
+                }
+            }
+            self.seen_phases |= bit;
+        }
         if lab.wall.is_none()
             && self.push_probe.is_none()
             && let Some(site) = &mut lab.sites[0]
@@ -1204,6 +1486,34 @@ impl FractureCheck {
                     let ground = scene
                         .floor(Lab::anchor(scene, 0))
                         .ok_or("fracture check ground")?;
+                    if lab.proximity.is_some() {
+                        if self.seen_phases != 0b1111 || !lab.can_interact(0) {
+                            return Err(format!(
+                                "proximity check skipped a band: {:04b}",
+                                self.seen_phases
+                            )
+                            .into());
+                        }
+                        let initial = lab.counts();
+                        let full = lab.impact_power;
+                        lab.impact_power = 0.25;
+                        let weak = lab.hit_test(scene, 0, ground);
+                        lab.impact_power = full;
+                        if weak.detached != 0
+                            || weak.chipped != 0
+                            || weak.broken_bonds != 0
+                            || initial != lab.counts()
+                        {
+                            return Err("weak impact changed the wall".into());
+                        }
+                        println!(
+                            "{}",
+                            serde_json::json!({
+                                "type": "nieves_proximity_control", "phases": self.seen_phases,
+                                "dynamic_before": initial.2, "weak_detached": weak.detached, "armed_strong_rejected": true,
+                            })
+                        );
+                    }
                     self.report = lab.hit_test(scene, 0, ground);
                     if self.report.detached == 0
                         && !(lab.structural_load.is_some() && self.report.broken_bonds > 0)

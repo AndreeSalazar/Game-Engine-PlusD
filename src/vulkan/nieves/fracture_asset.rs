@@ -1139,6 +1139,31 @@ impl Asset {
         self.structure([0.0; 3], Profiles::default())?;
         Ok(())
     }
+    pub(super) fn intact_bounds(&self, origin: Point) -> Bounds {
+        Bounds {
+            min: std::array::from_fn(|i| {
+                origin[i]
+                    + self
+                        .fragments
+                        .iter()
+                        .map(|f| f.min[i])
+                        .fold(f32::INFINITY, f32::min)
+            }),
+            max: std::array::from_fn(|i| {
+                origin[i]
+                    + self
+                        .fragments
+                        .iter()
+                        .map(|f| f.max[i])
+                        .fold(f32::NEG_INFINITY, f32::max)
+            }),
+        }
+    }
+
+    pub(super) fn fragment_count(&self) -> usize {
+        self.fragments.len()
+    }
+
     pub(super) fn interior_count(&self) -> usize {
         self.fragments
             .iter()
