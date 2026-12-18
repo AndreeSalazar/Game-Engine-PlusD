@@ -8,6 +8,7 @@ mod fracture_data;
 mod rubble;
 mod scan_contact;
 mod scan_look;
+mod scan_snow;
 pub(crate) use fracture_asset::run as cook_fracture;
 mod fracture_lab;
 mod look;
@@ -75,6 +76,9 @@ struct Options {
     pbr_props: bool,
     fab_local: bool,
     fab_contact_classic: bool,
+    snow_mold: bool,
+    snow_mold_seed: Option<u32>,
+    snow_mold_shot: bool,
     refuge_finish: u8,
     refuge_finish_shot: bool,
     fab_contact_shot: Option<bool>,
@@ -296,12 +300,33 @@ impl Options {
         let mut pbr_props = true;
         let mut fab_local = false;
         let mut fab_contact_classic = false;
+        let mut snow_mold = true;
+        let mut snow_mold_seed = None;
+        let mut snow_mold_shot = false;
         let mut refuge_finish = 4;
         let mut refuge_finish_shot = false;
         let mut fab_contact_shot = None;
         let mut fab_fracture = false;
         let mut fab_fracture_shot = None;
         while let Some(flag) = args.next() {
+            if flag == "--snow-mold-off" {
+                snow_mold = false;
+                continue;
+            }
+            if flag == "--snow-mold-seed" {
+                snow_mold_seed = Some(
+                    args.next()
+                        .and_then(|x| x.to_str().and_then(|s| s.parse::<u32>().ok()))
+                        .ok_or("--snow-mold-seed requires an unsigned integer")?,
+                );
+                fab_local = true;
+                continue;
+            }
+            if flag == "--snow-mold-shot" {
+                snow_mold_shot = true;
+                fab_local = true;
+                continue;
+            }
             if flag == "--refuge-finish" {
                 refuge_finish = match args.next().as_deref().and_then(|v| v.to_str()) {
                     Some("baseline") => 0,
@@ -1216,6 +1241,9 @@ impl Options {
             pbr_props,
             fab_local,
             fab_contact_classic,
+            snow_mold,
+            snow_mold_seed,
+            snow_mold_shot,
             refuge_finish,
             refuge_finish_shot,
             fab_contact_shot,
@@ -1471,6 +1499,8 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         return Err("--fab-fracture-shot requires --capture".into());
     }
     scene.isolate_fab_rock = options.fab_fracture;
+    scene.snow_mold = (options.fab_local && options.snow_mold && polished && options.per_pixel)
+        .then(|| options.snow_mold_seed.unwrap_or(scene.seed));
     scene.fab_contact = !options.fab_contact_classic && polished && options.pbr_props;
     let mut fab_rock = options
         .fab_fracture
@@ -1865,6 +1895,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             walk.face([x, z + 2.20]);
                         } else if options.fracture_preview.is_some() {
                             walk.face(fracture_lab::Lab::anchor(&scene, 0));
+                        }
+                        if options.snow_mold_shot {
+                            walk = scene.snow_mold_camera()?;
                         }
                         if options.refuge_finish_shot {
                             walk = scene.refuge_finish_camera()?;
