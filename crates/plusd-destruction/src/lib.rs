@@ -7,6 +7,7 @@ mod prism;
 mod recipe;
 mod rigid3;
 mod rigid_hull;
+pub mod solid;
 mod support;
 mod tumble;
 pub use support::{SupportFailure, SupportLinkProbe, SupportProbe};

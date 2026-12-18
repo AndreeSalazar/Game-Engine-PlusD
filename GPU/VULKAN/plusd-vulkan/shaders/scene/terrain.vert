@@ -145,7 +145,7 @@ void main() {
         bool inside=bakedCap || fract(code)>0.25;
         if(deformableBeam){
             vec4 loadVisual=probeData.fractureRolls[piece];
-            if(loadVisual.w>0.5){
+            if(loadVisual.w>0.5 && fract(code)<0.65){
                 float r=loadVisual.x;
                 tint=r<0.7?mix(vec3(0.035,0.26,0.32),vec3(0.98,0.58,0.03),r/0.7)
                     :mix(vec3(0.98,0.58,0.03),vec3(1.0,0.038,0.015),clamp((r-0.7)/0.3,0.0,1.0));
@@ -153,6 +153,7 @@ void main() {
             inside=fract(code)>0.25;
         }
         kind=family==3.0?(inside?25.0:24.0):(inside?21.0:18.0)+family;
+        if(deformableBeam && fract(code)>0.65) kind=12.0;
     }
     if(material==3.0 && motion.data[1]>0u && uint(gl_VertexIndex)>=motion.data[0]){
         uint vertex=uint(gl_VertexIndex)-motion.data[0];

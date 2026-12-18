@@ -52,6 +52,6 @@ Cifras de referencia: **43,04 mm** de flecha por peso propio y **191,41 mm** con
 
 ## Lo siguiente
 
-Verificar una simple probeta 3D de tetraedros corrotacionales con tracción, compresión y giro rígido sin esfuerzo interno antes de introducir grietas volumétricas gobernadas por tensión. Luego conectar esa rotura con materiales mixtos. La viga actual no resuelve torsión, deformación por corte, grandes rotaciones en la fase elástica, ni trayectorias arbitrarias de grietas dentro de sólidos. La sección de ruptura de la demo es discreta; el tramo separado se aproxima como un prisma convexo rígido.
+La [probeta 3D de tetraedros](NIEVES-SOLIDO.md) ya incorpora los ensayos de tracción, compresión y giro rígido sin esfuerzo interno. Antes de introducir grietas volumétricas, compara la concentración en una entalla al cambiar la malla. Luego conectar esa rotura con materiales mixtos. La viga actual no resuelve torsión, deformación por corte, grandes rotaciones en la fase elástica, ni trayectorias arbitrarias de grietas dentro de sólidos. La sección de ruptura de la demo es discreta; el tramo separado se aproxima como un prisma convexo rígido.
 
 Referencias de implementación: [TU Delft, elementos Euler–Bernoulli](https://teachbooks.tudelft.nl/computational-modelling/structural_linear/euler_bernouilli.html), [TU Delft, FEM dinámico de una viga](https://teachbooks.tudelft.nl/computational-modelling/dynamics/Exercises/str_elem_dyn_workshops/Workshop_FEM_dyn_beam.html), y [bibliografía de física de PlusD](FISICA-PRO-REFERENCIAS.md).

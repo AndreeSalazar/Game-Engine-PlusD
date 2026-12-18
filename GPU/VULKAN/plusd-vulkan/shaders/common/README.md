@@ -25,7 +25,7 @@ La iluminación de escena actual pertenece a `scene/sondas.glsl` y se compila en
 | `fractureRolls[64]` | 1024 B | tras la linterna: pivote XY, seno y coseno del giro sobre Z |
 | `fractureRigid[128]` | 2048 B | pares de pivote XYZ/validez y cuaternión XYZW para el carril 3D |
 
-El laboratorio de vigas usa etiquetas de material 296–359 para identificar los nodos y sólo en ese carril interpreta X/W de `fractureRolls[64]` como uso de tensión y bandera de mapa térmico. No añade bytes al bloque.
+Los laboratorios de vigas y sólidos usan etiquetas de material 296–359 para identificar nodos. En ese carril, X/W de `fractureRolls[64]` guardan el valor normalizado del mapa de tensión y su bandera. Las aristas de la sección sólida comparten las mismas poses, pero no reciben el mapa térmico. No se añaden bytes al bloque.
 | `eyeTorch` | 16 B | dirección e intensidad de linterna del taller |
 | **Total** | **11 392 B** | bloque `std140`, vectores de 16 B |
 
