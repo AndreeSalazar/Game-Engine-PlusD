@@ -58,6 +58,28 @@ impl Profiles {
     pub fn for_material(self, m: Material) -> Profile {
         self.entries[m as usize]
     }
+    pub fn checkpoint_signature(self) -> u64 {
+        let bits = self
+            .entries
+            .into_iter()
+            .flat_map(|p| {
+                [
+                    p.density.to_bits(),
+                    p.cohesion.to_bits(),
+                    p.chip_at.to_bits(),
+                    u32::from(p.cuts),
+                    p.depth.to_bits(),
+                    p.interior[0].to_bits(),
+                    p.interior[1].to_bits(),
+                    p.interior[2].to_bits(),
+                ]
+            })
+            .chain(self.joints.map(f32::to_bits));
+        bits.fold(0xcbf2_9ce4_8422_2325_u64, |h, v| {
+            (h ^ u64::from(v)).wrapping_mul(0x100_0000_01b3)
+        })
+    }
+
     pub(crate) fn bond(self, a: Material, b: Material, tone: f32) -> f32 {
         let value = match a.joint(b) {
             Joint::Mortar => 0.85 * self.joints[0],

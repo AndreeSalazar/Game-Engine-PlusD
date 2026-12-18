@@ -10,7 +10,7 @@ Desde la raíz, ejecuta `tools\NievesProximidad.cmd --fracture-seed 21`. Acérca
 
 La malla visible tiene su propio rango (31 m de entrada, 36 m de salida) y no se cambia de modelo al cruzar las tres fases físicas. El bloqueador intacto no depende de mirar el muro. Durante la caída se conserva la simulación mientras el taller siga residente, aunque el jugador retroceda más allá de la zona de golpes. Los cuerpos que duermen mantienen sus proxies y no se integran mientras sigan estables. El polvo es un efecto sin colisión. Todavía no se convierten trozos sólidos en decoración sin colisión.
 
-Al descargar el taller se retira el render y deja de aportar colisiones y pasos de simulación. Los dos talleres conservan en RAM su estado, topología y poses; si se sale antes del reposo, el estado se pausa hasta volver. Al regresar se reconstruye la representación visual y se usan las colisiones de los restos, sin volver a provocar el impacto. **No es un guardado en disco** y el número de talleres residentes en memoria no escala todavía a un mundo abierto.
+Al descargar el taller se retira el render y deja de aportar colisiones y pasos de simulación. Los dos talleres conservan en RAM su estado, topología y poses; si se sale antes del reposo, el estado se pausa hasta volver. Al regresar se reconstruye la representación visual y se usan las colisiones de los restos, sin volver a provocar el impacto. Por defecto es memoria de sesión; `--fracture-save` habilita el [guardado en disco](NIEVES-RUINAS-GUARDADO.md). El número de talleres residentes en memoria no escala todavía a un mundo abierto.
 
 ## Dueños
 
@@ -26,4 +26,4 @@ pwsh -NoProfile -File tools/validation/nieves-proximidad.ps1
 
 El recorrido nativo Vulkan con semilla 21 registra las bandas, verifica que un golpe fuerte no afecte al muro mientras se arma, comprueba que el muro bloquea al personaje, y confirma que un golpe débil no cambia las juntas cuando está activo. Después aplica el golpe normal, recorre los restos y descarga y recarga el taller por su distancia de streaming. Compara exactamente piezas, orientaciones, colliders, juntas y reposo sin avanzar la simulación entre ambos snapshots. La recarga no debe generar otra vez ni la estructura ni el polvo.
 
-Continúa en el [roadmap de física](FISICA-ROADMAP.md): guardado en disco y categorías de restos según su rol de colisión.
+Continúa en el [roadmap de física](FISICA-ROADMAP.md): categorías de restos según su rol de colisión.

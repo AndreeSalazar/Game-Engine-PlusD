@@ -2,6 +2,8 @@
 //! Renderer-independent: a piece has a stable ID, material, bounds and translation.
 pub mod activation;
 pub mod beam;
+mod checkpoint;
+pub use checkpoint::RigidCheckpoint;
 mod geometry;
 mod materials;
 mod prism;

@@ -107,7 +107,7 @@ struct Fragment {
     live_planes: Vec<(usize, f32)>,
     #[serde(skip)]
     oblique_planes: Vec<[f32; 3]>,
-    #[serde(skip)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     spatial_planes: Vec<[f32; 4]>,
 }
 #[derive(Clone, Serialize, Deserialize)]
@@ -1139,6 +1139,85 @@ impl Asset {
         self.structure([0.0; 3], Profiles::default())?;
         Ok(())
     }
+    pub(super) fn restore_rigid(
+        &mut self,
+        base: &Self,
+        saved: &plusd_destruction::RigidCheckpoint,
+        origin: Point,
+        profiles: Profiles,
+    ) -> Option<Structure> {
+        if self.version != base.version
+            || self.seed != base.seed
+            || self.material() != base.material()
+            || self.joints != base.joints
+            || self.exterior != base.exterior
+            || !(base.fragments.len()..=MAX_PIECES).contains(&self.fragments.len())
+        {
+            return None;
+        }
+        let outer = base.intact_bounds([0.0; 3]);
+        for f in &self.fragments {
+            if f.faces.is_empty()
+                || f.faces.len() > MAX_SOURCE_FACES + 4
+                || f.spatial_planes.len() > MAX_SOURCE_FACES
+                || f.spatial_planes.iter().any(|p| {
+                    !(0.999..=1.001).contains(&p[..3].iter().map(|x| x * x).sum::<f32>())
+                        || !(-32.0..=32.0).contains(&p[3])
+                })
+                || !(0..3).all(|i| {
+                    f.min[i] >= outer.min[i] - 0.0002
+                        && f.max[i] <= outer.max[i] + 0.0002
+                        && f.min[i] < f.max[i]
+                })
+                || f.faces.iter().any(|p| {
+                    !(3..=MAX_SOURCE_FACES).contains(&p.points.len())
+                        || !(0.999..=1.001).contains(&dot(p.normal, p.normal))
+                        || p.points.iter().any(|p| {
+                            (0..3).any(|i| !(f.min[i] - 0.0001..=f.max[i] + 0.0001).contains(&p[i]))
+                        })
+                })
+            {
+                return None;
+            }
+            let b = Bounds {
+                min: f.min,
+                max: f.max,
+            };
+            if bounds(f.faces.iter().flat_map(|p| &p.points)) != b {
+                return None;
+            }
+        }
+        let parts = self
+            .fragments
+            .iter()
+            .zip(self.rigid_hulls()?)
+            .map(|(f, hull)| {
+                (
+                    CookedPiece {
+                        bounds: Bounds {
+                            min: f.min,
+                            max: f.max,
+                        }
+                        .translated(origin),
+                        volume: f.volume,
+                        anchored: f.anchored,
+                    },
+                    hull,
+                )
+            })
+            .collect();
+        let state = Structure::from_rigid_checkpoint(
+            saved,
+            parts,
+            &base.joints,
+            base.material(),
+            profiles,
+            base.signature().0,
+        )?;
+        self.look.clone_from(&base.look);
+        Some(state)
+    }
+
     pub(super) fn intact_bounds(&self, origin: Point) -> Bounds {
         Bounds {
             min: std::array::from_fn(|i| {

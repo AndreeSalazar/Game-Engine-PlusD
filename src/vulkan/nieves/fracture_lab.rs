@@ -1,4 +1,7 @@
 //! Interactive fracture fixture: streamed procedural shelter + render/physics snapshot.
+#[path = "ruins_save.rs"]
+mod ruins_save;
+
 use super::{
     scene::{AnyError, Scene},
     walk::{Obstacle, Walk},
@@ -185,6 +188,26 @@ impl Default for Lab {
 impl Lab {
     pub fn enable_proximity(&mut self) {
         self.proximity = Some(std::array::from_fn(|_| ProximitySite::default()));
+    }
+
+    pub fn verify_restored_ruin(
+        &self,
+        scene: &Scene,
+        index: usize,
+        pos: [f32; 2],
+    ) -> Result<serde_json::Value, AnyError> {
+        let p = &self
+            .proximity
+            .as_ref()
+            .ok_or("restore check needs proximity")?[index];
+        let mut blocks = Vec::new();
+        self.block_walk(scene, pos, &mut blocks);
+        if !p.changed || blocks.is_empty() || self.burst.is_some() || self.generated != 0 {
+            return Err("restored ruin lacks its collision or was regenerated".into());
+        }
+        Ok(serde_json::json!({
+            "type":"nieves_ruins_restored","colliders":blocks.len(),"sector0":self.ruins_probe(index)?,
+        }))
     }
 
     pub fn proximity_data(&self, index: usize) -> Option<serde_json::Value> {

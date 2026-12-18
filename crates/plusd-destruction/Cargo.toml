@@ -6,6 +6,7 @@ publish = false
 
 [dependencies]
 plusd-physics = { path = "../plusd-physics" }
+serde = { version = "=1.0.229", features = ["derive"] }
 
 [lints]
 workspace = true

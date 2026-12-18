@@ -92,6 +92,8 @@ struct Options {
     fracture_cells: bool,
     fracture_volume: bool,
     fracture_proximity: bool,
+    fracture_save: Option<PathBuf>,
+    fracture_restore_check: bool,
     structural_load: Option<f64>,
     structural_control: bool,
     structural_reserve: bool,
@@ -172,6 +174,8 @@ impl Options {
         let mut fracture_cells = false;
         let mut fracture_volume = false;
         let mut fracture_proximity = false;
+        let mut fracture_save = None;
+        let mut fracture_restore_check = false;
         let mut structural_mode = false;
         let mut structural_stress = None;
         let mut structural_pressure_pa = None;
@@ -292,6 +296,10 @@ impl Options {
                 structural_control = true;
                 continue;
             }
+            if flag == "--fracture-restore-check" {
+                fracture_restore_check = true;
+                continue;
+            }
             if flag == "--fracture-proximity" {
                 fracture_proximity = true;
                 fracture_volume = true;
@@ -378,6 +386,9 @@ impl Options {
                 (Some("--solid-export"),Some(_)) if solid_export.is_none()=>solid_export=Some(PathBuf::from(value)),
                 (Some("--solid-frame"),Some(value)) if solid_frame.is_none() => {
                     solid_frame=Some(value.parse::<u32>().ok().filter(|f|*f<=600).ok_or("--solid-frame needs 0..=600")?);
+                }
+                (Some("--fracture-save"),Some(value)) if fracture_save.is_none() => {
+                    fracture_save=Some(PathBuf::from(value));
                 }
                 (Some("--solid-mesh"),Some(value)) if solid_grid.is_none() => {
                     use plusd_destruction::solid::Grid;
@@ -582,7 +593,14 @@ impl Options {
         if collapse_varied && !collapse_demo {
             return Err("--collapse-varied needs --collapse-demo".into());
         }
+        if (fracture_save.is_some()
+            && (!fracture_proximity || collapse_varied || random_seed_selected))
+            || (fracture_restore_check && (fracture_save.is_none() || fracture_check))
+        {
+            return Err("ruins save needs --fracture-proximity and a stable recipe; restore check is separate".into());
+        }
         collapse_varied |= collapse_demo
+            && fracture_save.is_none()
             && (random_seed_selected
                 || fracture_seed.is_none() && capture.is_none() && !fracture_check);
         if fracture_volume && (!collapse_demo || fracture_no_live_cut || fracture_cells) {
@@ -691,6 +709,8 @@ impl Options {
             fracture_cells,
             fracture_volume,
             fracture_proximity,
+            fracture_save,
+            fracture_restore_check,
             structural_load: structural_mode.then_some(structural_stress.unwrap_or(38_000.0)),
             structural_control,
             structural_reserve: structural_stress.is_none(),
@@ -1100,6 +1120,14 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
             lab.impact_power = options.fracture_power.unwrap_or(5.5);
             lab.preview_hit = options.fracture_hit.unwrap_or_default();
         }
+        if let Some(path) = &options.fracture_save {
+            let loaded = lab.read_ruins(path, &scene)?;
+            if (options.fracture_check && loaded) || (options.fracture_restore_check && !loaded) {
+                return Err(
+                    "write check needs a fresh save; restore check needs an existing save".into(),
+                );
+            }
+        }
         Some(lab)
     } else {
         None
@@ -1183,6 +1211,8 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             solid_lab::Lab::camera(&scene).0
                         } else if options.beam.is_some() {
                             beam_lab::Lab::camera(&scene).0
+                        } else if options.fracture_restore_check {
+                            fracture_lab::Lab::test_point(&scene, 0, 3.3)
                         } else if options.fracture_proximity && options.fracture_check {
                             fracture_lab::Lab::test_point(&scene, 0, 25.5)
                         } else if options.fracture_preview.is_some() {
@@ -1409,6 +1439,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             beam.upload(&mut state.gpu)?;
                         } else if let Some(lab) = &mut lab {
                             lab.stream(&mut state.gpu, &scene, index, from)?;
+                            if options.fracture_restore_check && frames == 0 {
+                                println!("{}", lab.verify_restored_ruin(&scene, index, from)?);
+                            }
                             if let Some(stage) = options.fracture_preview
                                 && !fracture_preview_ready
                             {
@@ -1470,7 +1503,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 for _ in 0..2 {
                                     lab.simulated_tick(&scene, from);
                                 }
-                            } else if options.fracture_preview.is_none() {
+                            } else if options.fracture_preview.is_none()
+                                && !options.fracture_restore_check
+                            {
                                 lab.frame(&scene, from, Instant::now());
                             }
                             collision_view.clear();
@@ -1601,6 +1636,10 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         Err(err) => return Err(err.into()),
                     }
                     frames = frames.saturating_add(1);
+                    if options.fracture_restore_check {
+                        window.request_exit();
+                        return Ok(());
+                    }
                     let now = Instant::now();
                     if options.beam_check || options.solid_check {
                         if let Some(old) = beam_clock.replace(now)
@@ -1688,6 +1727,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             if options.fracture_proximity {
                                 lab.verify_proximity_return(&mut state.gpu, &scene)?;
                             }
+                            if let Some(path) = &options.fracture_save {
+                                lab.save_ruins(path, &scene)?;
+                            }
                             if options.collapse_varied {
                                 let walk =
                                     state.walk.as_ref().ok_or("missing rebuild check camera")?;
@@ -1770,6 +1812,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                 } if manual
                     && !options.walk_check
                     && !options.fracture_check
+                    && !options.fracture_restore_check
                     && options.capture.is_none() =>
                 {
                     if pressed && !repeat && matches!(key, Key::F7) && options.weather_demo {
@@ -1821,7 +1864,15 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 && !repeat
                                 && let Some(lab) = &mut lab
                             {
-                                if matches!(key, Key::F9) && options.structural_load.is_some() {
+                                if matches!(key, Key::F9)
+                                    && let Some(path) = &options.fracture_save
+                                {
+                                    if let Err(e) = lab.save_ruins(path, &scene) {
+                                        eprintln!("Nieves could not save ruins: {e}");
+                                    }
+                                } else if matches!(key, Key::F9)
+                                    && options.structural_load.is_some()
+                                {
                                     lab.support_overlay = !lab.support_overlay;
                                 } else if matches!(key, Key::F10) && options.fracture_proximity {
                                     if let Some(data) = lab.proximity_data(index) {
@@ -1894,6 +1945,12 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                 Event::CloseRequested => {
                     if !manual && !finished {
                         return Err("Nieves benchmark closed before completion".into());
+                    }
+                    if !options.fracture_check
+                        && !options.fracture_restore_check
+                        && let (Some(lab), Some(path)) = (&lab, &options.fracture_save)
+                    {
+                        lab.save_ruins(path, &scene)?;
                     }
                     drop(runtime.take());
                 }

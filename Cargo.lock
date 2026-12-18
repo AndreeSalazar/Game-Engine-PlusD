@@ -1431,6 +1431,7 @@ name = "plusd-destruction"
 version = "0.1.0"
 dependencies = [
  "plusd-physics",
+ "serde",
 ]
 
 [[package]]

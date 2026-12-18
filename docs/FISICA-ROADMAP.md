@@ -18,7 +18,7 @@ Un material visual no decide por sí solo si un objeto colisiona. El perfil fís
 
 ## Hito 1: ruina híbrida persistente
 
-Primera integración: [activación por proximidad y ruina conservada durante la sesión](NIEVES-PROXIMIDAD.md). La persistencia en disco y la clasificación de restos sólidos por rol siguen pendientes.
+Implementadas [activación por proximidad](NIEVES-PROXIMIDAD.md) y [persistencia del muro en disco](NIEVES-RUINAS-GUARDADO.md). La clasificación de restos sólidos por rol sigue pendiente.
 
 Hay tres decisiones independientes: qué se guarda, qué colisiona y qué se integra. Pueden coexistir en el mismo derrumbe:
 
