@@ -26,6 +26,7 @@ struct Project {
 #[derive(Deserialize)]
 struct Authored {
     mode: String,
+    spawn: [f32; 2],
     seed: u32,
     terrain: bool,
     atlas_origin_m: [i64; 2],
@@ -53,6 +54,13 @@ struct Decoration {
     position: [f32; 2],
     #[serde(default)]
     lamps: Vec<Lamp>,
+    #[serde(default)]
+    light_blockers: Vec<LightBlocker>,
+}
+#[derive(Deserialize)]
+struct LightBlocker {
+    min: [f32; 3],
+    max: [f32; 3],
 }
 #[derive(Deserialize)]
 struct Lamp {
@@ -69,6 +77,9 @@ pub(super) struct Scene {
     pub(super) midpoint: [f64; 2],
     pub(super) counts: [usize; 2],
     pub(super) lights: Vec<[[f32; 4]; 2]>,
+    pub(super) light_blockers: Vec<[[f32; 4]; 2]>,
+    pub(super) obstacles: Vec<super::walk::Obstacle>,
+    pub(super) spawn: [f32; 2],
     terrain: Terrace,
     vertex_maps: Option<[Texture; 2]>,
     pub(super) surface_maps: Option<[Vec<u8>; 4]>,
@@ -178,6 +189,7 @@ impl Scene {
                     model: model.clone(),
                     position,
                     lamps: Vec::new(),
+                    light_blockers: Vec::new(),
                 });
             }
         }
@@ -192,14 +204,45 @@ impl Scene {
                 model: portal.clone(),
                 position,
                 lamps: Vec::new(),
+                light_blockers: Vec::new(),
             });
         }
         let mut lights = Vec::new();
-        for item in groups.iter().flatten().filter(|d| !d.lamps.is_empty()) {
+        let mut light_blockers = Vec::new();
+        let mut obstacles = Vec::new();
+        for item in groups.iter().flatten() {
             let [x, z] = item.position;
+            // Exterior proxies follow the plinth and tower footing in make-winter-station.py.
+            let footprint = if item.model.ends_with("Refugio.glb") {
+                Some([4.2, 2.8])
+            } else if item.model.ends_with("Rele.glb") {
+                Some([2.4, 2.4])
+            } else {
+                None
+            };
+            if let Some([dx, dz]) = footprint {
+                obstacles.push(super::walk::Obstacle {
+                    min: [x - dx, z - dz],
+                    max: [x + dx, z + dz],
+                });
+            }
+            if item.lamps.is_empty() && item.light_blockers.is_empty() {
+                continue;
+            }
             let y = terrain
                 .atlas_ground_at(x.into(), z.into())
-                .ok_or("invalid Nieves lamp anchor")?;
+                .ok_or("invalid Nieves light anchor")?;
+            for blocker in &item.light_blockers {
+                if !(0..3).all(|axis| {
+                    blocker.min[axis].is_finite()
+                        && blocker.max[axis].is_finite()
+                        && blocker.min[axis] < blocker.max[axis]
+                }) {
+                    return Err("invalid authored Nieves local light blocker".into());
+                }
+                let rebase = |[dx, dy, dz]: [f32; 3]| [x + dx, y + dy, z + dz, 0.0];
+                light_blockers.push([rebase(blocker.min), rebase(blocker.max)]);
+            }
             for lamp in &item.lamps {
                 let [r, g, b] = lamp.color;
                 let [dx, dy, dz] = lamp.offset;
@@ -243,12 +286,19 @@ impl Scene {
             midpoint: fixture::midpoint(ends).map(f64::from),
             counts,
             lights,
+            light_blockers,
+            obstacles,
+            spawn: a.spawn,
             terrain,
             vertex_maps,
             surface_maps,
             trail: a.snow_trail,
             groups,
         })
+    }
+
+    pub(super) fn floor(&self, [x, z]: [f32; 2]) -> Option<f32> {
+        self.terrain.atlas_ground_at(x.into(), z.into())
     }
 
     pub(super) fn ground(

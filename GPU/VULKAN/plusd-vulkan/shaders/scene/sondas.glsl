@@ -90,6 +90,9 @@ vec3 sampleLocalLights(vec3 point, vec3 normal, vec3 view, vec3 albedo,
         if (twoSided && facing < 0.0) shadingNormal = -normal;
         float ndl = twoSided ? abs(facing) : max(facing, 0.0);
         if (ndl <= 0.0) continue;
+        // Opt in for authored outdoor blockers; keep Costa and calibration profiles unchanged.
+        if (probeData.header.w > 0.5 &&
+            !probeVisible(light.positionRadius.xyz, point + shadingNormal * 0.045)) continue;
         float edge = 1.0 - distanceSquared / radiusSquared;
         float irradiance = light.colorLumens.w * edge * edge
                          / (12.566371 * max(distanceSquared, 0.25));

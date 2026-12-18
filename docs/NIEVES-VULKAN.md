@@ -3,9 +3,10 @@
 ## Abrir en Windows
 
 Desde la raíz del repositorio, ejecuta `tools\NievesVulkan.cmd`. El visor abre
-Refugio; **E** alterna entre Refugio y Torre, y las flechas izquierda/derecha
-giran la cámara. **F6** cambia a una vista a ras de suelo para revisar los materiales. Usa el circuito de dos sectores del benchmark, no los controles
-ni el portal con sensor del sandbox original.
+el sendero frente al refugio. **WASD** camina; **clic** captura el ratón y
+**Esc** lo libera. **F6** alterna la vista a pie con una vista alta y **E**
+conserva el salto de laboratorio entre Refugio y Torre. No es el portal
+con sensor del sandbox original.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\plusd-nieves-bench.ps1 -Backend ash -Cycles 21 -GpuMemory -StreamedFirst
@@ -36,7 +37,7 @@ expulsión de recursos para mundos arbitrarios.
 
 **Alcance visual:** terreno paginado, nieve/roca por píxel, materiales en
 decoraciones GLB opacas y luz local. Siguen pendientes las máscaras del
-follaje en las sombras y el control de exploración del sandbox. No comparar
+follaje en las sombras y la navegación por interiores. No comparar
 FPS entre renderers como si dibujaran el mismo trabajo.
 
 ## Salida del carril
@@ -48,7 +49,7 @@ FPS entre renderers como si dibujaran el mismo trabajo.
 - En modo caché, los regresos deben registrar cero páginas y modelos cargados.
   Sin caché, cada salto debe generar 169 páginas incluso si se conservan props.
 - Windows, RTX 3060, 1600 × 900: compilación sin WGPU, Clippy nativo sin
-  advertencias, 9 pruebas del binario nativo; 21 pruebas del sandbox en la base de referencia. La corrida corta con
+  advertencias, 11 pruebas del binario nativo; 21 pruebas del sandbox en la base de referencia. La corrida corta con
   validación Vulkan completó los 8 saltos sin mensajes de error de la capa.
   La prueba automática verifica presentación, no paridad visual.
 
@@ -145,3 +146,24 @@ En el recorrido corto con los tres escaneos, quitar la segunda decodificación
 de imágenes redujo la primera llegada al refugio de **492 a 113 ms**. El
 atlas de los escaneos sigue teniendo coste al arrancar; la medición no implica
 leer de un SSD sin caché.
+
+## Recorrido exterior
+
+`tools\NievesVulkan.cmd` abre sobre el sendero, a altura de ojos. **WASD**
+mueve, **clic** captura el ratón y **Esc** lo suelta; las **flechas** también
+miran. **F6** alterna la altura a pie con una vista alta. **E** conserva el
+salto de laboratorio entre los dos sectores. El suelo se consulta en el
+Atlas y el refugio y la torre usan cajas de colisión de exterior. Esta
+prueba no incluye interiores, físicas de personaje ni streaming infinito al
+caminar fuera del sector.
+
+El farol usa el bloqueador que ya estaba definido en la escena para que la
+luz no atraviese el refugio. Este modo de luz se aplica a la vista manual,
+no al benchmark automatizado de teletransporte. Costa conserva su perfil.
+
+En la RTX 3060, el control reproducible `--walk-check` llevó la cámara por
+tres puntos del sendero hasta el exterior del refugio, a 1600 × 900:
+362 cuadros enviados a presentación y **13,14 ms** de p95 de intervalo entre
+cuadros, con validación Vulkan. No sustituye la revisión visual del farol
+desde ambos lados de la pared. Los datos se guardaron en
+`No incluye/Evidencia/Nieves-ash/2026-12-18/recorrido-exterior/`.

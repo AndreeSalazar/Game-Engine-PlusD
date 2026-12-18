@@ -108,6 +108,7 @@ impl<W> Present<W> {
         vertices: &[[f32; 10]],
         indices: &[u32],
         local_lights: &[[[f32; 4]; 2]],
+        lamp_blockers: &[[[f32; 4]; 2]],
         maps: Option<[&[u8]; 4]>,
         prop_atlases: Option<[&[u8]; 2]>,
     ) -> Result<(), Error> {
@@ -116,12 +117,13 @@ impl<W> Present<W> {
             indices,
             &[0; 9],
             &[],
-            &[],
+            lamp_blockers,
             local_lights,
             None,
             prop_atlases.map(|a| a[0]),
             prop_atlases.map(|a| a[1]),
             maps,
+            !lamp_blockers.is_empty(),
         )
     }
 
@@ -154,6 +156,7 @@ impl<W> Present<W> {
             character_color_atlas,
             character_surface_atlas,
             None,
+            false,
         )
     }
 
@@ -173,8 +176,10 @@ impl<W> Present<W> {
         character_color_atlas: Option<&[u8]>,
         character_surface_atlas: Option<&[u8]>,
         terrain_maps: Option<[&[u8]; 4]>,
+        shadow_local_lights: bool,
     ) -> Result<(), Error> {
-        let scene_uniform = irradiance::pack(probes, blockers, local_lights)?;
+        let mut scene_uniform = irradiance::pack(probes, blockers, local_lights)?;
+        scene_uniform[15] = f32::from(shadow_local_lights);
         if words.len() < 9 || words.len() > 16_000_000 {
             return Err(Error::Unsupported("tamaño de paleta"));
         }

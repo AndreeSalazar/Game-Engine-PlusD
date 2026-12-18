@@ -3,6 +3,7 @@ mod bench;
 mod materials;
 mod props_pbr;
 mod scene;
+mod walk;
 
 use plusd_scene::View;
 use plusd_vulkan::{Context, Present, TerrainView};
@@ -22,6 +23,9 @@ use crate::{
 };
 use bench::{Action, Run};
 use scene::{AnyError, Ground, Props, Scene, ms};
+use walk::Walk;
+
+const REFUGE_ROUTE: [[f32; 2]; 3] = [[-1.2, 15.0], [-2.0, 7.0], [-9.2, 6.0]];
 
 struct Options {
     directory: PathBuf,
@@ -31,6 +35,7 @@ struct Options {
     fab_local: bool,
     resident: bool,
     cache_ground: bool,
+    walk_check: bool,
 }
 impl Options {
     fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Self, AnyError> {
@@ -41,12 +46,17 @@ impl Options {
         let mut cycles = None;
         let mut resident = false;
         let mut cache_ground = true;
+        let mut walk_check = false;
         let mut per_pixel = true;
         let mut pbr_props = true;
         let mut fab_local = false;
         while let Some(flag) = args.next() {
             if flag == "--fab-local" {
                 fab_local = true;
+                continue;
+            }
+            if flag == "--walk-check" {
+                walk_check = true;
                 continue;
             }
             let value = args.next().ok_or("missing Nieves option value")?;
@@ -63,11 +73,15 @@ impl Options {
                 (Some("--surface"),Some("vertex"))=>per_pixel=false,
                 (Some("--prop-material"),Some("pbr"))=>pbr_props=true,
                 (Some("--prop-material"),Some("vertex"))=>pbr_props=false,
-                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local]".into())
+                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check]".into())
             }
+        }
+        if walk_check && cycles.is_some() {
+            return Err("--walk-check is separate from --cycles".into());
         }
         Ok(Self {
             directory,
+            walk_check,
             cycles,
             per_pixel,
             pbr_props,
@@ -152,8 +166,7 @@ impl Default for Arrival {
 struct Runtime {
     gpu: Present<Window>,
     eye: [f32; 3],
-    yaw: f32,
-    low_view: bool,
+    walk: Option<Walk>,
     cache_ground: bool,
     eyes: [Option<[f32; 3]>; 2],
 }
@@ -164,15 +177,10 @@ impl Runtime {
             right,
             up,
             forward,
-        } = View::from_eye(
-            [
-                self.eye[0],
-                self.eye[1] - if self.low_view { 5.7 } else { 0.0 },
-                self.eye[2],
-            ],
-            self.yaw,
-            if self.low_view { 0.17 } else { 0.13 },
-        );
+        } = {
+            let (eye, yaw, pitch) = self.walk.as_ref().map_or((self.eye, 0.0, 0.13), Walk::view);
+            View::from_eye(eye, yaw, pitch)
+        };
         self.gpu.draw_terrain(
             [0.31, 0.43, 0.62, 1.0],
             TerrainView {
@@ -240,7 +248,10 @@ impl Runtime {
         if self.cache_ground {
             self.gpu.select_static_ground(index)?;
         }
-        self.yaw = 0.0;
+        if self.walk.is_some() {
+            let point = target.map(|v| v as f32);
+            self.walk = Some(Walk::new(point, point, self.eye[1] - 7.5));
+        }
         Ok(Arrival {
             index,
             requested: pending.requested,
@@ -336,6 +347,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         .and_then(|v| v.parse::<u32>().ok())
         .unwrap_or(0);
     let mut finished = false;
+    let mut checkpoint = 0;
+    let mut walk_last = None;
+    let mut walk_gaps: Vec<f64> = Vec::new();
     plusd_window::run(
         WindowConfig {
             title: "PlusD | Nieves · Vulkan nativo",
@@ -359,6 +373,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         &ground.mesh.vertices,
                         &ground.mesh.indices,
                         &scene.lights,
+                        if manual { &scene.light_blockers } else { &[] },
                         terrain_atlas
                             .as_ref()
                             .map(|maps| maps.each_ref().map(Vec::as_slice)),
@@ -375,11 +390,21 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         gpu.remember_initial_static_ground(0)?;
                         eyes[0] = Some(ground.eye);
                     }
+                    let walk = if manual {
+                        Some(Walk::new(
+                            scene.targets[0].map(|v| v as f32),
+                            scene.spawn,
+                            scene
+                                .floor(scene.spawn)
+                                .ok_or("invalid Nieves walking spawn")?,
+                        ))
+                    } else {
+                        None
+                    };
                     let mut state = Runtime {
                         gpu,
                         eye: ground.eye,
-                        yaw: 0.0,
-                        low_view: false,
+                        walk,
                         cache_ground: options.cache_ground,
                         eyes,
                     };
@@ -425,7 +450,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     runtime = Some(state);
                     if manual {
                         window.set_title(
-                            "PlusD | Nieves - Refugio | E: cruzar | F6: altura | flechas: girar",
+                            "PlusD | Nieves - Refugio | WASD: caminar | clic: mirar | F6: altura | E: cruzar",
                         );
                     }
                     window.request_redraw();
@@ -439,6 +464,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         return Err("Nieves benchmark interrupted: drawable size changed".into());
                     }
                     if size.contains(&0) {
+                        if let Some(walk) = &mut state.walk {
+                            walk.clear_input();
+                        }
                         return Ok(());
                     }
                     if pending
@@ -470,7 +498,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 loaded[index] = true;
                                 if manual {
                                     window.set_title(&format!(
-                                        "PlusD | Nieves - {} | E: cruzar | F6: altura | flechas: girar",
+                                        "PlusD | Nieves - {} | WASD: caminar | clic: mirar | F6: altura | E: cruzar",
                                         LABELS[index]
                                     ));
                                 }
@@ -480,6 +508,22 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             Err(mpsc::TryRecvError::Disconnected) => {
                                 return Err("Nieves CPU worker stopped".into());
                             }
+                        }
+                    }
+                    if let Some(walk) = &mut state.walk {
+                        if options.walk_check {
+                            if checkpoint < REFUGE_ROUTE.len()
+                                && walk.guide(
+                                    REFUGE_ROUTE[checkpoint],
+                                    1.0 / 60.0,
+                                    &scene.obstacles,
+                                    |p| scene.floor(p),
+                                )
+                            {
+                                checkpoint += 1;
+                            }
+                        } else {
+                            walk.frame(Instant::now(), &scene.obstacles, |p| scene.floor(p));
                         }
                     }
                     window.pre_present_notify();
@@ -515,7 +559,32 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             ms(item.requested)
                         );
                     }
-                    if manual && limit > 0 && frames >= limit {
+                    if options.walk_check {
+                        if let Some(last) = walk_last.replace(now) {
+                            walk_gaps.push((now - last).as_secs_f64() * 1000.0);
+                        }
+                        if checkpoint == REFUGE_ROUTE.len() {
+                            let walk = state.walk.as_ref().ok_or("missing Nieves walk camera")?;
+                            let rank = (walk_gaps.len() * 95).div_ceil(100);
+                            walk_gaps.sort_unstable_by(f64::total_cmp);
+                            println!(
+                                "{}",
+                                json!({
+                                    "type":"nieves_walk_check","api":"vulkan-ash","route":"refuge_path",
+                                    "start_m":scene.spawn,"end_m":walk.position(),"checkpoints":checkpoint,
+                                    "frames_presented":frames,"resolution":ready_size,
+                                    "lamp_blockers":scene.light_blockers.len(),
+                                    "frame_gap_p95_ms":rank.checked_sub(1).map(|i|walk_gaps[i]),
+                                })
+                            );
+                            window.request_exit();
+                            return Ok(());
+                        }
+                        if frames > 720 {
+                            return Err("Nieves walking check did not reach the refuge".into());
+                        }
+                    }
+                    if manual && !options.walk_check && limit > 0 && frames >= limit {
                         eprintln!("Nieves ash: {frames} frames presented");
                         window.request_exit();
                         return Ok(());
@@ -524,11 +593,22 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                 }
                 Event::Key {
                     key,
-                    pressed: true,
-                    repeat: false,
-                } if manual => {
-                    if matches!(key, Key::E) && pending.is_none() && arrival.is_none() {
-                        if let Some(state) = &runtime {
+                    pressed,
+                    repeat,
+                } if manual && !options.walk_check => {
+                    if pressed && matches!(key, Key::Escape) {
+                        window.release_cursor();
+                    }
+                    if let Some(state) = &mut runtime {
+                        if let Some(walk) = &mut state.walk {
+                            walk.key(key, pressed, repeat);
+                        }
+                        if pressed
+                            && !repeat
+                            && matches!(key, Key::E)
+                            && pending.is_none()
+                            && arrival.is_none()
+                        {
                             pending = Some(enqueue(
                                 &requests,
                                 loaded,
@@ -537,18 +617,25 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 Instant::now(),
                             )?);
                         }
-                    } else if let Some(state) = &mut runtime {
-                        if matches!(key, Key::F6) {
-                            state.low_view = !state.low_view;
-                        }
-                        if matches!(key, Key::Left) {
-                            state.yaw += 0.12;
-                        }
-                        if matches!(key, Key::Right) {
-                            state.yaw -= 0.12;
-                        }
                     }
                     window.request_redraw();
+                }
+                Event::PrimaryClick if manual && !options.walk_check => {
+                    if let Err(err) = window.capture_cursor() {
+                        eprintln!("Nieves ash cursor: {err}");
+                    }
+                }
+                Event::MouseMotion { delta }
+                    if manual && !options.walk_check && window.cursor_captured() =>
+                {
+                    if let Some(walk) = runtime.as_mut().and_then(|state| state.walk.as_mut()) {
+                        walk.look_mouse(delta);
+                    }
+                }
+                Event::FocusLost => {
+                    if let Some(walk) = runtime.as_mut().and_then(|state| state.walk.as_mut()) {
+                        walk.clear_input();
+                    }
                 }
                 Event::Resized | Event::ScaleFactorChanged => {
                     if let Some(state) = &mut runtime {
@@ -578,6 +665,10 @@ mod tests {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("projects/Test 3D World/Labs/Nieves");
         let scene = Scene::load(&p, true, true, false).unwrap();
         assert_eq!(scene.counts, [43, 43]);
+        assert_eq!(scene.light_blockers.len(), 1);
+        assert_eq!(scene.obstacles.len(), 2);
+        assert!(scene.floor(scene.spawn).is_some());
+        assert!(scene.lights[0][0][2] > scene.light_blockers[0][1][2]);
         let workers = PageWorkers::new(5).unwrap();
         for (i, target) in scene.targets.into_iter().enumerate() {
             let terrain = scene.ground(target, &workers).unwrap();

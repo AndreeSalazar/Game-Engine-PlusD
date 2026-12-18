@@ -46,8 +46,9 @@ Los marcos dejan ver el terreno inmediato. La vista del destino a través de la 
 
 Abre `tools\NievesVulkan.cmd` desde Windows. Para medir, añade
 `-Backend ash` al comando del benchmark de abajo. Esta ruta sigue el mismo
-itinerario Refugio ↔ Torre y conserva dos sectores en GPU. Usa **F6** para
-inspeccionar de cerca la nieve, la roca y los materiales GLB del refugio.
+itinerario Refugio ↔ Torre y conserva dos sectores en GPU. Camina con
+**WASD**; **clic** captura el ratón, **Esc** lo libera y **F6** alterna la
+altura de ojos con una vista alta. **E** conserva el salto de laboratorio.
 El lanzador `tools\NievesVulkanFab.cmd` añade los tres escaneos locales si
 ya están en `Assets/Imported/Fab/`. Añade `-VertexSnow` o `-VertexProps`
 para comparar cada material con su control por vértice en ash.
