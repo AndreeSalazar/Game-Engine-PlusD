@@ -34,6 +34,7 @@ pub(super) fn shelter(seed: u32, origin: [f32; 3], profiles: Profiles) -> Struct
             spin: 0.0,
             quiet: 0,
             sleep_on: None,
+            hull: None,
         });
     };
 

@@ -102,6 +102,8 @@ struct Fragment {
     faces: Vec<Polygon>,
     #[serde(skip)]
     live_planes: Vec<(usize, f32)>,
+    #[serde(skip)]
+    oblique_planes: Vec<[f32; 3]>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -334,6 +336,7 @@ fn append_fragment(
         faces,
         anchored,
         live_planes: Vec::new(),
+        oblique_planes: Vec::new(),
     });
     Ok(())
 }
@@ -506,6 +509,40 @@ pub(crate) fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), AnyErr
     );
     Ok(())
 }
+/// Cells inserted at impact. Rest meshes and projections stay paired with stable IDs.
+pub(super) struct CellCut {
+    parent: usize,
+    fragments: Vec<Fragment>,
+    hulls: Vec<plusd_destruction::PrismHull>,
+    seeds: Vec<[f32; 2]>,
+    before: f32,
+}
+impl CellCut {
+    pub(super) fn physics(
+        &self,
+        origin: Point,
+    ) -> Vec<(CookedPiece, plusd_destruction::PrismHull)> {
+        self.fragments
+            .iter()
+            .zip(&self.hulls)
+            .map(|(f, &h)| {
+                (
+                    CookedPiece {
+                        bounds: Bounds {
+                            min: f.min,
+                            max: f.max,
+                        }
+                        .translated(origin),
+                        volume: f.volume,
+                        anchored: false,
+                    },
+                    h,
+                )
+            })
+            .collect()
+    }
+}
+
 pub(super) struct LiveCut {
     id: usize,
     fragments: [Fragment; 2],
@@ -766,6 +803,171 @@ impl Asset {
         }
         None
     }
+    pub(super) fn prepare_cells(
+        &self,
+        parent: usize,
+        hit: Point,
+        profiles: Profiles,
+        power: f32,
+    ) -> Option<CellCut> {
+        let p = self.fragments.get(parent)?;
+        let profile = profiles.for_material(self.material.material());
+        if !p.oblique_planes.is_empty()
+            || profile.cuts == 0
+            || power < profile.chip_at * self.material.chip_multiplier()
+            || hit.iter().any(|v| !v.is_finite())
+        {
+            return None;
+        }
+        let n = match self.material {
+            Surface::Wood => 3,
+            Surface::Stone => 5,
+            _ => 4,
+        };
+        if self.fragments.len() + n - 1 > MAX_PIECES {
+            return None;
+        }
+        let [w, h, _] = sub(p.max, p.min);
+        if w < 0.24 || h < 0.23 {
+            return None;
+        }
+        let reference: Vec<_> = p
+            .faces
+            .iter()
+            .map(|f| Face {
+                points: f.points.clone(),
+                normal: f.normal,
+                interior: f.inside,
+            })
+            .collect();
+        let b = Bounds {
+            min: p.min,
+            max: p.max,
+        };
+        let c = b.center();
+        let anchor = [
+            c[0] + (hit[0] - c[0]).clamp(-0.23 * w, 0.23 * w) * 0.74,
+            c[1] + (hit[1] - c[1]).clamp(-0.23 * h, 0.23 * h) * 0.74,
+        ];
+        let hash = self.seed
+            ^ ((parent as u32).wrapping_mul(0x9e37_79b9))
+            ^ ((hit[0] * 136.0).round() as i32 as u32).rotate_left(9)
+            ^ ((hit[1] * 139.0).round() as i32 as u32);
+        let random = |v: u32| (mix_seed(v) >> 8) as f32 / 16_777_216.0;
+        for attempt in 0..10u32 {
+            let key = mix_seed(hash ^ attempt.wrapping_mul(0x85eb_ca6b));
+            let phase = random(key) * std::f32::consts::TAU;
+            let mut seeds = vec![anchor];
+            for ring in 0..n - 1 {
+                let k = mix_seed(key.wrapping_add(ring as u32 + 1));
+                let phi = phase
+                    + std::f32::consts::TAU * ring as f32 / (n - 1) as f32
+                    + mix(-0.27, 0.27, random(k ^ 17));
+                let radius = mix(0.31, 0.52, random(k ^ 38));
+                let (s, d) = phi.sin_cos();
+                seeds.push([
+                    (anchor[0] + w * d * radius).clamp(p.min[0] + w * 0.06, p.max[0] - w * 0.06),
+                    (anchor[1] + h * s * radius).clamp(p.min[1] + h * 0.06, p.max[1] - h * 0.06),
+                ]);
+            }
+            let mut fragments = Vec::with_capacity(n);
+            let mut hulls = Vec::with_capacity(n);
+            for (i, &a) in seeds.iter().enumerate() {
+                let mut faces = reference.clone();
+                let mut planes = Vec::new();
+                for (j, &other) in seeds.iter().enumerate() {
+                    if i == j {
+                        continue;
+                    }
+                    let stretch = if self.material.material() == Material::Timber {
+                        0.23
+                    } else {
+                        1.0
+                    };
+                    let mut normal = [(other[0] - a[0]) * stretch, other[1] - a[1], 0.0];
+                    let len = normal[0].hypot(normal[1]);
+                    if len < 0.010 {
+                        faces.clear();
+                        break;
+                    }
+                    normal[0] /= len;
+                    normal[1] /= len;
+                    let offset = dot(
+                        normal,
+                        [(a[0] + other[0]) * 0.5, (a[1] + other[1]) * 0.5, 0.0],
+                    );
+                    clip_convex(&mut faces, normal, offset);
+                    planes.push([normal[0], normal[1], offset]);
+                }
+                if append_fragment(&mut fragments, faces, false).is_err() {
+                    break;
+                }
+                let f = fragments.last_mut().expect("pushed");
+                if f.volume < p.volume * 0.035 {
+                    break;
+                }
+                f.live_planes.clone_from(&p.live_planes);
+                f.oblique_planes = planes;
+                let b = Bounds {
+                    min: f.min,
+                    max: f.max,
+                };
+                let Some(hull) = plusd_destruction::PrismHull::from_mesh(
+                    f.faces.iter().flat_map(|f| f.points.iter().copied()),
+                    b,
+                ) else {
+                    break;
+                };
+                hulls.push(hull);
+            }
+            let after = fragments.iter().map(|f| f.volume).sum::<f32>();
+            if hulls.len() == n && (after - p.volume).abs() <= p.volume * 0.001 {
+                return Some(CellCut {
+                    parent,
+                    fragments,
+                    hulls,
+                    seeds,
+                    before: p.volume,
+                });
+            }
+        }
+        None
+    }
+
+    pub(super) fn commit_cells(&mut self, cut: CellCut, ids: &[usize]) -> serde_json::Value {
+        let volumes: Vec<_> = cut.fragments.iter().map(|f| f.volume).collect();
+        let b: Vec<_> = cut
+            .fragments
+            .iter()
+            .map(|f| Bounds {
+                min: f.min,
+                max: f.max,
+            })
+            .collect();
+        let overlaps = b
+            .iter()
+            .enumerate()
+            .map(|(i, a)| b[i + 1..].iter().filter(|&c| a.overlaps(*c)).count())
+            .sum::<usize>();
+        let surfaces = cut
+            .fragments
+            .iter()
+            .flat_map(|f| &f.faces)
+            .filter(|f| f.inside && f.normal[0].abs() > 0.07 && f.normal[1].abs() > 0.07)
+            .count();
+        for (id, child) in ids.iter().copied().zip(cut.fragments) {
+            if id == cut.parent {
+                self.fragments[id] = child;
+            } else {
+                debug_assert_eq!(id, self.fragments.len());
+                self.fragments.push(child);
+            }
+        }
+        serde_json::json!({"mode":"voronoi_xy","parent":cut.parent,"children":ids,
+            "cell_sites_xy":cut.seeds,"source_volume_m3":cut.before,"child_volumes_m3":volumes,
+            "overlapping_envelopes":overlaps,"oblique_cap_faces":surfaces})
+    }
+
     pub(super) fn commit_cut(&mut self, cut: LiveCut, new_id: usize) -> serde_json::Value {
         debug_assert_eq!(self.fragments.len(), new_id);
         let [lo, hi] = cut.fragments;
@@ -976,11 +1178,15 @@ impl Asset {
             };
             for face in &faces {
                 let fresh = face.interior
-                    && piece.live_planes.iter().any(|&(axis, plane)| {
+                    && (piece.live_planes.iter().any(|&(axis, plane)| {
                         face.points
                             .iter()
                             .all(|p| (p[axis] - plane).abs() < 0.00002)
-                    });
+                    }) || piece.oblique_planes.iter().any(|&[a, b, offset]| {
+                        face.points
+                            .iter()
+                            .all(|p| (p[0] * a + p[1] * b - offset).abs() < 0.00004)
+                    }));
                 let tint = if fresh {
                     inside.map(|v| (v * 1.24 + 0.025).min(1.0))
                 } else if face.interior {
@@ -1062,6 +1268,58 @@ mod tests {
             [serde_json::to_vec(&asset).unwrap(), vec![b'\n']].concat()
         );
     }
+    #[test]
+    fn local_cell_seeds_change_on_the_same_solid_and_prisms_accept_diagonal_neighbors() {
+        let project = Path::new(ROOT).parent().unwrap().parent().unwrap();
+        let [mut asset, _] = Asset::generate_pair(project, 5, Some(21)).unwrap();
+        let profile = Profiles::default();
+        let hit = [-1.75, 0.87, 0.65];
+        let mut sim = asset
+            .structure([0.0; 3], profile)
+            .unwrap()
+            .with_tumble()
+            .with_impact_field(asset.seed);
+        let id = sim
+            .pieces()
+            .min_by(|a, b| {
+                a.bounds()
+                    .distance_sq(hit)
+                    .total_cmp(&b.bounds().distance_sq(hit))
+            })
+            .unwrap()
+            .id;
+        let cell = asset
+            .prepare_cells(id, hit, profile, 5.5)
+            .expect("four clipped cells");
+        let other = asset
+            .prepare_cells(id, [hit[0] + 0.11, hit[1] - 0.09, hit[2]], profile, 5.5)
+            .expect("shifted cells");
+        assert_ne!(cell.seeds, other.seeds);
+        assert_eq!(
+            asset.prepare_cells(id, hit, profile, 5.5).unwrap().seeds,
+            cell.seeds
+        );
+        let old = sim.pieces().len();
+        assert!(sim.fracture(hit, 5.5).detached > 0);
+        let ids = sim
+            .split_prisms(id, &cell.physics([0.0; 3]), hit, 1.0)
+            .expect("nonoverlapping actual prisms");
+        assert_eq!(ids.len(), 4);
+        assert_eq!(sim.pieces().len(), old + 3);
+        assert_eq!(sim.prism_count(), 4);
+        let report = asset.commit_cells(cell, &ids);
+        assert!(report["overlapping_envelopes"].as_u64().unwrap() > 0);
+        assert!(report["oblique_cap_faces"].as_u64().unwrap() >= 4);
+        let contacts = (0..420)
+            .map(|_| sim.step(|_| Some(0.0), &[]).contacts)
+            .sum::<u32>();
+        assert!(contacts > 0);
+        assert!(
+            sim.pieces()
+                .all(|p| sim.collider_bounds(p.id).unwrap().min[1] > -0.005)
+        );
+    }
+
     #[test]
     fn runtime_cut_creates_two_closed_hulls_and_separately_colliding_bodies() {
         let project = Path::new(ROOT).parent().unwrap().parent().unwrap();

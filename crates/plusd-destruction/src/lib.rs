@@ -1,7 +1,8 @@
-//! Seeded modular fracture and a bounded, fixed-step AABB solver.
+//! Seeded fracture and fixed-step rigid bodies with box and convex prism proxies.
 //! Renderer-independent: a piece has a stable ID, material, bounds and translation.
 mod geometry;
 mod materials;
+mod prism;
 mod recipe;
 mod tumble;
 
@@ -9,6 +10,7 @@ pub use geometry::{Face, chipped_faces, clip_convex};
 pub use materials::{Debris, Joint, Material, Profile, Profiles};
 use plusd_physics::collision::{CONTACT_EPSILON as EPS, sweep_axis, terrain_support};
 pub use plusd_physics::{Bounds, Impulse};
+pub use prism::PrismHull;
 
 pub const MAX_PIECES: usize = 64;
 pub const STEP_HZ: u32 = 120;
@@ -42,6 +44,7 @@ struct Body {
     spin: f32,
     quiet: u8,
     sleep_on: Option<SleepSupport>,
+    hull: Option<PrismHull>,
 }
 
 impl Body {
@@ -167,6 +170,7 @@ impl Structure {
                 spin: 0.0,
                 quiet: 0,
                 sleep_on: None,
+                hull: None,
             });
         }
         let mut bonds: Vec<Bond> = Vec::with_capacity(links.len());
@@ -274,6 +278,108 @@ impl Structure {
             }
         }
         Some(next)
+    }
+
+    /// Install irregular children with separate convex prism colliders. The shared
+    /// faces can have overlapping AABBs, but their actual hulls must not overlap.
+    pub fn split_prisms(
+        &mut self,
+        id: usize,
+        parts: &[(CookedPiece, PrismHull)],
+        impact: [f32; 3],
+        separation: f32,
+    ) -> Option<Vec<usize>> {
+        let &old = self.bodies.get(id)?;
+        if !self.tumble
+            || !old.piece.dynamic
+            || old.hull.is_some()
+            || old.piece.roll.abs() > 0.0001
+            || !(3..=5).contains(&parts.len())
+            || self.bodies.len() + parts.len() - 1 > MAX_PIECES
+            || !(0.0..=2.0).contains(&separation)
+            || impact.iter().any(|v| !v.is_finite())
+        {
+            return None;
+        }
+        let total = parts.iter().map(|(p, _)| p.volume).sum::<f32>();
+        if !total.is_finite() || (total - old.volume).abs() > old.volume * 0.001 {
+            return None;
+        }
+        let b = old.piece.original;
+        let mut children: Vec<Body> = Vec::with_capacity(parts.len());
+        let mut kicks = Vec::with_capacity(parts.len());
+        let mut mean = [0.0; 2];
+        let mut ids = Vec::with_capacity(parts.len());
+        for &(p, hull) in parts {
+            if p.anchored
+                || !p.volume.is_finite()
+                || p.volume < old.volume * 0.035
+                || p.volume > p.bounds.volume() * 1.01
+                || (0..3).any(|i| {
+                    !(b.min[i] - EPS..=b.max[i] + EPS).contains(&p.bounds.min[i])
+                        || !(b.min[i] - EPS..=b.max[i] + EPS).contains(&p.bounds.max[i])
+                        || p.bounds.max[i] - p.bounds.min[i] < 0.025
+                })
+            {
+                return None;
+            }
+            let mut body = old;
+            let slot = if children.is_empty() {
+                id
+            } else {
+                self.bodies.len() + children.len() - 1
+            };
+            body.piece.id = slot;
+            body.piece.original = p.bounds;
+            body.piece.free_prop = false;
+            body.piece.roll = 0.0;
+            body.hull = Some(hull);
+            body.anchored = false;
+            body.volume = p.volume;
+            body.wake();
+            if children
+                .iter()
+                .any(|b| prism::overlaps(body.piece, body.hull, b))
+            {
+                return None;
+            }
+            let c = p.bounds.translated(old.piece.translation).center();
+            let d = [c[0] - impact[0], c[1] - impact[1]];
+            let len = d[0].hypot(d[1]).max(0.07);
+            let kick = d.map(|v| v / len * separation);
+            for i in 0..2 {
+                mean[i] += kick[i] * p.volume / total;
+            }
+            kicks.push(kick);
+            children.push(body);
+            ids.push(slot);
+        }
+        for (body, kick) in children.iter_mut().zip(kicks) {
+            for i in 0..2 {
+                body.velocity[i] += kick[i] - mean[i];
+            }
+        }
+        self.bodies[id] = children[0];
+        self.bodies.extend_from_slice(&children[1..]);
+        for b in &mut self.bonds {
+            if b.a == id || b.b == id {
+                b.intact = false;
+            }
+        }
+        Some(ids)
+    }
+
+    pub fn prism_count(&self) -> usize {
+        self.bodies.iter().filter(|b| b.hull.is_some()).count()
+    }
+
+    pub fn collider_bounds(&self, id: usize) -> Option<Bounds> {
+        self.bodies.get(id).map(|b| prism::bounds(b.piece, b.hull))
+    }
+
+    pub fn raycast_prism(&self, id: usize, eye: [f32; 3], dir: [f32; 3], max: f32) -> Option<f32> {
+        let body = self.bodies.get(id)?;
+        prism::ray(body, eye, dir, max)
     }
 
     pub fn pieces(&self) -> impl ExactSizeIterator<Item = Piece> + '_ {

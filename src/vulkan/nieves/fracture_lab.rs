@@ -70,6 +70,7 @@ pub(super) struct Lab {
     variety: Option<super::fracture_asset::Variety>,
     generations: [u32; 2],
     pub live_cut: bool,
+    pub cells: bool,
     pub last_cut: Option<serde_json::Value>,
     displayed: Option<usize>,
     pub generated: usize,
@@ -105,6 +106,7 @@ impl Default for Lab {
             variety: None,
             generations: [0; 2],
             live_cut: true,
+            cells: false,
             last_cut: None,
             displayed: None,
             generated: 0,
@@ -575,7 +577,7 @@ impl Lab {
         if let Some(site) = self.displayed.and_then(|i| self.sites[i].as_ref()) {
             obstacles.extend(
                 site.pieces()
-                    .map(|p| p.bounds())
+                    .filter_map(|p| site.collider_bounds(p.id))
                     .filter(|b| b.max[1] > y + 0.19 && b.min[1] < y + 1.81)
                     .map(|b| Obstacle {
                         min: [b.min[0], b.min[2]],
@@ -599,6 +601,12 @@ impl Lab {
 
     pub fn rolled_deg(&self) -> f32 {
         self.peak_roll.to_degrees()
+    }
+
+    pub fn prism_count(&self) -> usize {
+        self.displayed
+            .and_then(|i| self.sites[i].as_ref())
+            .map_or(0, Structure::prism_count)
     }
 
     pub fn rest_counts(&self) -> (usize, usize) {
@@ -659,7 +667,7 @@ impl Lab {
                 else if site.is_some_and(|s|s.is_sleeping(p.id)) {"resting"}
                 else {"dynamic"};
             serde_json::json!({"id":p.id,"motion":motion,"detached":p.dynamic,
-                "center_m":p.bounds().center(),"offset_m":p.translation,"roll_deg":p.roll.to_degrees(),
+                "center_m":site.and_then(|s|s.collider_bounds(p.id)).unwrap_or_else(||p.bounds()).center(),"offset_m":p.translation,"roll_deg":p.roll.to_degrees(),
                 "material":format!("{:?}",p.material),"chipped":p.chipped})
             })
             .collect();
@@ -669,7 +677,8 @@ impl Lab {
                 "look":set.asset(index).look(),"pattern":format!("{digest:016x}")})
         });
         serde_json::json!({"type":"nieves_impact_frame","wall":pattern,
-            "mesh_cut":self.last_cut,"mesh_cuts":self.active_cut_count(),"impact_point_m":self.last_impact,"impact_power":self.impact_power,"frame":frame,"fps":60,"physics_ticks":ticks,
+            "mesh_cut":self.last_cut,"mesh_cuts":self.active_cut_count(),
+            "convex_prisms":site.map_or(0,Structure::prism_count),"impact_point_m":self.last_impact,"impact_power":self.impact_power,"frame":frame,"fps":60,"physics_ticks":ticks,
             "seconds":f64::from(ticks)/f64::from(STEP_HZ),"contacts_accumulated":self.contacts,
             "bonds_broken":report.broken_bonds,"detached":report.detached,
             "peak_roll_deg":self.rolled_deg(),"angular_contacts":self.angular_contacts,"rubble_transfers":self.transfers,
@@ -724,9 +733,12 @@ impl Lab {
         let hit = site
             .pieces()
             .filter_map(|p| {
-                slab(p.bounds(), eye, ray)
-                    .filter(|d| *d <= 2.8)
-                    .map(|d| (p.id, d))
+                let distance = if self.cells {
+                    site.raycast_prism(p.id, eye, ray, 2.8)
+                } else {
+                    slab(p.bounds(), eye, ray).filter(|d| *d <= 2.8)
+                };
+                distance.map(|d| (p.id, d))
             })
             .min_by(|(_, a), (_, b)| a.total_cmp(b));
         if let Some((id, _)) = hit
@@ -766,7 +778,23 @@ impl Lab {
             let origin = [x, y, z + 2.20];
             let local = std::array::from_fn(|i| cut_point[i] - origin[i] - parent.translation[i]);
             let wall = self.revisions[index].get_or_insert_with(|| set.asset(index).clone());
-            if let Some(cut) = wall.prepare_cut(target, local, self.profiles, self.impact_power) {
+            if self.cells {
+                if let Some(cut) =
+                    wall.prepare_cells(target, local, self.profiles, self.impact_power)
+                {
+                    let specs = cut.physics(origin);
+                    if let Some(ids) = site.split_prisms(
+                        target,
+                        &specs,
+                        cut_point,
+                        (0.21 * self.impact_power).min(1.65),
+                    ) {
+                        self.last_cut = Some(wall.commit_cells(cut, &ids));
+                    }
+                }
+            } else if let Some(cut) =
+                wall.prepare_cut(target, local, self.profiles, self.impact_power)
+            {
                 let (children, axis) = cut.physics(origin);
                 if let Some(new_id) = site.split_detached(
                     target,
@@ -775,15 +803,17 @@ impl Lab {
                     (0.18 * self.impact_power).min(1.45),
                 ) {
                     self.last_cut = Some(wall.commit_cut(cut, new_id));
-                    self.split_counts[index] += 1;
-                    self.topology_dirty = true;
-                    if report.cue.is_none() && parent.material.debris() != Debris::None {
-                        report.cue = Some(FractureCue {
-                            point: cut_point,
-                            debris: parent.material.debris(),
-                            strength: (self.impact_power / 6.0).clamp(0.12, 1.0),
-                        });
-                    }
+                }
+            }
+            if self.last_cut.is_some() {
+                self.split_counts[index] += 1;
+                self.topology_dirty = true;
+                if report.cue.is_none() && parent.material.debris() != Debris::None {
+                    report.cue = Some(FractureCue {
+                        point: cut_point,
+                        debris: parent.material.debris(),
+                        strength: (self.impact_power / 6.0).clamp(0.12, 1.0),
+                    });
                 }
             }
         }
@@ -797,12 +827,19 @@ impl Lab {
         self.last_cut = None;
         let (eye, yaw, pitch) = walk.view();
         let ray = View::from_eye(eye, yaw, pitch).forward;
-        let Some((id, distance)) = self
-            .displayed
-            .and_then(|i| self.sites[i].as_ref())
-            .into_iter()
-            .flat_map(Structure::pieces)
-            .filter_map(|p| slab(p.bounds(), eye, ray).map(|d| (p.id, d)))
+        let Some(site) = self.displayed.and_then(|i| self.sites[i].as_ref()) else {
+            return BreakReport::default();
+        };
+        let Some((id, distance)) = site
+            .pieces()
+            .filter_map(|p| {
+                let distance = if self.cells {
+                    site.raycast_prism(p.id, eye, ray, 8.0)
+                } else {
+                    slab(p.bounds(), eye, ray)
+                };
+                distance.map(|d| (p.id, d))
+            })
             .min_by(|a, b| a.1.total_cmp(&b.1))
         else {
             return BreakReport::default();

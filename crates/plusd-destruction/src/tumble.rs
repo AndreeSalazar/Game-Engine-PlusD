@@ -1,7 +1,7 @@
 //! Single-axis rigid-body tumble for the wall demo. Translation is swept against
-//! conservative rotated boxes. Angular sweeps keep those boxes out of other bodies.
+//! conservative boxes or convex prisms. Rotation is validated against nearby proxies.
 use super::{
-    Body, Bounds, DT, EPS, Piece, SleepSupport, StepStats, Structure, sweep_axis, terrain_support,
+    Body, Bounds, DT, EPS, Piece, SleepSupport, StepStats, Structure, prism, terrain_support,
 };
 
 const REST_TICKS: u8 = 42;
@@ -21,6 +21,22 @@ fn rests_on(upper: Bounds, lower: Bounds) -> bool {
     footprint_overlap(upper, lower) && (upper.min[1] - lower.max[1]).abs() <= SUPPORT_GAP
 }
 
+fn pair_supports(upper: &Body, lower: &Body, ub: Bounds, lb: Bounds) -> bool {
+    if upper.hull.is_none() && lower.hull.is_none() {
+        return rests_on(ub, lb);
+    }
+    if ub.center()[1] <= lb.center()[1] || !footprint_overlap(ub, lb) {
+        return false;
+    }
+    prism::sweep(upper, lower, ub, lb, 1, -SUPPORT_GAP) > -SUPPORT_GAP + 0.00015
+}
+fn physical_bounds(b: &Body) -> Bounds {
+    prism::bounds(b.piece, b.hull)
+}
+fn lever_ground(b: &Body) -> f32 {
+    prism::lowest_arm(b).unwrap_or_else(|| low_corner_x(b.piece))
+}
+
 fn support_for(world: &Structure, id: usize, b: Bounds, floor: f32) -> Option<SleepSupport> {
     if (b.min[1] - floor).abs() <= SUPPORT_GAP {
         return Some(SleepSupport::Terrain);
@@ -29,7 +45,11 @@ fn support_for(world: &Structure, id: usize, b: Bounds, floor: f32) -> Option<Sl
         .bodies
         .iter()
         .enumerate()
-        .find(|(j, other)| *j != id && stable_body(other) && rests_on(b, other.piece.bounds()))
+        .find(|(j, other)| {
+            *j != id
+                && stable_body(other)
+                && pair_supports(&world.bodies[id], other, b, physical_bounds(other))
+        })
         .map(|(j, _)| SleepSupport::Body(j))
 }
 
@@ -82,12 +102,15 @@ fn contact_arm(a: Bounds, b: Bounds, axis: usize) -> f32 {
     let i = 1 - axis;
     ((a.min[i].max(b.min[i]) + a.max[i].min(b.max[i])) * 0.5 - a.center()[i]).clamp(-0.70, 0.70)
 }
-fn overlaps_others(s: &Structure, id: usize, b: Bounds, obstacles: &[Bounds]) -> bool {
+fn overlaps_others(s: &Structure, id: usize, p: Piece, obstacles: &[Bounds]) -> bool {
+    let hull = s.bodies[id].hull;
     s.bodies
         .iter()
         .enumerate()
-        .any(|(j, other)| j != id && b.overlaps(other.piece.bounds()))
-        || obstacles.iter().any(|&o| b.overlaps(o))
+        .any(|(j, other)| j != id && prism::overlaps(p, hull, other))
+        || obstacles
+            .iter()
+            .any(|&o| prism::intersects_static(p, hull, o))
 }
 
 pub(super) fn kick(body: &mut Body, point: [f32; 3], strength: f32) {
@@ -110,7 +133,12 @@ impl Structure {
         for i in 0..self.bodies.len() {
             if let Some(SleepSupport::Body(j)) = self.bodies[i].sleep_on
                 && (!stable_body(&self.bodies[j])
-                    || !rests_on(self.bodies[i].piece.bounds(), self.bodies[j].piece.bounds()))
+                    || !pair_supports(
+                        &self.bodies[i],
+                        &self.bodies[j],
+                        physical_bounds(&self.bodies[i]),
+                        physical_bounds(&self.bodies[j]),
+                    ))
             {
                 self.bodies[i].wake();
             }
@@ -126,7 +154,7 @@ impl Structure {
             self.bodies[i].velocity[1] = (self.bodies[i].velocity[1] - 9.81 * DT).max(-18.0);
             let mut grounded = false;
             for axis in [0, 2, 1] {
-                let b = self.bodies[i].piece.bounds();
+                let b = physical_bounds(&self.bodies[i]);
                 let v = self.bodies[i].velocity[axis];
                 let desired = v * DT;
                 if desired.abs() < 1e-7 {
@@ -135,7 +163,14 @@ impl Structure {
                 let mut shift = desired;
                 let mut hit = None;
                 for (j, other) in self.bodies.iter().enumerate().filter(|(j, _)| *j != i) {
-                    let next = sweep_axis(b, axis, shift, std::iter::once(other.piece.bounds()));
+                    let next = prism::sweep(
+                        &self.bodies[i],
+                        other,
+                        b,
+                        physical_bounds(other),
+                        axis,
+                        shift,
+                    );
                     if (next - shift).abs() > 1e-7 {
                         shift = next;
                         hit = Some(j);
@@ -144,7 +179,9 @@ impl Structure {
                         break;
                     }
                 }
-                let static_shift = sweep_axis(b, axis, shift, obstacles.iter().copied());
+                let static_shift = obstacles.iter().fold(shift, |d, &o| {
+                    prism::sweep_static(&self.bodies[i], b, o, axis, d)
+                });
                 if (static_shift - shift).abs() > 1e-7 {
                     shift = static_shift;
                     hit = None;
@@ -178,12 +215,12 @@ impl Structure {
                 };
                 let mut next_v = if v.abs() > 0.5 { -bounce * v } else { 0.0 };
                 let mut arm = if axis == 1 && grounded {
-                    low_corner_x(self.bodies[i].piece)
+                    lever_ground(&self.bodies[i])
                 } else {
                     0.0
                 };
                 if let Some(j) = hit {
-                    let other = self.bodies[j].piece.bounds();
+                    let other = physical_bounds(&self.bodies[j]);
                     if axis < 2 {
                         arm = contact_arm(b, other, axis);
                     }
@@ -237,12 +274,16 @@ impl Structure {
                     body.velocity[2] *= slip;
                 }
             }
-            let b = self.bodies[i].piece.bounds();
+            let b = physical_bounds(&self.bodies[i]);
             let floor = terrain_support(b, &ground);
             let support = support_for(self, i, b, floor);
             grounded |= support.is_some() && self.bodies[i].velocity[1].abs() < 0.35;
             let body_support = match support {
-                Some(SleepSupport::Body(j)) => Some(self.bodies[j].piece.bounds()),
+                Some(SleepSupport::Body(j))
+                    if self.bodies[i].hull.is_none() && self.bodies[j].hull.is_none() =>
+                {
+                    Some(physical_bounds(&self.bodies[j]))
+                }
                 _ => None,
             };
             let mut part = self.bodies[i].piece;
@@ -250,8 +291,7 @@ impl Structure {
                 let body = &mut self.bodies[i];
                 body.spin *= if grounded { 0.93 } else { 0.996 };
                 if grounded && body.velocity[1].abs() < 0.35 {
-                    body.spin = (body.spin
-                        + 9.81 * low_corner_x(body.piece) / inertia(body) * DT * 0.42)
+                    body.spin = (body.spin + 9.81 * lever_ground(body) / inertia(body) * DT * 0.42)
                         .clamp(-9.0, 9.0);
                 }
             }
@@ -264,7 +304,8 @@ impl Structure {
                         .rem_euclid(std::f32::consts::TAU)
                         - std::f32::consts::PI;
                     part.translation = self.bodies[i].piece.translation;
-                    let candidate = part.bounds();
+                    let hull = self.bodies[i].hull;
+                    let candidate = prism::bounds(part, hull);
                     let mut candidate_floor = terrain_support(candidate, &ground);
                     if let Some(lower) = body_support.filter(|&b| footprint_overlap(candidate, b)) {
                         candidate_floor = candidate_floor.max(lower.max[1]);
@@ -276,9 +317,9 @@ impl Structure {
                     } else if candidate.min[1] < candidate_floor - EPS {
                         continue;
                     }
-                    let proposed = part.bounds();
+                    let proposed = prism::bounds(part, hull);
                     if proposed.min[1] >= candidate_floor - EPS
-                        && !overlaps_others(self, i, proposed, obstacles)
+                        && !overlaps_others(self, i, part, obstacles)
                     {
                         self.bodies[i].piece = part;
                         applied = true;
@@ -305,7 +346,7 @@ impl Structure {
                 && moved2 < (0.105 * DT).powi(2)
                 && moved_angle < 0.0018;
             let final_support = if settled {
-                let hull = current.bounds();
+                let hull = physical_bounds(&self.bodies[i]);
                 if hull == b {
                     support
                 } else {

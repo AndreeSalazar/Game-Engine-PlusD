@@ -38,7 +38,9 @@ impl RubbleSnow {
             return;
         }
         for p in site.pieces().filter(|p| p.dynamic) {
-            self.contact(p.id, p.bounds(), &floor);
+            if let Some(bounds) = site.collider_bounds(p.id) {
+                self.contact(p.id, bounds, &floor);
+            }
         }
     }
     fn contact(&mut self, id: usize, b: Bounds, floor: &impl Fn([f32; 2]) -> Option<f32>) {
