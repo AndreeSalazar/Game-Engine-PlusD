@@ -102,6 +102,7 @@ pub(super) struct Scene {
     pub(super) isolate_fab_rock: bool,
     pub(super) fab_contact: bool,
     pub(super) snow_mold: Option<u32>,
+    pub(super) snow_mold_islands: bool,
     pub(super) drift_patches: Option<[super::deep_snow::Patch; 2]>,
     pub(super) spawn: [f32; 2],
     terrain: Terrace,
@@ -482,6 +483,7 @@ impl Scene {
             isolate_fab_rock: false,
             fab_contact: false,
             snow_mold: None,
+            snow_mold_islands: false,
             drift_patches: None,
             prop_maps,
             prop_slots,
@@ -674,7 +676,7 @@ impl Scene {
                 .iter()
                 .find(|(path, _)| path.ends_with(super::scan_snow::SOURCE))
         {
-            super::scan_snow::append(self, source, &mut mesh, seed);
+            super::scan_snow::append(self, source, &mut mesh, seed, self.snow_mold_islands);
         }
         if collars > 0 {
             println!(
@@ -693,12 +695,12 @@ impl Scene {
 
     pub(super) fn snow_mold_camera(&self) -> Result<super::Walk, AnyError> {
         let [x, z] = self.refuge_position;
-        let p = [x - 6.7, z + 10.7];
-        let target = [x - 1.35, z + 3.9];
+        let p = [x + 10.35, z + 8.8];
+        let target = [x + 1.55, z + 2.25];
         let floor = self.floor(p).ok_or("missing mold camera ground")?;
         let mut walk = super::Walk::new(p, p, floor);
         walk.face(target);
-        walk.set_photo_pose(3.28, 0.29);
+        walk.set_photo_pose(3.0, 0.22);
         Ok(walk)
     }
 

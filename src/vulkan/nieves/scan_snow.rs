@@ -176,13 +176,28 @@ fn sites(anchor: [f32; 2], seed: u32) -> impl Iterator<Item = Drift> {
     })
 }
 fn drape(scene: &Scene, m: &Mold, d: Drift, world: &mut Mesh) -> Option<f32> {
-    let n = STEPS + 1;
-    let mut rows = Vec::with_capacity(n * n);
+    drape_surface(scene, world, [STEPS; 2], 0.96, |x, z| {
+        (
+            d.project(x, z),
+            d.shape(m, x, z) * (m.thick * d.relief).clamp(0.12, 0.29),
+        )
+    })
+}
+fn drape_surface(
+    scene: &Scene,
+    world: &mut Mesh,
+    [cols, rows_count]: [usize; 2],
+    trail_break: f32,
+    surface: impl Fn(f32, f32) -> ([f32; 2], f32),
+) -> Option<f32> {
+    let n = cols + 1;
+    let mut rows = Vec::with_capacity(n * (rows_count + 1));
     let mut peak = 0.0_f32;
-    for iz in 0..n {
-        for ix in 0..n {
-            let [x, z] = [ix, iz].map(|i| 2.0 * i as f32 / STEPS as f32 - 1.0);
-            let p = d.project(x, z);
+    for iz in 0..=rows_count {
+        for ix in 0..=cols {
+            let x = 2.0 * ix as f32 / cols as f32 - 1.0;
+            let z = 2.0 * iz as f32 / rows_count as f32 - 1.0;
+            let (p, shape) = surface(x, z);
             let floor = scene.floor(p)?;
             let trail = scene.packed_snow(p);
             let deep = scene.drift_patches.map_or(1.0, |patches| {
@@ -191,9 +206,8 @@ fn drape(scene: &Scene, m: &Mold, d: Drift, world: &mut Mesh) -> Option<f32> {
                     .map(|patch| patch.drift_feather(p))
                     .fold(1.0, f32::min)
             });
-            let shape = d.shape(m, x, z);
-            let contact = (1.0 - 0.96 * smooth(0.12, 0.75, trail)) * deep;
-            let depth = shape * (m.thick * d.relief).clamp(0.12, 0.29) * contact;
+            let contact = (1.0 - trail_break * smooth(0.12, 0.75, trail)) * deep;
+            let depth = shape * contact;
             peak = peak.max(depth);
             // A slightly buried border keeps the prop from exposing the square mesh.
             let dy = depth - 0.046 + 0.040 * smooth(0.0, 0.040, depth);
@@ -205,13 +219,13 @@ fn drape(scene: &Scene, m: &Mold, d: Drift, world: &mut Mesh) -> Option<f32> {
     }
     let offset = world.vertices.len() as u32;
     let height = |x: usize, z: usize| rows[z * n + x].0;
-    for iz in 0..n {
-        for ix in 0..n {
+    for iz in 0..=rows_count {
+        for ix in 0..=cols {
             let (p, depth, trail) = rows[iz * n + ix];
             let l = height(ix.saturating_sub(1), iz);
-            let r = height((ix + 1).min(STEPS), iz);
+            let r = height((ix + 1).min(cols), iz);
             let b = height(ix, iz.saturating_sub(1));
-            let t = height(ix, (iz + 1).min(STEPS));
+            let t = height(ix, (iz + 1).min(rows_count));
             let a: [f32; 3] = std::array::from_fn(|i| t[i] - b[i]);
             let q: [f32; 3] = std::array::from_fn(|i| r[i] - l[i]);
             let nrm = [
@@ -235,8 +249,8 @@ fn drape(scene: &Scene, m: &Mold, d: Drift, world: &mut Mesh) -> Option<f32> {
             world.uvs.push([depth, 0.0, 31.0]);
         }
     }
-    for iz in 0..STEPS {
-        for ix in 0..STEPS {
+    for iz in 0..rows_count {
+        for ix in 0..cols {
             let i = offset + (iz * n + ix) as u32;
             let j = i + n as u32;
             if [i, j, i + 1, j + 1]
@@ -253,7 +267,66 @@ fn drape(scene: &Scene, m: &Mold, d: Drift, world: &mut Mesh) -> Option<f32> {
     Some(peak)
 }
 
-pub(super) fn append(scene: &Scene, model: &Mesh, world: &mut Mesh, seed: u32) {
+const WIND: [f32; 2] = [0.88, 0.48];
+const WALL: [f32; 2] = [4.2, 2.8];
+
+fn wake_distance(p: [f32; 2]) -> Option<f32> {
+    // Trace upwind from the point to the authored plinth projected on XZ.
+    // A diagonal ray ties both the shoulder and the wake to the same barrier.
+    let near: [f32; 2] = std::array::from_fn(|i| (p[i] - WALL[i]) / WIND[i]);
+    let far: [f32; 2] = std::array::from_fn(|i| (p[i] + WALL[i]) / WIND[i]);
+    let enter = near[0].max(near[1]);
+    let leave = far[0].min(far[1]);
+    (leave >= enter.max(0.0)).then_some(enter.max(0.0))
+}
+fn doorstep_mask([x, z]: [f32; 2]) -> f32 {
+    // The refuge ramps from Z=2.65 to Z=4.02 around X=0.955.
+    let passage = (1.0 - smooth(1.12, 1.47, (x - 0.955).abs()))
+        * smooth(2.33, 2.60, z)
+        * (1.0 - smooth(4.28, 5.04, z));
+    1.0 - passage
+}
+fn ellipsoid(x: f32, z: f32) -> f32 {
+    (1.0 - smooth(0.10, 1.0, x.hypot(z))).powf(1.3)
+}
+fn drape_lee(scene: &Scene, m: &Mold, world: &mut Mesh, seed: u32) -> Option<f32> {
+    let anchor = scene.refuge_position;
+    let drift_bias = rand(seed ^ 0x8fed_33a9) - 0.5;
+    let drift_shift = rand(seed ^ 0x1a62_fa75) - 0.5;
+    drape_surface(scene, world, [64, 48], 0.38, |u, v| {
+        let [x, z] = [1.60 + 6.55 * u, 1.56 + 4.96 * v];
+        let right_side = x - WALL[0];
+        let front = z - WALL[1];
+        let exterior = right_side.abs().min(front.abs());
+        let out = right_side.max(z.abs() - WALL[1]).max(-x - WALL[0]);
+        let shade = wake_distance([x, z]).map_or(0.0, |d| 1.0 - smooth(2.15, 5.15, d));
+        // Long soft tongue on the downwind corner, with a little powder at its foot.
+        let along = right_side * WIND[0] + (z - 1.3) * WIND[1];
+        let side = (z - 1.3) * WIND[0] - right_side * WIND[1];
+        let tongue = ellipsoid((along - 1.08) / 3.28, (side - 0.18 * drift_bias) / 1.74);
+        let shoulder = ellipsoid((right_side - 0.47) / 2.03, (z - 0.64) / 3.50);
+        let door_left = ellipsoid((x + 2.66) / 1.75, (front - 0.38) / 1.38) * 0.64;
+        let door_right = ellipsoid((x - 3.19) / 1.26, (front - 0.43) / 1.82) * 0.77;
+        let ridge = tongue
+            .max(0.86 * shoulder)
+            .max(door_left.max(door_right) * smooth(-0.14, 0.04, front));
+        // Blend the changes from the scan into a continuous base, not an abrupt stamped edge.
+        let profile = m.sample([
+            (along + drift_shift * 0.78) * 0.29,
+            (side + 0.39 * drift_bias) * 0.52,
+        ]);
+        let ribs = (z * 5.7 + x * 1.32 + drift_shift * 3.4).sin() * (z * 2.2 - x * 5.3).sin();
+        let grain = 0.73 + 0.30 * profile + 0.095 * ribs;
+        let slab = (m.thick * 1.05).clamp(0.23, 0.36);
+        let pad = 1.0 - smooth(0.89, 1.0, u.abs().max(v.abs()));
+        let wall_join = smooth(-0.11, 0.02, out) * (0.87 + 0.13 * smooth(0.0, 0.28, exterior));
+        let depth =
+            slab * ridge * grain * pad * wall_join * doorstep_mask([x, z]) * (0.48 + 0.52 * shade);
+        ([anchor[0] + x, anchor[1] + z], depth)
+    })
+}
+
+pub(super) fn append(scene: &Scene, model: &Mesh, world: &mut Mesh, seed: u32, islands: bool) {
     let start = std::time::Instant::now();
     let Some(mold) = Mold::bake(model) else {
         eprintln!("Nieves: Fab snow source has no usable height envelope");
@@ -264,7 +337,17 @@ pub(super) fn append(scene: &Scene, model: &Mesh, world: &mut Mesh, seed: u32) {
     let mut shapes = 0;
     let mut peak = 0.0_f32;
     let mut signature = 0u32;
-    for site in sites(scene.refuge_position, seed) {
+    let mut connected = 0;
+    if !islands && let Some(h) = drape_lee(scene, &mold, world, seed) {
+        connected = 1;
+        peak = peak.max(h);
+        signature ^= h.to_bits();
+    }
+    for (i, site) in sites(scene.refuge_position, seed).enumerate() {
+        // Keep two wind-stripped remnants for contrast, not a field of islands.
+        if !islands && !matches!(i, 2 | 7) {
+            continue;
+        }
         if let Some(h) = drape(scene, &mold, site, world) {
             shapes += 1;
             peak = peak.max(h);
@@ -275,7 +358,7 @@ pub(super) fn append(scene: &Scene, model: &Mesh, world: &mut Mesh, seed: u32) {
         "{}",
         serde_json::json!({"type":"nieves_snow_mold","source":SOURCE,"seed":seed,
         "grid":GRID,"shape_signature":signature,"source_triangles":model.indices.len()/3,
-        "deposits":shapes,"vertices":world.vertices.len()-v,"triangles":(world.indices.len()-before)/3,
+        "deposits":shapes+connected,"connected_banks":connected,"vertices":world.vertices.len()-v,"triangles":(world.indices.len()-before)/3,
         "peak_m":peak,"cpu_ms":start.elapsed().as_secs_f64()*1000.0,"additional_texture_bytes":0})
     );
 }
@@ -302,6 +385,13 @@ mod tests {
         assert!(m.sample([0.0; 2]) > 0.91);
         assert_eq!(m.sample([1.0, 0.5]), 0.0);
         assert!(m.sample([0.5, 0.5]) < 0.7);
+    }
+    #[test]
+    fn wake_is_leeward_and_stair_core_rejects_deposition() {
+        assert!(wake_distance([5.8, 2.9]).is_some_and(|x| x > 1.5 && x < 2.1));
+        assert_eq!(wake_distance([-5.8, -2.9]), None);
+        assert_eq!(doorstep_mask([0.955, 3.65]), 0.0);
+        assert_eq!(doorstep_mask([4.1, 3.4]), 1.0);
     }
     #[test]
     fn positions_are_repeatable_but_seeds_change_drift_geometry() {

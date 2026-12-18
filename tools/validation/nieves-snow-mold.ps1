@@ -17,10 +17,12 @@ try {
     $dir=Join-Path $root ('target/nieves-snow-mold/'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
     $null=New-Item -ItemType Directory -Path $dir
     $shapes=@{}
-    foreach($label in 'sin-molde','semilla-17','semilla-83','repetir-17'){
+    foreach($label in 'sin-molde','aislados','semilla-17','semilla-83','repetir-17'){
         $png=Join-Path $dir "$label.png"
         $arg=@('--nieves','projects/Test 3D World/Labs/Nieves','--snow-mold-shot','--refuge-interior','--mute','--snow-off','--weather-at','0','--capture',$png)
-        if($label -eq 'sin-molde'){$arg+='--snow-mold-off'}else{$arg+=@('--snow-mold-seed',($label -split '-')[1])}
+        if($label -eq 'sin-molde'){$arg+='--snow-mold-off'}
+        elseif($label -eq 'aislados'){$arg+=@('--snow-mold-islands','--snow-mold-seed','17')}
+        else{$arg+=@('--snow-mold-seed',($label -split '-')[1])}
         $lines=@(& target/release/plusd-vulkan.exe @arg 2>&1)
         $code=$LASTEXITCODE
         $lines|Set-Content -LiteralPath (Join-Path $dir "$label.log")
@@ -31,7 +33,9 @@ try {
         if($label -eq 'sin-molde'){
             if($report){throw 'Se genero nieve en modo apagado'}
         }else{
-            if(!$report -or $report.deposits -lt 6 -or $report.triangles -gt 9216 -or $report.additional_texture_bytes -ne 0){
+            $banks=if($label -eq 'aislados'){0}else{1}
+            if(!$report -or $report.deposits -lt 1 -or $report.connected_banks -ne $banks -or
+               $report.triangles -gt 8400 -or $report.additional_texture_bytes -ne 0){
                 $lines|Out-Host;throw "El molde no mantiene el presupuesto de $label"
             }
             $shapes[$label]=$report
@@ -41,7 +45,7 @@ try {
        $shapes['semilla-17'].shape_signature -eq $shapes['semilla-83'].shape_signature){
         throw 'La forma no cambia o no se reproduce segun la semilla'
     }
-    $a=[Drawing.Bitmap]::new((Join-Path $dir 'sin-molde.png'))
+    $a=[Drawing.Bitmap]::new((Join-Path $dir 'aislados.png'))
     $b=[Drawing.Bitmap]::new((Join-Path $dir 'semilla-17.png'))
     try {
         $changed=0

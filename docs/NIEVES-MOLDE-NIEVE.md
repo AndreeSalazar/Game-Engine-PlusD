@@ -8,6 +8,8 @@
 El modo Fab usa la geometría de `EntradaNieveFab.glb` (Snow Clump) como molde.
 El archivo original, la roca que se fractura y el montículo decorativo de la
 escalera quedan como estaban. Para comparar, añade `--snow-mold-off`.
+La disposición actual continua está descrita en [NIEVES-SOTAVENTO.md](NIEVES-SOTAVENTO.md).
+Usa `--snow-mold-islands` para recuperar los montículos aislados del prototipo descrito abajo.
 
 Rust proyecta el perfil superior del escaneo en una cuadrícula de 33×33. No
 copia las UV, las texturas ni los triángulos del modelo. Combina muestras del
