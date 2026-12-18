@@ -29,6 +29,7 @@ pub(super) struct Walk {
     yaw: f32,
     pitch: f32,
     overview: bool,
+    eye_height: f32,
     held: [bool; 8],
     tick: Option<Instant>,
 }
@@ -41,6 +42,7 @@ impl Walk {
             yaw: 0.0,
             pitch: 0.1,
             overview: false,
+            eye_height: EYE_HEIGHT,
             held: [false; 8],
             tick: None,
         }
@@ -54,7 +56,7 @@ impl Walk {
                     + if self.overview {
                         OVERVIEW_HEIGHT
                     } else {
-                        EYE_HEIGHT
+                        self.eye_height
                     },
                 self.point[1],
             ],
@@ -65,6 +67,11 @@ impl Walk {
 
     pub(super) fn face(&mut self, target: [f32; 2]) {
         self.yaw = (self.point[0] - target[0]).atan2(self.point[1] - target[1]);
+    }
+
+    pub(super) fn set_photo_pose(&mut self, height: f32, pitch: f32) {
+        self.eye_height = height;
+        self.pitch = pitch;
     }
 
     pub(super) fn position(&self) -> [f32; 2] {

@@ -158,7 +158,7 @@ impl<W> Present<W> {
                         let reach = if style[3] > 0.0 {
                             (center[3].clamp(0.12, 1.40).max(style[3].clamp(0.09, 0.65))) * 1.26
                         } else {
-                            0.22
+                            0.27
                         };
                         for (i, v) in [center[0], center[2]].into_iter().enumerate() {
                             bounds[i] = bounds[i].min(v - reach);
@@ -170,6 +170,7 @@ impl<W> Present<W> {
                     packet[4..8].copy_from_slice(&bounds);
                     packet[8..mark_end].copy_from_slice(marks.as_flattened().as_flattened());
                     packet[mark_end] = f32::from(t.winter_contact_look);
+                    packet[mark_end + 1] = f32::from(t.winter_deep_relief);
                     let bytes = bytemuck::cast_slice(&packet);
                     self.device
                         .cmd_update_buffer(command, buffer, offset, bytes);

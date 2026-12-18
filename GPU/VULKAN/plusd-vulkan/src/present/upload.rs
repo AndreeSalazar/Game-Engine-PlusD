@@ -409,6 +409,7 @@ impl<W> Present<W> {
             winter_footprints: polished.then_some([[[0.0; 4]; 2]; super::winter::FOOT_COUNT]),
             winter_weather: [0.0; 4],
             winter_contact_look: false,
+            winter_deep_relief: false,
             fracture_poses: None,
             fracture_rolls: None,
             fracture_rigid: None,
@@ -489,6 +490,12 @@ impl<W> Present<W> {
     pub fn set_winter_contact_look(&mut self, enabled: bool) {
         if let Some(t) = self.terrain.as_mut() {
             t.winter_contact_look = enabled && t.winter_footprints.is_some();
+        }
+    }
+
+    pub fn set_winter_deep_relief(&mut self, enabled: bool) {
+        if let Some(t) = self.terrain.as_mut() {
+            t.winter_deep_relief = enabled && t.winter_footprints.is_some();
         }
     }
 

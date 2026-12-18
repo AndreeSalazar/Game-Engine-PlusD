@@ -52,6 +52,7 @@ struct Terrain {
     winter_footprints: Option<[[[f32; 4]; 2]; winter::FOOT_COUNT]>,
     winter_weather: [f32; 4],
     winter_contact_look: bool,
+    winter_deep_relief: bool,
     fracture_poses: Option<[[f32; 4]; crate::pipeline::FRACTURE_PIECES]>,
     fracture_rolls: Option<[[f32; 4]; crate::pipeline::FRACTURE_PIECES]>,
     fracture_rigid: Option<[[[f32; 4]; 2]; crate::pipeline::FRACTURE_PIECES]>,

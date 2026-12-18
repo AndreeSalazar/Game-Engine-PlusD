@@ -28,6 +28,7 @@ layout(location=12) out vec3 material_uv;
 layout(set=0,binding=0,std430) readonly buffer Motion { uint data[]; } motion;
 #include "scene-probe-data.glsl"
 #include "materials/winter-wind.glsl"
+#include "materials/deep-snow.glsl"
 
 mat4 jointPose(uint base,uint joint,uint frame) {
     uint offset=base+12u*(frame*motion.data[2]+joint);
@@ -111,6 +112,15 @@ void main() {
     vec3 point=position;
     vec3 n=normal;
     float kind=material;
+    if(material==27.0) {
+        float edge=clamp(base_color.g,0.0,1.0);
+        float heel=1.0-0.29*clamp(base_color.r,0.0,1.0);
+        vec3 relief=vec3(0);
+        if(probeData.winterContactLook.y>0.5) relief=deepSnowStep(point);
+        point.y+=mix(-0.007,0.194+heel*relief.x,edge);
+        n=normalize(n-vec3(relief.y,0.0,relief.z)*edge*heel);
+        kind=16.0;
+    }
     if(material>=40.0 && material<360.0){
         bool deformableBeam=material>=296.0;
         bool detailCap=material>=232.0;

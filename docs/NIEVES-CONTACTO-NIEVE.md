@@ -8,7 +8,7 @@ La mejora vive en los materiales del renderer Vulkan, no en el posprocesado. En 
 
 - **Suelo y bases:** los mismos sellos de contacto marcan un núcleo más oscuro junto a troncos, balizas y al refugio. La dirección del viento desplaza la acumulación clara a un lado. Al borde del camino aparece un borde más claro y queda más compactado el paso central.
 - **Elementos:** los mapas de los objetos conservan su material y reciben polvo visual en superficies con orientación hacia arriba, no en paredes, caras inferiores ni metales. El techo y los apoyos conectan con el suelo sin un filtro global de color.
-- **Nieve en contacto:** conserva huellas y marcas de caída de la ruina. Los cambios de brillo, rugosidad y normal son de superficie. No se eleva el terreno ni se cambian la colisión o la profundidad física de las huellas.
+- **Nieve en contacto:** conserva huellas y marcas de caída de la ruina. Los cambios de brillo, rugosidad y normal son de superficie. Esta capa no eleva el terreno ni cambia la colisión. El modo separado de [nieve profunda](NIEVES-NIEVE-PROFUNDA.md) deforma la cubierta visual en 3D.
 
 La rejilla que ya existía limita cada consulta a ocho sellos; se reutiliza para el material, sin un pase de pantalla ni una textura adicional. Se añadieron 16 bytes al bloque de parámetros sincronizado, no nuevas asignaciones por cuadro. La versión sin mejora conserva el material de control para comparar resultados.
 
