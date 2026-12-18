@@ -81,6 +81,7 @@ void fractureBurst() {
     vec3 delta=p-snow.eyeAspect.xyz;
     float depth=dot(delta,snow.forwardTime.xyz);
     if(depth<0.28 || depth>42.0) return;
+    float detail=1.0-smoothstep(grit?12.0:22.0,42.0,depth);
     vec2 pos=vec2(dot(delta,snow.rightFocal.xyz),-dot(delta,snow.upStorm.xyz));
     uv=corners[gl_VertexIndex];
     vec2 local=uv*shape*scale;
@@ -89,7 +90,7 @@ void fractureBurst() {
     gl_Position=vec4((pos+corner)*snow.rightFocal.w/vec2(snow.eyeAspect.w,1),depth*0.5,depth);
     viewDepth=depth;
     float fade=(grit?1.0:smoothstep(0.0,0.07,t))*(1.0-smoothstep(life*0.36,life,t));
-    style=vec2(fade*mix(0.5,1.0,power),randSnow(seed+89u));
+    style=vec2(fade*detail*mix(0.5,1.0,power),randSnow(seed+89u));
     burstTint=vec4(snow.shelterMax.xyz,grit?3.0+fibres:(settle?5.0:1.0+fibres));
 }
 

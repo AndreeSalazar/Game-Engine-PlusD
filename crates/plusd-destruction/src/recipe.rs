@@ -26,10 +26,12 @@ pub(super) fn shelter(seed: u32, origin: [f32; 3], profiles: Profiles) -> Struct
                 dynamic: false,
                 chipped: false,
                 translation: [0.0; 3],
+                roll: 0.0,
             },
             anchored,
             volume: bounds.volume(),
             velocity: [0.0; 3],
+            spin: 0.0,
             quiet: 0,
         });
     };
@@ -137,5 +139,6 @@ pub(super) fn shelter(seed: u32, origin: [f32; 3], profiles: Profiles) -> Struct
         profiles,
         allow_chips: true,
         impact_seed: None,
+        tumble: false,
     }
 }

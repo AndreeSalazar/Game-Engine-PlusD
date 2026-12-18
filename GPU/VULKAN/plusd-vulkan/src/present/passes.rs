@@ -152,9 +152,16 @@ impl<W> Present<W> {
                     let mut packet = [0.0_f32; 8 + super::winter::FOOT_COUNT * 8];
                     let mut bounds = [f32::MAX, f32::MAX, -f32::MAX, -f32::MAX];
                     for [center, style] in marks.iter().filter(|m| m[1][2] > 0.0) {
+                        // Debris marks include a raised rim outside their core ellipse.
+                        // A conservative radius encloses it at any yaw.
+                        let reach = if style[3] > 0.0 {
+                            (center[3].clamp(0.12, 1.40).max(style[3].clamp(0.09, 0.65))) * 1.26
+                        } else {
+                            0.22
+                        };
                         for (i, v) in [center[0], center[2]].into_iter().enumerate() {
-                            bounds[i] = bounds[i].min(v - 0.22);
-                            bounds[i + 2] = bounds[i + 2].max(v + 0.22);
+                            bounds[i] = bounds[i].min(v - reach);
+                            bounds[i + 2] = bounds[i + 2].max(v + reach);
                         }
                         debug_assert!(style[2] <= 1.0);
                     }
@@ -207,6 +214,23 @@ impl<W> Present<W> {
                         offset,
                         bytemuck::bytes_of(&lamp),
                     );
+                    self.device.cmd_pipeline_barrier2(
+                        command,
+                        &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
+                    );
+                }
+            }
+            if let Some(rolls) = &t.fracture_rolls {
+                let offset = (crate::pipeline::ROLL_WORD * 4) as u64;
+                let bytes = bytemuck::cast_slice(rolls);
+                let barrier = [dependency[0]
+                    .offset(offset)
+                    .size(bytes.len() as u64)
+                    .dst_stage_mask(vk::PipelineStageFlags2::VERTEX_SHADER)];
+                // SAFETY: disjoint reserved UBO range, synchronized by the same frame fence.
+                unsafe {
+                    self.device
+                        .cmd_update_buffer(command, buffer, offset, bytes);
                     self.device.cmd_pipeline_barrier2(
                         command,
                         &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
@@ -406,27 +430,32 @@ impl<W> Present<W> {
             );
         }
         if let (Some(t), Some(camera)) = (&self.terrain, camera)
-            && let (Some(particles), Some(burst)) = (&t.frame.snow, t.fracture_burst)
+            && let Some(particles) = &t.frame.snow
             && self.material_view == 0
         {
-            let mut up = camera[2];
-            up[3] = -burst.strength;
-            let mut forward = camera[3];
-            forward[3] = burst.seconds;
-            let [x, y, z] = burst.origin;
-            let [r, g, b] = burst.tint;
-            particles.draw_particles(
-                command,
-                &[
-                    camera[0],
-                    camera[1],
-                    up,
-                    forward,
-                    [x, y, z, burst.ground],
-                    [r, g, b, f32::from(burst.fibres)],
-                ],
-                super::FractureBurst::CANDIDATES,
-            );
+            for burst in [t.fracture_burst, t.rubble_snow_burst]
+                .into_iter()
+                .flatten()
+            {
+                let mut up = camera[2];
+                up[3] = -burst.strength;
+                let mut forward = camera[3];
+                forward[3] = burst.seconds;
+                let [x, y, z] = burst.origin;
+                let [r, g, b] = burst.tint;
+                particles.draw_particles(
+                    command,
+                    &[
+                        camera[0],
+                        camera[1],
+                        up,
+                        forward,
+                        [x, y, z, burst.ground],
+                        [r, g, b, f32::from(burst.fibres)],
+                    ],
+                    super::FractureBurst::CANDIDATES,
+                );
+            }
         }
         // SAFETY: el mismo command buffer tiene una instancia de rendering abierta.
         unsafe { self.device.cmd_end_rendering(command) };

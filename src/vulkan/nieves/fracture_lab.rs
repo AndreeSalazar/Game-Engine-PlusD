@@ -71,6 +71,12 @@ pub(super) struct Lab {
     displayed: Option<usize>,
     pub generated: usize,
     pub contacts: u32,
+    pub angular_contacts: u32,
+    pub transfers: u32,
+    peak_roll: f32,
+    pub collapse: bool,
+    pub snow_reactive: bool,
+    snow: [super::rubble::RubbleSnow; 2],
     pub use_eyes: bool,
     pub use_chips: bool,
     pub profiles: Profiles,
@@ -97,6 +103,12 @@ impl Default for Lab {
             displayed: None,
             generated: 0,
             contacts: 0,
+            angular_contacts: 0,
+            transfers: 0,
+            peak_roll: 0.0,
+            collapse: false,
+            snow_reactive: false,
+            snow: std::array::from_fn(|_| Default::default()),
             use_eyes: true,
             use_chips: true,
             profiles: Profiles::default(),
@@ -149,8 +161,13 @@ impl Lab {
         if let Some(set) = &self.wall {
             let wall = set.asset(index);
             let body = wall.structure([origin[0], origin[1], origin[2] + 2.20], self.profiles)?;
-            return Ok(if set.procedural() {
+            let body = if set.procedural() {
                 body.with_impact_field(wall.signature().0)
+            } else {
+                body
+            };
+            return Ok(if self.collapse {
+                body.with_tumble().with_material_spall()
             } else {
                 body
             });
@@ -381,6 +398,7 @@ impl Lab {
         self.sites[index] = Some(next);
         self.topology_dirty = self.revisions[index].take().is_some();
         self.split_counts[index] = 0;
+        self.snow[index] = super::rubble::RubbleSnow::default();
         self.last_cut = None;
         self.last_impact = None;
         self.burst = None;
@@ -391,15 +409,29 @@ impl Lab {
     }
 
     pub fn simulated_tick(&mut self, scene: &Scene, player: [f32; 2]) {
-        let Some(site) = self.displayed.and_then(|i| self.sites[i].as_mut()) else {
+        let Some(index) = self.displayed else {
             return;
         };
-        if site.moving() == 0 {
+        let Some(site) = self.sites[index].as_mut() else {
             return;
+        };
+        if site.moving() > 0 {
+            let obstacles = [avatar(scene, player)];
+            let result = site.step(|p| scene.floor(p), &obstacles);
+            self.contacts = self.contacts.saturating_add(result.contacts);
+            self.angular_contacts = self
+                .angular_contacts
+                .saturating_add(result.angular_contacts);
+            self.transfers = self.transfers.saturating_add(result.transfers);
+            if self.collapse {
+                for p in site.pieces().filter(|p| p.dynamic) {
+                    self.peak_roll = self.peak_roll.max(p.roll.abs());
+                }
+            }
         }
-        let obstacles = [avatar(scene, player)];
-        let result = site.step(|p| scene.floor(p), &obstacles);
-        self.contacts = self.contacts.saturating_add(result.contacts);
+        if self.snow_reactive {
+            self.snow[index].tick(site, |p| scene.floor(p));
+        }
     }
 
     pub fn frame(&mut self, scene: &Scene, player: [f32; 2], now: Instant) {
@@ -422,14 +454,21 @@ impl Lab {
             self.reload_wall_meshes(gpu, scene, index)?;
         }
         let mut poses = [[0.0; 4]; MAX_PIECES];
+        let mut rolls = [[0.0; 4]; MAX_PIECES];
         if let Some(site) = self.displayed.and_then(|i| self.sites[i].as_ref()) {
             let opened = self.wall.is_some() && site.pieces().any(|p| p.dynamic);
             for p in site.pieces() {
+                if self.collapse && p.roll != 0.0 {
+                    let [x, y, _] = p.original.center();
+                    let (s, c) = p.roll.sin_cos();
+                    rolls[p.id] = [x, y, s, c];
+                }
+                let detail = !(self.collapse && p.material == Material::Masonry && !p.chipped);
                 poses[p.id] = [
                     p.translation[0],
                     p.translation[1],
                     p.translation[2],
-                    if opened && p.dynamic && self.chip_mesh.is_some() {
+                    if opened && p.dynamic && detail && self.chip_mesh.is_some() {
                         4.0
                     } else if opened {
                         3.0
@@ -450,6 +489,9 @@ impl Lab {
             self.chip_uploaded = true;
         }
         gpu.set_fracture_poses(&poses);
+        if self.collapse {
+            gpu.set_fracture_rolls(&rolls);
+        }
         Ok(())
     }
 
@@ -480,6 +522,22 @@ impl Lab {
         }
     }
 
+    pub fn add_snow_marks(&self, marks: &mut [super::rubble::Mark; 16]) {
+        if self.snow_reactive
+            && let Some(index) = self.displayed
+        {
+            self.snow[index].insert(marks);
+        }
+    }
+
+    pub fn snow_mark_count(&self) -> usize {
+        self.displayed.map_or(0, |index| self.snow[index].count())
+    }
+
+    pub fn rolled_deg(&self) -> f32 {
+        self.peak_roll.to_degrees()
+    }
+
     pub fn frame_data(
         &self,
         frame: u32,
@@ -494,7 +552,8 @@ impl Lab {
             .flat_map(Structure::pieces)
             .map(|p| {
                 serde_json::json!({"id":p.id,"detached":p.dynamic,
-                "center_m":p.bounds().center(),"offset_m":p.translation})
+                "center_m":p.bounds().center(),"offset_m":p.translation,"roll_deg":p.roll.to_degrees(),
+                "material":format!("{:?}",p.material),"chipped":p.chipped})
             })
             .collect();
         let pattern = self.displayed.zip(self.wall.as_ref()).map(|(index, set)| {
@@ -506,6 +565,8 @@ impl Lab {
             "mesh_cut":self.last_cut,"mesh_cuts":self.active_cut_count(),"impact_point_m":self.last_impact,"impact_power":self.impact_power,"frame":frame,"fps":60,"physics_ticks":ticks,
             "seconds":f64::from(ticks)/f64::from(STEP_HZ),"contacts_accumulated":self.contacts,
             "bonds_broken":report.broken_bonds,"detached":report.detached,
+            "peak_roll_deg":self.rolled_deg(),"angular_contacts":self.angular_contacts,"rubble_transfers":self.transfers,
+            "snow_marks":self.snow_mark_count(),
             "particle_candidates":if effects && report.cue.is_some() && ticks < STEP_HZ*5/2 {plusd_vulkan::FractureBurst::CANDIDATES} else {0},
             "pieces":parts})
     }
@@ -537,6 +598,13 @@ impl Lab {
             }
         });
         gpu.set_fracture_burst(value);
+        if self.collapse {
+            let burst = self
+                .displayed
+                .filter(|_| enabled && self.snow_reactive)
+                .and_then(|i| self.snow[i].burst());
+            gpu.set_rubble_snow_burst(burst);
+        }
     }
 
     pub fn push_view(&mut self, walk: &Walk) -> bool {
@@ -659,6 +727,7 @@ pub(super) struct FractureCheck {
     frames: u32,
     pub report: BreakReport,
     pub blocked_at: Option<[f32; 2]>,
+    pub detour: bool,
     route: std::collections::VecDeque<[f32; 2]>,
     push_probe: Option<(usize, usize)>,
     pub push_m: Option<f32>,
@@ -742,9 +811,17 @@ impl FractureCheck {
                 }
             }
             3 => {
-                if walk.guide(points(3.28), DT, obstacles, height) {
-                    self.route = breach_route(scene, lab, walk.position())
-                        .ok_or("rubble left no passable opening")?;
+                if lab.collapse || walk.guide(points(3.28), DT, obstacles, height) {
+                    let start = walk.position();
+                    self.route = if let Some(route) = breach_route::<27, 23>(scene, lab, start) {
+                        route
+                    } else if lab.collapse {
+                        self.detour = true;
+                        breach_route::<67, 39>(scene, lab, start)
+                            .ok_or("no walkable detour around rubble")?
+                    } else {
+                        return Err("rubble left no passable opening".into());
+                    };
                     self.stage = 4;
                     self.frames = 0;
                 }
@@ -763,7 +840,13 @@ impl FractureCheck {
                 }
             }
         }
-        if self.frames > 510 {
+        if self.frames
+            > if self.detour && self.stage == 4 {
+                1100
+            } else {
+                510
+            }
+        {
             return Err(format!(
                 "fracture walking check stalled in stage {} at {:?}",
                 self.stage,
@@ -778,14 +861,12 @@ impl FractureCheck {
 // Test-only route search. It never disables a collider or teleports the player.
 // Samples share the same body clearance as Walk::guide; the actual walking
 // camera must then follow every waypoint through the live debris.
-fn breach_route(
+fn breach_route<const W: usize, const H: usize>(
     scene: &Scene,
     lab: &Lab,
     start: [f32; 2],
 ) -> Option<std::collections::VecDeque<[f32; 2]>> {
     use std::collections::VecDeque;
-    const W: usize = 27;
-    const H: usize = 23;
     const STEP: f32 = 0.18;
     let [cx, cz] = Lab::anchor(scene, 0);
     let grid = [cx - (W as f32 / 2.0) * STEP, cz + 0.42];
@@ -795,7 +876,7 @@ fn breach_route(
             grid[1] + (i / W) as f32 * STEP,
         ]
     };
-    let mut free = [false; W * H];
+    let mut free = vec![false; W * H];
     let mut boxes = Vec::with_capacity(96);
     for (i, allowed) in free.iter_mut().enumerate() {
         let p = point(i);
@@ -811,7 +892,7 @@ fn breach_route(
     let root = (0..W * H)
         .filter(|&i| free[i] && dist(i) < 0.31)
         .min_by(|a, b| dist(*a).total_cmp(&dist(*b)))?;
-    let mut parent = [usize::MAX; W * H];
+    let mut parent = vec![usize::MAX; W * H];
     parent[root] = root;
     let mut wait = VecDeque::from([root]);
     while let Some(i) = wait.pop_front() {

@@ -27,20 +27,59 @@ vec2 winterContacts(vec3 point) {
     return result;
 }
 
-float bootMarks(vec3 point) {
-    if(dot(ray,ray)>400.0 || any(lessThan(point.xz,probeData.winterFootBounds.xy))
-        || any(greaterThan(point.xz,probeData.winterFootBounds.zw))) return 0.0;
-    float stamp=0.0;
+// Recent boots and persistent debris use a single bounded packet. Debris has
+// a positive lateral width; the longitudinal radius is stored in center.w.
+struct SnowMarks {
+    float boot;
+    float rut;
+    float rim;
+    float contact;
+    vec2 slope;
+};
+SnowMarks winterMarks(vec3 point, bool rubble) {
+    SnowMarks result=SnowMarks(0.0,0.0,0.0,0.0,vec2(0.0));
+    float range2=dot(ray,ray);
+    if(range2>529.0 || any(lessThan(point.xz,probeData.winterFootBounds.xy))
+        || any(greaterThan(point.xz,probeData.winterFootBounds.zw))) return result;
+    float fade=1.0-smoothstep(169.0,529.0,range2);
     for(int i=0;i<16;++i) {
         vec4 center=probeData.winterFeet[2*i];
         vec4 style=probeData.winterFeet[2*i+1];
         vec3 delta=point-center.xyz;
-        if(style.z<=0.0 || abs(delta.y)>0.36 || dot(delta.xz,delta.xz)>0.043) continue;
-        float heel=dot(delta.xz,style.xy);
-        float side=dot(delta.xz,vec2(style.y,-style.x));
-        float r=length(vec2(side/0.082,heel/0.155));
-        float tread=mix(0.77,1.0,smoothstep(-0.4,0.55,cos(heel*103.0)));
-        stamp=max(stamp,style.z*(1.0-smoothstep(0.63,1.12,r))*tread);
+        if(style.z<=0.0) continue;
+        if(style.w<=0.0) {
+            if(rubble || abs(delta.y)>0.36 || dot(delta.xz,delta.xz)>0.043) continue;
+            float heel=dot(delta.xz,style.xy);
+            float side=dot(delta.xz,vec2(style.y,-style.x));
+            float r=length(vec2(side/0.082,heel/0.155));
+            float tread=mix(0.77,1.0,smoothstep(-0.4,0.55,cos(heel*103.0)));
+            result.boot=max(result.boot,style.z*(1.0-smoothstep(0.63,1.12,r))*tread);
+            continue;
+        }
+        if(abs(delta.y)>0.44) continue;
+        vec2 axis=dot(style.xy,style.xy)>0.001?normalize(style.xy):vec2(1,0);
+        vec2 crossAxis=vec2(axis.y,-axis.x);
+        vec2 size=vec2(clamp(center.w,0.12,1.40),clamp(style.w,0.09,0.65));
+        vec2 p=vec2(dot(delta.xz,axis),dot(delta.xz,crossAxis))/size;
+        float r2=dot(p,p);
+        if(r2>=1.58) continue;
+        float local=rubble?smoothstep(-0.025,0.025,delta.y)*(1.0-smoothstep(0.025,0.17,delta.y)):
+            1.0-smoothstep(0.085,0.44,abs(delta.y));
+        float weight=style.z*local*fade;
+        float cavity=weight*(1.0-smoothstep(0.30,1.00,r2));
+        float rim=weight*smoothstep(0.52,0.91,r2)*(1.0-smoothstep(0.98,1.58,r2));
+        result.rim=max(result.rim,rim);
+        if(cavity>result.rut) {
+            result.rut=cavity;
+            float bowl=1.0-smoothstep(0.22,1.16,r2);
+            result.slope=weight*bowl*(axis*p.x*0.038/size.x+crossAxis*p.y*0.057/size.y);
+        }
+        // A short/squat stamp denotes a landing or resting footprint rather
+        // than a scrape. Only this compact contact darkens indirect light.
+        float contactWeight=mix(0.32,1.0,1.0-smoothstep(0.25,0.70,size.x-size.y));
+        float contact=weight*contactWeight*(1.0-smoothstep(0.04,1.02,r2));
+        result.contact=max(result.contact,contact);
     }
-    return stamp;
+    result.boot*=fade;
+    return result;
 }

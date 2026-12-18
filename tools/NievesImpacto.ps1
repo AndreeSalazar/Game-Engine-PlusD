@@ -7,6 +7,9 @@ param(
     [ValidateSet('left','center','right','high')][string]$Hit,
     [ValidateRange(0.25,8.0)][double]$Power,
     [switch]$Baked,
+    [switch]$Collapse,
+    [switch]$NoSnow,
+    [ValidateSet('brick','stone','wood')][string]$Material,
     [switch]$NoParticles,
     [switch]$NoLiveCut,
     [switch]$Flat,
@@ -30,7 +33,8 @@ try {
         $env:PLUSD_VK_VALIDATION = '1'
         $env:VK_LAYER_VALIDATE_SYNC = '1'
     }
-    $wall = if ($Baked) { '--fracture-wall-baked' } else { '--fracture-wall' }
+    if ($Baked -and $Collapse) { throw 'Baked and Collapse are different modes' }
+    $wall = if ($Baked) { '--fracture-wall-baked' } elseif ($Collapse) { '--collapse-demo' } else { '--fracture-wall' }
     $flags = @('--nieves',$project,$wall,'--torch','--weather-at','0','--snow-off')
     if ($PSBoundParameters.ContainsKey('Seed')) { $flags += @('--fracture-seed',[string]$Seed) }
     if ($Hit) { $flags += @('--fracture-hit',$Hit) }
@@ -38,6 +42,8 @@ try {
         $flags += @('--fracture-power',$Power.ToString([Globalization.CultureInfo]::InvariantCulture))
     }
     if ($NoParticles) { $flags += '--no-fracture-fx' }
+    if ($Material) { $flags += @('--fracture-material',$Material) }
+    if ($NoSnow) { $flags += '--collapse-no-snow' }
     if ($NoLiveCut) { $flags += '--fracture-no-live-cut' }
     if ($Flat) { $flags += '--fracture-flat' }
     for ($frame = $First; $frame -le $Last; $frame += $Step) {

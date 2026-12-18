@@ -24,6 +24,16 @@ enum Surface {
     Wood,
     Steel,
 }
+impl From<Material> for Surface {
+    fn from(value: Material) -> Self {
+        match value {
+            Material::Masonry => Self::Brick,
+            Material::Stone => Self::Stone,
+            Material::Timber => Self::Wood,
+            Material::Steel => Self::Steel,
+        }
+    }
+}
 impl Surface {
     fn material(self) -> Material {
         match self {
@@ -37,7 +47,26 @@ impl Surface {
         match self {
             Self::Wood => 0.25,
             Self::Steel => 0.5,
-            _ => 0.0,
+            Self::Stone => 0.75,
+            Self::Brick => 0.0,
+        }
+    }
+
+    fn exterior(self, original: Point) -> Point {
+        match self {
+            Self::Brick => original,
+            Self::Stone => [0.32, 0.38, 0.43],
+            Self::Wood => [0.38, 0.19, 0.064],
+            Self::Steel => [0.27, 0.32, 0.36],
+        }
+    }
+
+    fn chip_multiplier(self) -> f32 {
+        match self {
+            Self::Brick => 2.0, // intact brick can release before its core chips
+            Self::Stone => 2.25,
+            Self::Wood => 1.35,
+            Self::Steel => 1.7,
         }
     }
 }
@@ -320,6 +349,7 @@ fn split_chunk(
     cell: Vec<Face>,
     seed: u32,
     budget: usize,
+    material: Surface,
 ) -> Result<(), AnyError> {
     let b = bounds(cell.iter().flat_map(|f| &f.points));
     let ext = [b.max[0] - b.min[0], b.max[1] - b.min[1]];
@@ -327,15 +357,20 @@ fn split_chunk(
         return append_fragment(fragments, cell, b.min[1] < 0.00025);
     }
     let sample = |shift| ((seed >> shift) & 255_u32) as f32 / 255.0;
-    let a = if ext[0] > ext[1] * mix(0.59, 1.68, sample(8)) {
-        0
-    } else {
-        1
+    // Timber's grain follows local X: prefer split planes with a Y normal
+    // so whole planks remain long along the fibres. Rock keeps a less uniform grid.
+    let bias = match material {
+        Surface::Wood => mix(1.85, 3.6, sample(8)),
+        Surface::Stone => mix(0.72, 1.46, sample(8)),
+        _ => mix(0.59, 1.68, sample(8)),
     };
-    let ratio = if budget > 6 {
-        mix(0.30, 0.70, sample(0))
-    } else {
-        mix(0.35, 0.65, sample(0))
+    let a = usize::from(ext[0] <= ext[1] * bias);
+    let ratio = match (material, budget > 6) {
+        (Surface::Stone, true) => mix(0.25, 0.75, sample(0)),
+        (Surface::Stone, false) => mix(0.30, 0.70, sample(0)),
+        (Surface::Wood, _) => mix(0.40, 0.60, sample(0)),
+        (_, true) => mix(0.30, 0.70, sample(0)),
+        _ => mix(0.35, 0.65, sample(0)),
     };
     let edge = mix(b.min[a], b.max[a], ratio);
     let mut low = cell.clone();
@@ -347,12 +382,19 @@ fn split_chunk(
     }
     let portion = (budget as f32 * ratio + (sample(16) - 0.5) * 1.6).round() as usize;
     let portion = portion.clamp(1, budget - 1);
-    split_chunk(fragments, low, mix_seed(seed ^ 0xa53b_9dc1), portion)?;
+    split_chunk(
+        fragments,
+        low,
+        mix_seed(seed ^ 0xa53b_9dc1),
+        portion,
+        material,
+    )?;
     split_chunk(
         fragments,
         high,
         mix_seed(seed ^ 0x475b_75a1),
         budget - portion,
+        material,
     )
 }
 
@@ -373,7 +415,7 @@ fn procedural(
     for attempt in 0..12u32 {
         let seed = mix_seed(requested.wrapping_add(attempt.wrapping_mul(0x9e37_79b9)));
         let mut fragments = Vec::with_capacity(budget);
-        if split_chunk(&mut fragments, source.to_vec(), seed, budget).is_ok()
+        if split_chunk(&mut fragments, source.to_vec(), seed, budget, material).is_ok()
             && let Ok(asset) = finish(source, exterior, b, fragments, seed, material)
         {
             return Ok(asset);
@@ -496,17 +538,21 @@ impl Asset {
         power: f32,
     ) -> Option<LiveCut> {
         let p = self.fragments.get(id)?;
-        let material = profiles.for_material(self.material.material());
+        let material = profiles.for_material(self.material());
         if self.fragments.len() >= MAX_PIECES
             || material.cuts == 0
-            || power < material.chip_at * 1.7
+            || power < material.chip_at * self.material.chip_multiplier()
             || !local_hit.iter().all(|v| v.is_finite())
         {
             return None;
         }
         let width = p.max[0] - p.min[0];
         let height = p.max[1] - p.min[1];
-        let axes = if width >= height { [0, 1] } else { [1, 0] };
+        let axes: &[usize] = match self.material {
+            Surface::Wood => &[1], // split parallel to X grain, never saw across it
+            _ if width >= height => &[0, 1],
+            _ => &[1, 0],
+        };
         let base: Vec<_> = p
             .faces
             .iter()
@@ -516,9 +562,14 @@ impl Asset {
                 interior: f.inside,
             })
             .collect();
-        for axis in axes {
+        for &axis in axes {
             let size = p.max[axis] - p.min[axis];
-            if size < 0.38 {
+            let min_size = if matches!(self.material, Surface::Wood) {
+                0.22
+            } else {
+                0.38
+            };
+            if size < min_size {
                 continue;
             }
             let fraction = ((local_hit[axis] - p.min[axis]) / size).clamp(0.24, 0.76);
@@ -584,10 +635,20 @@ impl Asset {
         info
     }
 
-    pub(super) fn generate_pair(
+    #[cfg(test)]
+    fn generate_pair(
         project: &Path,
         world_seed: u32,
         seed_override: Option<u32>,
+    ) -> Result<[Asset; 2], AnyError> {
+        Self::generate_pair_for_material(project, world_seed, seed_override, None)
+    }
+
+    pub(super) fn generate_pair_for_material(
+        project: &Path,
+        world_seed: u32,
+        seed_override: Option<u32>,
+        material: Option<Material>,
     ) -> Result<[Asset; 2], AnyError> {
         let root = project.canonicalize()?;
         let folder = root.join("Assets/Fracture");
@@ -604,14 +665,20 @@ impl Asset {
             return Err("recipe v1 needs 2..=6 rows and 2..=8 columns".into());
         }
         let (faces, exterior) = source(&src)?;
+        let surface = material.map(Surface::from).unwrap_or(recipe.material);
+        let exterior = surface.exterior(exterior);
         let base = seed_override.unwrap_or(world_seed ^ recipe.seed);
         let build = |index: u32| {
             let key = mix_seed(base ^ index.wrapping_mul(0xa24b_aed5));
             let cells = recipe.rows * recipe.columns;
             let budget = (cells + usize::try_from(key % 7).unwrap_or(0)).clamp(8, 48);
-            procedural(&faces, exterior, recipe.material, key, budget)
+            procedural(&faces, exterior, surface, key, budget)
         };
         Ok([build(0)?, build(1)?])
+    }
+
+    pub(super) fn material(&self) -> Material {
+        self.material.material()
     }
 
     pub(super) fn signature(&self) -> (u32, u64) {
@@ -706,17 +773,11 @@ impl Asset {
                 anchored: f.anchored,
             })
             .collect();
-        Structure::from_cooked(
-            &parts,
-            &self.joints,
-            self.material.material(),
-            profiles,
-            origin,
-        )
-        .ok_or_else(|| "invalid baked fracture support or collision proxies".into())
+        Structure::from_cooked(&parts, &self.joints, self.material(), profiles, origin)
+            .ok_or_else(|| "invalid baked fracture support or collision proxies".into())
     }
     pub(super) fn detailed(&self, profiles: Profiles) -> bool {
-        profiles.for_material(self.material.material()).cuts > 0
+        profiles.for_material(self.material()).cuts > 0
     }
     fn break_faces(&self, id: usize, piece: &Fragment, profiles: Profiles) -> Vec<Face> {
         let mut faces: Vec<_> = piece
@@ -728,7 +789,7 @@ impl Asset {
                 interior: p.inside,
             })
             .collect();
-        let profile = profiles.for_material(self.material.material());
+        let profile = profiles.for_material(self.material());
         let center = Bounds {
             min: piece.min,
             max: piece.max,
@@ -741,10 +802,14 @@ impl Asset {
         for step in 0..u32::from(profile.cuts.min(4)) {
             let hash = seed.rotate_left(step * 7).wrapping_mul(0x85eb_ca6b);
             let signs = (hash >> 21) ^ step;
-            let direction = if self.material.material() == Material::Timber {
-                [0.22, 1.0, 0.72]
-            } else {
-                [1.0, 0.92, 0.67]
+            let direction = match self.material {
+                Surface::Wood => [0.075, 1.0, 0.38],
+                Surface::Stone => match step % 3 {
+                    0 => [1.0, 0.52, 0.89],
+                    1 => [0.55, 1.0, 0.71],
+                    _ => [0.83, 0.87, 0.62],
+                },
+                _ => [1.0, 0.92, 0.67],
             };
             let n = std::array::from_fn(|i| {
                 if signs & (1 << i) == 0 {
@@ -766,7 +831,7 @@ impl Asset {
         detail: bool,
     ) -> (Vec<[f32; 10]>, Vec<u32>) {
         let (mut vertices, mut indices) = (Vec::new(), Vec::new());
-        let inside = profiles.for_material(self.material.material()).interior;
+        let inside = profiles.for_material(self.material()).interior;
         for (id, piece) in self.fragments.iter().enumerate() {
             let faces = if detail {
                 self.break_faces(id, piece, profiles)
@@ -976,6 +1041,75 @@ mod tests {
             trimmed += usize::from(caps > 0);
         }
         assert!(trimmed > 15);
+    }
+
+    #[test]
+    fn material_variants_change_geometry_and_response_to_the_same_impact() {
+        let project = Path::new(ROOT).parent().unwrap().parent().unwrap();
+        let select = |kind| {
+            Asset::generate_pair_for_material(project, 5, Some(21), Some(kind)).unwrap()[0].clone()
+        };
+        let [brick, stone, wood] =
+            [Material::Masonry, Material::Stone, Material::Timber].map(select);
+        let profiles = Profiles::default();
+        let slenderness = |a: &Asset| {
+            a.fragments
+                .iter()
+                .map(|p| (p.max[0] - p.min[0]) / (p.max[1] - p.min[1]))
+                .sum::<f32>()
+                / a.fragments.len() as f32
+        };
+        assert_ne!(brick.signature(), stone.signature());
+        assert_ne!(stone.signature(), wood.signature());
+        assert!(slenderness(&wood) > 1.25 * slenderness(&brick));
+        let compare = |asset: &Asset| {
+            let mut structure = asset
+                .structure([0.0; 3], profiles)
+                .unwrap()
+                .with_impact_field(asset.seed);
+            let impact = structure.fracture([-1.75, 0.87, 0.65], 2.0);
+            for p in structure.pieces() {
+                assert_eq!(p.material, asset.material());
+            }
+            (impact.broken_bonds, impact.detached)
+        };
+        assert!(compare(&brick).1 > 0);
+        assert_ne!(compare(&brick), compare(&stone));
+        assert!(brick.fragments.iter().enumerate().all(|(id, p)| {
+            brick
+                .prepare_cut(
+                    id,
+                    Bounds {
+                        min: p.min,
+                        max: p.max,
+                    }
+                    .center(),
+                    profiles,
+                    2.0,
+                )
+                .is_none()
+        }));
+        assert!(
+            wood.fragments
+                .iter()
+                .enumerate()
+                .filter_map(|(id, p)| {
+                    wood.prepare_cut(
+                        id,
+                        Bounds {
+                            min: p.min,
+                            max: p.max,
+                        }
+                        .center(),
+                        profiles,
+                        5.5,
+                    )
+                })
+                .any(|split| split.axis == 1)
+        );
+        let [brick_tag, stone_tag, wood_tag] = [&brick, &stone, &wood]
+            .map(|asset| asset.mesh([0.0; 3], profiles, false).0[0][6].fract());
+        assert_eq!([brick_tag, stone_tag, wood_tag], [0.0, 0.75, 0.25]);
     }
 
     #[test]

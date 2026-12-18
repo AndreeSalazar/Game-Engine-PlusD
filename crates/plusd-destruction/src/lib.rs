@@ -3,6 +3,7 @@
 mod geometry;
 mod materials;
 mod recipe;
+mod tumble;
 
 pub use geometry::{Face, chipped_faces, clip_convex};
 pub use materials::{Debris, Joint, Material, Profile, Profiles};
@@ -22,11 +23,12 @@ pub struct Piece {
     pub dynamic: bool,
     pub chipped: bool,
     pub translation: [f32; 3],
+    pub roll: f32,
 }
 
 impl Piece {
     pub fn bounds(self) -> Bounds {
-        self.original.translated(self.translation)
+        tumble::bounds(self)
     }
 }
 
@@ -36,6 +38,7 @@ struct Body {
     anchored: bool,
     volume: f32,
     velocity: [f32; 3],
+    spin: f32,
     quiet: u8,
 }
 
@@ -66,6 +69,8 @@ pub struct BreakReport {
 pub struct StepStats {
     pub moving: usize,
     pub contacts: u32,
+    pub angular_contacts: u32,
+    pub transfers: u32,
 }
 
 pub struct Structure {
@@ -74,6 +79,7 @@ pub struct Structure {
     profiles: Profiles,
     allow_chips: bool,
     impact_seed: Option<u32>,
+    tumble: bool,
 }
 
 /// A prefractured piece with a conservative collision proxy and real mesh volume.
@@ -138,10 +144,12 @@ impl Structure {
                     dynamic: false,
                     chipped: false,
                     translation: [0.0; 3],
+                    roll: 0.0,
                 },
                 anchored: part.anchored,
                 volume: part.volume,
                 velocity: [0.0; 3],
+                spin: 0.0,
                 quiet: 0,
             });
         }
@@ -172,12 +180,24 @@ impl Structure {
             profiles,
             allow_chips: false,
             impact_seed: None,
+            tumble: false,
         })
     }
 
     /// Enable a local, reproducible irregular stress field for a generated structure.
     pub fn with_impact_field(mut self, seed: u32) -> Self {
         self.impact_seed = Some(seed);
+        self
+    }
+
+    /// Allow brittle solids to spall on hard hits while leaving low-energy bond failures whole.
+    pub fn with_material_spall(mut self) -> Self {
+        self.allow_chips = true;
+        self
+    }
+
+    pub fn with_tumble(mut self) -> Self {
+        self.tumble = true;
         self
     }
 
@@ -196,6 +216,7 @@ impl Structure {
         let [lo, hi] = children;
         let total = lo.volume + hi.volume;
         if !parent.piece.dynamic
+            || (self.tumble && parent.piece.roll.abs() > 0.012)
             || self.bodies.len() == MAX_PIECES
             || axis > 1
             || !(0.0..=2.0).contains(&separation)
@@ -324,6 +345,9 @@ impl Structure {
             if near[id] && body.piece.dynamic {
                 body.quiet = 0;
                 Self::kick(body, point, 0.55 * energy);
+                if self.tumble {
+                    tumble::kick(body, point, energy * 0.55);
+                }
             }
         }
         let mut report = BreakReport {
@@ -372,6 +396,9 @@ impl Structure {
                 b.piece.dynamic = true;
                 if near[i] {
                     Self::kick(b, point, energy);
+                    if self.tumble {
+                        tumble::kick(b, point, energy);
+                    }
                 }
                 report.detached += 1;
             }
@@ -422,6 +449,9 @@ impl Structure {
         ground: impl Fn([f32; 2]) -> Option<f32>,
         static_obstacles: &[Bounds],
     ) -> StepStats {
+        if self.tumble {
+            return self.step_tumbling(ground, static_obstacles);
+        }
         let mut stats = StepStats::default();
         for i in 0..self.bodies.len() {
             if !self.bodies[i].piece.dynamic || self.bodies[i].quiet >= 30 {

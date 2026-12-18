@@ -409,6 +409,8 @@ impl<W> Present<W> {
             winter_footprints: polished.then_some([[[0.0; 4]; 2]; super::winter::FOOT_COUNT]),
             winter_weather: [0.0; 4],
             fracture_poses: None,
+            fracture_rolls: None,
+            rubble_snow_burst: None,
             eyes: None,
             eye_torch: [0.0; 4],
             fracture_burst: None,
@@ -432,6 +434,26 @@ impl<W> Present<W> {
 
     /// World-layer translations for fracture material IDs 40..103.
     /// The last component indicates whether that piece is visible.
+    /// Per body: rest-space pivot XY followed by sin/cos of roll.
+    pub fn set_fracture_rolls(&mut self, rolls: &[[f32; 4]; crate::pipeline::FRACTURE_PIECES]) {
+        if let Some(t) = self.terrain.as_mut() {
+            t.fracture_rolls = Some(*rolls);
+        }
+    }
+
+    pub fn set_rubble_snow_burst(&mut self, value: Option<super::FractureBurst>) {
+        if let Some(t) = self.terrain.as_mut() {
+            t.rubble_snow_burst = value.filter(|b| {
+                b.origin.iter().all(|v| v.is_finite())
+                    && b.ground.is_finite()
+                    && b.ground <= b.origin[1]
+                    && b.tint.iter().all(|v| (0.0..=1.0).contains(v))
+                    && (0.0..1.1).contains(&b.seconds)
+                    && (0.01..=0.45).contains(&b.strength)
+            });
+        }
+    }
+
     pub fn set_fracture_poses(&mut self, current: &[[f32; 4]; crate::pipeline::FRACTURE_PIECES]) {
         if let Some(t) = self.terrain.as_mut() {
             t.fracture_poses = Some(*current);
@@ -468,7 +490,7 @@ impl<W> Present<W> {
         }
     }
 
-    /// Snapshot of recent boot marks; submitted with the frame, never mapped while in use.
+    /// Snapshot of boot marks and rubble contacts, submitted with the synchronized frame.
     pub fn set_winter_footprints(&mut self, marks: &[[[f32; 4]; 2]; super::winter::FOOT_COUNT]) {
         if let Some(target) = self
             .terrain

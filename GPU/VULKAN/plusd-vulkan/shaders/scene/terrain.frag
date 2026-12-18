@@ -186,29 +186,45 @@ void main() {
         color=shadeFoliage(vec3(local_xz.x,altitude,local_xz.y),n,tint,-direction,sun,direct,
                            sceneLight.rgb,localDirect);
         sceneLight.rgb+=localDirect;
-    } else if((surface_type>=8.0 && surface_type<=10.0) || (surface_type>=18.0 && surface_type<=23.0)) {
+    } else if((surface_type>=8.0 && surface_type<=10.0) || (surface_type>=18.0 && surface_type<=25.0)) {
         vec3 n=normalize(surface_normal);
         vec3 geometric=n;
-        bool interior=surface_type>=21.0;
+        bool fragment=surface_type>=18.0;
+        bool interior=(surface_type>=21.0 && surface_type<=23.0) || surface_type==25.0;
         bool wood=surface_type==8.0 || surface_type==10.0 || surface_type==19.0 || surface_type==22.0;
         bool metal=surface_type==20.0 || surface_type==23.0;
-        vec2 metres=vec2(local_xz.x+local_xz.y*0.37,local_xz.y-local_xz.x*0.21+altitude*0.79);
-        float grain=wood?groundNoise(metres*vec2(48.0,3.5)):groundNoise(metres*19.0);
-        float pores=groundNoise(metres*61.0);
-        float broad=groundNoise(metres*vec2(3.7,2.2));
-        float height=wood?0.0022*grain+0.0006*pores:0.0025*grain+0.0011*pores;
+        bool stone=surface_type>=24.0;
+        // Rest coordinates carry the fibres with the rigid piece instead of
+        // sliding through it as it tumbles; local X follows the timber grain.
+        vec3 p=fragment?material_uv:vec3(local_xz.x,altitude,local_xz.y);
+        vec2 metres=wood?vec2(p.x,p.y*0.86+p.z*0.51)
+                         :vec2(p.x+p.z*0.37,p.z-p.x*0.21+p.y*0.79);
+        float range=length(ray);
+        vec2 grainScale=wood?vec2(2.7,52.0):(stone?vec2(25.0,19.0):vec2(19.0));
+        float grain=groundNoise(metres*grainScale);
+        float pores=groundNoise(metres*(stone?73.0:61.0));
+        float broad=groundNoise(metres*(wood?vec2(1.4,6.2):vec2(3.7,2.2)));
+        if(wood){
+            float phase=metres.y*146.0+broad*5.0+sin(metres.x*5.7)*1.6;
+            float rings=0.5+0.5*sin(phase);
+            rings=mix(rings,0.5,smoothstep(0.55,2.4,fwidth(phase)));
+            grain=mix(grain,rings,0.63);
+        }
+        // Smooth distance LOD layered over derivative filtering. Fade the
+        // micro-normal and colour together; the lamp itself still lights the surface.
+        float grainLOD=1.0-smoothstep(8.0,24.0,range);
+        float poreLOD=1.0-smoothstep(3.5,13.0,range);
+        grain=mix(0.5,grain,grainLOD);
+        pores=mix(0.5,pores,poreLOD);
+        float height=wood?0.0022*grain+0.0006*pores:(stone?0.0037:0.0025)*grain+0.0011*pores;
         height*=interior?1.55:1.0;
         vec3 beam=probeData.eyeTorch.xyz;
-        float range=length(ray);
-        float cone=surface_type>=18.0?smoothstep(0.88,0.963,dot(direction,beam))
+        float cone=fragment?smoothstep(0.88,0.963,dot(direction,beam))
             *(1.0-smoothstep(7.0,17.0,range))*probeData.eyeTorch.w:0.0;
         float splinters=0.0;
-        // Anti-aliased micro-normal detail is evaluated only near the lit surface.
-        vec2 dx=dFdx(ray.xz),dy=dFdy(ray.xz);
-        if(cone>0.002){
-            vec2 uv=metres*(wood?vec2(86.0,6.0):vec2(58.0,49.0));
-            float pixel=max(length(dx),length(dy))*58.0;
-            splinters=(noise2(uv)-0.5)*(1.0-smoothstep(0.2,0.95,pixel))*cone;
+        if(fragment && probeData.eyeTorch.w>0.0){
+            vec2 uv=metres*(wood?vec2(6.0,89.0):vec2(57.0,57.0));
+            splinters=(groundNoise(uv)-0.5)*poreLOD;
         }
         n=detailNormal(n,height,dFdx(ray),dFdy(ray));
         vec3 litNormal=detailNormal(geometric,height+splinters*(wood?0.0046:0.0028),dFdx(ray),dFdy(ray));
@@ -218,7 +234,15 @@ void main() {
         float cavity=mix(0.69,1.0,smoothstep(0.16,0.76,0.65*grain+0.35*pores));
         vec3 albedo=tint*(0.67+0.28*grain+0.29*broad)*mix(1.0,0.68,wet);
         vec3 ambient=mix(vec3(0.21,0.17,0.11),vec3(0.46,0.52,0.61),0.5+0.5*n.y);
-        float roughness=mix((interior?0.88:(metal?0.37:(wood?0.54:0.75)))+0.1*(grain-0.5),0.31,wet);
+        float roughness=mix((interior?0.88:(metal?0.37:(wood?0.54:(stone?0.83:0.75))))+0.1*(grain-0.5),0.31,wet);
+        if(surface_type>=18.0 && isinf(clock_data.waterLevel) && clock_data.waterLevel>0.0){
+            SnowMarks marks=winterMarks(vec3(local_xz.x,altitude,local_xz.y),true);
+            // Scatter some snow onto the low faces inside the ground footprint.
+            // This is material coverage, not an extra shell or collider.
+            float buried=clamp((marks.rut+0.60*marks.rim)*mix(0.62,1.0,broad),0.0,0.79);
+            albedo=mix(albedo,vec3(0.48,0.57,0.68)*(0.82+0.25*broad),buried);
+            roughness=mix(roughness,0.88,buried);
+        }
         float spec=dielectricSpec(n,-direction,sun,roughness);
         sceneLight.rgb=albedo*ambient*skyLight()*cavity;
         color=sceneLight.rgb

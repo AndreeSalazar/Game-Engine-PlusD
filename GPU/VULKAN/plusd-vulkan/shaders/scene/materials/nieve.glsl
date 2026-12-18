@@ -12,6 +12,8 @@ vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
     vec3 rockAlbedo=texture(pierColor,rockUV).rgb;
     vec2 contacts=vec2(0);
     float print=0.0;
+    float debrisContact=0.0;
+    vec2 debrisSlope=vec2(0.0);
     float wet=0.0;
     if(polished){
         float broad=groundNoise(point.xz*0.073);
@@ -20,7 +22,10 @@ vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
         compacted=smoothstep(0.18,0.84,compacted+(edge-0.5)*0.22);
         exposed=smoothstep(0.10,0.46,1.0-n.y+(broad-0.42)*0.26);
         contacts=winterContacts(point);
-        print=bootMarks(point);
+        SnowMarks marks=winterMarks(point,false);
+        print=marks.boot;
+        debrisContact=marks.contact;
+        debrisSlope=marks.slope;
         // Side projections prevent the steep banks from stretching a top-down texture.
         vec2 sideUV=(abs(n.x)>abs(n.z)?point.zy:point.xy)/4.0;
         vec2 sideDx=dFdx(sideUV),sideDy=dFdy(sideUV);
@@ -34,6 +39,9 @@ vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
         vec3 packed=icy*vec3(0.57,0.66,0.73)*mix(0.88,1.08,edge);
         icy=mix(icy,packed,0.78*compacted+0.22*print*(1.0-compacted));
         icy*=1.0-0.27*print;
+        float displaced=marks.rut*mix(0.79,1.0,edge);
+        icy=mix(icy,icy*vec3(0.50,0.61,0.73),0.70*displaced);
+        icy+=vec3(0.23,0.25,0.27)*marks.rim*(0.60+0.40*edge);
         stone=exposed*(1.0-0.72*contacts.y);
         vec4 front=probeData.winterWeather;
         if(front.y>0.0 || front.z>0.0){
@@ -45,6 +53,8 @@ vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
             stone*=1.0-fresh;
             icy=mix(icy,mix(icy,broadSnow,0.62)*1.10,fresh*0.78);
             print*=1.0-fresh*0.8;
+            // Fresh powder softens old grooves; resting contact remains readable.
+            debrisSlope*=1.0-fresh*0.48;
             if(front.x>0.0){
                 vec2 direction=winterWindAxis();
                 vec2 crossWind=vec2(-direction.y,direction.x);
@@ -67,15 +77,16 @@ vec3 shadeWinterSurface(vec3 point, vec3 n, vec3 view, vec3 sun, float direct,
     // The normal mips lose amplitude naturally; fade high frequencies at long range.
     float nearDetail=1.0-smoothstep(23.0,112.0,length(clock_data.eye.xyz-point));
     tilt*=mix(0.63,1.0,stone)*nearDetail;
-    vec3 bent=normalize(n*sqrt(max(0.025,1.0-dot(tilt,tilt)))+T*tilt.x+B*tilt.y);
+    vec3 bent=normalize(n*sqrt(max(0.025,1.0-dot(tilt,tilt)))+T*tilt.x+B*tilt.y
+        -vec3(debrisSlope.x,0.0,debrisSlope.y));
 
     float ao=mix(snow.b,rock.b,stone);
     float roughness=clamp(mix(mix(snow.a,0.68,compacted),rock.a,stone)-wet*0.20,0.35,0.96);
     vec3 skyTint=mix(vec3(0.24,0.30,0.40),vec3(0.58,0.67,0.80),0.5+0.5*n.y);
-    indirect=albedo*skyTint*skyLight()*ao*(1.0-contacts.x)*(1.0-0.13*print);
+    indirect=albedo*skyTint*skyLight()*ao*(1.0-contacts.x)*(1.0-0.13*print)*(1.0-0.54*debrisContact);
     float ndotl=max(dot(bent,sun),0.0);
     float spec=min(dielectricSpec(bent,view,sun,roughness),0.6);
     localDirect=sampleLocalLights(point,polished?normalize(mix(n,bent,0.35)):bent,
                                  view,albedo,roughness,false);
-    return indirect+(albedo+vec3(spec))*ndotl*direct*keyLight()+localDirect;
+    return indirect+(albedo+vec3(spec))*ndotl*direct*keyLight()*(1.0-0.23*debrisContact)+localDirect;
 }

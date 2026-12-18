@@ -115,14 +115,24 @@ void main() {
         bool detailCap=material>=232.0;
         bool bakedCap=material>=168.0;
         bool detailed=!bakedCap && material>=104.0;
-        vec4 pose=probeData.fracturePoses[int(material)-(detailCap?232:(bakedCap?168:(detailed?104:40)))];
+        int piece=int(material)-(detailCap?232:(bakedCap?168:(detailed?104:40)));
+        vec4 pose=probeData.fracturePoses[piece];
         bool chipped=pose.w==2.0 || pose.w==4.0;
         bool valid=detailCap?pose.w==4.0:(bakedCap?pose.w==3.0:(chipped==detailed));
         if(pose.w<0.5 || !valid){gl_Position=vec4(2,2,0,1);return;}
+        material_uv=position;
+        vec4 roll=probeData.fractureRolls[piece];
+        if(abs(roll.z)>0.00001 || roll.w<0.0){
+            mat2 rot=mat2(roll.w,roll.z,-roll.z,roll.w);
+            point.xy=roll.xy+rot*(point.xy-roll.xy);
+            n.xy=rot*n.xy;
+        }
         point+=pose.xyz;
         // Separate cut faces from the original surface; all remain out of static history.
         float code=fract(material)*4.0;
-        kind=(bakedCap || fract(code)>0.25?21.0:18.0)+floor(code);
+        float family=floor(code);
+        bool inside=bakedCap || fract(code)>0.25;
+        kind=family==3.0?(inside?25.0:24.0):(inside?21.0:18.0)+family;
     }
     if(material==3.0 && motion.data[1]>0u && uint(gl_VertexIndex)>=motion.data[0]){
         uint vertex=uint(gl_VertexIndex)-motion.data[0];
