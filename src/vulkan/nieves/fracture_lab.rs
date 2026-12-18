@@ -23,8 +23,7 @@ const SUPPORT_LAYER: usize = 819;
 const SPAWN_M: f32 = 17.0;
 const RETAIN_M: f32 = 26.0;
 const TARGET_X: f32 = -0.85;
-const PROX_DRAW_M: f32 = 31.0;
-const PROX_DRAW_RETAIN_M: f32 = 36.0;
+pub(super) const DISTANT_PROBE_M: f32 = 40.0;
 const PROX_HIT_M: f32 = 3.0;
 
 type PreparedWall = Result<Structure, String>;
@@ -197,9 +196,11 @@ impl Lab {
 
     pub fn verify_restored_ruin(
         &self,
+        gpu: &Present<Window>,
         scene: &Scene,
         index: usize,
         pos: [f32; 2],
+        distant: bool,
     ) -> Result<serde_json::Value, AnyError> {
         let p = &self
             .proximity
@@ -207,11 +208,16 @@ impl Lab {
             .ok_or("restore check needs proximity")?[index];
         let mut blocks = Vec::new();
         self.block_walk(scene, pos, &mut blocks);
-        if !p.changed || blocks.is_empty() || self.burst.is_some() || self.generated != 0 {
-            return Err("restored ruin lacks its collision or was regenerated".into());
+        let indices = gpu
+            .world_layer_indices(LAYER)
+            .ok_or("restored ruin has no render mesh")?;
+        if !p.changed || blocks.is_empty() != distant || self.burst.is_some() || self.generated != 0
+        {
+            return Err("restored ruin has the wrong collision or was regenerated".into());
         }
         Ok(serde_json::json!({
             "type":"nieves_ruins_restored","colliders":blocks.len(),"sector0":self.ruins_probe(index)?,
+            "render_indices":indices, "distant":distant,
         }))
     }
 
@@ -220,10 +226,10 @@ impl Lab {
         let site = self.sites[index].as_ref();
         Some(serde_json::json!({
             "type": "nieves_proximity", "sector": index, "phase": p.bands.phase().label(),
-            "visible": self.displayed == Some(index), "changed": p.changed,
+            "render_resident": self.displayed == Some(index), "changed": p.changed,
             "preparations": p.prepared_count, "installed": site.is_some(),
             "moving": site.map_or(0, Structure::moving), "sleeping": site.map_or(0, Structure::sleeping),
-            "collider": if self.displayed != Some(index) { "none" }
+            "collider": if self.displayed != Some(index) || p.bands.phase() == Phase::Distant { "none" }
                 else if p.changed || p.bands.phase() == Phase::Active { "pieces" } else { "shell" },
         }))
     }
@@ -238,7 +244,7 @@ impl Lab {
         let before = p.bands.phase();
         let wall = self.wall.as_ref().ok_or("proximity needs a wall")?;
         let asset = wall.asset(index);
-        if p.coarse.is_none() && distance < PROX_DRAW_M {
+        if p.coarse.is_none() && distance.is_finite() {
             let [x, y, z] = Self::origin(scene, index)?;
             p.coarse = Some(asset.intact_bounds([x, y, z + 2.20]));
         }
@@ -554,7 +560,7 @@ impl Lab {
         Ok(indices.len() / 3)
     }
 
-    /// Exercise the same unload/re-entry path as the player, without advancing physics.
+    /// Cross the physics radius while retaining the same GPU layer and ruin state.
     pub fn verify_proximity_return(
         &mut self,
         gpu: &mut Present<Window>,
@@ -577,13 +583,23 @@ impl Lab {
         if before.2 == 0 || before.4 == 0 {
             return Err("proximity check needs sleeping rubble and a live cut".into());
         }
-        let [x, z] = Self::anchor(scene, 0);
-        self.stream(gpu, scene, 0, [x, z + PROX_DRAW_RETAIN_M + 4.0])?;
+        let layer = gpu
+            .world_layer_indices(LAYER)
+            .ok_or("ruin has no render layer")?;
+        let detail = gpu.world_layer_indices(CHIPPED_LAYER);
+        let distant = Self::test_point(scene, 0, DISTANT_PROBE_M);
+        self.stream(gpu, scene, 0, distant)?;
         let mut blocks = Vec::new();
         let near = Self::test_point(scene, 0, 3.3);
         self.block_walk(scene, near, &mut blocks);
-        if self.displayed.is_some() || !blocks.is_empty() {
-            return Err("unloaded wall still contributes collision or rendering".into());
+        self.simulated_tick(scene, distant);
+        if self.displayed != Some(0)
+            || !blocks.is_empty()
+            || gpu.world_layer_indices(LAYER) != Some(layer)
+            || gpu.world_layer_indices(CHIPPED_LAYER) != detail
+            || snapshot(self).as_ref() != Some(&before)
+        {
+            return Err("distant ruin lost geometry, kept collision or changed pose".into());
         }
         self.stream(gpu, scene, 0, near)?;
         self.block_walk(scene, near, &mut blocks);
@@ -600,6 +616,8 @@ impl Lab {
             serde_json::json!({
                 "type": "nieves_proximity_return", "same_poses": true,
                 "replayed_impact": false, "colliders": blocks.len(), "sleeping": before.2,
+                "render_resident_at_40m": true, "distant_render_indices": layer,
+                "distant_colliders": 0,
             })
         );
         Ok(())
@@ -618,21 +636,18 @@ impl Lab {
     ) -> Result<(), AnyError> {
         let [x, z] = Self::anchor(scene, index);
         let distance = (eye[0] - x).hypot(eye[1] - z);
-        let (draw, retain, announce) = if self.proximity.is_some() {
+        let proximity = self.proximity.is_some();
+        let announce = if proximity {
             if let Some(old) = self.displayed.filter(|old| *old != index) {
                 self.update_proximity(scene, old, f32::INFINITY)?;
             }
-            (
-                PROX_DRAW_M,
-                PROX_DRAW_RETAIN_M,
-                self.update_proximity(scene, index, distance)?,
-            )
+            self.update_proximity(scene, index, distance)?
         } else {
-            (SPAWN_M, RETAIN_M, false)
+            false
         };
         if self
             .displayed
-            .is_some_and(|active| active != index || distance > retain)
+            .is_some_and(|active| active != index || !proximity && distance > RETAIN_M)
         {
             gpu.release_world_layer(LAYER)?;
             if self.chip_uploaded {
@@ -646,7 +661,8 @@ impl Lab {
             self.clock = None;
             self.debt = 0.0;
         }
-        if self.displayed.is_none() && distance < draw {
+        // Fracture visuals belong to the current terrain sector, not the physics radius.
+        if self.displayed.is_none() && (proximity || distance < SPAWN_M) {
             if self.proximity.is_none() && self.sites[index].is_none() {
                 self.sites[index] = Some(self.build(scene, index)?);
                 self.generated += 1;
@@ -681,6 +697,12 @@ impl Lab {
             self.upload(gpu, scene)?;
         }
         if announce {
+            if !self.physics_resident(index) {
+                self.burst = None;
+                self.snow[index].clear_burst();
+                self.debt = 0.0;
+                self.clock = None;
+            }
             println!("{}", self.proximity_data(index).expect("proximity data"));
         }
         Ok(())
@@ -755,8 +777,14 @@ impl Lab {
         Ok(true)
     }
 
+    fn physics_resident(&self, index: usize) -> bool {
+        self.proximity
+            .as_ref()
+            .is_none_or(|p| p[index].bands.phase() != Phase::Distant)
+    }
+
     pub fn simulated_tick(&mut self, scene: &Scene, player: [f32; 2]) {
-        let Some(index) = self.displayed else {
+        let Some(index) = self.displayed.filter(|&i| self.physics_resident(i)) else {
             return;
         };
         let Some(site) = self.sites[index].as_mut() else {
@@ -1063,6 +1091,9 @@ impl Lab {
     }
 
     pub fn block_walk(&self, scene: &Scene, pos: [f32; 2], obstacles: &mut Vec<Obstacle>) {
+        let Some(index) = self.displayed.filter(|&i| self.physics_resident(i)) else {
+            return;
+        };
         let y = scene.floor(pos).unwrap_or_default();
         if let (Some(index), Some(p)) = (self.displayed, &self.proximity)
             && !p[index].changed
@@ -1079,7 +1110,7 @@ impl Lab {
             }
             return;
         }
-        if let Some(site) = self.displayed.and_then(|i| self.sites[i].as_ref()) {
+        if let Some(site) = self.sites[index].as_ref() {
             obstacles.extend(
                 site.pieces()
                     .filter_map(|p| site.collider_bounds(p.id))

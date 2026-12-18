@@ -95,6 +95,7 @@ struct Options {
     rubble_roles: bool,
     fracture_save: Option<PathBuf>,
     fracture_restore_check: bool,
+    fracture_restore_far: bool,
     structural_load: Option<f64>,
     structural_control: bool,
     structural_reserve: bool,
@@ -178,6 +179,7 @@ impl Options {
         let mut rubble_roles = false;
         let mut fracture_save = None;
         let mut fracture_restore_check = false;
+        let mut fracture_restore_far = false;
         let mut structural_mode = false;
         let mut structural_stress = None;
         let mut structural_pressure_pa = None;
@@ -300,6 +302,10 @@ impl Options {
             }
             if flag == "--rubble-roles" {
                 rubble_roles = true;
+                continue;
+            }
+            if flag == "--fracture-restore-far" {
+                fracture_restore_far = true;
                 continue;
             }
             if flag == "--fracture-restore-check" {
@@ -577,7 +583,7 @@ impl Options {
             && (!polished
                 || cycles.is_some()
                 || walk_check
-                || (capture.is_some() && fracture_preview.is_none())
+                || (capture.is_some() && fracture_preview.is_none() && !fracture_restore_check)
                 || (fracture_preview.is_some() && (capture.is_none() || fracture_check)))
         {
             return Err("fracture lab is a separate polished walking route; use --fracture-preview with --capture".into());
@@ -605,6 +611,7 @@ impl Options {
         if (fracture_save.is_some()
             && (!fracture_proximity || collapse_varied || random_seed_selected))
             || (fracture_restore_check && (fracture_save.is_none() || fracture_check))
+            || (fracture_restore_far && !fracture_restore_check)
         {
             return Err("ruins save needs --fracture-proximity and a stable recipe; restore check is separate".into());
         }
@@ -721,6 +728,7 @@ impl Options {
             rubble_roles,
             fracture_save,
             fracture_restore_check,
+            fracture_restore_far,
             structural_load: structural_mode.then_some(structural_stress.unwrap_or(38_000.0)),
             structural_control,
             structural_reserve: structural_stress.is_none(),
@@ -1223,7 +1231,14 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         } else if options.beam.is_some() {
                             beam_lab::Lab::camera(&scene).0
                         } else if options.fracture_restore_check {
-                            fracture_lab::Lab::test_point(&scene, 0, 3.3)
+                            let z = if options.fracture_restore_far {
+                                fracture_lab::DISTANT_PROBE_M
+                            } else if options.capture.is_some() {
+                                7.2
+                            } else {
+                                3.3
+                            };
+                            fracture_lab::Lab::test_point(&scene, 0, z)
                         } else if options.fracture_proximity && options.fracture_check {
                             fracture_lab::Lab::test_point(&scene, 0, 25.5)
                         } else if options.fracture_preview.is_some() {
@@ -1240,6 +1255,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             walk.face(solid_lab::Lab::camera(&scene).1);
                         } else if options.beam.is_some() {
                             walk.face(beam_lab::Lab::camera(&scene).1);
+                        } else if options.fracture_restore_check {
+                            let [x, z] = fracture_lab::Lab::anchor(&scene, 0);
+                            walk.face([x, z + 2.20]);
                         } else if options.fracture_preview.is_some() {
                             walk.face(fracture_lab::Lab::anchor(&scene, 0));
                         }
@@ -1451,7 +1469,16 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         } else if let Some(lab) = &mut lab {
                             lab.stream(&mut state.gpu, &scene, index, from)?;
                             if options.fracture_restore_check && frames == 0 {
-                                println!("{}", lab.verify_restored_ruin(&scene, index, from)?);
+                                println!(
+                                    "{}",
+                                    lab.verify_restored_ruin(
+                                        &state.gpu,
+                                        &scene,
+                                        index,
+                                        from,
+                                        options.fracture_restore_far
+                                    )?
+                                );
                             }
                             if let Some(stage) = options.fracture_preview
                                 && !fracture_preview_ready
@@ -1647,7 +1674,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         Err(err) => return Err(err.into()),
                     }
                     frames = frames.saturating_add(1);
-                    if options.fracture_restore_check {
+                    if options.fracture_restore_check && options.capture.is_none() {
                         window.request_exit();
                         return Ok(());
                     }

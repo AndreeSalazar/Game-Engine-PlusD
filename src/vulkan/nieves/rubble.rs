@@ -111,6 +111,9 @@ impl RubbleSnow {
     pub(super) fn count(&self) -> usize {
         self.count
     }
+    pub(super) fn clear_burst(&mut self) {
+        self.burst = None;
+    }
     pub(super) fn burst(&self) -> Option<FractureBurst> {
         self.burst.map(|(origin, start, strength)| FractureBurst {
             origin,

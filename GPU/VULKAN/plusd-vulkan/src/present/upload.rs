@@ -591,6 +591,15 @@ impl<W> Present<W> {
         }
     }
 
+    /// Number of uploaded indices in a resident world layer, without a GPU wait.
+    pub fn world_layer_indices(&self, id: usize) -> Option<usize> {
+        self.terrain
+            .as_ref()?
+            .layers
+            .get(&id)
+            .map(|mesh| mesh.count as usize)
+    }
+
     pub fn release_world_layer(&mut self, id: usize) -> Result<(), Error> {
         self.sync.wait()?;
         if let Some(t) = &mut self.terrain {

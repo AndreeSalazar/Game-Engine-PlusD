@@ -30,7 +30,8 @@ try {
         ($bands.collider -join ',') -ne 'shell,shell,pieces,none,pieces' -or
         !$control.armed_strong_rejected -or $control.dynamic_before -ne 0 -or $control.weak_detached -ne 0 -or
         !$result.blocked_m -or $result.sleeping -le 0 -or $result.moving -ne 0 -or
-        !$return.same_poses -or $return.replayed_impact -or $return.colliders -le 0) {
+        !$return.same_poses -or $return.replayed_impact -or $return.colliders -le 0 -or
+        !$return.render_resident_at_40m -or $return.distant_render_indices -le 0 -or $return.distant_colliders -ne 0) {
         $run | Out-Host
         throw 'Los estados no respetaron el contrato de proximidad'
     }
