@@ -4,7 +4,7 @@ use std::time::Instant;
 
 const GPU_MARKS: usize = 16;
 const SECTOR_CAPACITY: usize = 256;
-type Mark = [[f32; 4]; 2];
+pub(super) type Mark = [[f32; 4]; 2];
 
 #[derive(Clone, Copy)]
 struct Impression {
@@ -129,6 +129,10 @@ impl Tracks {
         self.place(step, y, direction, pressure, now);
         self.steps += 1;
         Some(scene.packed_snow(step))
+    }
+
+    pub(super) fn stamp_probe(&mut self, at: [f32; 2], y: f32, now: Instant) {
+        self.place(at, y, [0.0, -1.0], 1.0, now);
     }
 
     pub(super) fn snapshot(&self, now: Instant, eye: [f32; 2]) -> [Mark; GPU_MARKS] {

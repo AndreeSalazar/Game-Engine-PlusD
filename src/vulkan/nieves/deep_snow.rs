@@ -16,6 +16,8 @@ const NEAR_START: usize = 64; // first 2 m at 3.125 cm
 const Z_CELLS: usize = NEAR_START + 448; // last 7 m at 1.5625 cm
 const STRIDE: usize = X_CELLS + 1;
 const MATERIAL: f32 = 27.0;
+const TILE_ROWS: [usize; 4] = [0, 192, 320, Z_CELLS];
+const PROBE_SEAM: usize = TILE_ROWS[2];
 
 fn x_coord(x: usize) -> f32 {
     let edge = x.min(EDGE_CELLS) + x.saturating_sub(X_CELLS - EDGE_CELLS);
@@ -88,27 +90,71 @@ pub(super) fn upload(
             vertices[i][3..6].copy_from_slice(&normal.map(|a| a / length));
         }
     }
-    let mut indices = Vec::with_capacity(X_CELLS * Z_CELLS * 6);
-    for z in 0..Z_CELLS {
-        for x in 0..X_CELLS {
-            let a = (z * STRIDE + x) as u32;
-            let b = a + 1;
-            let c = a + STRIDE as u32;
-            let d = c + 1;
-            indices.extend([a, c, b, b, c, d]);
+    // Each tile owns its index buffer. Both sides of a seam copy the exact
+    // same row of the world grid, including the cross-seam finite-difference normal.
+    let mut faces = 0;
+    let mut uploaded = 0;
+    for (tile, pair) in TILE_ROWS.windows(2).enumerate() {
+        let [first, last] = [pair[0], pair[1]];
+        let rows = last - first;
+        let mut indices = Vec::with_capacity(X_CELLS * rows * 6);
+        for z in 0..rows {
+            for x in 0..X_CELLS {
+                let a = (z * STRIDE + x) as u32;
+                let b = a + 1;
+                let c = a + STRIDE as u32;
+                let d = c + 1;
+                indices.extend([a, c, b, b, c, d]);
+            }
         }
+        let tile_vertices = &vertices[first * STRIDE..(last + 1) * STRIDE];
+        uploaded += tile_vertices.len();
+        faces += indices.len() / 3;
+        gpu.load_world_layer(LAYER + tile, tile_vertices, &indices)?;
     }
-    gpu.load_world_layer(LAYER, &vertices, &indices)?;
     println!(
         "{}",
         serde_json::json!({
             "type":"nieves_deep_snow_mesh", "sector":sector,
             "spacing_m":FINE_STEP, "outer_x_spacing_m":FINE_STEP*4.0,
-            "vertices":vertices.len(), "triangles":indices.len()/3,
+            "vertices":vertices.len(), "uploaded_vertices":uploaded, "triangles":faces,
+            "tiles":TILE_ROWS.len()-1, "shared_rows":TILE_ROWS.len()-2,
             "max_recess_m":0.108, "max_rim_m":0.029,
         })
     );
     Ok(())
+}
+
+fn seam_z(scene: &Scene) -> f32 {
+    scene.origins[0][1] + 1.0 + z_coord(PROBE_SEAM)
+}
+
+pub(super) fn seam_camera(scene: &Scene, sector: usize) -> Result<Walk, AnyError> {
+    let [x, z] = scene.origins[sector];
+    let p = if sector == 0 {
+        [x + 0.22, seam_z(scene) + 1.8]
+    } else {
+        [x + 0.22, z + 7.0]
+    };
+    let mut walk = Walk::new(
+        scene.targets[sector].map(|x| x as f32),
+        p,
+        scene.floor(p).ok_or("seam camera floor")?,
+    );
+    walk.face([x - 0.05, p[1] - 2.1]);
+    walk.set_photo_pose(0.92, 0.65);
+    Ok(walk)
+}
+
+pub(super) fn stamp_seam(
+    tracks: &mut Tracks,
+    scene: &Scene,
+    now: Instant,
+) -> Result<[f32; 2], AnyError> {
+    let p = [scene.origins[0][0] - 0.08, seam_z(scene)];
+    let floor = scene.floor(p).ok_or("seam proof floor")?;
+    tracks.stamp_probe(p, floor, now);
+    Ok(p)
 }
 
 pub(super) fn camera(scene: &Scene, overhead: bool) -> [f32; 2] {
@@ -156,6 +202,9 @@ mod tests {
         assert!(feather(10, 80) > feather(8, 80));
         assert_eq!(STRIDE * (Z_CELLS + 1), 92853);
         assert_eq!(z_coord(Z_CELLS), 9.0);
+        let rows: usize = TILE_ROWS.windows(2).map(|pair| pair[1] - pair[0]).sum();
+        assert_eq!(rows, Z_CELLS);
+        assert_eq!(z_coord(PROBE_SEAM), 6.0);
         assert!(cover_depth([0.0, 0.0], 1.0) < cover_depth([0.0, 0.0], 0.0));
         assert!(cover_depth([1.0, 1.0], 1.0) > 0.12);
         assert_eq!(x_coord(X_CELLS), 6.0);
