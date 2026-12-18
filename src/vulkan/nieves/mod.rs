@@ -2,9 +2,11 @@
 mod beam_lab;
 mod bench;
 mod deep_snow;
+mod fab_rock;
 mod fracture_asset;
 mod fracture_data;
 mod rubble;
+mod scan_look;
 pub(crate) use fracture_asset::run as cook_fracture;
 mod fracture_lab;
 mod look;
@@ -71,6 +73,8 @@ struct Options {
     per_pixel: bool,
     pbr_props: bool,
     fab_local: bool,
+    fab_fracture: bool,
+    fab_fracture_shot: Option<Option<u32>>,
     resident: bool,
     cache_ground: bool,
     walk_check: bool,
@@ -286,7 +290,28 @@ impl Options {
         let mut per_pixel = true;
         let mut pbr_props = true;
         let mut fab_local = false;
+        let mut fab_fracture = false;
+        let mut fab_fracture_shot = None;
         while let Some(flag) = args.next() {
+            if flag == "--fab-fracture" {
+                fab_fracture = true;
+                fab_local = true;
+                continue;
+            }
+            if flag == "--fab-fracture-shot" {
+                let value = args
+                    .next()
+                    .ok_or("expected intact or a numeric Fab fracture seed")?;
+                let value = value.to_str().ok_or("invalid Fab fracture shot")?;
+                fab_fracture_shot = Some(if value == "intact" {
+                    None
+                } else {
+                    Some(value.parse::<u32>()?)
+                });
+                fab_fracture = true;
+                fab_local = true;
+                continue;
+            }
             if flag == "--fab-local" {
                 fab_local = true;
                 continue;
@@ -1145,6 +1170,8 @@ impl Options {
             per_pixel,
             pbr_props,
             fab_local,
+            fab_fracture,
+            fab_fracture_shot,
             resident,
             cache_ground,
         })
@@ -1373,6 +1400,26 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
             interior: options.refuge_interior,
         },
     )?;
+    if options.fab_fracture
+        && (!manual
+            || !polished
+            || !options.pbr_props
+            || options.fracture_lab
+            || options.beam.is_some()
+            || options.solid.is_some())
+    {
+        return Err(
+            "--fab-fracture requires polished PBR Nieves without another fracture lab".into(),
+        );
+    }
+    if options.fab_fracture_shot.is_some() && options.capture.is_none() {
+        return Err("--fab-fracture-shot requires --capture".into());
+    }
+    scene.isolate_fab_rock = options.fab_fracture;
+    let mut fab_rock = options
+        .fab_fracture
+        .then(|| fab_rock::Rock::new(&scene))
+        .transpose()?;
     scene.snow_drifts = options.snow_drifts;
     scene.refuge_wood &= !options.refuge_wood_classic;
     if options.deep_snow {
@@ -1762,6 +1809,11 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         } else if options.fracture_preview.is_some() {
                             walk.face(fracture_lab::Lab::anchor(&scene, 0));
                         }
+                        if options.fab_fracture_shot.is_some()
+                            && let Some(rock) = &fab_rock
+                        {
+                            walk = rock.camera(&scene)?;
+                        }
                         if let Some(yaw) = options.capture_yaw {
                             let (s, c) = yaw.to_radians().sin_cos();
                             walk.face([start[0] - s, start[1] - c]);
@@ -1796,6 +1848,21 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         cache_ground: options.cache_ground,
                         eyes,
                     };
+                    if let Some(rock) = &mut fab_rock {
+                        rock.upload(&mut state.gpu)?;
+                        if let Some(Some(seed)) = options.fab_fracture_shot {
+                            let settled = Instant::now() - Duration::from_secs(1);
+                            if !rock.hit(
+                                &scene,
+                                state.walk.as_ref().ok_or("missing Fab camera")?,
+                                &mut state.gpu,
+                                settled,
+                                Some(seed),
+                            )? {
+                                return Err("Fab test camera did not fracture the scan".into());
+                            }
+                        }
+                    }
                     for (target, props) in preload.iter_mut().enumerate() {
                         if let Some(props) = props.take() {
                             let (models, read_decode, assemble, submit) =
@@ -1849,6 +1916,8 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 "PlusD | Nieves - Estructura | R: quitar apoyo | B: rehacer | F9: mapa de cargas"
                             } else if options.fracture_lab {
                                 "PlusD | Nieves - Fractura | P: empujar | R: romper | B: rehacer | F8: linterna"
+                            } else if fab_rock.is_some() {
+                                "PlusD | Nieves - Roca Fab | R: romper al apuntar | B: rehacer | F: usar | E: cruzar"
                             } else if room.is_some() {
                                 "PlusD | Nieves - Refugio | WASD: caminar | clic: mirar | F: usar | E: cruzar"
                             } else {
@@ -2420,6 +2489,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     if let Some(room) = &room {
                         state.gpu.set_refuge_room(room.packet(index == 0));
                     }
+                    if let Some(rock) = &mut fab_rock {
+                        rock.frame(&mut state.gpu, index, Instant::now())?;
+                    }
                     window.pre_present_notify();
                     let capture_ready = options.capture.is_some()
                         && frames >= seam_capture_frame
@@ -2729,6 +2801,25 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     if let Some(state) = &mut runtime {
                         if let Some(walk) = &mut state.walk {
                             walk.key(key, pressed, repeat);
+                            if index == 0
+                                && pressed
+                                && !repeat
+                                && let Some(rock) = &mut fab_rock
+                            {
+                                match key {
+                                    Key::R => {
+                                        rock.hit(
+                                            &scene,
+                                            walk,
+                                            &mut state.gpu,
+                                            Instant::now(),
+                                            None,
+                                        )?;
+                                    }
+                                    Key::B => rock.reset(&mut state.gpu)?,
+                                    _ => {}
+                                }
+                            }
                             if index == 0
                                 && pressed
                                 && !repeat

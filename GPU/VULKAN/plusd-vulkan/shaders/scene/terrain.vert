@@ -162,6 +162,28 @@ void main() {
         n=normalize(n-vec3(cover.y,0.0,cover.z)*n.y);
         kind=16.0;
     }
+    // Fab scan fragments have their own range, sharing the existing stage transform
+    // packet only in the opt-in Fab mode. Outer fragments retain original atlas UV.
+    if(material>=360.0 && material<424.0){
+        int piece=int(material)-360;
+        vec4 pose=probeData.fracturePoses[piece];
+        if(pose.w<0.5){gl_Position=vec4(2,2,0,1);return;}
+        vec4 pivot=probeData.fractureRigid[piece*2];
+        if(pivot.w>0.5){
+            vec4 q=probeData.fractureRigid[piece*2+1];
+            vec3 v=point-pivot.xyz;
+            vec3 t=2.0*cross(q.xyz,v);
+            point=pivot.xyz+v+q.w*t+cross(q.xyz,t);
+            vec3 nt=2.0*cross(q.xyz,n);
+            n+=q.w*nt+cross(q.xyz,nt);
+        }
+        point+=pose.xyz;
+        kind=17.0;
+        if(fract(material)>0.25){
+            kind=25.0;
+            material_uv=position;
+        }
+    }
     if(material>=40.0 && material<360.0){
         bool deformableBeam=material>=296.0;
         bool detailCap=material>=232.0;

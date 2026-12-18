@@ -98,6 +98,7 @@ pub(super) struct Scene {
     pub(super) contacts: [Vec<plusd_vulkan::WinterContact>; 2],
     polished: bool,
     pub(super) snow_drifts: bool,
+    pub(super) isolate_fab_rock: bool,
     pub(super) drift_patches: Option<[super::deep_snow::Patch; 2]>,
     pub(super) spawn: [f32; 2],
     terrain: Terrace,
@@ -129,6 +130,12 @@ pub(super) struct Ground {
     pub(super) build_ms: f64,
     pub(super) pages: usize,
     pub(super) workers: usize,
+}
+
+pub(super) struct FabRockSource {
+    pub(super) anchor: [f32; 2],
+    pub(super) mesh: Mesh,
+    pub(super) color_samples: Vec<[f32; 10]>,
 }
 
 pub(super) struct Props {
@@ -435,6 +442,7 @@ impl Scene {
             contacts,
             polished,
             snow_drifts: false,
+            isolate_fab_rock: false,
             drift_patches: None,
             prop_maps,
             prop_slots,
@@ -608,57 +616,10 @@ impl Scene {
             .collect::<Result<HashMap<_, _>, AnyError>>()?;
         let mut mesh = Mesh::default();
         for item in items {
-            let [x, z] = item.position;
-            let y = self
-                .terrain
-                .atlas_ground_at(x.into(), z.into())
-                .ok_or("invalid Nieves prop height")?;
-            let model = &prepared[&item.model];
-            let base = mesh.vertices.len() as u32;
-            let name = item
-                .model
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("");
-            let style = look::variation(name, item.position, self.polished);
-            let (sin, cos) = style.turn.sin_cos();
-            let turn = |x: f32, z: f32| [cos * x - sin * z, sin * x + cos * z];
-            mesh.vertices.extend(model.vertices.iter().map(|v| {
-                let mut out = *v;
-                let p = [v[0], v[1], v[2]];
-                let n = [v[3], v[4], v[5]];
-                let ([px, py, pz], [ax, ay, az]) = if self.refuge_art && style.pine {
-                    look::crown(p, n, item.position)
-                } else {
-                    (p, n)
-                };
-                let [dx, dz] = turn(px * style.scale[0], pz * style.scale[2]);
-                let [nx, nz] = turn(ax / style.scale[0], az / style.scale[2]);
-                let ny = ay / style.scale[1];
-                let len = nx.hypot(ny).hypot(nz).max(0.0001);
-                out[..6].copy_from_slice(&[
-                    x + dx,
-                    y + py * style.scale[1] - style.sink,
-                    z + dz,
-                    nx / len,
-                    ny / len,
-                    nz / len,
-                ]);
-                for t in &mut out[7..] {
-                    *t *= style.tint;
-                }
-                out
-            }));
-            mesh.indices.extend(model.indices.iter().map(|v| v + base));
-            mesh.uvs
-                .extend(model.uvs.iter().zip(&model.vertices).map(|(uv, v)| {
-                    let mut a = *uv;
-                    if style.pine {
-                        // Leave the integer material ID untouched; only the crown can sway.
-                        a[2] += 0.19 * (v[1] * 0.11).clamp(0.0, 1.0).powi(2);
-                    }
-                    a
-                }));
+            if self.isolate_fab_rock && item.model.ends_with(super::fab_rock::NAME) {
+                continue;
+            }
+            self.append_prop(item, &prepared[&item.model], &mut mesh)?;
         }
         Ok(Props {
             mesh,
@@ -666,6 +627,89 @@ impl Scene {
             read_decode_ms,
             assemble_ms: ms(start),
         })
+    }
+
+    // The intact scan and the fracture source use the exact same scene transform and atlas.
+    pub(super) fn fab_rock(&self) -> Result<FabRockSource, AnyError> {
+        let item = self.groups[0]
+            .iter()
+            .find(|d| d.model.ends_with(super::fab_rock::NAME))
+            .ok_or("prepare EntradaRocaFab.glb before using --fab-fracture")?;
+        let slots = self
+            .prop_slots
+            .as_ref()
+            .and_then(|map| map.get(&item.model))
+            .ok_or("Fab fracture requires the PBR prop atlas")?;
+        let model = load_glb(&item.model)?;
+        let textured = flatten(&model, Some(slots), false, false)?;
+        let sampled = flatten(&model, None, false, false)?;
+        let mut world = Mesh::default();
+        self.append_prop(item, &textured, &mut world)?;
+        Ok(FabRockSource {
+            anchor: item.position,
+            mesh: world,
+            color_samples: sampled.vertices,
+        })
+    }
+
+    fn append_prop(
+        &self,
+        item: &Decoration,
+        model: &Mesh,
+        mesh: &mut Mesh,
+    ) -> Result<(), AnyError> {
+        let [x, z] = item.position;
+        let y = self
+            .terrain
+            .atlas_ground_at(x.into(), z.into())
+            .ok_or("invalid Nieves prop height")?;
+        // Geometry is shared by both the fixed and the breakable versions.
+        let base = mesh.vertices.len() as u32;
+        let name = item
+            .model
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("");
+        let style = look::variation(name, item.position, self.polished);
+        let (sin, cos) = style.turn.sin_cos();
+        let turn = |x: f32, z: f32| [cos * x - sin * z, sin * x + cos * z];
+        mesh.vertices.extend(model.vertices.iter().map(|v| {
+            let mut out = *v;
+            let p = [v[0], v[1], v[2]];
+            let n = [v[3], v[4], v[5]];
+            let ([px, py, pz], [ax, ay, az]) = if self.refuge_art && style.pine {
+                look::crown(p, n, item.position)
+            } else {
+                (p, n)
+            };
+            let [dx, dz] = turn(px * style.scale[0], pz * style.scale[2]);
+            let [nx, nz] = turn(ax / style.scale[0], az / style.scale[2]);
+            let ny = ay / style.scale[1];
+            let len = nx.hypot(ny).hypot(nz).max(0.0001);
+            out[..6].copy_from_slice(&[
+                x + dx,
+                y + py * style.scale[1] - style.sink,
+                z + dz,
+                nx / len,
+                ny / len,
+                nz / len,
+            ]);
+            for t in &mut out[7..] {
+                *t *= style.tint;
+            }
+            out
+        }));
+        mesh.indices.extend(model.indices.iter().map(|v| v + base));
+        mesh.uvs
+            .extend(model.uvs.iter().zip(&model.vertices).map(|(uv, v)| {
+                let mut a = *uv;
+                if style.pine {
+                    // Leave the integer material ID untouched; only the crown can sway.
+                    a[2] += 0.19 * (v[1] * 0.11).clamp(0.0, 1.0).powi(2);
+                }
+                a
+            }));
+        Ok(())
     }
 }
 
