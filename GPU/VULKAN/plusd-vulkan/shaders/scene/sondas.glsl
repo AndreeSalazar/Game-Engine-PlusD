@@ -96,6 +96,11 @@ vec3 sampleLocalLightsWithSpec(vec3 point, vec3 normal, vec3 view, vec3 albedo,
     }
     // This practical is confined to its room; the exterior proxy keeps its existing blockers.
     float indoors=refugeInterior(point);
+    // Evaluate the volume a few centimetres inside the actual inward wall
+    // face. The outward siding keeps its original lighting, with no light patch
+    // bounded to a rectangle at the wall and tabletop joint.
+    if(roomActive && abs(q.x)>3.76 && abs(q.x)<3.88 && sign(q.x)*normal.x< -0.65)
+        indoors=max(indoors,refugeInterior(point-vec3(0.112*sign(q.x),0,0)));
     // Small teal pools on the snow: skip this loop when the network is off or indoors.
     if(probeData.serviceLights[0].x>1.5 && indoors<0.02){
         for(int i=0;i<int(probeData.serviceLights[0].z);++i){
@@ -130,7 +135,10 @@ vec3 sampleLocalLightsWithSpec(vec3 point, vec3 normal, vec3 view, vec3 albedo,
                 LampRay lamp=LampRay(refugeStudioCenter,dir,signs/max(abs(dir),vec3(0.0001)),d-0.01);
                 vis=1.0-0.94*lampBox(lamp,vec3(2.27,1.36,-1.19),vec3(0.776,0.044,0.374));
             }
-            if(refugeStudioDetail()) vis*=1.0-0.94*refugeCupOcclusion(q);
+            if(refugeStudioDetail()) {
+                vis*=1.0-0.94*refugeCupOcclusion(q);
+                vis*=1.0-0.93*refugeCaseOcclusion(q,refugeStudioCenter,vec3(0.61,0.25,0.35));
+            }
             float strength=hood*max(0.0,dot(normal,l))*vis*indoors*(1.0-smoothstep(7.0,11.5,d2));
             float gloss=clamp(dielectricSpec(normal,view,l,roughness),0.0,0.88)*specWeight;
             sum+=refugeStudioColor*(albedo*(4.65/(1.05+d2))+vec3(gloss*2.25))*strength;
@@ -157,6 +165,8 @@ vec3 sampleLocalLightsWithSpec(vec3 point, vec3 normal, vec3 view, vec3 albedo,
         vec3 direction=toLamp/max(distanceToLamp,0.001);
         float facing=clamp(dot(normal,direction),0.0,1.0);
         float visibility=refugeLampVisibility(local,toLamp,distanceToLamp);
+        if(refugeStudioDetail())
+            visibility*=1.0-0.91*refugeCaseOcclusion(local,refugeLampCenter,vec3(0.09,0.13,0.085));
         float reach=max(0.0,1.0-d2/32.0);
         // Warm room fill is broad and modest. Only direct light casts a silhouette.
         float f=0.12+0.88*facing*visibility;

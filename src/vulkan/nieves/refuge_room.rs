@@ -20,6 +20,7 @@ pub(super) enum Use {
     Chest,
     Lantern,
     Cup,
+    Case,
     Map,
 }
 impl Use {
@@ -29,6 +30,7 @@ impl Use {
             Self::Chest => "baúl",
             Self::Lantern => "farol",
             Self::Cup => "taza",
+            Self::Case => "caja de herramientas",
             Self::Map => "mapa",
         }
     }
@@ -59,6 +61,8 @@ pub(super) struct Room {
     cup: f32,
     cup_enabled: bool,
     cup_moved: bool,
+    case_slide: f32,
+    case_moved: bool,
     tick: Option<std::time::Instant>,
     walls: [Obstacle; 9],
 }
@@ -90,6 +94,8 @@ impl Room {
             cup: 0.0,
             cup_enabled: true,
             cup_moved: false,
+            case_slide: 0.0,
+            case_moved: false,
             tick: None,
             walls: [
                 block([-4.0, -2.58, 4.0, -2.40]),
@@ -164,6 +170,12 @@ impl Room {
 
     pub(super) fn obstacles(&self, out: &mut Vec<Obstacle>) {
         out.extend_from_slice(&self.walls);
+        if self.cup_enabled {
+            out.push(Obstacle {
+                min: self.world_xz([3.05, -1.58]),
+                max: self.world_xz([3.86, -0.80]),
+            });
+        }
         out.extend(self.leaf(self.door));
     }
 
@@ -215,6 +227,7 @@ impl Room {
         self.chest = approach(self.chest, if self.chest_open { 1.14 } else { 0.0 }, 3.4);
         self.lamp = approach(self.lamp, if self.lamp_on { 1.0 } else { 0.0 }, 5.7);
         self.cup = approach(self.cup, f32::from(self.cup_moved), 2.6);
+        self.case_slide = approach(self.case_slide, f32::from(self.case_moved), 2.5);
     }
 
     pub(super) fn frame(&mut self, eye: [f32; 2], scripted: bool) {
@@ -250,6 +263,12 @@ impl Room {
                 0.115,
                 inside && self.cup_enabled,
             ),
+            (
+                Use::Case,
+                self.world(self.case_center()),
+                0.158,
+                inside && self.cup_enabled,
+            ),
             (Use::Map, self.world(MAP), 0.25, inside),
         ]
         .into_iter()
@@ -271,6 +290,7 @@ impl Room {
             Use::Chest => self.chest_open = !self.chest_open,
             Use::Lantern => self.lamp_on = !self.lamp_on,
             Use::Cup => self.cup_moved = !self.cup_moved,
+            Use::Case => self.case_moved = !self.case_moved,
             Use::Map => self.reading_map = true,
         }
         Some(what)
@@ -480,7 +500,57 @@ impl Room {
         Ok(view)
     }
 
-    pub(super) fn packet(&self, active: bool, cup_shadow: bool) -> [[f32; 4]; 4] {
+    pub(super) fn case_offset(&self) -> f32 {
+        let t = self.case_slide;
+        t * t * (3.0 - 2.0 * t) * super::refuge_art::CASE_SLIDE
+    }
+
+    pub(super) fn lamp_gain(&self) -> f32 {
+        self.lamp
+    }
+
+    fn case_center(&self) -> [f32; 3] {
+        let [x, y, z] = super::refuge_art::CORNER_CASE;
+        [x + self.case_offset(), y, z]
+    }
+
+    pub(super) fn corner_camera(
+        &mut self,
+        scene: &Scene,
+        moved: bool,
+        warm: bool,
+        side: bool,
+    ) -> Result<Walk, AnyError> {
+        let p = self.world_xz(if side { [3.22, 0.31] } else { [2.18, 0.23] });
+        let height = 1.34;
+        let mut view = Walk::new(
+            p,
+            p,
+            self.floor(scene, p).ok_or("missing corner camera floor")?,
+        );
+        view.set_photo_pose(height, 0.0);
+        if !warm {
+            self.aim(&mut view, self.world(LANTERN), height);
+            if self.interact(&view) != Some(Use::Lantern) {
+                return Err("corner shot could not switch off the farol".into());
+            }
+        }
+        if moved {
+            self.aim(&mut view, self.world(self.case_center()), height);
+            if self.interact(&view) != Some(Use::Case) {
+                return Err("corner shot could not move the case".into());
+            }
+        }
+        self.aim(&mut view, self.world([3.43, 1.56, -1.21]), height);
+        Ok(view)
+    }
+
+    pub(super) fn packet(
+        &self,
+        active: bool,
+        cup_shadow: bool,
+        case_shadow: bool,
+    ) -> [[f32; 4]; 4] {
         if !active {
             return [[0.0; 4]; 4];
         }
@@ -492,8 +562,8 @@ impl Room {
             [
                 self.cup_shift(),
                 f32::from(cup_shadow && self.cup_enabled),
-                0.0,
-                0.0,
+                self.case_offset(),
+                f32::from(case_shadow && self.cup_enabled),
             ],
         ]
     }
@@ -650,6 +720,36 @@ mod tests {
     }
 
     #[test]
+    fn corner_case_and_farol_are_independent_and_return_is_solid() {
+        let mut room = Room::at([0.0; 3]);
+        let p = [2.18, 0.23];
+        let mut walk = Walk::new(p, p, 0.50);
+        walk.set_photo_pose(1.34, 0.0);
+        room.aim(&mut walk, LANTERN, 1.34);
+        assert_eq!(room.interact(&walk), Some(Use::Lantern));
+        room.aim(&mut walk, room.case_center(), 1.34);
+        assert_eq!(room.interact(&walk), Some(Use::Case));
+        for _ in 0..60 {
+            room.tick(1.0 / 60.0, p);
+        }
+        assert_eq!(room.lamp_gain(), 0.0);
+        let packet = room.packet(true, true, true);
+        assert_eq!(packet[3][2], super::super::refuge_art::CASE_SLIDE);
+        assert_eq!(packet[3][3], 1.0);
+        assert_eq!(room.packet(true, true, false)[3][2], packet[3][2]);
+        room.aim(&mut walk, room.case_center(), 1.34);
+        assert_eq!(room.interact(&walk), Some(Use::Case));
+        for _ in 0..60 {
+            room.tick(1.0 / 60.0, p);
+        }
+        assert_eq!(room.case_offset(), 0.0);
+        assert_eq!(room.lamp_gain(), 0.0);
+        let mut walls = Vec::new();
+        room.obstacles(&mut walls);
+        assert!(walls.iter().any(|w| w.intersects([3.55, -1.10])));
+    }
+
+    #[test]
     fn cup_can_slide_and_return_without_opening_the_map_or_farol() {
         let mut room = Room::at([0.0; 3]);
         let p = [2.64, 0.23];
@@ -662,8 +762,11 @@ mod tests {
         for _ in 0..60 {
             room.tick(1.0 / 60.0, p);
         }
-        assert_eq!(room.packet(true, true)[3], [CUP_TRAVEL, 1.0, 0.0, 0.0]);
-        assert_eq!(room.packet(false, true)[3], [0.0; 4]);
+        assert_eq!(
+            room.packet(true, true, false)[3],
+            [CUP_TRAVEL, 1.0, 0.0, 0.0]
+        );
+        assert_eq!(room.packet(false, true, false)[3], [0.0; 4]);
         room.aim(&mut walk, room.cup_center(), 1.27);
         assert_eq!(room.interact(&walk), Some(Use::Cup));
         for _ in 0..60 {

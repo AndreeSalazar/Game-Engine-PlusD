@@ -697,6 +697,13 @@ impl Scene {
                 "texture_bytes_added":0,"prop_pack_with_collars_ms":ms(collar_start)})
             );
         }
+        if sector == 0 && self.has_refuge_cup() {
+            let [x, z] = self.refuge_position;
+            let y = self
+                .floor([x, z])
+                .ok_or("missing workbench return ground")?;
+            super::refuge_art::append_corner(&mut mesh, [x, y, z]);
+        }
         if let Some(service) = &self.service {
             service.append(sector, &mut mesh);
         }

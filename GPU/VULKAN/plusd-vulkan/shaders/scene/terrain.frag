@@ -220,9 +220,25 @@ void main() {
         float facing=lamp?mix(0.45,1.0,max(-surface_normal.y,0.0)):1.0;
         color=powered?(lamp?refugeStudioColor*(2.45*facing):vec3(1.6,0.095,0.018)):tint*0.15;
         sceneLight.rgb=color;
+    } else if(surface_type==433.0) {
+        vec3 p=vec3(local_xz.x,altitude,local_xz.y);
+        vec3 n=normalize(surface_normal);
+        vec2 edge=min(material_uv.xy,1.0-material_uv.xy);
+        float paint=mix(0.71,1.07,smoothstep(0.0,0.095,min(edge.x,edge.y)));
+        vec3 albedo=tint*paint*(0.93+0.11*groundNoise(p.xz*57.0+p.y*vec2(30.0,43.0)));
+        sceneLight.rgb=albedo*skyLight()*0.20+sampleLocalLightsWithSpec(p,n,-direction,albedo,0.52,false,0.43);
+        color=sceneLight.rgb;
     } else if(surface_type==35.0) {
         float gain=probeData.refugeOriginLamp.w;
-        color=mix(vec3(0.085,0.066,0.048),vec3(1.25,0.51,0.16)*(refugeStudioReady()?0.68:1.0),gain);
+        vec3 q=vec3(local_xz.x,altitude,local_xz.y)-probeData.refugeOriginLamp.xyz;
+        vec3 n=normalize(surface_normal);
+        float y=clamp((q.y-1.51)/0.24,0.0,1.0);
+        float core=exp(-11.0*(y-0.44)*(y-0.44));
+        float rim=pow(1.0-abs(dot(n,-direction)),2.0);
+        float ribs=0.93+0.07*cos(q.y*167.0)*(1.0-smoothstep(0.22,1.5,fwidth(q.y)*167.0));
+        vec3 emission=mix(vec3(0.76,0.25,0.048),vec3(1.78,0.98,0.42),core);
+        color=mix(vec3(0.085,0.066,0.048)*(0.80+0.20*rim),emission*ribs*(1.0-0.29*rim)
+                  *(refugeStudioReady()?0.68:1.0),gain);
         sceneLight.rgb=color;
     } else if(surface_type==32.0) {
         color=shadeRefugeWood(vec3(local_xz.x,altitude,local_xz.y),normalize(surface_normal),

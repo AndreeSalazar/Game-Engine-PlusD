@@ -95,6 +95,35 @@ impl CupShot {
     }
 }
 
+#[derive(Clone, Copy)]
+struct CornerShot {
+    moved: bool,
+    warm: bool,
+    side: bool,
+    shadow: bool,
+}
+
+impl CornerShot {
+    fn parse(value: &str) -> Option<Self> {
+        let (pose, shadow) = value
+            .strip_suffix("-ref")
+            .map_or((value, true), |s| (s, false));
+        let (moved, warm, side) = match pose {
+            "home" => (false, false, false),
+            "cyan" => (true, false, false),
+            "both" => (true, true, false),
+            "side" => (true, false, true),
+            _ => return None,
+        };
+        Some(Self {
+            moved,
+            warm,
+            side,
+            shadow,
+        })
+    }
+}
+
 struct Options {
     directory: PathBuf,
     cycles: Option<u16>,
@@ -121,6 +150,7 @@ struct Options {
     studio_legacy: bool,
     studio_walk: bool,
     cup_shot: Option<CupShot>,
+    corner_shot: Option<CornerShot>,
     night_cycle: bool,
     solar_hour: Option<f32>,
     day_length: f32,
@@ -373,6 +403,7 @@ impl Options {
         let mut studio_legacy = false;
         let mut studio_walk = false;
         let mut cup_shot = None;
+        let mut corner_shot = None;
         let mut night_cycle = false;
         let mut solar_hour = None;
         let mut day_length = 360.0;
@@ -422,6 +453,23 @@ impl Options {
             }
             if flag == "--art-surface-mask" {
                 art_mask = true;
+                continue;
+            }
+            if flag == "--corner-shot" {
+                corner_shot = Some(
+                    args.next()
+                        .and_then(|s| s.into_string().ok())
+                        .as_deref()
+                        .and_then(CornerShot::parse)
+                        .ok_or(
+                            "--corner-shot expects home|cyan|both|side, optionally suffixed -ref",
+                        )?,
+                );
+                art_studio = true;
+                art_shot = true;
+                night_shot = true;
+                refuge_interior = true;
+                service_no_bloom = true;
                 continue;
             }
             if flag == "--cup-shot" {
@@ -1531,6 +1579,7 @@ impl Options {
             studio_legacy,
             studio_walk,
             cup_shot,
+            corner_shot,
             night_cycle,
             solar_hour,
             day_length,
@@ -2561,7 +2610,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             }
                             service::ReplayAction::Studio => {
                                 let room = room.as_mut().ok_or("studio shot requires room")?;
-                                *walk = if let Some(shot) = &options.cup_shot {
+                                *walk = if let Some(shot) = options.corner_shot {
+                                    room.corner_camera(&scene, shot.moved, shot.warm, shot.side)?
+                                } else if let Some(shot) = &options.cup_shot {
                                     room.cup_camera(&scene, shot.moved(), shot.side())?
                                 } else {
                                     room.studio_camera(&scene)?
@@ -2882,7 +2933,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         {
                             room.frame(
                                 walk.position(),
-                                options.refuge_interior_check || options.cup_shot.is_some(),
+                                options.refuge_interior_check
+                                    || options.cup_shot.is_some()
+                                    || options.corner_shot.is_some(),
                             );
                             collision_view.clear();
                             collision_view.extend_from_slice(&scene.obstacles);
@@ -3143,6 +3196,8 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         state.gpu.set_refuge_room(room.packet(
                             index == 0,
                             options.cup_shot.as_ref().is_none_or(CupShot::shadows),
+                            options.corner_shot.is_none_or(|shot| shot.shadow)
+                                && options.cup_shot.is_none(),
                         ));
                         state
                             .gpu
@@ -3238,7 +3293,12 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             .zip(state.walk.as_ref())
                             .filter(|_| index == 0)
                             .map_or(0.0, |(r, w)| r.adaptation_weight(w.view().0));
-                        let ev = eye_response.update(frame_start, light.target_ev(weight));
+                        let target_ev = light.target_ev(weight);
+                        let ev = if options.corner_shot.is_some() {
+                            target_ev
+                        } else {
+                            eye_response.update(frame_start, target_ev)
+                        };
                         let travel = if options.weather_at.is_some() {
                             travel
                         } else {
@@ -3269,6 +3329,13 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         Ok(Some(rgba)) => {
                             if let Some(replay) = &service_replay {
                                 println!("{}", replay.report(&service_link, frames, index)?);
+                            }
+                            if let Some((shot, room)) = options.corner_shot.zip(room.as_ref()) {
+                                println!(
+                                    "{}",
+                                    json!({"type":"nieves_corner","offset_m":room.case_offset(),
+                                    "farol":room.lamp_gain(),"side":shot.side,"case_shadow":shot.shadow})
+                                );
                             }
                             if let Some((shot, room)) = options.cup_shot.as_ref().zip(room.as_ref())
                             {

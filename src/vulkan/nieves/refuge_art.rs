@@ -7,6 +7,67 @@ pub(super) const WINDOW_KIND: f32 = 28.0;
 pub(super) const ROOF_SNOW_KIND: f32 = 29.0;
 pub(super) const WOOD_KIND: f32 = 32.0;
 pub(super) const CUP_KIND: f32 = 432.0;
+pub(super) const CORNER_CASE: [f32; 3] = [3.31, 1.548, -1.25];
+pub(super) const CASE_SLIDE: f32 = 0.265;
+
+pub(super) fn append_corner(mesh: &mut Mesh, origin: [f32; 3]) {
+    use super::service::box_mesh;
+    let first = mesh.vertices.len();
+    // A fitted return joins the original table at x=3.06 and the right wall at x=3.86.
+    box_mesh(
+        mesh,
+        [3.458, 1.36, -1.19],
+        [0.400, 0.0475, 0.390],
+        WOOD_KIND,
+        [0.206, 0.115, 0.061],
+    );
+    box_mesh(
+        mesh,
+        [3.78, 1.263, -1.19],
+        [0.079, 0.049, 0.354],
+        WOOD_KIND,
+        [0.16, 0.094, 0.054],
+    );
+    // Three parts of the same movable tool case: painted shell, rim, lid.
+    let [x, y, z] = CORNER_CASE;
+    box_mesh(
+        mesh,
+        [x, y - 0.014, z],
+        [0.121, 0.126, 0.112],
+        433.0,
+        [0.126, 0.17, 0.145],
+    );
+    box_mesh(
+        mesh,
+        [x, y + 0.114, z],
+        [0.125, 0.013, 0.116],
+        433.0,
+        [0.074, 0.104, 0.086],
+    );
+    box_mesh(
+        mesh,
+        [x, y + 0.125, z],
+        [0.112, 0.015, 0.104],
+        433.0,
+        [0.185, 0.231, 0.193],
+    );
+    box_mesh(
+        mesh,
+        [x, y + 0.001, z + 0.115],
+        [0.024, 0.026, 0.008],
+        433.0,
+        [0.25, 0.19, 0.12],
+    );
+    for i in first..mesh.vertices.len() {
+        let v = &mut mesh.vertices[i];
+        if v[6] == WOOD_KIND {
+            mesh.uvs[i] = [v[0], v[1], v[2]];
+        }
+        for j in 0..3 {
+            v[j] += origin[j];
+        }
+    }
+}
 pub(super) const CUP_CENTER: [f32; 3] = [2.88, 1.47, -1.01];
 
 pub(super) fn cup_triangle(points: [[f32; 3]; 3]) -> bool {

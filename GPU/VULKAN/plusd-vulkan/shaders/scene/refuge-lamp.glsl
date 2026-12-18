@@ -18,6 +18,33 @@ float lampBox(LampRay ray, vec3 center, vec3 halfSize) {
     return 1.0-smoothstep(-spread,spread,max(max(edge.x,edge.y),edge.z));
 }
 
+// Shared box and one world-space visibility function for both receivers and emitters.
+float refugeCaseOcclusion(vec3 receiver,vec3 source,vec3 extent){
+    if(probeData.refugeCup.w<0.5 || receiver.x<3.12 || receiver.x>3.88 ||
+       receiver.y<1.403 || receiver.y>1.94 || abs(receiver.z+1.25)>0.41) return 0.0;
+    vec3 center=vec3(3.31+probeData.refugeCup.z,1.548,-1.25);
+    vec3 halfSize=vec3(0.122,0.133,0.111);
+    vec3 delta=source-receiver;
+    float d2=dot(delta,delta);
+    if(d2<0.025 || all(lessThan(abs(receiver-center),halfSize+vec3(0.008)))) return 0.0;
+    float t=dot(center-receiver,delta)/d2;
+    // A projected finite emitter widens the penumbra towards the receiver.
+    // Per-axis expansion approximates the source footprint, not scene GI.
+    vec3 soft=vec3(0.003)+extent*clamp(t,0.0,0.85);
+    vec3 dSign=mix(vec3(-1.0),vec3(1.0),greaterThanEqual(delta,vec3(0.0)));
+    vec3 inv=dSign/max(abs(delta),vec3(0.0001));
+    vec3 a=(center-halfSize-soft-receiver)*inv;
+    vec3 b=(center+halfSize+soft-receiver)*inv;
+    vec3 lo=min(a,b),hi=max(a,b);
+    float entry=max(0.012,max(max(lo.x,lo.y),lo.z));
+    float exit=min(0.985,min(min(hi.x,hi.y),hi.z));
+    if(exit<=entry) return 0.0;
+    vec3 edge=abs(receiver+delta*((entry+exit)*0.5)-center)-halfSize;
+    vec3 fade=smoothstep(-soft,soft,edge);
+    float contact=1.0-max(max(fade.x,fade.y),fade.z);
+    return contact;
+}
+
 float refugeLampVisibility(vec3 receiver, vec3 toLamp, float distanceToLamp) {
     vec3 dir=-toLamp/max(distanceToLamp,0.001);
     vec3 signedDir=mix(vec3(-1),vec3(1),greaterThanEqual(dir,vec3(0)));

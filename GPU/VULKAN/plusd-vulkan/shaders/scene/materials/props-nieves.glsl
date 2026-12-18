@@ -46,6 +46,11 @@ vec3 shadeWinterProp(vec3 p,vec3 n,vec3 uv,vec3 view,vec3 sun,float direct,bool 
     }
     float metal=surface.a;
     float rough=clamp(surface.b,0.12,1.0);
+    if(surface_type==432.0){
+        // Enamel has a narrower lobe than bare wood, with subtly worn bands.
+        float wear=scanGrain(p,geo,92.0);
+        rough=mix(0.29,0.49,smoothstep(0.36,0.72,wear));
+    }
     float absorption=1.0;
     if(scan) {
         float h=(uv.z-float(code))*2.4-0.06;

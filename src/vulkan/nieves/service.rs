@@ -677,7 +677,7 @@ fn cable_mesh(mesh: &mut Mesh, a: [f32; 3], b: [f32; 3], sag: f32, radius: f32) 
     }
 }
 
-fn box_mesh(mesh: &mut Mesh, c: [f32; 3], h: [f32; 3], kind: f32, color: [f32; 3]) {
+pub(super) fn box_mesh(mesh: &mut Mesh, c: [f32; 3], h: [f32; 3], kind: f32, color: [f32; 3]) {
     for axis in 0..3 {
         let [u, v] = [(axis + 1) % 3, (axis + 2) % 3];
         for plus in [false, true] {

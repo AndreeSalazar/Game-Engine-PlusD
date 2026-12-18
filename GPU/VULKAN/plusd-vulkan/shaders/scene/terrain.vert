@@ -160,6 +160,7 @@ void main() {
         n=normalize(vec3(-slope.x,1.0,-slope.y));
         kind=16.0;
     }
+    if(material==433.0) point.x+=probeData.refugeCup.z;
     if(material==432.0) {
         point.x+=probeData.refugeCup.x;
         // Keep its own surface tag so composition never treats the moving cup as static history.
