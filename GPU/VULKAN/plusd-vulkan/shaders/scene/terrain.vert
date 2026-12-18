@@ -112,6 +112,7 @@ void main() {
     vec3 point=position;
     vec3 n=normal;
     float kind=material;
+    if(material==37.0) kind=16.0; // terrain-coloured skirt at the foot of a scan
     if(material==30.0 || material==31.0) {
         // cam from the visible scene, not the light-space camera of the shadow pass.
         vec2 delta=point.xz-probeData.winterSkyCamera[0].xz;

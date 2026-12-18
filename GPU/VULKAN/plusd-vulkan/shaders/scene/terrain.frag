@@ -183,9 +183,9 @@ void main() {
         color=shadeRefugeWood(vec3(local_xz.x,altitude,local_xz.y),normalize(surface_normal),
                               material_uv,-direction,sun,direct,sceneLight.rgb,localDirect);
         sceneLight.rgb+=localDirect;
-    } else if(surface_type==17.0) {
+    } else if(surface_type==17.0 || surface_type==36.0) {
         color=shadeWinterProp(vec3(local_xz.x,altitude,local_xz.y),
-            normalize(surface_normal),material_uv,-direction,sun,direct,sceneLight.rgb,localDirect);
+            normalize(surface_normal),material_uv,-direction,sun,direct,surface_type==36.0,sceneLight.rgb,localDirect);
         sceneLight.rgb+=localDirect;
     } else if(surface_type==16.0) {
         color=shadeWinterSurface(vec3(local_xz.x,altitude,local_xz.y),

@@ -99,6 +99,7 @@ pub(super) struct Scene {
     polished: bool,
     pub(super) snow_drifts: bool,
     pub(super) isolate_fab_rock: bool,
+    pub(super) fab_contact: bool,
     pub(super) drift_patches: Option<[super::deep_snow::Patch; 2]>,
     pub(super) spawn: [f32; 2],
     terrain: Terrace,
@@ -443,6 +444,7 @@ impl Scene {
             polished,
             snow_drifts: false,
             isolate_fab_rock: false,
+            fab_contact: false,
             drift_patches: None,
             prop_maps,
             prop_slots,
@@ -615,11 +617,26 @@ impl Scene {
             })
             .collect::<Result<HashMap<_, _>, AnyError>>()?;
         let mut mesh = Mesh::default();
+        let mut collars = 0;
+        let collar_start = Instant::now();
         for item in items {
             if self.isolate_fab_rock && item.model.ends_with(super::fab_rock::NAME) {
+                if self.fab_contact {
+                    // The loose ground collar remains when the scan switches to fragments.
+                    let mut scan = Mesh::default();
+                    collars += self.append_prop(item, &prepared[&item.model], &mut scan, true)?;
+                    super::scan_contact::copy_apron(&scan, &mut mesh);
+                }
                 continue;
             }
-            self.append_prop(item, &prepared[&item.model], &mut mesh)?;
+            collars += self.append_prop(item, &prepared[&item.model], &mut mesh, true)?;
+        }
+        if collars > 0 {
+            println!(
+                "{}",
+                serde_json::json!({"type":"nieves_fab_contact","collar_triangles":collars,
+                "texture_bytes_added":0,"prop_pack_with_collars_ms":ms(collar_start)})
+            );
         }
         Ok(Props {
             mesh,
@@ -627,6 +644,28 @@ impl Scene {
             read_decode_ms,
             assemble_ms: ms(start),
         })
+    }
+
+    pub(super) fn fab_contact_camera(&self, entry: bool) -> Result<super::Walk, AnyError> {
+        let name = if entry {
+            super::fab_rock::NAME
+        } else {
+            "RockySnowPile.glb"
+        };
+        let &Decoration {
+            position: [x, z], ..
+        } = self.groups[0]
+            .iter()
+            .find(|d| d.model.ends_with(name))
+            .ok_or("missing requested Fab contact scan")?;
+        let (dx, dz) = if entry { (-2.75, 1.48) } else { (3.72, 3.05) };
+        let p = [x + dx, z + dz];
+        let floor = self.floor(p).ok_or("invalid contact camera floor")?;
+        let target = self.floor([x, z]).ok_or("invalid contact camera target")?;
+        let mut walk = super::Walk::new(p, p, floor);
+        walk.face([x, z]);
+        walk.set_photo_pose(1.62, ((floor + 1.62 - target - 0.23) / dx.hypot(dz)).atan());
+        Ok(walk)
     }
 
     // The intact scan and the fracture source use the exact same scene transform and atlas.
@@ -644,7 +683,7 @@ impl Scene {
         let textured = flatten(&model, Some(slots), false, false)?;
         let sampled = flatten(&model, None, false, false)?;
         let mut world = Mesh::default();
-        self.append_prop(item, &textured, &mut world)?;
+        self.append_prop(item, &textured, &mut world, false)?;
         Ok(FabRockSource {
             anchor: item.position,
             mesh: world,
@@ -657,7 +696,8 @@ impl Scene {
         item: &Decoration,
         model: &Mesh,
         mesh: &mut Mesh,
-    ) -> Result<(), AnyError> {
+        apron: bool,
+    ) -> Result<usize, AnyError> {
         let [x, z] = item.position;
         let y = self
             .terrain
@@ -665,6 +705,7 @@ impl Scene {
             .ok_or("invalid Nieves prop height")?;
         // Geometry is shared by both the fixed and the breakable versions.
         let base = mesh.vertices.len() as u32;
+        let first = mesh.indices.len();
         let name = item
             .model
             .file_name()
@@ -709,7 +750,18 @@ impl Scene {
                 }
                 a
             }));
-        Ok(())
+        if self.fab_contact && super::scan_contact::eligible(name) {
+            Ok(super::scan_contact::finish(
+                self,
+                mesh,
+                base as usize,
+                first,
+                item.position,
+                apron,
+            ))
+        } else {
+            Ok(0)
+        }
     }
 }
 

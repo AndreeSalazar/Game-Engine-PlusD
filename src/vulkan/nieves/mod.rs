@@ -6,6 +6,7 @@ mod fab_rock;
 mod fracture_asset;
 mod fracture_data;
 mod rubble;
+mod scan_contact;
 mod scan_look;
 pub(crate) use fracture_asset::run as cook_fracture;
 mod fracture_lab;
@@ -73,6 +74,8 @@ struct Options {
     per_pixel: bool,
     pbr_props: bool,
     fab_local: bool,
+    fab_contact_classic: bool,
+    fab_contact_shot: Option<bool>,
     fab_fracture: bool,
     fab_fracture_shot: Option<Option<u32>>,
     resident: bool,
@@ -290,9 +293,27 @@ impl Options {
         let mut per_pixel = true;
         let mut pbr_props = true;
         let mut fab_local = false;
+        let mut fab_contact_classic = false;
+        let mut fab_contact_shot = None;
         let mut fab_fracture = false;
         let mut fab_fracture_shot = None;
         while let Some(flag) = args.next() {
+            if flag == "--fab-contact-shot" {
+                let arg = args
+                    .next()
+                    .ok_or("--fab-contact-shot requires trail or entry")?;
+                fab_contact_shot = Some(match arg.to_str() {
+                    Some("trail") => false,
+                    Some("entry") => true,
+                    _ => return Err("--fab-contact-shot requires trail or entry".into()),
+                });
+                fab_local = true;
+                continue;
+            }
+            if flag == "--fab-contact-classic" {
+                fab_contact_classic = true;
+                continue;
+            }
             if flag == "--fab-fracture" {
                 fab_fracture = true;
                 fab_local = true;
@@ -1170,6 +1191,8 @@ impl Options {
             per_pixel,
             pbr_props,
             fab_local,
+            fab_contact_classic,
+            fab_contact_shot,
             fab_fracture,
             fab_fracture_shot,
             resident,
@@ -1416,6 +1439,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         return Err("--fab-fracture-shot requires --capture".into());
     }
     scene.isolate_fab_rock = options.fab_fracture;
+    scene.fab_contact = !options.fab_contact_classic && polished && options.pbr_props;
     let mut fab_rock = options
         .fab_fracture
         .then(|| fab_rock::Rock::new(&scene))
@@ -1808,6 +1832,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             walk.face([x, z + 2.20]);
                         } else if options.fracture_preview.is_some() {
                             walk.face(fracture_lab::Lab::anchor(&scene, 0));
+                        }
+                        if let Some(entry) = options.fab_contact_shot {
+                            walk = scene.fab_contact_camera(entry)?;
                         }
                         if options.fab_fracture_shot.is_some()
                             && let Some(rock) = &fab_rock
