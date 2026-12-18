@@ -1,5 +1,7 @@
 # Roadmap de calidad visual y juego para PlusD
 
+Para simulación, colisiones y destrucción persistente en Nieves, consulta el [roadmap de física](FISICA-ROADMAP.md).
+
 ## Norte y alcance
 
 PlusD busca producir juegos propios con una ruta Vulkan nativa prioritaria y una escena fotorrealista de alcance controlado. “Nivel AAA” es una combinación de contenido, arte, animación, herramientas, estabilidad, rendimiento y presentación. No existe un porcentaje universal ni un conjunto finito de shaders que garantice ese resultado.
