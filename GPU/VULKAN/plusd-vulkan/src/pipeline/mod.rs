@@ -3,7 +3,7 @@ use palette::PaletteSet;
 pub(crate) use palette::{
     FOOT_WORD, FRACTURE_PIECES, FRACTURE_WORD, LOCAL_LIGHT_WORD, MAX_LOCAL_LIGHTS,
     MAX_PROBE_BLOCKERS, MAX_PROBES, PROBE_BLOCKER_WORD, RIGID_POSE_WORD, ROLL_WORD,
-    SCENE_UNIFORM_BYTES, TORCH_WORD, WINTER_WORD,
+    SCENE_UNIFORM_BYTES, TORCH_WORD, WINTER_CLOUD_WORD, WINTER_WORD,
 };
 use std::io::Cursor;
 
@@ -38,6 +38,7 @@ enum Flavor {
     Standard,
     Planar,
     Snow,
+    Composition,
 }
 
 impl Pipeline {
@@ -75,6 +76,22 @@ impl Pipeline {
         )
     }
 
+    pub(crate) fn new_composition(
+        device: &ash::Device,
+        format: vk::Format,
+        images: &[vk::ImageView],
+        probe: &crate::memory::Buffer,
+    ) -> Result<Self, Error> {
+        Self::create(
+            device,
+            format,
+            None,
+            images,
+            Some(probe),
+            Flavor::Composition,
+        )
+    }
+
     pub(crate) fn new_snow(
         device: &ash::Device,
         format: vk::Format,
@@ -99,7 +116,15 @@ impl Pipeline {
         let post = !terrain && !images.is_empty();
         let external_image = post && matches!(images.len(), 1 | 2);
         let palette = if terrain || post {
-            Some(PaletteSet::new(device, buffer, images, previous_pose)?)
+            // Compose uses bindings 0..8 for frame images. Scene and flakes use probe binding 7.
+            let probe_binding = if flavor == Flavor::Composition { 9 } else { 7 };
+            Some(PaletteSet::new(
+                device,
+                buffer,
+                images,
+                previous_pose,
+                probe_binding,
+            )?)
         } else {
             None
         };

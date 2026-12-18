@@ -76,6 +76,9 @@ struct Options {
     sound_check: bool,
     capture: Option<PathBuf>,
     weather_demo: bool,
+    weather_dynamic: bool,
+    cloud_motion_off: bool,
+    sky_shot: bool,
     weather_at: Option<u32>,
     snow_off: bool,
     snow_contact_off: bool,
@@ -168,6 +171,9 @@ impl Options {
         let mut sound_check = false;
         let mut capture = None;
         let mut weather_demo = false;
+        let mut weather_dynamic = false;
+        let mut cloud_motion_off = false;
+        let mut sky_shot = false;
         let mut weather_at = None;
         let mut snow_off = false;
         let mut snow_contact_off = false;
@@ -478,6 +484,15 @@ impl Options {
                 fracture_fx = false;
                 continue;
             }
+            if flag == "--weather-dynamic" || flag == "--cloud-motion-off" {
+                weather_dynamic |= flag == "--weather-dynamic";
+                cloud_motion_off |= flag == "--cloud-motion-off";
+                continue;
+            }
+            if flag == "--sky-shot" {
+                sky_shot = true;
+                continue;
+            }
             if flag == "--snow-off" {
                 snow_off = true;
                 continue;
@@ -621,10 +636,10 @@ impl Options {
                         .ok_or("--capture-yaw requires degrees in -180..=180")?);
                 }
                 (Some("--weather-at"),Some(value)) if weather_at.is_none()=>{
-                    weather_at=Some(value.parse().ok().filter(|n|*n<=plusd_game::WINTER_DEMO_SECONDS)
-                        .ok_or("--weather-at requires whole seconds in 0..=64")?);
+                    weather_at=Some(value.parse().ok().filter(|n|*n<=3600)
+                        .ok_or("--weather-at requires whole seconds in 0..=3600")?);
                 }
-                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--snow-contact-off] [--deep-snow|--deep-snow-flat|--deep-snow-classic|--deep-snow-shot|--deep-snow-overhead|--deep-snow-seam|--deep-snow-roundtrip|--deep-snow-fixed|--deep-snow-mixed-seam|--deep-snow-impact|--deep-snow-impact-base] [--capture-yaw <deg>] [--refuge-classic|--refuge-no-window-light] [--refuge-shot] [--snow-surface auto|powder|crust] [--snow-burial-shot <0..64> [--snow-burial-close sheltered|open] [--snow-burial-clean]] [--snow-foley-export <wav>] [--solid-lab [--solid-mode tension|compression|spin|rotated-tension] [--solid-strain <fraction>] [--solid-mesh coarse|fine|mirrored] [--solid-notch] [--solid-cutaway] [--solid-stress|--solid-mises] [--solid-frame <0..600>|--solid-check] [--solid-export <json>]] [--beam-lab [--beam-force <N>] [--beam-spread <N/m>] [--beam-point <fraction>] [--beam-material timber|stone|steel] [--beam-uniform-material] [--beam-dynamic|--beam-pulse] [--beam-stress] [--beam-frame <0..600>|--beam-check]] [--fracture-lab|--fracture-check] [--fracture-wall|--fracture-wall-baked|--collapse-demo] [--fracture-material brick|stone|wood] [--collapse-no-snow] [--collapse-varied|--collapse-chaos] [--collapse-generation 0..=999] [--collapse-wake] [--fracture-cells|--fracture-volume] [--structural-load [--structural-stress <Pa>] [--structural-pressure <Pa>] [--structural-overlay] [--structural-control]] [--fracture-seed <u32|random>] [--fracture-no-live-cut] [--fracture-hit left|center|right|high] [--fracture-power 0.25..=8] [--fracture-preview intact|broken|impact|--fracture-frame 0..=600] [--no-fracture-fx] [--fracture-boxes|--fracture-flat] [--forecast 0..=9999] [--snow-load 1..=4] [--wind-scale 0.5..=3] [--eyes-off|--eyes-stats] [--torch]".into())
+                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-dynamic] [--weather-at <seconds>] [--cloud-motion-off] [--sky-shot] [--snow-off] [--snow-contact-off] [--deep-snow|--deep-snow-flat|--deep-snow-classic|--deep-snow-shot|--deep-snow-overhead|--deep-snow-seam|--deep-snow-roundtrip|--deep-snow-fixed|--deep-snow-mixed-seam|--deep-snow-impact|--deep-snow-impact-base] [--capture-yaw <deg>] [--refuge-classic|--refuge-no-window-light] [--refuge-shot] [--snow-surface auto|powder|crust] [--snow-burial-shot <0..64> [--snow-burial-close sheltered|open] [--snow-burial-clean]] [--snow-foley-export <wav>] [--solid-lab [--solid-mode tension|compression|spin|rotated-tension] [--solid-strain <fraction>] [--solid-mesh coarse|fine|mirrored] [--solid-notch] [--solid-cutaway] [--solid-stress|--solid-mises] [--solid-frame <0..600>|--solid-check] [--solid-export <json>]] [--beam-lab [--beam-force <N>] [--beam-spread <N/m>] [--beam-point <fraction>] [--beam-material timber|stone|steel] [--beam-uniform-material] [--beam-dynamic|--beam-pulse] [--beam-stress] [--beam-frame <0..600>|--beam-check]] [--fracture-lab|--fracture-check] [--fracture-wall|--fracture-wall-baked|--collapse-demo] [--fracture-material brick|stone|wood] [--collapse-no-snow] [--collapse-varied|--collapse-chaos] [--collapse-generation 0..=999] [--collapse-wake] [--fracture-cells|--fracture-volume] [--structural-load [--structural-stress <Pa>] [--structural-pressure <Pa>] [--structural-overlay] [--structural-control]] [--fracture-seed <u32|random>] [--fracture-no-live-cut] [--fracture-hit left|center|right|high] [--fracture-power 0.25..=8] [--fracture-preview intact|broken|impact|--fracture-frame 0..=600] [--no-fracture-fx] [--fracture-boxes|--fracture-flat] [--forecast 0..=9999] [--snow-load 1..=4] [--wind-scale 0.5..=3] [--eyes-off|--eyes-stats] [--torch]".into())
             }
         }
         if walk_check && cycles.is_some() {
@@ -635,6 +650,25 @@ impl Options {
         }
         if capture.is_some() && (walk_check || cycles.is_some()) {
             return Err("--capture is a separate static camera run".into());
+        }
+        if sky_shot
+            && (capture.is_none()
+                || deep_snow_shot
+                || burial_shot.is_some()
+                || refuge_shot
+                || fracture_lab
+                || solid_lab_enabled
+                || beam_mode)
+        {
+            return Err("--sky-shot needs a separate outdoor capture".into());
+        }
+        if weather_dynamic && weather_at.is_none() {
+            weather_demo = true;
+        }
+        if !weather_dynamic
+            && (cloud_motion_off || weather_at.is_some_and(|n| n > plusd_game::WINTER_DEMO_SECONDS))
+        {
+            return Err("long snapshots and cloud controls require --weather-dynamic".into());
         }
         if (weather_demo || weather_at.is_some())
             && (!polished
@@ -939,6 +973,9 @@ impl Options {
             refuge_no_window_light,
             capture_yaw,
             weather_demo,
+            weather_dynamic,
+            cloud_motion_off,
+            sky_shot,
             weather_at,
             walk_check,
             capture,
@@ -1244,7 +1281,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
     let mut finished = false;
     let mut checkpoint = 0;
     let mut forecast = options.forecast.unwrap_or_else(|| {
-        if options.fracture_lab && options.weather_demo {
+        if (options.fracture_lab || options.weather_dynamic) && options.weather_demo {
             let n = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |t| t.as_nanos());
@@ -1256,8 +1293,12 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
     if options.weather_demo {
         eprintln!("Nieves weather forecast {forecast}");
     }
-    let mut weather =
-        plusd_game::WinterFront::forecast(scene.seed, forecast).with_wind_scale(options.wind_scale);
+    let mut weather = if options.weather_dynamic {
+        plusd_game::WinterFront::dynamic(scene.seed, forecast)
+    } else {
+        plusd_game::WinterFront::forecast(scene.seed, forecast)
+    }
+    .with_wind_scale(options.wind_scale);
     let mut snow_contact = polished && !options.snow_contact_off;
     let mut deep_relief = options.deep_snow && !options.deep_snow_flat;
     let mut sole_polish = options.deep_snow && !options.deep_snow_classic;
@@ -1389,6 +1430,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
     let mut fracture_preview_ready = false;
     let mut collision_view = Vec::with_capacity(144);
     let mut weather_start = None;
+    let mut dynamic_clock = (None::<Instant>, 0.0f64);
     let mut last_weather = None;
     let mut portal_crossed = false;
     let mut walk_last = None;
@@ -1487,7 +1529,11 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             start,
                             scene.floor(start).ok_or("invalid Nieves walking spawn")?,
                         );
-                        if options.burial_shot.is_some() {
+                        if options.sky_shot {
+                            let [x, z] = scene.refuge_position;
+                            walk.face([x + 1.2, z]);
+                            walk.set_photo_pose(2.45, -0.28);
+                        } else if options.burial_shot.is_some() {
                             walk = deep_snow::burial_camera(&scene, options.burial_close)?;
                         } else if options.refuge_shot {
                             let [x, z] = scene.refuge_position;
@@ -1676,32 +1722,67 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         }
                     }
                     if options.weather_demo || options.weather_at.is_some() {
-                        let seconds = options
-                            .weather_at
-                            .map_or_else(
-                                || weather_start.map_or(0.0, |t| t.elapsed().as_secs_f64()),
-                                f64::from,
-                            )
-                            .min(f64::from(plusd_game::WINTER_DEMO_SECONDS));
+                        let seconds = if let Some(t) = options.weather_at {
+                            f64::from(t)
+                        } else if options.weather_dynamic {
+                            let now = Instant::now();
+                            if let Some(old) = dynamic_clock.0.replace(now) {
+                                dynamic_clock.1 +=
+                                    now.saturating_duration_since(old).as_secs_f64().min(0.15);
+                            }
+                            dynamic_clock.1
+                        } else {
+                            weather_start
+                                .map_or(0.0, |t| t.elapsed().as_secs_f64())
+                                .min(f64::from(plusd_game::WINTER_DEMO_SECONDS))
+                        };
                         let tick = (seconds * f64::from(plusd_game::WEATHER_HZ)) as u32;
                         let sample = weather.advance_to(tick);
+                        let seconds = if options.weather_at.is_some() {
+                            sample.seconds
+                        } else {
+                            // Preserve sub-tick flake motion without jumping the weather clock after a pause.
+                            sample.seconds
+                                + (seconds - f64::from(sample.seconds)).clamp(0.0, 0.099) as f32
+                        };
+                        if options.weather_dynamic {
+                            state.gpu.set_winter_clouds([
+                                1.0 + forecast as f32 * 0.0139,
+                                sample.cloud_cover,
+                                if options.cloud_motion_off {
+                                    0.0
+                                } else {
+                                    sample.wind_travel_m * 1.23 + seconds * 2.8
+                                },
+                                if options.cloud_motion_off {
+                                    0.0
+                                } else {
+                                    sample.high_cloud_travel_m
+                                },
+                            ]);
+                        }
                         last_weather = Some(sample);
-                        state
-                            .gpu
-                            .set_winter_air(sample.wind_travel_m, sample.wind_mps);
+                        let sub = seconds - sample.seconds;
+                        state.gpu.set_winter_air(
+                            sample.wind_travel_m + sub * sample.wind_mps,
+                            sample.wind_mps,
+                        );
                         state.gpu.set_winter_weather([
                             sample.snowfall,
                             sample.fresh_snow_mm,
                             sample.wetness,
-                            seconds as f32,
+                            seconds,
                         ]);
                         if options.capture.is_some() && frames == 0 {
                             println!(
                                 "{}",
                                 json!({"type":"nieves_weather","seconds":sample.seconds,
-                                "snowfall":sample.snowfall,"fresh_snow_mm":sample.fresh_snow_mm,"wetness":sample.wetness,
-                                "deposition_mm":sample.deposition_mm,"wind_mps":sample.wind_mps,"wind_travel_m":sample.wind_travel_m,
-                                "candidate_flakes":plusd_vulkan::storm_slots(sample.snowfall,options.snow_load)*729})
+                                    "snowfall":sample.snowfall,"fresh_snow_mm":sample.fresh_snow_mm,"wetness":sample.wetness,
+                                    "deposition_mm":sample.deposition_mm,"wind_mps":sample.wind_mps,"wind_travel_m":sample.wind_travel_m,
+                                    "candidate_flakes":plusd_vulkan::storm_slots(sample.snowfall,options.snow_load)*729,
+                                    "forecast":forecast,"dynamic":options.weather_dynamic,
+                                    "cloud_cover":sample.cloud_cover,"high_cloud_travel_m":sample.high_cloud_travel_m,
+                                })
                             );
                         }
                     }
@@ -2309,12 +2390,18 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     && !options.fracture_restore_check
                     && options.capture.is_none() =>
                 {
-                    if pressed && !repeat && matches!(key, Key::F7) && options.weather_demo {
+                    if pressed
+                        && !repeat
+                        && matches!(key, Key::F7)
+                        && options.weather_demo
+                        && !options.weather_dynamic
+                    {
                         if options.fracture_lab || forecast > 0 {
                             forecast = 1 + forecast % 9999;
                             eprintln!("Nieves weather forecast {forecast}");
                         }
-                        weather = plusd_game::WinterFront::forecast(scene.seed, forecast);
+                        weather = plusd_game::WinterFront::forecast(scene.seed, forecast)
+                            .with_wind_scale(options.wind_scale);
                         weather_start = Some(Instant::now());
                     }
                     if pressed && !repeat && polished && matches!(key, Key::F1) {

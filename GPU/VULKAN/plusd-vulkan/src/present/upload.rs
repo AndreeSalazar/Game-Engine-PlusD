@@ -374,7 +374,8 @@ impl<W> Present<W> {
             extent,
             self.swapchain.format(),
             planar_enabled,
-            polished.then_some(&previous_pose),
+            polished,
+            &previous_pose,
         )?;
         let pipeline = Pipeline::new(
             &self.device,
@@ -422,6 +423,7 @@ impl<W> Present<W> {
             fracture_burst: None,
             snow_load: 1,
             winter_air: [0.0; 2],
+            winter_clouds: [0.0; 4],
             winter_snow_seed: None,
             winter_shelter: if polished {
                 blockers.first().copied()
@@ -527,6 +529,15 @@ impl<W> Present<W> {
         }
     }
 
+    /// Phase, cover, and integrated displacements of the two winter cloud decks.
+    pub fn set_winter_clouds(&mut self, value: [f32; 4]) {
+        if let Some(t) = self.terrain.as_mut()
+            && value.iter().all(|v| v.is_finite())
+        {
+            t.winter_clouds = value;
+        }
+    }
+
     /// Integrated travel and current speed from the same weather clock.
     pub fn set_winter_air(&mut self, travel_m: f32, speed_mps: f32) {
         if let Some(t) = self.terrain.as_mut()
@@ -548,7 +559,7 @@ impl<W> Present<W> {
                 storm.clamp(0.0, 1.0),
                 snow.clamp(0.0, 40.0),
                 wet.clamp(0.0, 1.0),
-                time.rem_euclid(256.0),
+                time.max(0.0),
             ];
         }
     }

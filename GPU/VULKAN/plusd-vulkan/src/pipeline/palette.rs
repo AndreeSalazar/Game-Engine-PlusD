@@ -14,7 +14,8 @@ pub(crate) const FRACTURE_PIECES: usize = 64;
 pub(crate) const TORCH_WORD: usize = FRACTURE_WORD + FRACTURE_PIECES * 4;
 pub(crate) const ROLL_WORD: usize = TORCH_WORD + 4;
 pub(crate) const RIGID_POSE_WORD: usize = ROLL_WORD + FRACTURE_PIECES * 4;
-pub(crate) const SCENE_UNIFORM_BYTES: usize = (RIGID_POSE_WORD + FRACTURE_PIECES * 8) * 4;
+pub(crate) const WINTER_CLOUD_WORD: usize = RIGID_POSE_WORD + FRACTURE_PIECES * 8;
+pub(crate) const SCENE_UNIFORM_BYTES: usize = (WINTER_CLOUD_WORD + 4 + 16) * 4;
 const _: () = assert!(SCENE_UNIFORM_BYTES <= 16_384);
 
 pub(super) struct PaletteSet {
@@ -31,6 +32,7 @@ impl PaletteSet {
         buffer: Option<&Buffer>,
         images: &[vk::ImageView],
         previous_pose: Option<&Buffer>,
+        probe_binding: u32,
     ) -> Result<Self, Error> {
         let first_image = u32::from(buffer.is_some());
         let mut binding = Vec::new();
@@ -51,7 +53,7 @@ impl PaletteSet {
         if previous_pose.is_some() {
             binding.push(
                 vk::DescriptorSetLayoutBinding::default()
-                    .binding(7)
+                    .binding(probe_binding)
                     .descriptor_type(vk::DescriptorType::UNIFORM_BUFFER)
                     .descriptor_count(1)
                     .stage_flags(vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT),
@@ -129,7 +131,7 @@ impl PaletteSet {
                 device.update_descriptor_sets(
                     &[vk::WriteDescriptorSet::default()
                         .dst_set(result.set)
-                        .dst_binding(7)
+                        .dst_binding(probe_binding)
                         .descriptor_type(vk::DescriptorType::UNIFORM_BUFFER)
                         .buffer_info(&info)],
                     &[],

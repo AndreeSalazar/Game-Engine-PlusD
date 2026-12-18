@@ -13,7 +13,10 @@ struct ScenePointLight {
 };
 
 // std140 contract shared by the scene's vertex and fragment stages.
-layout(set=0,binding=7,std140) uniform SceneProbeData {
+#ifndef SCENE_PROBE_BINDING
+#define SCENE_PROBE_BINDING 7
+#endif
+layout(set=0,binding=SCENE_PROBE_BINDING,std140) uniform SceneProbeData {
     vec4 transform;
     vec4 animation;
     vec4 eye;
@@ -33,4 +36,6 @@ layout(set=0,binding=7,std140) uniform SceneProbeData {
     vec4 eyeTorch;
     vec4 fractureRolls[64];
     vec4 fractureRigid[128]; // pairs: rest pivot/validity, then orientation XYZW
+    vec4 winterClouds; // phase/enabled, cover, lower travel, upper travel
+    vec4 winterSkyCamera[4]; // eye, right, up, forward in world space
 } probeData;

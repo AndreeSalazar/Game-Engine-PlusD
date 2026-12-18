@@ -4,7 +4,7 @@
 .\tools\NievesVentisca.cmd
 ```
 
-Lanza la cubierta profunda con el frente de 64 segundos, hasta el máximo de detalle de copos (`--snow-load 3`) y viento fuerte (`--wind-scale 2`). Espera a que entre la ráfaga: el frente de referencia empieza a levantar la nevada a partir del segundo 4 y alcanza su fase fuerte alrededor de los segundos 14 a 23. Sin `--snow-off` se ven los copos en vivo; las pruebas anteriores de relleno los apagaban deliberadamente para comparar el suelo.
+Lanza la cubierta profunda con un [frente continuo y una semilla distinta al iniciar](NIEVES-FRENTES.md), hasta el máximo de detalle de copos (`--snow-load 3`) y viento fuerte (`--wind-scale 2`). Espera a que entre la ráfaga. Para recuperar el patrón fijo de 64 segundos (fase fuerte alrededor de los segundos 14 a 23), usa el lanzador de nieve profunda con `--weather-demo`. Sin `--snow-off` se ven los copos en vivo; las pruebas anteriores de relleno los apagaban deliberadamente para comparar el suelo.
 
 Para regular los controles por separado:
 

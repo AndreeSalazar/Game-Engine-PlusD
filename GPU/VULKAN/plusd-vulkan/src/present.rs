@@ -65,6 +65,7 @@ struct Terrain {
     fracture_burst: Option<FractureBurst>,
     snow_load: u32,
     winter_air: [f32; 2],
+    winter_clouds: [f32; 4],
     winter_snow_seed: Option<u32>,
     winter_shelter: Option<[[f32; 4]; 2]>,
     _palette: crate::memory::Buffer,
@@ -156,7 +157,8 @@ impl SceneFrame {
         extent: vk::Extent2D,
         format: vk::Format,
         planar_enabled: bool,
-        winter_probe: Option<&crate::memory::Buffer>,
+        winter_enabled: bool,
+        scene_probe: &crate::memory::Buffer,
     ) -> Result<Self, Error> {
         let planar = planar_enabled
             .then(|| PlanarTarget::new(device, memory, extent))
@@ -175,10 +177,9 @@ impl SceneFrame {
             FrameImage::new(device, memory, shadow_extent, DEPTH_FORMAT)?,
             FrameImage::new(device, memory, shadow_extent, DEPTH_FORMAT)?,
         ];
-        let compose = Pipeline::new(
+        let compose = Pipeline::new_composition(
             device,
             format,
-            None,
             &[
                 hdr.view,
                 geometry.view,
@@ -190,10 +191,10 @@ impl SceneFrame {
                 light.view,
                 planar.as_ref().map_or(hdr.view, |target| target.color.view),
             ],
-            None,
+            scene_probe,
         )?;
-        let snow = winter_probe
-            .map(|probe| Pipeline::new_snow(device, format, geometry.view, probe))
+        let snow = winter_enabled
+            .then(|| Pipeline::new_snow(device, format, geometry.view, scene_probe))
             .transpose()?;
         Ok(Self {
             compose,
@@ -713,10 +714,8 @@ impl<W> Present<W> {
                 next.extent(),
                 next.format(),
                 terrain.planar_pipeline.is_some(),
-                terrain
-                    .winter_footprints
-                    .is_some()
-                    .then_some(&terrain.previous_pose),
+                terrain.winter_footprints.is_some(),
+                &terrain.previous_pose,
             )?;
             terrain.depth = depth;
             terrain.frame = frame;

@@ -70,6 +70,8 @@ mod tests {
                 seconds: 25.0,
                 wind_mps: 4.5,
                 wind_travel_m: 70.0,
+                cloud_cover: 0.61,
+                high_cloud_travel_m: 180.0,
             }),
         }
         .hardness(1.0, p);

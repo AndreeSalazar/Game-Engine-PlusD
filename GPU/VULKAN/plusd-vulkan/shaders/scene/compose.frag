@@ -189,6 +189,18 @@ float winterSkyNoise(vec2 p){
     return mix(mix(h.x,h.y,blend.x),mix(h.z,h.w,blend.x),blend.y);
 }
 
+#define SCENE_PROBE_BINDING 9
+#include "scene-probe-data.glsl"
+bool hasCycle(){return settings.lightDir!=0u;}
+vec3 skyLight(){vec4 s=unpackUnorm4x8(settings.skyAmbient);return hasCycle()?s.rgb*(5.0*s.a):vec3(1.0);}
+vec3 keyLight(){return hasCycle()?unpackUnorm4x8(settings.keyCloud).rgb*settings.strength:vec3(1.0);}
+vec3 lightDirection(){return hasCycle()?normalize(unpackUnorm4x8(settings.lightDir).xyz*2.0-1.0):normalize(vec3(-0.44,0.29,-0.85));}
+#define noise2 winterSkyNoise
+#define CLOUD_CLOCK_SECONDS 0.0
+#define CLOUD_KEY_WEATHER settings.keyCloud
+#include "atmosfera.glsl"
+#undef noise2
+
 vec3 winterSky(vec3 ray,vec3 up,vec3 sun,vec3 right){
     float y=dot(ray,up);
     vec3 across=normalize(cross(up,right));
@@ -229,9 +241,18 @@ void main(){
  float sea=settings.oldLens.w;
  float winterStorm=isinf(sea)&&sea>0.0?max(0.0,-settings.planarEnabled):0.0;
  if(isinf(sea)&&sea>0.0&&center.w==0.0){
-    vec3 sky=winterSky(normalize(vec3(slope,1)),worldUp,sun,
+    vec3 skyRadiance=winterSky(normalize(vec3(slope,1)),worldUp,sun,
         vec3(settings.rightX,settings.rightY,settings.rightZ));
-    scene.rgb=color=mix(sky,vec3(0.46,0.55,0.64),winterStorm*0.77);
+    if(winterCloudFront()){
+        vec3 origin=probeData.winterSkyCamera[0].xyz;
+        vec3 ray=normalize(probeData.winterSkyCamera[1].xyz*slope.x
+            -probeData.winterSkyCamera[2].xyz*slope.y+probeData.winterSkyCamera[3].xyz);
+        // The low storm deck is the same volume that shadows the terrain. The
+        // composition pass provides background for sky pixels without geometry.
+        skyRadiance=hazeSky(sky(origin,ray,12),ray,origin.y,sea,settings.lightDir,
+                    skyLight(),keyLight(),lightDirection());
+    }
+    scene.rgb=color=mix(skyRadiance,vec3(0.46,0.55,0.64),winterStorm*(winterCloudFront()?0.34:0.77));
  }
  vec3 direction=position/max(length(position),0.001);
  float altitude=eyeHeight+dot(position,worldUp);

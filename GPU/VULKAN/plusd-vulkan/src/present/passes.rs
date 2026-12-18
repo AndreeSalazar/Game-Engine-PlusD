@@ -177,7 +177,18 @@ impl<W> Present<W> {
                     let bytes = bytemuck::cast_slice(&packet);
                     self.device
                         .cmd_update_buffer(command, buffer, offset, bytes);
-                    let barrier = [dependency[0].offset(offset).size(bytes.len() as u64)];
+                    let sky_offset = (crate::pipeline::WINTER_CLOUD_WORD * 4) as u64;
+                    let sky_packet = [t.winter_clouds, cam[0], cam[1], cam[2], cam[3]];
+                    self.device.cmd_update_buffer(
+                        command,
+                        buffer,
+                        sky_offset,
+                        bytemuck::bytes_of(&sky_packet),
+                    );
+                    let barrier = [
+                        dependency[0].offset(offset).size(bytes.len() as u64),
+                        dependency[0].offset(sky_offset).size(80),
+                    ];
                     self.device.cmd_pipeline_barrier2(
                         command,
                         &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
