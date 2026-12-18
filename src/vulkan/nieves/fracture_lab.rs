@@ -4,7 +4,8 @@ use super::{
     walk::{Obstacle, Walk},
 };
 use plusd_destruction::{
-    Bounds, BreakReport, Debris, FractureCue, Impulse, MAX_PIECES, Material, STEP_HZ, Structure,
+    Bounds, BreakReport, Debris, FractureCue, Impulse, MAX_PIECES, Material, Profiles, STEP_HZ,
+    Structure, chipped_faces,
 };
 use plusd_scene::View;
 use plusd_vulkan::{FractureBurst, Present};
@@ -12,9 +13,15 @@ use plusd_window::Window;
 use std::time::Instant;
 
 const LAYER: usize = 817;
+const CHIPPED_LAYER: usize = 818;
 const SPAWN_M: f32 = 17.0;
 const RETAIN_M: f32 = 26.0;
 const TARGET_X: f32 = -0.85;
+
+struct ChipMesh {
+    vertices: Vec<[f32; 10]>,
+    indices: Vec<u32>,
+}
 
 pub(super) struct Lab {
     sites: [Option<Structure>; 2],
@@ -22,6 +29,10 @@ pub(super) struct Lab {
     pub generated: usize,
     pub contacts: u32,
     pub use_eyes: bool,
+    pub use_chips: bool,
+    pub profiles: Profiles,
+    chip_mesh: Option<ChipMesh>,
+    chip_uploaded: bool,
     clock: Option<Instant>,
     debt: f32,
     burst: Option<(FractureCue, Instant)>,
@@ -35,6 +46,10 @@ impl Default for Lab {
             generated: 0,
             contacts: 0,
             use_eyes: true,
+            use_chips: true,
+            profiles: Profiles::default(),
+            chip_mesh: None,
+            chip_uploaded: false,
             clock: None,
             debt: 0.0,
             burst: None,
@@ -56,7 +71,7 @@ impl Lab {
         [x + TARGET_X, a + z]
     }
 
-    fn build(scene: &Scene, index: usize) -> Result<Structure, AnyError> {
+    fn build(&self, scene: &Scene, index: usize) -> Result<Structure, AnyError> {
         let [x, z] = Self::anchor(scene, index);
         let mut y = f32::NEG_INFINITY;
         // The shelter's shallow foundation is placed on the highest corner
@@ -70,21 +85,24 @@ impl Lab {
                 );
             }
         }
-        Structure::shelter(
+        Structure::shelter_with_profiles(
             scene.seed.wrapping_add((index as u32 + 1) * 7411),
             [x, y, z],
+            self.profiles,
         )
         .ok_or_else(|| "invalid shelter recipe".into())
     }
 
     fn render_structure(
+        &self,
         gpu: &mut Present<Window>,
         structure: &Structure,
-        use_eyes: bool,
-    ) -> Result<(), AnyError> {
+    ) -> Result<Option<ChipMesh>, AnyError> {
         let mut vertices = Vec::with_capacity(structure.pieces().len() * 24);
         let mut indices = Vec::with_capacity(structure.pieces().len() * 36);
         let mut boxes = Vec::with_capacity(structure.pieces().len());
+        let mut chipped_vertices = Vec::new();
+        let mut chipped_indices = Vec::new();
         for p in structure.pieces() {
             let mid = p.original.center();
             // Render thin seams while keeping contact bounds flush.
@@ -99,6 +117,38 @@ impl Lab {
                 Material::Timber => ([0.22, 0.115, 0.049], 0.25),
                 Material::Steel => ([0.16, 0.22, 0.23], 0.5),
             };
+            if self.use_chips {
+                let profile = self.profiles.for_material(p.material);
+                let seed = p.tone.to_bits() ^ (p.id as u32).wrapping_mul(0x85eb_ca6b);
+                for face in chipped_faces(Bounds { min, max }, p.material, profile, seed) {
+                    let first = chipped_vertices.len() as u32;
+                    let n = face.normal;
+                    let interior = f32::from(face.interior) * 0.125;
+                    let tint = if face.interior {
+                        profile.interior.map(|c| c * (0.85 + 0.18 * p.tone))
+                    } else {
+                        base.map(|c| c * (0.77 + 0.37 * p.tone))
+                    };
+                    let len = face.points.len() as u32;
+                    for [x, y, z] in face.points {
+                        chipped_vertices.push([
+                            x,
+                            y,
+                            z,
+                            n[0],
+                            n[1],
+                            n[2],
+                            104.0 + p.id as f32 + finish + interior,
+                            tint[0],
+                            tint[1],
+                            tint[2],
+                        ]);
+                    }
+                    for i in 1..len - 1 {
+                        chipped_indices.extend([first, first + i, first + i + 1]);
+                    }
+                }
+            }
             for axis in 0..3 {
                 let u = (axis + 1) % 3;
                 let v = (axis + 2) % 3;
@@ -140,10 +190,13 @@ impl Lab {
             }
         }
         gpu.load_world_layer(LAYER, &vertices, &indices)?;
-        if use_eyes {
+        if self.use_eyes {
             gpu.enable_eye_rule(LAYER, &boxes)?;
         }
-        Ok(())
+        Ok((!chipped_indices.is_empty()).then_some(ChipMesh {
+            vertices: chipped_vertices,
+            indices: chipped_indices,
+        }))
     }
 
     pub fn stream(
@@ -160,6 +213,11 @@ impl Lab {
             .is_some_and(|active| active != index || distance > RETAIN_M)
         {
             gpu.release_world_layer(LAYER)?;
+            if self.chip_uploaded {
+                gpu.release_world_layer(CHIPPED_LAYER)?;
+            }
+            self.chip_uploaded = false;
+            self.chip_mesh = None;
             self.displayed = None;
             self.burst = None;
             self.clock = None;
@@ -167,16 +225,13 @@ impl Lab {
         }
         if self.displayed.is_none() && distance < SPAWN_M {
             if self.sites[index].is_none() {
-                self.sites[index] = Some(Self::build(scene, index)?);
+                self.sites[index] = Some(self.build(scene, index)?);
                 self.generated += 1;
             }
-            Self::render_structure(
-                gpu,
-                self.sites[index].as_ref().expect("site built"),
-                self.use_eyes,
-            )?;
+            self.chip_mesh =
+                self.render_structure(gpu, self.sites[index].as_ref().expect("site built"))?;
             self.displayed = Some(index);
-            self.upload(gpu);
+            self.upload(gpu)?;
         }
         Ok(())
     }
@@ -190,16 +245,20 @@ impl Lab {
         let Some(index) = self.displayed else {
             return Ok(false);
         };
-        let next = Self::build(scene, index)?;
+        let next = self.build(scene, index)?;
         let player = avatar(scene, walk.position());
         if next.pieces().any(|p| p.bounds().overlaps(player)) {
             return Ok(false);
         }
+        if self.chip_uploaded {
+            gpu.release_world_layer(CHIPPED_LAYER)?;
+        }
+        self.chip_uploaded = false;
         self.sites[index] = Some(next);
         self.burst = None;
         self.clock = None;
         self.debt = 0.0;
-        self.upload(gpu);
+        self.upload(gpu)?;
         Ok(true)
     }
 
@@ -228,14 +287,32 @@ impl Lab {
         }
     }
 
-    pub fn upload(&self, gpu: &mut Present<Window>) {
+    pub fn upload(&mut self, gpu: &mut Present<Window>) -> Result<(), AnyError> {
         let mut poses = [[0.0; 4]; MAX_PIECES];
         if let Some(site) = self.displayed.and_then(|i| self.sites[i].as_ref()) {
             for p in site.pieces() {
-                poses[p.id] = [p.translation[0], p.translation[1], p.translation[2], 1.0];
+                poses[p.id] = [
+                    p.translation[0],
+                    p.translation[1],
+                    p.translation[2],
+                    if p.chipped && self.use_chips {
+                        2.0
+                    } else {
+                        1.0
+                    },
+                ];
             }
         }
+        // Retain a prepared CPU mesh, but submit no fractured geometry until it is needed.
+        if !self.chip_uploaded
+            && poses.iter().any(|p| p[3] >= 1.5)
+            && let Some(chips) = &self.chip_mesh
+        {
+            gpu.load_world_layer(CHIPPED_LAYER, &chips.vertices, &chips.indices)?;
+            self.chip_uploaded = true;
+        }
         gpu.set_fracture_poses(&poses);
+        Ok(())
     }
 
     pub fn counts(&self) -> (usize, usize, usize) {

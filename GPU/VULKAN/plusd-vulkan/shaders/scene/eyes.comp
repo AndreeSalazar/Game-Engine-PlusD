@@ -37,7 +37,7 @@ void main(){
     uint piece=face/6u;
     if(piece>=eye.count) return;
     vec4 pose=probeData.fracturePoses[piece];
-    if(pose.w<0.5){atomicAdd(indirectDraw.disabled,1);return;}
+    if(pose.w<0.5 || pose.w>=1.5){atomicAdd(indirectDraw.disabled,1);return;}
 
     vec3 low=inputData.boxes[piece].low.xyz+pose.xyz;
     vec3 high=inputData.boxes[piece].high.xyz+pose.xyz;
@@ -76,7 +76,8 @@ void main(){
     if(!crossesNear) for(uint i=0u;i<eye.count;++i){
         if(i==piece) continue;
         vec4 blocker=probeData.fracturePoses[i];
-        if(blocker.w<0.5) continue;
+        // The proxy exceeds a chipped outline; it cannot be an occluder.
+        if(blocker.w<0.5 || blocker.w>=1.5) continue;
         vec3 a=inputData.boxes[i].low.xyz+blocker.xyz+vec3(0.008);
         vec3 b=inputData.boxes[i].high.xyz+blocker.xyz-vec3(0.008);
         if(all(lessThan(a,b))

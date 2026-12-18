@@ -23,6 +23,10 @@ El polvo suspendido no es humo de combustión. El humo necesitaría otro
 evento, otra duración y su propia fuente. Se puede cambiar el estilo
 sin modificar el peso, los enlaces o la colisión.
 
+Los [perfiles de fractura detallada](FRACTURA-DETALLADA.md) se editan en
+`ProjectSettings/FractureMaterials.json`: separan umbral, uniones, cortes
+y color de interior.
+
 ## Probar en Nieves
 
 ```powershell

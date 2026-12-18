@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "materials": {
+    "brick": { "density": 1750, "cohesion": 0.85, "chip_at": 1.30, "cuts": 3, "depth": 0.44, "interior": [0.67, 0.26, 0.13] },
+    "stone": { "density": 2480, "cohesion": 1.52, "chip_at": 1.60, "cuts": 4, "depth": 0.42, "interior": [0.50, 0.55, 0.62] },
+    "wood": { "density": 380, "cohesion": 0.64, "chip_at": 1.40, "cuts": 3, "depth": 0.34, "interior": [0.68, 0.43, 0.19] },
+    "steel": { "density": 520, "cohesion": 1.24, "chip_at": 4.0, "cuts": 0, "depth": 0.0, "interior": [0.24, 0.28, 0.30] }
+  },
+  "joint_multipliers": { "mortar": 1.0, "bedding": 1.0, "fastener": 1.0 }
+}

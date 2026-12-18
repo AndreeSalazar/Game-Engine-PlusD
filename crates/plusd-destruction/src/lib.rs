@@ -1,9 +1,11 @@
 //! Seeded modular fracture and a bounded, fixed-step AABB solver.
 //! Renderer-independent: a piece has a stable ID, material, bounds and translation.
+mod geometry;
 mod materials;
 mod recipe;
 
-pub use materials::{Debris, Joint, Material};
+pub use geometry::{Face, chipped_faces};
+pub use materials::{Debris, Joint, Material, Profile, Profiles};
 use plusd_physics::collision::{CONTACT_EPSILON as EPS, sweep_axis, terrain_support};
 pub use plusd_physics::{Bounds, Impulse};
 
@@ -18,6 +20,7 @@ pub struct Piece {
     pub free_prop: bool,
     pub tone: f32,
     pub dynamic: bool,
+    pub chipped: bool,
     pub translation: [f32; 3],
 }
 
@@ -54,6 +57,7 @@ pub struct FractureCue {
 pub struct BreakReport {
     pub broken_bonds: usize,
     pub detached: usize,
+    pub chipped: usize,
     pub cue: Option<FractureCue>,
 }
 
@@ -66,15 +70,20 @@ pub struct StepStats {
 pub struct Structure {
     bodies: Vec<Body>,
     bonds: Vec<Bond>,
+    profiles: Profiles,
 }
 
 impl Structure {
     /// Builds a small maintenance shelter with masonry rows, timber roof and a metal prop.
     pub fn shelter(seed: u32, origin: [f32; 3]) -> Option<Self> {
+        Self::shelter_with_profiles(seed, origin, Profiles::default())
+    }
+
+    pub fn shelter_with_profiles(seed: u32, origin: [f32; 3], profiles: Profiles) -> Option<Self> {
         if origin.iter().any(|p| !(-1.0e6..=1.0e6).contains(p)) {
             return None;
         }
-        Some(recipe::shelter(seed, origin))
+        Some(recipe::shelter(seed, origin, profiles))
     }
 
     pub fn pieces(&self) -> impl ExactSizeIterator<Item = Piece> + '_ {
@@ -101,7 +110,7 @@ impl Structure {
         if !b.piece.free_prop && !b.piece.dynamic {
             return false;
         }
-        let mass = b.piece.original.volume() * b.piece.material.bulk_density();
+        let mass = b.piece.original.volume() * self.profiles.for_material(b.piece.material).density;
         let Some(dv) = impulse.delta_velocity(mass) else {
             return false;
         };
@@ -119,10 +128,16 @@ impl Structure {
             return BreakReport::default();
         }
         let mut near = [false; MAX_PIECES];
+        let mut newly_chipped = 0;
         for (id, body) in self.bodies.iter_mut().enumerate() {
             let b = body.piece.bounds();
             let score = energy / (0.75 + b.distance_sq(point));
-            near[id] = score >= body.piece.material.cohesion();
+            let profile = self.profiles.for_material(body.piece.material);
+            near[id] = score >= profile.cohesion;
+            if near[id] && score >= profile.chip_at && profile.cuts > 0 && !body.piece.chipped {
+                body.piece.chipped = true;
+                newly_chipped += 1;
+            }
             if near[id] {
                 body.anchored = false;
             }
@@ -131,7 +146,10 @@ impl Structure {
                 Self::kick(body, point, 0.55 * energy);
             }
         }
-        let mut report = BreakReport::default();
+        let mut report = BreakReport {
+            chipped: newly_chipped,
+            ..Default::default()
+        };
         for link in &mut self.bonds {
             let a = self.bodies[link.a].piece.bounds().center();
             let b = self.bodies[link.b].piece.bounds().center();
@@ -175,7 +193,7 @@ impl Structure {
                 report.detached += 1;
             }
         }
-        if report.broken_bonds > 0 || report.detached > 0 {
+        if report.broken_bonds > 0 || report.detached > 0 || report.chipped > 0 {
             let nearest = self
                 .bodies
                 .iter()

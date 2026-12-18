@@ -1,6 +1,6 @@
-use super::{Body, Bond, Bounds, MAX_PIECES, Material, Piece, Structure};
+use super::{Body, Bond, Bounds, MAX_PIECES, Material, Piece, Profiles, Structure};
 
-pub(super) fn shelter(seed: u32, origin: [f32; 3]) -> Structure {
+pub(super) fn shelter(seed: u32, origin: [f32; 3], profiles: Profiles) -> Structure {
     let mut h = seed ^ 0xa53b9dc1;
     let mut next = || {
         h = h.wrapping_add(0x9e3779b9);
@@ -23,6 +23,7 @@ pub(super) fn shelter(seed: u32, origin: [f32; 3]) -> Structure {
                 free_prop: false,
                 tone: next(),
                 dynamic: false,
+                chipped: false,
                 translation: [0.0; 3],
             },
             anchored,
@@ -122,14 +123,15 @@ pub(super) fn shelter(seed: u32, origin: [f32; 3]) -> Structure {
                 bonds.push(Bond {
                     a: i,
                     b: b.id,
-                    strength: a
-                        .material
-                        .joint(b.material)
-                        .strength(a.material, b.material, a.tone),
+                    strength: profiles.bond(a.material, b.material, a.tone),
                     intact: true,
                 });
             }
         }
     }
-    Structure { bodies, bonds }
+    Structure {
+        bodies,
+        bonds,
+        profiles,
+    }
 }

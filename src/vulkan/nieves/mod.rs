@@ -1,5 +1,6 @@
 //! Native Nieves app. CPU pages/GLBs are prepared off the presentation thread.
 mod bench;
+mod fracture_data;
 mod fracture_lab;
 mod look;
 mod materials;
@@ -73,6 +74,7 @@ struct Options {
     fracture_check: bool,
     fracture_preview: Option<FracturePreview>,
     fracture_fx: bool,
+    fracture_boxes: bool,
     forecast: Option<u32>,
     snow_load: u32,
     eyes_off: bool,
@@ -102,6 +104,7 @@ impl Options {
         let mut fracture_check = false;
         let mut fracture_preview = None;
         let mut fracture_fx = true;
+        let mut fracture_boxes = false;
         let mut forecast = None;
         let mut snow_load = 1;
         let mut eyes_off = false;
@@ -149,6 +152,10 @@ impl Options {
                 torch = true;
                 continue;
             }
+            if flag == "--fracture-boxes" {
+                fracture_boxes = true;
+                continue;
+            }
             if flag == "--no-fracture-fx" {
                 fracture_fx = false;
                 continue;
@@ -187,7 +194,7 @@ impl Options {
                     weather_at=Some(value.parse().ok().filter(|n|*n<=plusd_game::WINTER_DEMO_SECONDS)
                         .ok_or("--weather-at requires whole seconds in 0..=64")?);
                 }
-                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--capture-yaw <deg>] [--fracture-lab|--fracture-check] [--fracture-preview intact|broken|impact] [--no-fracture-fx] [--forecast 0..=9999] [--snow-load 1..=4] [--eyes-off|--eyes-stats] [--torch]".into())
+                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--capture-yaw <deg>] [--fracture-lab|--fracture-check] [--fracture-preview intact|broken|impact] [--no-fracture-fx] [--fracture-boxes] [--forecast 0..=9999] [--snow-load 1..=4] [--eyes-off|--eyes-stats] [--torch]".into())
             }
         }
         if walk_check && cycles.is_some() {
@@ -244,6 +251,7 @@ impl Options {
             fracture_check,
             fracture_preview,
             fracture_fx,
+            fracture_boxes,
             forecast,
             snow_load,
             snow_off,
@@ -562,11 +570,15 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         eprintln!("Nieves weather forecast {forecast}");
     }
     let mut weather = plusd_game::WinterFront::forecast(scene.seed, forecast);
-    let mut lab = options.fracture_lab.then(|| {
-        let mut state = fracture_lab::Lab::default();
-        state.use_eyes = !options.eyes_off;
-        state
-    });
+    let mut lab = if options.fracture_lab {
+        let mut lab = fracture_lab::Lab::default();
+        lab.use_eyes = !options.eyes_off;
+        lab.use_chips = !options.fracture_boxes;
+        lab.profiles = fracture_data::load(&options.directory)?;
+        Some(lab)
+    } else {
+        None
+    };
     let mut torch = options.torch;
     let mut fracture_check = options
         .fracture_check
@@ -797,6 +809,11 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                     if report.detached == 0 {
                                         return Err("capture did not fracture".into());
                                     }
+                                    println!(
+                                        "{}",
+                                        json!({"type":"nieves_fracture_preview","chipped":report.chipped,
+                                        "detached":report.detached,"detailed":!options.fracture_boxes})
+                                    );
                                     for _ in 0..if stage == FracturePreview::Broken {
                                         520
                                     } else {
@@ -823,7 +840,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             } else if options.capture.is_none() {
                                 walk.frame(Instant::now(), &collision_view, |p| scene.floor(p));
                             }
-                            lab.upload(&mut state.gpu);
+                            lab.upload(&mut state.gpu)?;
                             let age = options.fracture_preview.map(|stage| {
                                 if stage == FracturePreview::Impact {
                                     0.25
@@ -1078,10 +1095,10 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                     }
                                 } else if matches!(key, Key::R) {
                                     let hit = lab.hit_view(walk);
-                                    if hit.detached > 0 || hit.broken_bonds > 0 {
+                                    if hit.detached > 0 || hit.broken_bonds > 0 || hit.chipped > 0 {
                                         eprintln!(
-                                            "Nieves fracture: {} detached, {} bonds broken",
-                                            hit.detached, hit.broken_bonds
+                                            "Nieves fracture: {} detached, {} bonds broken, {} chipped",
+                                            hit.detached, hit.broken_bonds, hit.chipped
                                         );
                                     }
                                 } else if matches!(key, Key::B)
