@@ -12,6 +12,11 @@ param(
     [switch]$Wake,
     [switch]$Cells,
     [switch]$Volume,
+    [switch]$Structural,
+    [switch]$StructuralControl,
+    [switch]$StructuralOverlay,
+    [ValidateRange(100.0,10000000.0)][double]$StructuralStress,
+    [ValidateRange(1.0,100000.0)][double]$StructuralPressure,
     [ValidateRange(0,999)][int]$Generation,
     [switch]$NoSnow,
     [ValidateSet('brick','stone','wood')][string]$Material,
@@ -51,7 +56,16 @@ try {
     if ($Varied) { $flags += '--collapse-varied' }
     if ($Wake) { $flags += '--collapse-wake' }
     if ($Cells) { $flags += '--fracture-cells' }
-    if ($Volume) { $flags += '--fracture-volume' }
+    if ($Volume -or $Structural) { $flags += '--fracture-volume' }
+    if ($Structural) { $flags += '--structural-load' }
+    if ($StructuralControl) { $flags += '--structural-control' }
+    if ($StructuralOverlay) { $flags += '--structural-overlay' }
+    if ($PSBoundParameters.ContainsKey('StructuralPressure')) {
+        $flags += @('--structural-pressure',$StructuralPressure.ToString([Globalization.CultureInfo]::InvariantCulture))
+    }
+    if ($PSBoundParameters.ContainsKey('StructuralStress')) {
+        $flags += @('--structural-stress',$StructuralStress.ToString([Globalization.CultureInfo]::InvariantCulture))
+    }
     if ($PSBoundParameters.ContainsKey('Generation')) { $flags += @('--collapse-generation',[string]$Generation) }
     if ($NoSnow) { $flags += '--collapse-no-snow' }
     if ($NoLiveCut) { $flags += '--fracture-no-live-cut' }

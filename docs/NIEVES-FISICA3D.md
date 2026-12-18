@@ -53,6 +53,7 @@ siendo el grafo de Nieves, no un modelo de tensión de un medio continuo.
 
 El mapa de fórmulas, lecturas, video y pruebas está en
 [Referencias de física para PlusD](FISICA-PRO-REFERENCIAS.md).
+El [laboratorio estructural](NIEVES-ESTRUCTURA.md) añade un modo independiente de pérdida de apoyo y redistribución de carga.
 
 ## Resultados medidos
 

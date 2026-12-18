@@ -145,5 +145,6 @@ pub(super) fn shelter(seed: u32, origin: [f32; 3], profiles: Profiles) -> Struct
         impact_seed: None,
         tumble: false,
         rigid3: None,
+        support: None,
     }
 }

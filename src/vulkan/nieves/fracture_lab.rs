@@ -14,6 +14,7 @@ use std::time::Instant;
 
 const LAYER: usize = 817;
 const CHIPPED_LAYER: usize = 818;
+const SUPPORT_LAYER: usize = 819;
 const SPAWN_M: f32 = 17.0;
 const RETAIN_M: f32 = 26.0;
 const TARGET_X: f32 = -0.85;
@@ -72,6 +73,12 @@ pub(super) struct Lab {
     pub live_cut: bool,
     pub cells: bool,
     pub volume: bool,
+    pub structural_load: Option<f64>,
+    pub structural_reserve: bool,
+    pub structural_pressure_pa: Option<f64>,
+    pub support_overlay: bool,
+    support_overlay_key: Option<(usize, usize, usize, u64)>,
+    support_peak_tick_ms: f64,
     pub volume_timing_ms: Option<[f64; 2]>,
     peak_out_of_plane: f32,
     pub last_cut: Option<serde_json::Value>,
@@ -111,6 +118,12 @@ impl Default for Lab {
             live_cut: true,
             cells: false,
             volume: false,
+            structural_load: None,
+            structural_reserve: false,
+            structural_pressure_pa: None,
+            support_overlay: false,
+            support_overlay_key: None,
+            support_peak_tick_ms: 0.0,
             volume_timing_ms: None,
             peak_out_of_plane: 0.0,
             last_cut: None,
@@ -192,7 +205,16 @@ impl Lab {
         generated: bool,
     ) -> Result<Structure, AnyError> {
         let [x, y, z] = Self::origin(scene, index)?;
-        let body = wall.structure([x, y, z + 2.20], self.profiles)?;
+        let origin = [x, y, z + 2.20];
+        let body = if let Some(stress) = self.structural_load {
+            let mut body = wall.load_structure(origin, self.profiles, stress)?;
+            if self.structural_reserve {
+                body.give_support_reserve(0.90);
+            }
+            body
+        } else {
+            wall.structure(origin, self.profiles)?
+        };
         let body = if generated {
             body.with_impact_field(wall.signature().0)
         } else {
@@ -474,6 +496,10 @@ impl Lab {
             self.topology_dirty = true;
         }
         self.split_counts[index] = 0;
+        if self.support_overlay_key.take().is_some() {
+            gpu.release_world_layer(SUPPORT_LAYER)?;
+        }
+        self.support_peak_tick_ms = 0.0;
         self.snow[index] = super::rubble::RubbleSnow::default();
         self.last_cut = None;
         self.volume_timing_ms = None;
@@ -493,10 +519,35 @@ impl Lab {
         let Some(site) = self.sites[index].as_mut() else {
             return;
         };
-        if site.moving() > 0 {
+        if site.moving() > 0 || site.support_active() {
             self.poses_dirty = true;
             let obstacles = [avatar(scene, player)];
+            let start = site.support_active().then(Instant::now);
+            let before = site.support_failures().len();
             let result = site.step(|p| scene.floor(p), &obstacles);
+            if let Some(start) = start {
+                self.support_peak_tick_ms = self
+                    .support_peak_tick_ms
+                    .max(start.elapsed().as_secs_f64() * 1000.0);
+            }
+            if let Some(failure) = site.support_failures().get(before)
+                && let (Some(a), Some(b)) = (
+                    site.pieces().nth(failure.ids[0]),
+                    site.pieces().nth(failure.ids[1]),
+                )
+                && a.material.debris() != Debris::None
+            {
+                let (ac, bc) = (a.original.center(), b.original.center());
+                let point = std::array::from_fn(|i| (ac[i] + bc[i]) * 0.5);
+                self.burst = Some((
+                    FractureCue {
+                        point,
+                        debris: a.material.debris(),
+                        strength: (failure.ratio as f32 * 0.24).clamp(0.15, 0.95),
+                    },
+                    Instant::now(),
+                ));
+            }
             self.contacts = self.contacts.saturating_add(result.contacts);
             self.angular_contacts = self
                 .angular_contacts
@@ -540,6 +591,7 @@ impl Lab {
             self.reload_wall_meshes(gpu, scene, index)?;
             self.poses_dirty = true;
         }
+        self.upload_support_overlay(gpu)?;
         if !self.poses_dirty {
             return Ok(());
         }
@@ -591,6 +643,84 @@ impl Lab {
             gpu.set_fracture_rolls(&rolls);
         }
         self.poses_dirty = false;
+        Ok(())
+    }
+
+    fn upload_support_overlay(&mut self, gpu: &mut Present<Window>) -> Result<(), AnyError> {
+        let site = self.displayed.and_then(|i| self.sites[i].as_ref());
+        let key = self
+            .displayed
+            .zip(site.and_then(Structure::support_probe))
+            .filter(|_| self.support_overlay)
+            .map(|(index, s)| {
+                (
+                    index,
+                    s.input_breaks,
+                    s.overload_breaks,
+                    s.applied_load_n.to_bits(),
+                )
+            });
+        if self.support_overlay_key == key {
+            return Ok(());
+        }
+        if self.support_overlay_key.take().is_some() {
+            gpu.release_world_layer(SUPPORT_LAYER)?;
+        }
+        let Some(key) = key else {
+            return Ok(());
+        };
+        let Some(site) = site else {
+            return Ok(());
+        };
+        let pieces: Vec<_> = site.pieces().collect();
+        let z = pieces
+            .iter()
+            .map(|p| p.original.max[2])
+            .fold(f32::NEG_INFINITY, f32::max)
+            + 0.035;
+        let mut vertices = Vec::new();
+        let mut indices = Vec::new();
+        for joint in site
+            .support_links()
+            .filter(|l| l.alive && l.force_n.abs() > 10.0)
+        {
+            let [a, b] = joint.ids.map(|i| pieces[i].original.center());
+            let [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+            let len = dx.hypot(dy);
+            if len <= 0.001 {
+                continue;
+            }
+            let ratio = (joint.force_n.abs() / joint.capacity_n) as f32;
+            let width = (0.013 + ratio * 0.012).min(0.039);
+            let [nx, ny] = [-dy / len * width, dx / len * width];
+            let color = if ratio > 1.0 {
+                [1.0, 0.045, 0.022]
+            } else if ratio > 0.68 {
+                [0.98, 0.48, 0.025]
+            } else {
+                [0.06, 0.74, 0.88]
+            };
+            let first = vertices.len() as u32;
+            for (p, s) in [(a, -1.0), (b, -1.0), (b, 1.0), (a, 1.0)] {
+                vertices.push([
+                    p[0] + nx * s,
+                    p[1] + ny * s,
+                    z,
+                    0.0,
+                    0.0,
+                    1.0,
+                    12.0,
+                    color[0],
+                    color[1],
+                    color[2],
+                ]);
+            }
+            indices.extend([first, first + 1, first + 2, first, first + 2, first + 3]);
+        }
+        if !indices.is_empty() {
+            gpu.load_world_layer(SUPPORT_LAYER, &vertices, &indices)?;
+        }
+        self.support_overlay_key = Some(key);
         Ok(())
     }
 
@@ -700,6 +830,42 @@ impl Lab {
         )
     }
 
+    pub fn support_tick_ms(&self) -> Option<f64> {
+        self.structural_load.map(|_| self.support_peak_tick_ms)
+    }
+
+    pub fn support_data(&self) -> Option<serde_json::Value> {
+        let site = self.displayed.and_then(|i| self.sites[i].as_ref())?;
+        let s = site.support_probe()?;
+        let failures: Vec<_> = site
+            .support_failures()
+            .iter()
+            .map(|f| {
+                serde_json::json!({
+                    "tick":f.tick, "bond":f.ids, "ratio":f.ratio, "released":f.released,
+                })
+            })
+            .collect();
+        let links: Vec<_> = site
+            .support_links()
+            .map(|l| {
+                serde_json::json!({
+                    "bond":l.ids,"area_m2":l.area_m2,"vertical_transfer_n":l.force_n,
+                    "capacity_n":l.capacity_n,"damage":l.damage,"alive":l.alive
+                })
+            })
+            .collect();
+        Some(serde_json::json!({
+            "tick":s.tick, "attached_mass_kg":s.attached_mass_kg, "reaction_n":s.foundation_reaction_n, "applied_load_n":s.applied_load_n,
+            "peak_ratio":s.peak_ratio, "initial_peak_ratio":s.original_peak_ratio, "hottest_bond":s.hottest_bond,
+            "effective_stress_pa":s.effective_stress_pa, "failures":failures,"links":links,
+            "input_breaks":s.input_breaks, "withdrawn_support":s.withdrawn_support, "overload_breaks":s.overload_breaks,
+            "released_bodies":s.released_bodies, "released_links":s.released_links,
+            "last_overload_tick":s.last_overload_tick, "last_overload_bond":s.last_overload_bond,
+            "last_overload_ratio":s.last_overload_ratio, "intact_bonds":site.intact_bonds()
+        }))
+    }
+
     pub fn frame_data(
         &self,
         frame: u32,
@@ -725,7 +891,7 @@ impl Lab {
                 "look":set.asset(index).look(),"pattern":format!("{digest:016x}")})
         });
         serde_json::json!({"type":"nieves_impact_frame","wall":pattern,
-            "mesh_cut":self.last_cut,"mesh_cuts":self.active_cut_count(),
+            "mesh_cut":self.last_cut,"mesh_cuts":self.active_cut_count(),"structure_load":self.support_data(),
             "convex_prisms":site.map_or(0,Structure::prism_count),
             "volumetric_fragments":self.volume_count(),"peak_out_of_plane_deg":self.out_of_plane_deg(),"impact_point_m":self.last_impact,"impact_power":self.impact_power,"frame":frame,"fps":60,"physics_ticks":ticks,
             "seconds":f64::from(ticks)/f64::from(STEP_HZ),"contacts_accumulated":self.contacts,
@@ -816,6 +982,20 @@ impl Lab {
         let Some(site) = self.sites[index].as_mut() else {
             return BreakReport::default();
         };
+        if let Some(pressure) = self.structural_pressure_pa
+            && let Some(set) = &self.wall
+        {
+            for (id, area) in set.asset(index).support_pressure_areas() {
+                site.set_support_force(id, pressure * area);
+            }
+            return BreakReport::default();
+        }
+        if self.structural_load.is_some() {
+            return BreakReport {
+                broken_bonds: site.withdraw_support_at(cut_point, -4.2),
+                ..Default::default()
+            };
+        }
         let mut report = site.fracture(point, self.impact_power);
         self.poses_dirty |= report.detached > 0 || report.chipped > 0;
         let parent = site.pieces().nth(target).filter(|p| p.dynamic);
@@ -1025,7 +1205,9 @@ impl FractureCheck {
                         .floor(Lab::anchor(scene, 0))
                         .ok_or("fracture check ground")?;
                     self.report = lab.hit_test(scene, 0, ground);
-                    if self.report.detached == 0 {
+                    if self.report.detached == 0
+                        && !(lab.structural_load.is_some() && self.report.broken_bonds > 0)
+                    {
                         return Err("fracture check detached no pieces".into());
                     }
                     self.stage = 2;
@@ -1034,6 +1216,11 @@ impl FractureCheck {
             }
             2 => {
                 if self.frames >= 184 {
+                    if lab.structural_load.is_some() && lab.counts().2 == 0 {
+                        return Err(
+                            "support cut did not yield a visible collapse in this fixture".into(),
+                        );
+                    }
                     self.stage = 3;
                     self.frames = 0;
                 }

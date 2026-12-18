@@ -285,6 +285,58 @@ fn touches(a: &Fragment, b: &Fragment) -> bool {
                 .all(|j| a.max[j].min(b.max[j]) - a.min[j].max(b.min[j]) > 0.002)
     })
 }
+fn support_face_area(a: &Fragment, b: &Fragment) -> f64 {
+    // Both generated joint planes are X/Y-aligned. Clip their actual convex
+    // faces in the other two coordinates, not their bounding rectangles.
+    let mut area = 0.0;
+    for fa in a.faces.iter().filter(|f| f.inside) {
+        let Some(axis) = (0..2).find(|&i| fa.normal[i].abs() > 0.9999) else {
+            continue;
+        };
+        let [u, v] = if axis == 0 { [1, 2] } else { [0, 2] };
+        let project = |p: &Point| [f64::from(p[u]), f64::from(p[v])];
+        for fb in b.faces.iter().filter(|f| f.inside) {
+            if (fa.normal[axis] + fb.normal[axis]).abs() > 0.0001
+                || (fa.points[0][axis] - fb.points[0][axis]).abs() > 0.0002
+            {
+                continue;
+            }
+            let mut polygon: Vec<_> = fa.points.iter().map(project).collect();
+            let clip: Vec<_> = fb.points.iter().map(project).collect();
+            let signed_area = |p: &[[f64; 2]]| {
+                p.iter()
+                    .zip(p.iter().cycle().skip(1))
+                    .map(|(a, b)| a[0] * b[1] - a[1] * b[0])
+                    .sum::<f64>()
+                    * 0.5
+            };
+            let sign = signed_area(&clip).signum();
+            for (a, b) in clip.iter().zip(clip.iter().cycle().skip(1)) {
+                if polygon.is_empty() {
+                    break;
+                }
+                let signed = |p: [f64; 2]| {
+                    sign * ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]))
+                };
+                let mut out = Vec::with_capacity(polygon.len() + 1);
+                for (&p, &q) in polygon.iter().zip(polygon.iter().cycle().skip(1)) {
+                    let [sp, sq] = [signed(p), signed(q)];
+                    if (sp >= 0.0) != (sq >= 0.0) {
+                        let t = sp / (sp - sq);
+                        out.push(std::array::from_fn(|i| p[i] + (q[i] - p[i]) * t));
+                    }
+                    if sq >= 0.0 {
+                        out.push(q);
+                    }
+                }
+                polygon = out;
+            }
+            area += signed_area(&polygon).abs();
+        }
+    }
+    area
+}
+
 fn cook(source_path: &Path, recipe: Recipe) -> Result<Asset, AnyError> {
     if recipe.version != 1 || !(2..=6).contains(&recipe.rows) || !(2..=8).contains(&recipe.columns)
     {
@@ -1114,6 +1166,66 @@ impl Asset {
         Structure::from_cooked(&parts, &self.joints, self.material(), profiles, origin)
             .ok_or_else(|| "invalid baked fracture support or collision proxies".into())
     }
+    pub(super) fn load_structure(
+        &self,
+        origin: Point,
+        profiles: Profiles,
+        strength: f64,
+    ) -> Result<Structure, AnyError> {
+        let parts: Vec<_> = self
+            .fragments
+            .iter()
+            .map(|f| CookedPiece {
+                bounds: Bounds {
+                    min: f.min,
+                    max: f.max,
+                },
+                volume: f.volume,
+                anchored: f.anchored,
+            })
+            .collect();
+        let (ids, areas): (Vec<_>, Vec<_>) = self
+            .joints
+            .iter()
+            .filter_map(|&[a, b]| {
+                let area = support_face_area(&self.fragments[a], &self.fragments[b]);
+                (area > 1.0e-5).then_some(([a, b], area))
+            })
+            .unzip();
+        Structure::from_cooked(&parts, &ids, self.material(), profiles, origin)
+            .and_then(|s| s.with_support_areas(strength, Some(&areas)))
+            .ok_or_else(|| "could not build a grounded structural graph from wall faces".into())
+    }
+
+    /// Horizontal projection of exterior faces carrying downward pressure.
+    /// Excludes internal surfaces, so a roof is not counted once per layer.
+    pub(super) fn support_pressure_areas(&self) -> impl Iterator<Item = (usize, f64)> + '_ {
+        self.fragments
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| !f.anchored)
+            .map(|(i, f)| {
+                let area = f
+                    .faces
+                    .iter()
+                    .filter(|p| !p.inside && p.normal[1] > 0.0001)
+                    .map(|p| {
+                        p.points
+                            .iter()
+                            .zip(p.points.iter().cycle().skip(1))
+                            .map(|(a, b)| {
+                                f64::from(a[0]) * f64::from(b[2])
+                                    - f64::from(a[2]) * f64::from(b[0])
+                            })
+                            .sum::<f64>()
+                            .abs()
+                            * 0.5
+                    })
+                    .sum();
+                (i, area)
+            })
+    }
+
     pub(super) fn detailed(&self, profiles: Profiles) -> bool {
         profiles.for_material(self.material()).cuts > 0
     }
@@ -1247,6 +1359,35 @@ impl Asset {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn support_area_clips_the_real_faces_not_their_bounding_rectangles() {
+        let cap = |points: Vec<Point>, normal| Fragment {
+            min: [0.0, 0.0, 0.0],
+            max: [1.0, 1.0, 1.0],
+            volume: 0.5,
+            anchored: false,
+            faces: vec![Polygon {
+                points,
+                normal,
+                inside: true,
+            }],
+            live_planes: vec![],
+            oblique_planes: vec![],
+            spatial_planes: vec![],
+        };
+        let a = cap(
+            vec![[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            [1.0, 0.0, 0.0],
+        );
+        let b = cap(
+            vec![[0.0, 0.5, 0.0], [0.0, 0.5, 1.0], [0.0, 1.0, 0.0]],
+            [-1.0, 0.0, 0.0],
+        );
+        assert!((support_face_area(&a, &b) - 0.125).abs() < 1.0e-10);
+        assert!((support_face_area(&a, &b) - support_face_area(&b, &a)).abs() < 1.0e-10);
+        assert_eq!(support_face_area(&a, &a), 0.0);
+    }
     const ROOT: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/projects/Test 3D World/Labs/Nieves/Assets/Fracture/"
@@ -1379,6 +1520,51 @@ mod tests {
             .sum::<u32>();
         let [a, b] = [target.id, created].map(|id| sim.pieces().nth(id).unwrap());
         assert!(contacts > 0 && a.dynamic && b.dynamic && a.translation != b.translation);
+    }
+
+    #[test]
+    fn structural_reserve_keeps_varied_rebuilds_in_equilibrium() {
+        let project = Path::new(ROOT).parent().unwrap().parent().unwrap();
+        for seed in [7, 21, 2026, 89073] {
+            let input = Variety::load(project, seed, None).unwrap();
+            for revision in 0..8 {
+                for sector in 0..2 {
+                    let wall = input.generate(sector, revision).unwrap();
+                    let mut model = wall
+                        .load_structure([0.0; 3], Profiles::default(), 38_000.0)
+                        .unwrap_or_else(|e| {
+                            panic!("seed {seed} revision {revision} sector {sector}: {e}")
+                        });
+                    model.give_support_reserve(0.9);
+                    let s = model.support_probe().unwrap();
+                    assert!(!model.support_active());
+                    assert!((s.attached_mass_kg * 9.81 - s.foundation_reaction_n).abs() < 0.00001);
+                    assert!(s.peak_ratio <= 0.9);
+                    for [x, z] in [[-1.5, 0.4], [0.0, 0.4], [1.5, 0.4]] {
+                        let cmd = model.remove_support_at([x, 0.2, z]);
+                        if cmd == 0 {
+                            break;
+                        }
+                        for _ in 0..90 {
+                            if !model.support_active() {
+                                break;
+                            }
+                            let _ = model.step(|_| Some(0.0), &[]);
+                        }
+                        let p = model.support_probe().unwrap();
+                        assert!(
+                            (p.attached_mass_kg * 9.81 - p.foundation_reaction_n).abs() < 0.00001
+                        );
+                        assert!(
+                            model
+                                .support_failures()
+                                .windows(2)
+                                .all(|f| f[0].tick < f[1].tick)
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

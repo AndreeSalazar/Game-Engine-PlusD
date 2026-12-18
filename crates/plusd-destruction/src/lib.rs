@@ -6,7 +6,9 @@ mod prism;
 mod recipe;
 mod rigid3;
 mod rigid_hull;
+mod support;
 mod tumble;
+pub use support::{SupportFailure, SupportLinkProbe, SupportProbe};
 
 pub use geometry::{Face, chipped_faces, clip_convex};
 pub use materials::{Debris, Joint, Material, Profile, Profiles};
@@ -94,6 +96,7 @@ pub struct StepStats {
     pub contacts: u32,
     pub angular_contacts: u32,
     pub transfers: u32,
+    pub support_released: usize,
 }
 
 pub struct Structure {
@@ -104,6 +107,7 @@ pub struct Structure {
     impact_seed: Option<u32>,
     tumble: bool,
     rigid3: Option<rigid3::RigidState>,
+    support: Option<support::Support>,
 }
 
 /// A prefractured piece with a conservative collision proxy and real mesh volume.
@@ -210,6 +214,7 @@ impl Structure {
             impact_seed: None,
             tumble: false,
             rigid3: None,
+            support: None,
         })
     }
 
@@ -455,7 +460,10 @@ impl Structure {
     /// Releases supports in a local material-dependent stress field. The
     /// debug interaction is independent of any weapon or real-world model.
     pub fn fracture(&mut self, point: [f32; 3], energy: f32) -> BreakReport {
-        if !point.iter().all(|v| v.is_finite()) || !(0.05..=8.0).contains(&energy) {
+        if self.support.is_some()
+            || !point.iter().all(|v| v.is_finite())
+            || !(0.05..=8.0).contains(&energy)
+        {
             return BreakReport::default();
         }
         let field = self.impact_seed;
@@ -614,13 +622,21 @@ impl Structure {
         ground: impl Fn([f32; 2]) -> Option<f32>,
         static_obstacles: &[Bounds],
     ) -> StepStats {
+        let support_released = self.step_support();
         if self.rigid3.is_some() {
-            return self.step_rigid(ground, static_obstacles);
+            let mut stats = self.step_rigid(ground, static_obstacles);
+            stats.support_released = support_released;
+            return stats;
         }
         if self.tumble {
-            return self.step_tumbling(ground, static_obstacles);
+            let mut stats = self.step_tumbling(ground, static_obstacles);
+            stats.support_released = support_released;
+            return stats;
         }
-        let mut stats = StepStats::default();
+        let mut stats = StepStats {
+            support_released,
+            ..Default::default()
+        };
         for i in 0..self.bodies.len() {
             if !self.bodies[i].piece.dynamic || self.bodies[i].quiet >= LEGACY_SLEEP_TICKS {
                 continue;

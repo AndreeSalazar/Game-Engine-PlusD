@@ -82,6 +82,11 @@ struct Options {
     collapse_wake: bool,
     fracture_cells: bool,
     fracture_volume: bool,
+    structural_load: Option<f64>,
+    structural_control: bool,
+    structural_reserve: bool,
+    structural_pressure_pa: Option<f64>,
+    structural_overlay: bool,
     collapse_no_snow: bool,
     fracture_material: Option<plusd_destruction::Material>,
     fracture_no_live_cut: bool,
@@ -135,6 +140,11 @@ impl Options {
         let mut collapse_wake = false;
         let mut fracture_cells = false;
         let mut fracture_volume = false;
+        let mut structural_mode = false;
+        let mut structural_stress = None;
+        let mut structural_pressure_pa = None;
+        let mut structural_control = false;
+        let mut structural_overlay = false;
         let mut random_seed_selected = false;
         let mut collapse_no_snow = false;
         let mut fracture_material = None;
@@ -187,6 +197,18 @@ impl Options {
                 collapse_demo = true;
                 fracture_wall = true;
                 fracture_lab = true;
+                continue;
+            }
+            if flag == "--structural-load" {
+                structural_mode = true;
+                continue;
+            }
+            if flag == "--structural-overlay" {
+                structural_overlay = true;
+                continue;
+            }
+            if flag == "--structural-control" {
+                structural_control = true;
                 continue;
             }
             if flag == "--fracture-volume" {
@@ -299,6 +321,12 @@ impl Options {
                     fracture_power=Some(value.parse().ok().filter(|v|(0.25..=8.0).contains(v))
                         .ok_or("--fracture-power requires 0.25..=8.0")?);
                 }
+                (Some("--structural-pressure"),Some(value)) if structural_pressure_pa.is_none() => {
+                    structural_pressure_pa=Some(value.parse::<f64>().ok().filter(|x| (1.0..=100_000.0).contains(x)).ok_or("structural pressure must be 1..=100000 Pa")?);
+                }
+                (Some("--structural-stress"),Some(value)) if structural_stress.is_none() => {
+                    structural_stress=Some(value.parse::<f64>().ok().filter(|x| (100.0..=1.0e7).contains(x)).ok_or("structural stress must be 100..=10000000 Pa")?);
+                }
                 (Some("--fracture-frame"),Some(value)) if fracture_frame.is_none() => {
                     fracture_lab=true;
                     fracture_frame=Some(value.parse::<u32>().ok().filter(|n|*n<=600)
@@ -314,7 +342,7 @@ impl Options {
                     weather_at=Some(value.parse().ok().filter(|n|*n<=plusd_game::WINTER_DEMO_SECONDS)
                         .ok_or("--weather-at requires whole seconds in 0..=64")?);
                 }
-                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--capture-yaw <deg>] [--fracture-lab|--fracture-check] [--fracture-wall|--fracture-wall-baked|--collapse-demo] [--fracture-material brick|stone|wood] [--collapse-no-snow] [--collapse-varied] [--collapse-generation 0..=999] [--collapse-wake] [--fracture-cells|--fracture-volume] [--fracture-seed <u32|random>] [--fracture-no-live-cut] [--fracture-hit left|center|right|high] [--fracture-power 0.25..=8] [--fracture-preview intact|broken|impact|--fracture-frame 0..=600] [--no-fracture-fx] [--fracture-boxes|--fracture-flat] [--forecast 0..=9999] [--snow-load 1..=4] [--eyes-off|--eyes-stats] [--torch]".into())
+                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-at 0..=64] [--snow-off] [--capture-yaw <deg>] [--fracture-lab|--fracture-check] [--fracture-wall|--fracture-wall-baked|--collapse-demo] [--fracture-material brick|stone|wood] [--collapse-no-snow] [--collapse-varied] [--collapse-generation 0..=999] [--collapse-wake] [--fracture-cells|--fracture-volume] [--structural-load [--structural-stress <Pa>] [--structural-pressure <Pa>] [--structural-overlay] [--structural-control]] [--fracture-seed <u32|random>] [--fracture-no-live-cut] [--fracture-hit left|center|right|high] [--fracture-power 0.25..=8] [--fracture-preview intact|broken|impact|--fracture-frame 0..=600] [--no-fracture-fx] [--fracture-boxes|--fracture-flat] [--forecast 0..=9999] [--snow-load 1..=4] [--eyes-off|--eyes-stats] [--torch]".into())
             }
         }
         if walk_check && cycles.is_some() {
@@ -377,6 +405,18 @@ impl Options {
                     .into(),
             );
         }
+        if (structural_mode && !fracture_volume)
+            || ((structural_stress.is_some()
+                || structural_overlay
+                || structural_pressure_pa.is_some())
+                && !structural_mode)
+            || (structural_pressure_pa.is_some() && fracture_check)
+            || (structural_control && (!structural_mode || fracture_frame.is_none()))
+        {
+            return Err(
+                "structural load needs --fracture-volume; control needs --fracture-frame".into(),
+            );
+        }
         if fracture_cells && (!collapse_demo || fracture_no_live_cut) {
             return Err("--fracture-cells needs --collapse-demo and live fracture".into());
         }
@@ -402,7 +442,10 @@ impl Options {
         if fracture_seed.is_some() && (!fracture_wall || fracture_wall_baked) {
             return Err("--fracture-seed is for the generated wall".into());
         }
-        if fracture_hit.is_some() && (!fracture_wall || fracture_preview.is_none()) {
+        if fracture_hit.is_some()
+            && (!fracture_wall
+                || (fracture_preview.is_none() && !(fracture_check && structural_mode)))
+        {
             return Err("--fracture-hit is for wall captures; in-game aim the camera".into());
         }
         if fracture_power.is_some() && (!fracture_wall || fracture_check) {
@@ -438,6 +481,11 @@ impl Options {
             collapse_wake,
             fracture_cells,
             fracture_volume,
+            structural_load: structural_mode.then_some(structural_stress.unwrap_or(38_000.0)),
+            structural_control,
+            structural_reserve: structural_stress.is_none(),
+            structural_pressure_pa,
+            structural_overlay,
             collapse_no_snow,
             fracture_material,
             fracture_no_live_cut,
@@ -775,6 +823,10 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         lab.live_cut = !options.fracture_no_live_cut;
         lab.cells = options.fracture_cells;
         lab.volume = options.fracture_volume;
+        lab.structural_load = options.structural_load;
+        lab.structural_reserve = options.structural_reserve;
+        lab.structural_pressure_pa = options.structural_pressure_pa;
+        lab.support_overlay = options.structural_overlay;
         lab.collapse = options.collapse_demo;
         lab.snow_reactive = options.collapse_demo && !options.collapse_no_snow;
         lab.profiles = fracture_data::load(&options.directory)?;
@@ -993,7 +1045,11 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     runtime = Some(state);
                     if manual {
                         window.set_title(
-                            if options.fracture_lab {
+                            if options.structural_pressure_pa.is_some() {
+                                "PlusD | Nieves - Presion | R: aplicar carga | B: rehacer | F9: mapa de cargas"
+                            } else if options.structural_load.is_some() {
+                                "PlusD | Nieves - Estructura | R: quitar apoyo | B: rehacer | F9: mapa de cargas"
+                            } else if options.fracture_lab {
                                 "PlusD | Nieves - Fractura | P: empujar | R: romper | B: rehacer | F8: linterna"
                             } else {
                                 "PlusD | Nieves - Refugio | WASD: caminar | clic: mirar | F6: altura | E: cruzar"
@@ -1069,8 +1125,15 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                     let y = scene
                                         .floor(fracture_lab::Lab::anchor(&scene, index))
                                         .ok_or("preview floor")?;
-                                    let report = lab.hit_test(&scene, index, y);
-                                    if report.detached == 0 && options.fracture_power.is_none() {
+                                    let report = if options.structural_control {
+                                        plusd_destruction::BreakReport::default()
+                                    } else {
+                                        lab.hit_test(&scene, index, y)
+                                    };
+                                    if report.detached == 0
+                                        && options.fracture_power.is_none()
+                                        && options.structural_load.is_none()
+                                    {
                                         return Err("capture did not fracture".into());
                                     }
                                     println!(
@@ -1302,7 +1365,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 "collapse_demo":options.collapse_demo,"snow_marks":lab.snow_mark_count(),
                                 "sleeping":lab.rest_counts().0,"moving":lab.rest_counts().1,"convex_prisms":lab.prism_count(),
                                 "volumetric_fragments":lab.volume_count(),"peak_out_of_plane_deg":lab.out_of_plane_deg(),
-                                "volume_cut":lab.last_cut,"volume_timing_ms":lab.volume_timing_ms,
+                                "volume_cut":lab.last_cut,"volume_timing_ms":lab.volume_timing_ms,"structure_load":lab.support_data(),"structural_active_tick_max_ms":lab.support_tick_ms(),
                                 "walk_route":if check.detour {"detour"}else{"breach"},
                                 "rolled_deg":lab.rolled_deg(),"angular_contacts":lab.angular_contacts,"rubble_transfers":lab.transfers,
                                 "worst_frame_ms":walk_gaps.last(),"impact_frame_ms":impact_frame_gaps.first(),
@@ -1415,7 +1478,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 && !repeat
                                 && let Some(lab) = &mut lab
                             {
-                                if matches!(key, Key::P) {
+                                if matches!(key, Key::F9) && options.structural_load.is_some() {
+                                    lab.support_overlay = !lab.support_overlay;
+                                } else if matches!(key, Key::P) {
                                     if lab.push_view(walk) {
                                         eprintln!("Nieves: objeto empujado, sin romper uniones");
                                     }
