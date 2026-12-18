@@ -2,6 +2,7 @@
 param(
     [switch]$Run,
     [switch]$Offline,
+    [switch]$StructureOnly,
     [ValidateSet('d3d12', 'wgpu', 'ash', 'dx12', 'vulkan', 'wgpu-dx12', 'wgpu-vulkan', 'vulkan-native')]
     [string]$Backend = 'ash',
     [uint32]$Seed,
@@ -12,13 +13,18 @@ param(
     [ValidateSet('on', 'off')]
     [string]$TerrainCulling = 'on',
     [ValidateRange(0.0, [double]::MaxValue)]
-    [double]$TerrainLodPixels
+    [double]$TerrainLodPixels,
+    [ValidateRange(1, 100)]
+    [int]$AtlasBench
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = Split-Path -Parent $PSScriptRoot
 $limit = 1000
+if ($StructureOnly -and $Run) {
+    throw '-StructureOnly revisa la organización sin compilar. Para iniciar el motor usa -Run por separado.'
+}
 $Backend = switch ($Backend) {
     { $_ -in 'd3d12', 'dx12', 'wgpu-dx12' } { 'dx12' }
     { $_ -in 'wgpu', 'vulkan', 'wgpu-vulkan' } { 'vulkan' }
@@ -48,6 +54,9 @@ if ($Run -and $Backend -eq 'vulkan-native') {
         }
     }
 }
+if ($PSBoundParameters.ContainsKey('AtlasBench') -and (!$Run -or !$Project -or $Backend -eq 'vulkan-native')) {
+    throw '-AtlasBench requiere -Run, -Project y una ruta WGPU (wgpu-vulkan o wgpu-dx12).'
+}
 if ($Sector -and ($Backend -ne 'vulkan-native' -or !$Run -or $PSBoundParameters.ContainsKey('Seed'))) {
     throw '-Sector requiere -Run -Backend vulkan-native y selecciona la costa en lugar de la semilla.'
 }
@@ -76,6 +85,16 @@ function Invoke-Cargo([string[]]$Arguments) {
     }
 }
 
+function Get-ExpectedPackageFolder([string]$Name) {
+    switch -CaseSensitive ($Name) {
+        'game-plusd'       { return '.' }
+        'plusd-vulkan'     { return 'GPU/VULKAN/plusd-vulkan' }
+        'plusd-render'     { return 'GPU/WGPU/plusd-render' }
+        'plusd-kernel-gpu' { return 'GPU/WGPU/Kernel-GPU' }
+        default            { return "crates/$Name" }
+    }
+}
+
 function Assert-CrateBoundaries([string[]]$Mode) {
     $metadata = & cargo metadata --format-version 1 --no-deps @Mode
     if ($LASTEXITCODE -ne 0) {
@@ -84,6 +103,15 @@ function Assert-CrateBoundaries([string[]]$Mode) {
     $packages = ($metadata | ConvertFrom-Json).packages
     $mainManifest = Join-Path $root 'Cargo.toml'
     $workspacePaths = @($packages | ForEach-Object { Split-Path -Parent $_.manifest_path })
+    $layout = foreach ($package in $packages) {
+        $folder = Split-Path -Parent $package.manifest_path
+        $relative = [IO.Path]::GetRelativePath($root, $folder).Replace('\', '/')
+        $expected = Get-ExpectedPackageFolder $package.name
+        if ($relative -cne $expected) {
+            throw "Paquete $($package.name) en '$relative'. Se esperaba '$expected'. Consulta docs/ORGANIZACION.md."
+        }
+        [pscustomobject]@{ Paquete = $package.name; Carpeta = $relative }
+    }
     $violations = @(foreach ($package in $packages) {
         if ($package.manifest_path -eq $mainManifest) { continue }
         foreach ($dependency in $package.dependencies) {
@@ -96,6 +124,7 @@ function Assert-CrateBoundaries([string[]]$Mode) {
     if ($violations.Count -gt 0) {
         throw "Solo el ejecutable puede conectar los crates del workspace:`n$($violations -join "`n")"
     }
+    if ($StructureOnly) { $layout | Sort-Object Carpeta }
 }
 
 Push-Location -LiteralPath $root
@@ -113,6 +142,7 @@ try {
     $mode = @('--locked')
     if ($Offline) { $mode += '--offline' }
     Assert-CrateBoundaries $mode
+    if ($StructureOnly) { return }
     Invoke-Cargo @('fmt', '--all', '--check')
 
     if ($Backend -eq 'vulkan-native') {
@@ -136,6 +166,7 @@ try {
         $game = @('--backend', $Backend)
         if ($PSBoundParameters.ContainsKey('Seed')) { $game += @('--seed', "$Seed") }
         if ($projectPath) { $game += @('--project', $projectPath) }
+        if ($PSBoundParameters.ContainsKey('AtlasBench')) { $game += @('--atlas-bench', "$AtlasBench") }
         if ($modelPath) { $game += @('--model', $modelPath) }
         if ($propPath) { $game += @('--prop', $propPath) }
         $game += @('--terrain-culling', $TerrainCulling)

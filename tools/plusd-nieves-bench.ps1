@@ -1,9 +1,10 @@
 [CmdletBinding()]
 param(
     [ValidateRange(1, 100)] [int] $Cycles = 21,
-    [ValidateSet('vulkan', 'dx12')] [string] $Backend = 'vulkan',
+    [ValidateSet('vulkan', 'dx12', 'ash')] [string] $Backend = 'vulkan',
     [switch] $StreamedFirst,
-    [switch] $GpuMemory
+    [switch] $GpuMemory,
+    [switch] $RebuildTerrain
 )
 
 $ErrorActionPreference = 'Stop'
@@ -12,13 +13,18 @@ $project = Join-Path $repo 'projects\Test 3D World\Labs\Nieves'
 $target = Join-Path $repo 'target'
 $out = Join-Path $target ('nieves-bench\' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
 $null = New-Item -Path $out -ItemType Directory
-$exe = Join-Path $target 'release\sandbox.exe'
+$bin = if ($Backend -eq 'ash') { 'plusd-vulkan' } else { 'sandbox' }
+$exe = Join-Path $target ("release\$bin.exe")
 $smi = if ($GpuMemory) { Get-Command nvidia-smi -CommandType Application -ErrorAction SilentlyContinue }
 if ($GpuMemory -and -not $smi) { Write-Warning 'nvidia-smi was not found; collecting process RAM only.' }
 
 Push-Location $repo
 try {
-    & cargo build --release --locked --bin sandbox --target-dir $target
+    if ($Backend -eq 'ash') {
+        & cargo build --release --locked --no-default-features --features vulkan-preview --bin $bin --target-dir $target
+    } else {
+        & cargo build --release --locked --bin $bin --target-dir $target
+    }
     if ($LASTEXITCODE -ne 0) { throw 'Sandbox build failed.' }
 
     $modes = if ($StreamedFirst) { 'streamed', 'resident' } else { 'resident', 'streamed' }
@@ -35,10 +41,15 @@ try {
                 ) -RedirectStandardOutput $gpuCsv -RedirectStandardError (Join-Path $out "$mode-gpu.stderr.txt") -PassThru -WindowStyle Hidden
             }
             Write-Host "Nieves $mode ($Cycles cycles). Keep the window open at its original size."
-            $proc = Start-Process -FilePath $exe -WorkingDirectory $repo -ArgumentList @(
-                '--backend', $Backend, '--project', ('"' + $project + '"'),
+            $quotedProject = '"' + $project + '"'
+            $terrain = if ($RebuildTerrain) { 'rebuild' } else { 'cache' }
+            $launch = if ($Backend -eq 'ash') {
+                '--nieves', $quotedProject, '--cycles', $Cycles.ToString(), '--assets', $mode, '--terrain', $terrain
+            } else {
+                '--backend', $Backend, '--project', $quotedProject,
                 '--nieves-bench', $Cycles.ToString(), '--nieves-assets', $mode
-            ) -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
+            }
+            $proc = Start-Process -FilePath $exe -WorkingDirectory $repo -ArgumentList $launch -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
             $null = $proc.Handle
             while (-not $proc.WaitForExit(100)) {
                 try {
@@ -62,7 +73,7 @@ try {
                 $gpu.WaitForExit()
             }
         }
-        $lines = @(Get-Content -LiteralPath $stdout | ForEach-Object { $_ | ConvertFrom-Json })
+        $lines = @(Get-Content -Encoding UTF8 -LiteralPath $stdout | ForEach-Object { $_ | ConvertFrom-Json })
         $config = @($lines | Where-Object type -eq 'nieves_config')
         $summary = @($lines | Where-Object type -eq 'nieves_summary')
         $jumps = @($lines | Where-Object type -eq 'nieves_jump')

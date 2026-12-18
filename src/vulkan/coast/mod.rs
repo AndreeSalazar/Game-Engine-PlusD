@@ -146,7 +146,7 @@ fn read_actor(path: &Path) -> Result<Props, Box<dyn Error>> {
         let mut bytes = [0u8; 48];
         reader.read_exact(&mut bytes[..stride])?;
         let value = |i| f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
-        vertices.push(core::array::from_fn(|i| value(i)));
+        vertices.push(core::array::from_fn(&value));
         if let Some(uv) = &mut material_uv {
             uv.push([value(9), value(10), value(11)]);
         }

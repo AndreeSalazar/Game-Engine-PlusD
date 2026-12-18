@@ -1,32 +1,76 @@
 # Nieves en Vulkan nativo
 
-## Dos rutas, dos ejecutables
+## Abrir en Windows
 
-| Ruta | Ejecutable y código dueño | Qué sabemos |
-| --- | --- | --- |
-| Vulkan nativo | `plusd-vulkan`, aplicación en `src/vulkan/`, recursos y comandos ash en `GPU/VULKAN/plusd-vulkan/` | Es la ruta prioritaria del lanzador. El arranque de Costa usa su propio manifiesto de sector. |
-| Referencia WGPU | `sandbox`, renderer en `GPU/WGPU/plusd-render/` | El benchmark de Nieves ya ejecuta 42 saltos por modo con Vulkan como backend de WGPU. No es el mismo ejecutable que usa ash. |
-| Contenido | `projects/Test 3D World/Labs/Nieves/` | Mantener la escena y sus modelos, texturas y ajustes en un solo lugar. |
-| Diagnóstico | `src/benchmarks/`, lanzador en `tools/` | Contiene lógica de medición. El terreno y el portal normal conservan su código de ejecución. |
-| Resultados | `target/nieves-bench/` y `No incluye/Evidencia/` | Salida generada en el primero; muestras locales conservadas en el segundo. Ninguno es necesario para compilar. |
-
-Desde PowerShell, prueba Costa en la ruta nativa (sin feature de WGPU):
+Desde la raíz del repositorio, ejecuta `tools\NievesVulkan.cmd`. El visor abre
+Refugio; **E** alterna entre Refugio y Torre, y las flechas izquierda/derecha
+giran la cámara. Usa el circuito de dos sectores del benchmark, no los controles
+ni el portal con sensor del sandbox original.
 
 ```powershell
-cargo run --offline --locked --no-default-features --features vulkan-preview --bin plusd-vulkan -- --costa 'projects/Costa PlusD/Assets/Paseo.scene.json'
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\plusd-nieves-bench.ps1 -Backend ash -Cycles 21 -GpuMemory -StreamedFirst
 ```
 
-## Orden de la migración
+Añade `-RebuildTerrain` para reconstruir el terreno en cada salto en el **mismo**
+renderer ash. Omite `-GpuMemory` si no tienes NVIDIA. Usa `-Backend vulkan`
+para conservar la referencia WGPU sobre Vulkan, no para arrancar ash.
 
-1. **Cargar Nieves sin levantar la ventana.** Reutilizar lectura de escena, geometría de terreno y GLB en CPU. Separar los datos de sector de los objetos de WGPU sólo donde el binario nativo los consuma. Prueba: los dos ejecutables obtienen el mismo conjunto de modelos y el mismo terreno para una semilla.
-2. **Presentar primero el refugio.** Añadir la composición de Nieves a la app nativa, sin enchufarla al formato privado de Costa. Reutilizar los recursos y comandos del crate Vulkan; no copiar el renderer entero. Prueba: refugio, nieve, luz y marcos visibles; abrir, redimensionar, minimizar y cerrar en RTX 3060.
-3. **Medir el salto completo.** Reusar la ruta y el formato de medición de Nieves. Preparar malla y decodificar GLB en segundo plano; la ruta ash es dueña de los buffers de carga, la sincronización y la vida de los recursos. Activar el sector cuando el terreno y los modelos estén listos para el cuadro de llegada. Comparar con WGPU a 1600 × 900, cinco workers, 21 ciclos por modo, invirtiendo el orden. Verificar las dos primeras visitas, los 20 regresos por sector y los huecos entre cuadros; el envío a presentación no certifica cuándo se ilumina la pantalla.
-4. **Cambiar el valor predeterminado del laboratorio sólo después de la comparación.** WGPU queda como referencia de regresiones hasta que las escenas y pruebas que aún lo usan tengan reemplazo. No hay que quitarlo para compilar o arrancar el ejecutable nativo.
+## Organización y contrato
 
-En la prueba base de Nieves, la carga inicial de modelos entre cuadros dejó un hueco de hasta **59 ms**, frente a unos **15 ms** en el modo residente. Cambiar de API no elimina por sí solo los ~40 ms de lectura y decodificación de GLB. El objetivo del tercer paso es quitar esa espera del hilo que dibuja, no sólo cambiar el nombre del backend.
+| Dueño | Responsabilidad |
+| --- | --- |
+| `src/nieves_fixture.rs` | Grupos, plantación extra y posición de cámaras compartidos por ash y WGPU. |
+| `src/vulkan/nieves/` | Abrir el manifiesto, preparar los payloads en CPU, orquestar saltos y registrar la primera presentación. |
+| `GPU/VULKAN/plusd-vulkan/src/present/static_sectors.rs` | Mallas nativas, sincronización y dos ranuras para terreno y props, sin rehacer pipelines al cruzar. |
+| `src/benchmarks/` | Referencia del sandbox WGPU, que conserva su portal y controles normales. |
+| `projects/Test 3D World/Labs/Nieves/` | Una sola fuente de modelos, posiciones, relieve y mapas de color para ambas rutas. |
+
+El coordinador prepara páginas con los mismos cinco workers y decodifica los GLB
+en paralelo con el terreno cuando hacen falta. Los dos sectores tienen 43
+decoraciones cada uno, más su marco. ash agrupa las decoraciones estáticas y
+decodifica cada GLB distinto una sola vez por sector. La presentación instala
+los buffers y no cambia de cámara hasta que estén listos. Al volver con caché
+se seleccionan los buffers residentes; no se vuelve a generar terreno ni a
+decodificar modelos. La caché tiene sólo dos destinos, no es un sistema de
+expulsión de recursos para mundos arbitrarios.
+
+**Alcance visual:** terreno paginado y nieve/roca con color de los mapas
+versionados, modelos y luz local. Es un visor nativo de referencia con color
+muestreado por vértice, LOD de distancia en CPU y materiales simplificados.
+Quedan pendientes el sombreado PBR por píxel con normales, rugosidad y máscaras
+de Nieves, y el control de exploración del sandbox. No comparar FPS entre
+renderers como si ambos dibujaran el mismo trabajo.
+
+## Salida del carril
+
+- Cada modo de 21 ciclos emite 42 saltos, dos primeras visitas y dos resúmenes
+  con 20 retornos por destino. Los JSONL separan terreno CPU, lectura y
+  decodificación, ensamblado, activación y pausas entre cuadros. El marcador
+  termina en la presentación Vulkan, no en el escaneo físico del monitor.
+- En modo caché, los regresos deben registrar cero páginas y modelos cargados.
+  Sin caché, cada salto debe generar 169 páginas incluso si se conservan props.
+- Windows, RTX 3060, 1600 × 900: compilación sin WGPU, Clippy nativo sin
+  advertencias, 5 pruebas nativas y 21 pruebas del sandbox. La corrida corta con
+  validación Vulkan completó los 8 saltos sin mensajes de error de la capa.
+  La prueba automática verifica presentación, no paridad visual.
+
+Las corridas y sus resúmenes se conservan en `target/nieves-bench/`. La primera
+visita no implica un SSD frío; el sistema operativo puede tener archivos en
+caché. El pico de NVIDIA que mide el script corresponde al adaptador completo,
+no al consumo aislado de este proceso.
 
 
-## Comprobación local
+### Medición observada, 2026-12-18
 
-- Windows, RTX 3060, 2026-12-18: Costa presentó 12 cuadros a 1280 × 720 con ash (Vulkan 1.4.341). El grafo de dependencias con sólo vulkan-preview incluyó ash y no incluyó WGPU.
-- Tras mover los benchmarks: 21 pruebas del sandbox y el control StructureOnly con PowerShell 7 pasaron. Esta evidencia no verifica Nieves en ash; todavía se mide con sandbox.
+Mismo renderer ash, RTX 3060, 1600 × 900, cinco workers, 21 ciclos por modo.
+Resultados de carga al llegar (streamed):
+
+| Destino | Primera visita, caché habilitada | Regreso, caché p50 | Regreso, reconstrucción p50 |
+| --- | ---: | ---: | ---: |
+| Refugio | 104,8 ms | 12,2 ms | 87,0 ms |
+| Torre | 94,5 ms | 11,9 ms | 61,1 ms |
+
+Los 40 regresos con caché no generaron páginas ni cargaron modelos. Sin caché
+se regeneraron 169 páginas por salto. El mayor hueco durante una transición
+en el recorrido con caché fue 18,6 ms. Las muestras están archivadas localmente
+en `No incluye/Evidencia/Nieves-ash/2026-12-18/`.

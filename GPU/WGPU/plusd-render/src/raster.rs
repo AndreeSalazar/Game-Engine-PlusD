@@ -12,6 +12,11 @@ use crate::{
     WaterBody, material,
 };
 
+mod depth;
+mod reflection;
+
+use depth::DepthTarget;
+
 type CameraData = [[f32; 4]; 20];
 
 pub(crate) const MAX_MARKERS: usize = 16;
@@ -68,19 +73,6 @@ pub(crate) struct Raster {
     pub(crate) wind_phase: f32,
 }
 
-struct DepthTarget {
-    size: [u32; 2],
-    view: wgpu::TextureView,
-    water_binding: Option<wgpu::BindGroup>,
-    reflection: Option<ReflectionTarget>,
-}
-
-struct ReflectionTarget {
-    color: wgpu::TextureView,
-    depth: wgpu::TextureView,
-    camera: CameraUniform,
-}
-
 struct CameraUniform {
     buffer: wgpu::Buffer,
     binding: wgpu::BindGroup,
@@ -121,6 +113,7 @@ pub(crate) struct RasterTarget<'a> {
     pub(crate) format: wgpu::TextureFormat,
     pub(crate) size: [u32; 2],
     pub(crate) camera: [[f32; 3]; 4],
+    pub(crate) jitter: [f32; 2],
 }
 
 impl Raster {
@@ -163,7 +156,7 @@ impl Raster {
         let shadows = Shadows::new(device, &material_layout, 1);
         let terrain_instance = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Landscape transform"),
-            contents: bytemuck::bytes_of(&instance(IDENTITY, [0.0; 4])),
+            contents: bytemuck::bytes_of(&terrain_instance()),
             usage: wgpu::BufferUsages::VERTEX,
         });
         let marker_vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -263,6 +256,10 @@ impl Raster {
         self.terrain_kernel_ready = false;
     }
 
+    pub(crate) fn depth_view(&self) -> Option<&wgpu::TextureView> {
+        self.depth.as_ref().map(|depth| &depth.view)
+    }
+
     pub(crate) fn set_terrain_chunks(
         &mut self,
         device: &wgpu::Device,
@@ -346,6 +343,7 @@ impl Raster {
                 f32::from(self.shadow_filter as u8),
             ],
         ]);
+        uniform[6][2..4].copy_from_slice(&target.jitter);
         uniform[10..18].copy_from_slice(&self.snow_trail);
         if let Some([x, z]) = self.atlas_origin {
             uniform[18] = [x, z, 1.0, 0.0];
@@ -364,6 +362,7 @@ impl Raster {
                 transform[2][2] = marker.radius;
                 transform[3] = [x, y, z, 1.0];
                 *data = instance(transform, [r, g, b, 1.0]);
+                data[3][3] = 1.0;
             }
             queue.write_buffer(
                 &self.marker_instances,
@@ -433,53 +432,14 @@ impl Raster {
             .as_ref()
             .is_none_or(|depth| depth.size != target.size)
         {
-            let view = make_depth(device, target.size, self.water.is_some());
-            let reflection = self
-                .water
-                .as_ref()
-                .and_then(Water::reflection_level)
-                .map(|_| {
-                    let [width, height] = target.size.map(|dim| dim.div_ceil(2));
-                    let color = device
-                        .create_texture(&wgpu::TextureDescriptor {
-                            label: Some("Planar reflection color"),
-                            size: wgpu::Extent3d {
-                                width,
-                                height,
-                                depth_or_array_layers: 1,
-                            },
-                            mip_level_count: 1,
-                            sample_count: 1,
-                            dimension: wgpu::TextureDimension::D2,
-                            format: target.format,
-                            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                                | wgpu::TextureUsages::TEXTURE_BINDING,
-                            view_formats: &[],
-                        })
-                        .create_view(&Default::default());
-                    ReflectionTarget {
-                        color,
-                        depth: make_depth(device, [width, height], false),
-                        camera: CameraUniform::new(
-                            device,
-                            &self.camera_layout,
-                            &self.local_lighting,
-                        ),
-                    }
-                });
-            let water_binding = self.water.as_ref().map(|water| {
-                water.bind_depth(
-                    device,
-                    &view,
-                    reflection.as_ref().map(|target| &target.color),
-                )
-            });
-            self.depth = Some(DepthTarget {
-                size: target.size,
-                view,
-                water_binding,
-                reflection,
-            });
+            self.depth = Some(DepthTarget::new(
+                device,
+                target.size,
+                target.format,
+                self.water.as_ref(),
+                &self.camera_layout,
+                &self.local_lighting,
+            ));
         }
         let depth = self.depth.as_ref().ok_or("viewport depth is missing")?;
         let active_water = self
@@ -508,7 +468,7 @@ impl Raster {
             queue.write_buffer(
                 &reflection.camera.buffer,
                 0,
-                bytemuck::bytes_of(&reflected_camera(uniform, level)),
+                bytemuck::bytes_of(&reflection::reflected_camera(uniform, level)),
             );
             timing.begin(encoder, Pass::Reflection);
             self.draw_opaque(
@@ -526,7 +486,7 @@ impl Raster {
             (target.view, &depth.view),
             &self.camera.binding,
             Some((terrain, markers.len())),
-            active_water.is_some(),
+            true,
         )?;
         timing.end(encoder, Pass::Opaque);
         if let (Some(water), Some(binding)) = (
@@ -636,14 +596,10 @@ impl Raster {
     }
 }
 
-fn reflected_camera(mut camera: CameraData, level: f32) -> CameraData {
-    camera[0][1] = 2.0 * level - camera[0][1];
-    camera[1][0] = -camera[1][0];
-    camera[1][2] = -camera[1][2];
-    camera[2][1] = -camera[2][1];
-    camera[3][1] = -camera[3][1];
-    camera[6] = [level, 1.0, 0.0, 0.0];
-    camera
+fn terrain_instance() -> Instance {
+    let mut data = instance(IDENTITY, [0.0; 4]);
+    data[3][3] = 0.0;
+    data
 }
 
 fn marker_mesh() -> [[f32; 6]; 24] {
@@ -670,33 +626,6 @@ fn marker_mesh() -> [[f32; 6]; 24] {
         }
     }
     mesh
-}
-
-fn make_depth(
-    device: &wgpu::Device,
-    [width, height]: [u32; 2],
-    sampled: bool,
-) -> wgpu::TextureView {
-    let mut usage = wgpu::TextureUsages::RENDER_ATTACHMENT;
-    if sampled {
-        usage |= wgpu::TextureUsages::TEXTURE_BINDING;
-    }
-    device
-        .create_texture(&wgpu::TextureDescriptor {
-            label: Some("Viewport depth"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: DEPTH_FORMAT,
-            usage,
-            view_formats: &[],
-        })
-        .create_view(&Default::default())
 }
 
 fn make_pipeline(
@@ -779,35 +708,4 @@ fn make_pipeline(
         multiview_mask: None,
         cache: None,
     })
-}
-
-#[cfg(test)]
-mod reflection_tests {
-    use super::reflected_camera;
-
-    #[test]
-    fn planar_camera_mirrors_height_and_keeps_a_right_handed_basis() {
-        let mut original = [[0.0; 4]; 20];
-        original[..10].copy_from_slice(&[
-            [2.0, 11.0, 4.0, 1.77],
-            [1.0, 0.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0, 0.0],
-            [0.0, 0.0, -1.0, 0.0],
-            [0.0; 4],
-            [0.0; 4],
-            [0.0; 4],
-            [0.20, 0.30, 0.40, 0.05],
-            [20.0, 200.0, 0.90, 15.0],
-            [1.0, 0.0, 0.0, 0.0],
-        ]);
-        original[19] = [-0.2, 0.9, 0.3, 0.0];
-        let reflected = reflected_camera(original, 8.0);
-        assert_eq!(reflected[0], [2.0, 5.0, 4.0, 1.77]);
-        assert_eq!(reflected[1], [-1.0, 0.0, 0.0, 0.0]);
-        assert_eq!(reflected[2], [0.0, -1.0, 0.0, 0.0]);
-        assert_eq!(reflected[3], original[3]);
-        assert_eq!(reflected[6], [8.0, 1.0, 0.0, 0.0]);
-        assert_eq!(reflected[7..], original[7..]);
-        assert_eq!(reflected[19], [-0.2, 0.9, 0.3, 0.0]);
-    }
 }

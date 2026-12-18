@@ -31,6 +31,7 @@ pub struct Window(Arc<NativeWindow>);
 struct NativeWindow {
     window: winit::window::Window,
     cursor_captured: AtomicBool,
+    exit_requested: AtomicBool,
 }
 
 impl Window {
@@ -57,6 +58,11 @@ impl Window {
 
     pub fn request_redraw(&self) {
         self.0.window.request_redraw();
+    }
+
+    /// Exit the event loop after the current window callback returns successfully.
+    pub fn request_exit(&self) {
+        self.0.exit_requested.store(true, Ordering::Relaxed);
     }
 
     pub fn pre_present_notify(&self) {
@@ -191,6 +197,7 @@ impl<F: FnMut(&Window, Event) -> CallbackResult> ApplicationHandler for App<'_, 
             Ok(window) => Window(Arc::new(NativeWindow {
                 window,
                 cursor_captured: AtomicBool::new(false),
+                exit_requested: AtomicBool::new(false),
             })),
             Err(error) => {
                 self.error = Some(error.into());
@@ -278,7 +285,7 @@ impl<F: FnMut(&Window, Event) -> CallbackResult> ApplicationHandler for App<'_, 
         if let Err(error) = (self.callback)(window, event) {
             self.error = Some(error);
             event_loop.exit();
-        } else if close {
+        } else if close || window.0.exit_requested.load(Ordering::Relaxed) {
             event_loop.exit();
         } else if request_redraw && !window.drawable_size().contains(&0) {
             window.request_redraw();

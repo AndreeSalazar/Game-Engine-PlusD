@@ -19,6 +19,19 @@ mod gpu_batch;
 #[cfg(feature = "vulkan-preview")]
 use plusd_host_port as host_port;
 
+#[cfg(feature = "vulkan-preview")]
+#[path = "../atlas_workers.rs"]
+mod atlas_workers;
+#[cfg(feature = "vulkan-preview")]
+#[path = "../vulkan/nieves/mod.rs"]
+mod nieves;
+#[cfg(feature = "vulkan-preview")]
+#[path = "../nieves_fixture.rs"]
+mod nieves_fixture;
+#[cfg(feature = "vulkan-preview")]
+#[path = "../paged_terrain.rs"]
+mod paged_terrain;
+
 use std::{error::Error, process::ExitCode};
 
 use plusd_vulkan::{Context, Present};
@@ -61,6 +74,13 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
+    #[cfg(feature = "vulkan-preview")]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|flag| flag == "--nieves")
+    {
+        return nieves::run(std::env::args_os().skip(2));
+    }
     #[cfg(feature = "vulkan-preview")]
     let command_stream = std::env::args_os()
         .nth(1)

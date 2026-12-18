@@ -13,6 +13,12 @@ Construir Game Engine PlusD en Rust para crear juegos propios, con Vulkan nativo
 5. **🟢 Verde.** Cumple el criterio del carril, pasan los comandos aplicables y existe evidencia de las pruebas manuales o automatizadas exigidas. Registrar comando, entorno y resultado. Una prueba omitida por alcance se identifica como tal.
 6. Usar `tools/plusd.ps1` como entrada de verificación y `tools/plusd.ps1 -Run` para arrancar con los controles previos. El script rechaza archivos propios de Rust, WGSL, PowerShell y scripts MJS con más de 1000 líneas físicas antes de invocar Cargo. Luego comprueba formato, Clippy con advertencias como errores y pruebas de todo el workspace. Los carriles de ventana y GPU también exigen ejecutar el binario en el hardware objetivo.
 
+## Organización de carpetas
+
+- Antes de crear o mover código, consultar [docs/ORGANIZACION.md](docs/ORGANIZACION.md). Elegir el dueño según el consumidor y el recurso que cambia. Mantener la composición en `src/`, los sistemas comunes en `crates/<nombre-del-paquete>/`, las implementaciones gráficas en `GPU/<backend>/` y el contenido en `projects/`.
+- Empezar con un módulo privado del dueño. Agrupar submódulos por responsabilidad y limitar la visibilidad a quien los usa. Documentar el consumidor y el contrato antes de abrir otro paquete.
+- Tras un traslado, comprobar manifiestos, rutas de inclusión, configuración, scripts y pruebas. Usar `tools/plusd.ps1 -Offline -StructureOnly` para listar y verificar paquetes. Para cerrar el carril se mantienen los controles completos y las pruebas aplicables del semáforo.
+
 ## Reglas de diseño
 
 - `sandbox` compone los crates y toma las decisiones de la aplicación. `plusd-window` encapsula winit, ciclo de vida, eventos, tamaño físico y DPI. `plusd-render` encapsula wgpu, superficie, recursos, pases y presentación. El main pasa el handle estándar y las dimensiones. Los dos crates se construyen por separado.

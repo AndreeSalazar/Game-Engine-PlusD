@@ -1,3 +1,5 @@
+use wgpu::util::DeviceExt;
+
 #[derive(Clone, Copy)]
 pub enum Wrap {
     Clamp,
@@ -97,6 +99,7 @@ pub(crate) fn upload_texture(
     } else {
         1
     };
+    let anisotropy_clamp = anisotropy_clamp(mip_count, data.min, data.mag);
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("Material texture"),
         size,
@@ -167,9 +170,18 @@ pub(crate) fn upload_texture(
             Filter::Nearest => wgpu::MipmapFilterMode::Nearest,
             Filter::Linear => wgpu::MipmapFilterMode::Linear,
         },
+        anisotropy_clamp,
         ..Default::default()
     });
     Ok(GpuTexture { view, sampler })
+}
+
+fn anisotropy_clamp(mip_count: u32, min: Filter, mag: Filter) -> u16 {
+    if mip_count > 1 && matches!(min, Filter::Linear) && matches!(mag, Filter::Linear) {
+        8
+    } else {
+        1
+    }
 }
 
 pub(crate) fn bind(
@@ -200,4 +212,16 @@ pub(crate) fn bind(
         entries: &entries,
     })
 }
-use wgpu::util::DeviceExt;
+
+#[cfg(test)]
+mod tests {
+    use super::{Filter, anisotropy_clamp};
+
+    #[test]
+    fn material_anisotropy_requires_linear_mipmapped_sampling() {
+        assert_eq!(anisotropy_clamp(8, Filter::Linear, Filter::Linear), 8);
+        assert_eq!(anisotropy_clamp(1, Filter::Linear, Filter::Linear), 1);
+        assert_eq!(anisotropy_clamp(8, Filter::Nearest, Filter::Linear), 1);
+        assert_eq!(anisotropy_clamp(8, Filter::Linear, Filter::Nearest), 1);
+    }
+}

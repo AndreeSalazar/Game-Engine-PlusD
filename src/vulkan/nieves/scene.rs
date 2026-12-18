@@ -1,0 +1,421 @@
+//! Read the authored Nieves project, then build immutable CPU payloads for ash.
+use plusd_animation::{Node, Transform};
+use plusd_assets::{Texture, load_glb, load_png};
+use plusd_terrain::Terrace;
+use serde::Deserialize;
+use std::{
+    collections::{HashMap, hash_map::Entry},
+    error::Error,
+    fs,
+    path::{Path, PathBuf},
+    time::Instant,
+};
+
+use crate::{atlas_workers::PageWorkers, nieves_fixture as fixture, paged_terrain::PageWindow};
+
+pub(super) type AnyError = Box<dyn Error>;
+type ModelMesh = (Vec<[f32; 10]>, Vec<u32>);
+
+#[derive(Deserialize)]
+struct Project {
+    format_version: u32,
+    start_scene: PathBuf,
+    window_size: [u32; 2],
+}
+
+#[derive(Deserialize)]
+struct Authored {
+    mode: String,
+    seed: u32,
+    terrain: bool,
+    atlas_origin_m: [i64; 2],
+    atlas_portal: Portal,
+    terrain_surface: String,
+    snow_textures: [PathBuf; 5],
+    grading: Grading,
+    snow_trail: Vec<[f32; 4]>,
+    decorations: Vec<Decoration>,
+}
+#[derive(Deserialize)]
+struct Portal {
+    model: PathBuf,
+    ends: [[f32; 2]; 2],
+}
+#[derive(Deserialize)]
+struct Grading {
+    min: [i32; 2],
+    max: [i32; 2],
+    feather: u32,
+}
+#[derive(Deserialize)]
+struct Decoration {
+    model: PathBuf,
+    position: [f32; 2],
+    #[serde(default)]
+    lamps: Vec<Lamp>,
+}
+#[derive(Deserialize)]
+struct Lamp {
+    offset: [f32; 3],
+    color: [f32; 3],
+    intensity: f32,
+    radius: f32,
+}
+
+pub(super) struct Scene {
+    pub(super) size: [u32; 2],
+    pub(super) seed: u32,
+    pub(super) targets: [[f64; 2]; 2],
+    pub(super) midpoint: [f64; 2],
+    pub(super) counts: [usize; 2],
+    pub(super) lights: Vec<[[f32; 4]; 2]>,
+    terrain: Terrace,
+    snow: Texture,
+    rock: Texture,
+    trail: Vec<[f32; 4]>,
+    groups: [Vec<Decoration>; 2],
+}
+
+#[derive(Default)]
+pub(super) struct Mesh {
+    pub(super) vertices: Vec<[f32; 10]>,
+    pub(super) indices: Vec<u32>,
+}
+
+pub(super) struct Ground {
+    pub(super) mesh: Mesh,
+    pub(super) eye: [f32; 3],
+    pub(super) build_ms: f64,
+    pub(super) pages: usize,
+    pub(super) workers: usize,
+}
+
+pub(super) struct Props {
+    pub(super) mesh: Mesh,
+    pub(super) models: usize,
+    pub(super) read_decode_ms: f64,
+    pub(super) assemble_ms: f64,
+}
+
+impl Scene {
+    pub(super) fn load(directory: &Path) -> Result<Self, AnyError> {
+        let root = directory.canonicalize()?;
+        let p: Project = read(&root, Path::new("ProjectSettings/Project.json"))?;
+        let a: Authored = read(&root, &p.start_scene)?;
+        if p.format_version != 1
+            || p.window_size.iter().any(|x| !(1..=4096).contains(x))
+            || a.mode != "explore"
+            || !a.terrain
+            || a.atlas_origin_m != [0, 0]
+            || a.terrain_surface != "snow"
+            || a.snow_trail.len() > 128
+        {
+            return Err("Nieves ash requires the paged snow project (format 1)".into());
+        }
+        let ends = a.atlas_portal.ends;
+        if !ends
+            .iter()
+            .flatten()
+            .all(|v| (-100_000.0..=100_000.0).contains(v))
+        {
+            return Err("Nieves has an invalid endpoint".into());
+        }
+        let shift = [ends[1][0] - ends[0][0], ends[1][1] - ends[0][1]];
+        if shift[0].hypot(shift[1]) < 960.0 {
+            return Err("Nieves requires two endpoints at least 960 m apart".into());
+        }
+        let terrain = Terrace::new(a.seed, a.grading.min, a.grading.max, a.grading.feather)
+            .ok_or("invalid authored grading")?;
+        let portal = asset(&root, &a.atlas_portal.model)?;
+        let folder = portal.parent().ok_or("portal has no parent")?;
+        let mut groups: [Vec<Decoration>; 2] = Default::default();
+        if a.decorations.len() > 128 {
+            return Err("too many Nieves decorations".into());
+        }
+        for mut decoration in a.decorations {
+            if decoration.model.parent() != a.atlas_portal.model.parent() {
+                continue;
+            }
+            let Some(index) = decoration
+                .model
+                .file_name()
+                .and_then(|s| s.to_str())
+                .and_then(fixture::home)
+            else {
+                continue;
+            };
+            decoration.model = asset(&root, &decoration.model)?;
+            if decoration.model.parent() != Some(folder) {
+                return Err("Nieves model escaped its asset folder".into());
+            }
+            if index == 1 {
+                for (p, offset) in decoration.position.iter_mut().zip(shift) {
+                    *p += offset;
+                }
+            }
+            groups[index].push(decoration);
+        }
+        for (index, tree) in fixture::TREES.into_iter().enumerate() {
+            let model = groups[index]
+                .iter()
+                .find(|d| d.model.ends_with(tree))
+                .ok_or("missing Nieves benchmark tree")?
+                .model
+                .clone();
+            for position in fixture::extra_trees(ends[index]) {
+                groups[index].push(Decoration {
+                    model: model.clone(),
+                    position,
+                    lamps: Vec::new(),
+                });
+            }
+        }
+        let counts = groups.each_ref().map(Vec::len);
+        for (index, position) in ends.into_iter().enumerate() {
+            groups[index].push(Decoration {
+                model: portal.clone(),
+                position,
+                lamps: Vec::new(),
+            });
+        }
+        let mut lights = Vec::new();
+        for item in groups.iter().flatten().filter(|d| !d.lamps.is_empty()) {
+            let [x, z] = item.position;
+            let y = terrain
+                .atlas_ground_at(x.into(), z.into())
+                .ok_or("invalid Nieves lamp anchor")?;
+            for lamp in &item.lamps {
+                let [r, g, b] = lamp.color;
+                let [dx, dy, dz] = lamp.offset;
+                lights.push([
+                    [x + dx, y + dy, z + dz, lamp.radius],
+                    [r, g, b, lamp.intensity * 8.0],
+                ]);
+            }
+        }
+        let mut snow = load_png(&asset(&root, &a.snow_textures[0])?)?;
+        let mut rock = load_png(&asset(&root, &a.snow_textures[3])?)?;
+        snow.wrap = [plusd_assets::Wrap::Repeat; 2];
+        rock.wrap = [plusd_assets::Wrap::Repeat; 2];
+        Ok(Self {
+            size: p.window_size,
+            seed: a.seed,
+            targets: fixture::targets(ends),
+            midpoint: fixture::midpoint(ends).map(f64::from),
+            counts,
+            lights,
+            terrain,
+            snow,
+            rock,
+            trail: a.snow_trail,
+            groups,
+        })
+    }
+
+    pub(super) fn ground(
+        &self,
+        world: [f64; 2],
+        workers: &PageWorkers,
+    ) -> Result<Ground, AnyError> {
+        let start = Instant::now();
+        let mut window = PageWindow::default();
+        let (source, build) = window
+            .update_with_workers(self.seed, world, Some(self.terrain), Some(workers))?
+            .ok_or("missing Nieves paged terrain")?;
+        let [ox, oz] = window.origin().map(|v| v as f32);
+        let [x, z] = world.map(|v| v as f32);
+        let build_ms = ms(start);
+        let vertices = source
+            .vertices
+            .into_iter()
+            .map(|[vx, y, vz, nx, ny, nz]| {
+                let [px, pz] = [vx + ox, vz + oz];
+                let snow = sample(&self.snow, [px / 3.0, pz / 3.0]);
+                let rock = sample(&self.rock, [px / 4.0, pz / 4.0]);
+                let exposed = ((0.93 - ny) * 3.0).clamp(0.0, 1.0);
+                let path = self.trail.iter().any(|&[ax, az, bx, bz]| {
+                    if px < ax.min(bx) - 1.35
+                        || px > ax.max(bx) + 1.35
+                        || pz < az.min(bz) - 1.35
+                        || pz > az.max(bz) + 1.35
+                    {
+                        return false;
+                    }
+                    let d = [bx - ax, bz - az];
+                    let t = (((px - ax) * d[0] + (pz - az) * d[1])
+                        / (d[0] * d[0] + d[1] * d[1]).max(0.001))
+                    .clamp(0.0, 1.0);
+                    (px - ax - t * d[0]).hypot(pz - az - t * d[1]) < 1.35
+                });
+                let blend = if path { exposed.max(0.68) } else { exposed };
+                let tint: [f32; 3] = std::array::from_fn(|i| snow[i] + (rock[i] - snow[i]) * blend);
+                [px, y, pz, nx, ny, nz, 15.0, tint[0], tint[1], tint[2]]
+            })
+            .collect();
+        let mut indices = Vec::new();
+        for chunk in source.chunks {
+            let distance = (0.5 * (chunk.min[0] + chunk.max[0]) + ox - x)
+                .hypot(0.5 * (chunk.min[2] + chunk.max[2]) + oz - z);
+            let range = if distance < 75.0 {
+                chunk.indices
+            } else if distance < 145.0 {
+                chunk.lods[0].indices.clone()
+            } else {
+                chunk.lods[1].indices.clone()
+            };
+            indices.extend_from_slice(&source.indices[range.start as usize..range.end as usize]);
+        }
+        let y = self
+            .terrain
+            .atlas_ground_at(world[0], world[1])
+            .ok_or("invalid Nieves camera anchor")?;
+        Ok(Ground {
+            mesh: Mesh { vertices, indices },
+            eye: [x, y + 7.5, z],
+            build_ms,
+            pages: build.generated,
+            workers: build.workers,
+        })
+    }
+
+    pub(super) fn props(&self, sector: usize) -> Result<Props, AnyError> {
+        let items = &self.groups[sector];
+        let mut decoded = HashMap::new();
+        let start = Instant::now();
+        for item in items {
+            if let Entry::Vacant(entry) = decoded.entry(&item.model) {
+                entry.insert(load_glb(&item.model)?);
+            }
+        }
+        let read_decode_ms = ms(start);
+        let start = Instant::now();
+        let prepared = decoded
+            .iter()
+            .map(|(path, model)| Ok((*path, flatten(model)?)))
+            .collect::<Result<HashMap<_, _>, AnyError>>()?;
+        let mut mesh = Mesh::default();
+        for item in items {
+            let [x, z] = item.position;
+            let y = self
+                .terrain
+                .atlas_ground_at(x.into(), z.into())
+                .ok_or("invalid Nieves prop height")?;
+            let (vertices, indices) = &prepared[&item.model];
+            let base = mesh.vertices.len() as u32;
+            mesh.vertices.extend(vertices.iter().map(|v| {
+                let mut out = *v;
+                out[0] += x;
+                out[1] += y;
+                out[2] += z;
+                out
+            }));
+            mesh.indices.extend(indices.iter().map(|v| v + base));
+        }
+        Ok(Props {
+            mesh,
+            models: items.len() - 1,
+            read_decode_ms,
+            assemble_ms: ms(start),
+        })
+    }
+}
+
+fn flatten(model: &plusd_assets::Model) -> Result<ModelMesh, AnyError> {
+    if model.skin.is_some() {
+        return Err("Nieves expects unskinned static GLB models".into());
+    }
+    let nodes: Vec<_> = model
+        .nodes
+        .iter()
+        .map(|n| Node {
+            parent: n.parent,
+            rest: Transform {
+                translation: n.translation,
+                rotation: n.rotation,
+                scale: n.scale,
+            },
+        })
+        .collect();
+    let pose = plusd_animation::rest_pose(&nodes)?;
+    let mut mesh = Mesh::default();
+    for part in &model.parts {
+        let m = pose.get(part.node).ok_or("invalid Nieves GLB node")?;
+        let first = part.indices.start as usize;
+        let last = part.indices.end as usize;
+        let mut remap = HashMap::new();
+        for &index in model
+            .indices
+            .get(first..last)
+            .ok_or("invalid Nieves GLB part")?
+        {
+            let i = index as usize;
+            let mapped = *remap.entry(i).or_insert_with(|| {
+                let [x, y, z, nx, ny, nz] = model.vertices[i];
+                let transform = |p: [f32; 3], w: f32| -> [f32; 3] {
+                    std::array::from_fn(|j| {
+                        m[0][j] * p[0] + m[1][j] * p[1] + m[2][j] * p[2] + m[3][j] * w
+                    })
+                };
+                let [x, y, z] = transform([x, y, z], 1.0);
+                let [nx, ny, nz] = transform([nx, ny, nz], 0.0);
+                let len = nx.hypot(ny).hypot(nz).max(0.0001);
+                let tex = part
+                    .texture
+                    .map_or([1.0; 3], |id| sample(&model.textures[id], model.uvs[i]));
+                let [r, g, b] =
+                    std::array::from_fn(|j| part.color[j] * tex[j] + part.emissive[j] * 0.35);
+                let next = mesh.vertices.len() as u32;
+                mesh.vertices
+                    .push([x, y, z, nx / len, ny / len, nz / len, 9.0, r, g, b]);
+                next
+            });
+            mesh.indices.push(mapped);
+        }
+    }
+    Ok((mesh.vertices, mesh.indices))
+}
+
+fn sample(image: &Texture, uv: [f32; 2]) -> [f32; 3] {
+    let [w, h] = image.size;
+    let wrap = |v: f32, mode: plusd_assets::Wrap| match mode {
+        plusd_assets::Wrap::Clamp => v.clamp(0.0, 1.0),
+        plusd_assets::Wrap::Repeat => v.rem_euclid(1.0),
+        plusd_assets::Wrap::Mirror => 1.0 - (v.rem_euclid(2.0) - 1.0).abs(),
+    };
+    let x = ((wrap(uv[0], image.wrap[0]) * w as f32) as u32).min(w - 1);
+    let y = ((wrap(uv[1], image.wrap[1]) * h as f32) as u32).min(h - 1);
+    static SRGB: std::sync::LazyLock<[f32; 256]> =
+        std::sync::LazyLock::new(|| std::array::from_fn(|v| srgb(v as u8)));
+    let table = &*SRGB;
+    std::array::from_fn(|c| table[usize::from(image.rgba8[((y * w + x) * 4) as usize + c])])
+}
+
+fn srgb(v: u8) -> f32 {
+    let v = f32::from(v) / 255.0;
+    if v <= 0.04045 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+pub(super) fn ms(start: Instant) -> f64 {
+    start.elapsed().as_secs_f64() * 1000.0
+}
+
+fn asset(root: &Path, path: &Path) -> Result<PathBuf, AnyError> {
+    let file = root.join(path).canonicalize()?;
+    if file.starts_with(root) && file.is_file() {
+        Ok(file)
+    } else {
+        Err("Nieves asset must be a file inside the project".into())
+    }
+}
+
+fn read<T: serde::de::DeserializeOwned>(root: &Path, path: &Path) -> Result<T, AnyError> {
+    let file = asset(root, path)?;
+    if fs::metadata(&file)?.len() > 1_048_576 {
+        return Err("Nieves JSON too large".into());
+    }
+    Ok(serde_json::from_slice(&fs::read(file)?)?)
+}

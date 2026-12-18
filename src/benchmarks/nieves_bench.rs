@@ -10,13 +10,13 @@ use crate::{
     atlas_bench::{Action, Jump, percentile},
     local_lighting::LocalLighting,
     model_asset::{PlacedProp, load_decorations},
+    nieves_fixture::{self as fixture, LABELS},
     paged_terrain::PageWindow,
     project::Decoration,
     world_stream::PreparedSector,
 };
 
 const SETTLE_FRAMES: u8 = 20;
-const LABELS: [&str; 2] = ["refugio", "torre"];
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum Assets {
@@ -89,8 +89,8 @@ impl NievesBench {
             return Err("--nieves-bench requires two endpoints at least 960 m apart".into());
         }
         // Start midway, so neither destination is a visit yet. Aim both cameras north.
-        project.spawn = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0 + 22.0];
-        let targets = [a, b].map(|[x, z]| [f64::from(x), f64::from(z) + 22.0]);
+        project.spawn = fixture::midpoint(portal.ends);
+        let targets = fixture::targets(portal.ends);
         let mut sectors: [Vec<Decoration>; 2] = Default::default();
         for mut item in std::mem::take(&mut project.decorations) {
             let Some(name) = item.model.file_name().and_then(|name| name.to_str()) else {
@@ -100,11 +100,8 @@ impl NievesBench {
             if item.model.parent() != portal.model.parent() {
                 continue;
             }
-            let index = match name {
-                "Rele.glb" | "AbetoViento.glb" | "AbetoJoven.glb" | "Afloramiento.glb" => 1,
-                "Refugio.glb" | "AbetoDetalle.glb" | "Abeto.glb" | "Baliza.glb"
-                | "Ventisquero.glb" => 0,
-                _ => continue,
+            let Some(index) = fixture::home(name) else {
+                continue;
             };
             if index == 1 {
                 item.position[0] += shift[0];
@@ -112,7 +109,7 @@ impl NievesBench {
             }
             sectors[index].push(item);
         }
-        for (index, tree) in ["Abeto.glb", "AbetoViento.glb"].into_iter().enumerate() {
+        for (index, tree) in fixture::TREES.into_iter().enumerate() {
             let sector = &mut sectors[index];
             let exemplar = sector
                 .iter()
@@ -121,21 +118,15 @@ impl NievesBench {
                 .model
                 .clone();
             // Additional non-instanced props exercise the current per-model upload path.
-            let [x, z] = portal.ends[index];
-            for row in 0..4 {
-                for col in 0..8 {
-                    sector.push(Decoration {
-                        model: exemplar.clone(),
-                        position: [
-                            x - 42.0 + 12.0 * col as f32 + 2.0 * (row % 2) as f32,
-                            z - 37.0 - 13.0 * row as f32 + 2.0 * (col % 3) as f32,
-                        ],
-                        clearance: None,
-                        lamps: Vec::new(),
-                        contacts: Vec::new(),
-                        light_blockers: Vec::new(),
-                    });
-                }
+            for position in fixture::extra_trees(portal.ends[index]) {
+                sector.push(Decoration {
+                    model: exemplar.clone(),
+                    position,
+                    clearance: None,
+                    lamps: Vec::new(),
+                    contacts: Vec::new(),
+                    light_blockers: Vec::new(),
+                });
             }
         }
         let lighting = [

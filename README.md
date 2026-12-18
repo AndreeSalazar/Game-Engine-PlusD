@@ -22,13 +22,17 @@ La meta inicial no es “tener todos los gráficos de un AAA”. Es completar un
 
 ## Estado actual
 
-Este inventario refleja el código y las bitácoras del repositorio al 5 de diciembre de 2026; no declara paridad con RAGE o Unreal.
+Este inventario refleja el código y las bitácoras del repositorio al 15 de diciembre de 2026; no declara paridad con RAGE o Unreal.
 
 - El workspace está en Rust 2024 y separa ventana, escena, terreno, juego, assets, animación, audio, vegetación, UI, visibilidad, sombras y render.
 - Existe una ruta Vulkan nativa con ash y una escena de Costa/Paseo. Sus notas describen cielo y clima, sombras direccionales, iluminación PBR, oclusión aproximada, reflejos en pantalla, agua, mapeo tonal, luces locales y una primera composición de piel.
 - Mandy se carga con esqueleto y animación. El cabello usa cintas derivadas de hebras y movimiento secundario aproximado; siguen pendientes la cobertura limpia de raíces, colisiones y simulación completa.
 - Hay un Paseo local con vivienda, calle, muelle y vegetación, pero su cobertura de contenido, colisiones, NPC y recorrido en lancha está incompleta.
 - En una prueba registrada en RTX 3060 a 1280×720, el Paseo presentó 120 cuadros. Una medición de un corte con cabello en cintas reportó medias GPU aproximadas de 8,30 ms en sombras, 4,40 ms en escena y 0,79 ms en composición. Es una observación de ese recorrido y esa configuración, no una cifra universal ni un benchmark AAA.
+- El 15 de diciembre de 2026, Costa presentó 2400 cuadros en RTX 3060 con Vulkan 1.4.341 y validación activa. También pasó resize, minimizar, restaurar y cerrar, con cero mensajes de validación. Esto cierra la verificación de presentación; la inspección visual de R06g continúa pendiente.
+- El 15 de diciembre de 2026, Family Time presentó por WGPU DX12 y Vulkan con escena lineal `Rgba16Float` y superficie `Bgra8UnormSrgb`; agua y HUD estuvieron activos, y ambos ciclos pasaron resize, minimizar/restaurar y cierre. La comparación visual ACES/sRGB y el fallback `Rgba8Unorm` siguen pendientes.
+- La carta PBR versionada pasa una regresión de importación de ocho mapas y UV; los samplers PBR solicitan anisotropía 8× para texturas lineales con mipmaps. El laboratorio cargó en DX12 y Vulkan; falta comparar visualmente reflejos y detalle oblicuo.
+- WGPU incorpora una primera etapa TAA en HDR: jitter Halton, reproyección de cámara mediante profundidad, validación de superficies y descarte reactivo para modelos que cambian, viento, marcadores y agua. El workspace pasa Clippy y pruebas; Naga valida el shader TAA y el shader raster combinado. El ciclo visual sigue pendiente porque `sandbox.exe` no logra iniciar en este entorno (`STATUS_DLL_INIT_FAILED`, antes de abrir ventana).
 - Cargo sigue habilitando wgpu-game por defecto para el sandbox, pero tools/plusd.ps1 inicia ash por defecto. La ruta Vulkan nativa permanece marcada como preview hasta cerrar su hito de estabilidad. El ejemplo D3D12 no equivale a un renderer D3D12 nativo completo.
 
 ## Ejecutar la escena Vulkan de Costa
@@ -45,6 +49,8 @@ Para registrar perfiles comparables de día y noche en Vulkan ash, consulta [doc
 
 ## Estructura
 
+La [guía de organización](docs/ORGANIZACION.md) explica dónde añadir un módulo Rust, cuándo abrir un crate y cómo comprobar un traslado. Para listar los paquetes y revisar su ubicación, dependencias internas y límite de líneas sin compilar, ejecuta `.\tools\plusd.ps1 -Offline -StructureOnly`.
+
 | Ruta | Responsabilidad |
 | --- | --- |
 | src/ | Sandbox WGPU, app nativa plusd-vulkan y módulos de la vertical slice. Ver [src/README.md](src/README.md). |
@@ -54,7 +60,7 @@ Para registrar perfiles comparables de día y noche en Vulkan ash, consulta [doc
 | GPU/D3D12/ | Ejemplos y trabajo experimental de la ruta D3D12. |
 | projects/ | Escenas y contenido organizado por proyecto. |
 | assets/ | Assets de demostración y branding de PlusD. |
-| tools/ y examples/ | Lanzadores, utilidades y visores de desarrollo. |
+| tools/ | Lanzadores, verificadores y herramientas de contenido. El ejemplo host_port_dx12 vive en GPU/D3D12/. |
 | docs/ | Roadmap, guías y criterios de calidad. |
 
 El papel y el estado de cada backend están detallados en [GPU/README.md](GPU/README.md).

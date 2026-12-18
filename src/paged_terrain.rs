@@ -10,8 +10,10 @@ pub(crate) struct PageBuild {
     pub(crate) workers: usize,
 }
 
+#[cfg(feature = "wgpu-game")]
 pub const HALF_EXTENT: i64 = 2_070_000;
 const RADIUS: i64 = 6;
+#[cfg(feature = "wgpu-game")]
 const DIAMETER: i64 = 2 * RADIUS + 1;
 const ANCHOR_RADIUS: u64 = 8;
 const PAGE_METERS: f64 = CHUNK_SIZE as f64;
@@ -29,15 +31,18 @@ impl PageWindow {
         PageCoord::new(x, z)
     }
 
+    #[cfg(feature = "wgpu-game")]
     pub(crate) fn center(&self) -> Option<PageCoord> {
         self.center
     }
 
+    #[cfg(feature = "wgpu-game")]
     pub(crate) fn center_meters(&self) -> [f64; 2] {
         self.center.map_or([0.0; 2], page_origin)
     }
 
     /// Test world-space X/Z bounds against all terrain pages currently resident.
+    #[cfg(feature = "wgpu-game")]
     pub(crate) fn overlaps(&self, min: [f32; 2], max: [f32; 2]) -> bool {
         self.center.is_some()
             && self.center_meters().into_iter().enumerate().all(|(i, c)| {
@@ -46,6 +51,7 @@ impl PageWindow {
             })
     }
 
+    #[cfg(feature = "wgpu-game")]
     pub(crate) fn covers_movement(&self, world: [f64; 2]) -> bool {
         let target = Self::address(world);
         self.center.is_some_and(|center| {
@@ -54,6 +60,7 @@ impl PageWindow {
         })
     }
 
+    #[cfg(feature = "wgpu-game")]
     pub(crate) fn vertex_copies(&self, previous: &Self) -> Vec<plusd_render::VertexCopy> {
         let (Some(center), Some(old_center)) = (self.center, previous.center) else {
             return Vec::new();
@@ -88,6 +95,7 @@ impl PageWindow {
         copies
     }
 
+    #[cfg(any(test, feature = "wgpu-game"))]
     pub fn update(
         &mut self,
         seed: u32,
@@ -234,6 +242,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "wgpu-game")]
     fn keeps_a_bounded_window_on_crossing_and_large_jump() {
         let mut pages = PageWindow::default();
         let (initial, generated) = pages.update(8941, [0.25, 0.25], None).unwrap().unwrap();

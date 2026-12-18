@@ -1,0 +1,373 @@
+//! Carga de la escena, sus materiales y las capas de terreno de `Present`.
+
+use super::{HDR, Present, SceneFrame, Terrain, irradiance};
+use crate::{
+    core::Error,
+    memory::{DEPTH_FORMAT, FrameImage, MemoryInfo},
+    pipeline::Pipeline,
+    scene::Mesh,
+};
+use ash::vk;
+
+impl<W> Present<W> {
+    /// Sube terreno estático. Las posiciones y normales usan seis f32 por vértice.
+    pub fn set_terrain(&mut self, vertices: &[[f32; 6]], indices: &[u32]) -> Result<(), Error> {
+        let vertices: Vec<_> = vertices
+            .iter()
+            .map(|&[x, y, z, nx, ny, nz]| [x, y, z, nx, ny, nz, 0.0])
+            .collect();
+        self.set_surface_mesh(&vertices, indices)
+    }
+
+    /// Indexed XYZ, normal and surface type (land = 0, water = 1).
+    pub fn set_surface_mesh(
+        &mut self,
+        vertices: &[[f32; 7]],
+        indices: &[u32],
+    ) -> Result<(), Error> {
+        let colored: Vec<_> = vertices
+            .iter()
+            .map(|&[x, y, z, nx, ny, nz, m]| [x, y, z, nx, ny, nz, m, 1.0, 1.0, 1.0])
+            .collect();
+        self.set_colored_surface_mesh(&colored, indices)
+    }
+
+    /// XYZ, normal, surface type, linear base color.
+    pub fn set_colored_surface_mesh(
+        &mut self,
+        vertices: &[[f32; 10]],
+        indices: &[u32],
+    ) -> Result<(), Error> {
+        self.set_animated_surface_mesh(vertices, indices, &[0; 9])
+    }
+
+    /// Palette words: scene vertex base, skinned count, joints, frames, duration,
+    /// pivot XYZ, head joint; five words per skinned vertex and affine frame matrices.
+    pub fn set_animated_surface_mesh(
+        &mut self,
+        vertices: &[[f32; 10]],
+        indices: &[u32],
+        words: &[u32],
+    ) -> Result<(), Error> {
+        self.set_surface_with_probes(vertices, indices, words, &[])
+    }
+
+    /// Installs terrain, optional animation, and local irradiance probes.
+    /// Each probe contains position/radius, direction/strength, and linear RGB.
+    pub fn set_surface_with_probes(
+        &mut self,
+        vertices: &[[f32; 10]],
+        indices: &[u32],
+        words: &[u32],
+        probes: &[[[f32; 4]; 3]],
+    ) -> Result<(), Error> {
+        self.set_surface_with_probe_visibility(vertices, indices, words, probes, &[])
+    }
+
+    /// Like the basic probe field, with opaque AABBs in the same local coordinates.
+    /// Each blocker contains minimum and maximum XYZ in two padded vectors.
+    pub fn set_surface_with_probe_visibility(
+        &mut self,
+        vertices: &[[f32; 10]],
+        indices: &[u32],
+        words: &[u32],
+        probes: &[[[f32; 4]; 3]],
+        blockers: &[[[f32; 4]; 2]],
+    ) -> Result<(), Error> {
+        self.set_surface_with_local_lights(vertices, indices, words, probes, blockers, &[])
+    }
+
+    /// Installs scene data with up to eight local point lights.
+    /// Each light is `[position, radius]` and `[linear RGB, lumens]` in local coordinates.
+    pub fn set_surface_with_local_lights(
+        &mut self,
+        vertices: &[[f32; 10]],
+        indices: &[u32],
+        words: &[u32],
+        probes: &[[[f32; 4]; 3]],
+        blockers: &[[[f32; 4]; 2]],
+        local_lights: &[[[f32; 4]; 2]],
+    ) -> Result<(), Error> {
+        self.set_surface_with_actor_materials(
+            vertices,
+            indices,
+            words,
+            probes,
+            blockers,
+            local_lights,
+            None,
+            None,
+            None,
+        )
+    }
+
+    /// Installs a scene with optional per-pixel character UVs and a mipmapped material atlas.
+    /// The surface atlas packs tangent normal XY, perceptual roughness, and metalness in RGBA.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Conservar la firma pública que usa Costa al separar la carga de Present"
+    )]
+    pub fn set_surface_with_actor_materials(
+        &mut self,
+        vertices: &[[f32; 10]],
+        indices: &[u32],
+        words: &[u32],
+        probes: &[[[f32; 4]; 3]],
+        blockers: &[[[f32; 4]; 2]],
+        local_lights: &[[[f32; 4]; 2]],
+        material_uv: Option<&[[f32; 3]]>,
+        character_color_atlas: Option<&[u8]>,
+        character_surface_atlas: Option<&[u8]>,
+    ) -> Result<(), Error> {
+        let scene_uniform = irradiance::pack(probes, blockers, local_lights)?;
+        if words.len() < 9 || words.len() > 16_000_000 {
+            return Err(Error::Unsupported("tamaño de paleta"));
+        }
+        let [base, count, joints, frames] =
+            [words[0], words[1], words[2], words[3]].map(|v| v as usize);
+        if count != 0 {
+            if base > vertices.len()
+                || count > vertices.len() - base
+                || !(1..=2048).contains(&joints)
+                || !(2..=4096).contains(&frames)
+                || words.len() < 9 + 5 * count + 12 * joints * frames
+                || (words[8] & 2047) as usize >= joints
+                || !(0.001..=3600.0).contains(&f32::from_bits(words[4]))
+            {
+                return Err(Error::Unsupported("cabecera de animación inválida"));
+            }
+            let extra = &words[9 + 5 * count + 12 * joints * frames..];
+            if !extra.is_empty()
+                && (extra.len() < 2
+                    || !(2..=4096).contains(&extra[0])
+                    || !(0.001..=3600.0).contains(&f32::from_bits(extra[1]))
+                    || extra.len() != 2 + 12 * joints * extra[0] as usize)
+            {
+                return Err(Error::Unsupported("clip de reposo inválido"));
+            }
+            for row in words[9..9 + 5 * count].as_chunks::<5>().0 {
+                if [row[0] & 65535, row[0] >> 16, row[1] & 65535, row[1] >> 16]
+                    .iter()
+                    .any(|&v| v as usize >= joints)
+                {
+                    return Err(Error::Unsupported("índice de hueso inválido"));
+                }
+            }
+        }
+        // SAFETY: el dispositivo físico pertenece a la instancia que conserva el contexto.
+        let (format, memory) = unsafe {
+            (
+                self.instance
+                    .get_physical_device_format_properties(self.physical, DEPTH_FORMAT),
+                MemoryInfo(
+                    self.instance
+                        .get_physical_device_memory_properties(self.physical),
+                ),
+            )
+        };
+        if !format.optimal_tiling_features.contains(
+            vk::FormatFeatureFlags::DEPTH_STENCIL_ATTACHMENT
+                | vk::FormatFeatureFlags::SAMPLED_IMAGE,
+        ) {
+            return Err(Error::Unsupported("profundidad D32_SFLOAT"));
+        }
+        let ribbons = if count == 0 {
+            0
+        } else {
+            (words[8] >> 11) as usize
+        };
+        let ribbon_start = if count == 0 { 0 } else { base + count };
+        if ribbons > (vertices.len() - ribbon_start) / 16 {
+            return Err(Error::Unsupported("tamaño de las hebras"));
+        }
+        if material_uv.is_some() != character_color_atlas.is_some()
+            || material_uv.is_some() != character_surface_atlas.is_some()
+        {
+            return Err(Error::Unsupported("atlas de personaje incompleto"));
+        }
+        let mesh = Mesh::new_with_uv(
+            &self.device,
+            memory,
+            vertices,
+            material_uv,
+            indices,
+            (ribbon_start, ribbons),
+        )?;
+        // SAFETY: el contexto conserva la instancia y el dispositivo físico consultado.
+        let hdr_features = unsafe {
+            self.instance
+                .get_physical_device_format_properties(self.physical, HDR)
+        }
+        .optimal_tiling_features;
+        if !hdr_features.contains(
+            vk::FormatFeatureFlags::COLOR_ATTACHMENT | vk::FormatFeatureFlags::SAMPLED_IMAGE,
+        ) {
+            return Err(Error::Unsupported("HDR RGBA16F"));
+        }
+        let extent = self.swapchain.extent();
+        let depth = FrameImage::new(&self.device, memory, extent, DEPTH_FORMAT)?;
+        let mut levels = vertices.iter().filter(|v| v[6] == 1.0).map(|v| v[1]);
+        let water_level = levels
+            .next()
+            .filter(|&level| levels.all(|y| (y - level).abs() < 0.002));
+        let planar_enabled =
+            water_level.is_some() && std::env::var_os("PLUSD_VK_SIN_REFLEJO_PLANAR").is_none();
+        let frame = SceneFrame::new(
+            &self.device,
+            memory,
+            extent,
+            self.swapchain.format(),
+            planar_enabled,
+        )?;
+        let palette = crate::memory::Buffer::upload(
+            &self.device,
+            memory,
+            bytemuck::cast_slice(words),
+            vk::BufferUsageFlags::STORAGE_BUFFER,
+        )?;
+        // SAFETY: Present conserva el dispositivo y tiene acceso exclusivo a la cola de carga.
+        unsafe { self.device.device_wait_idle() }.map_err(Error::Vulkan)?;
+        let upload = |format, data: &[u8]| {
+            FrameImage::upload_ground_map(
+                &self.device,
+                memory,
+                &self.pool,
+                self.queue,
+                format,
+                data,
+            )
+        };
+        let mut maps = vec![
+            upload(
+                vk::Format::R8G8B8A8_SRGB,
+                include_bytes!("../../shaders/scene/materials/suelo-color.rgba"),
+            )?,
+            upload(
+                vk::Format::R8G8B8A8_UNORM,
+                include_bytes!("../../shaders/scene/materials/suelo-superficie.rgba"),
+            )?,
+            upload(
+                vk::Format::R8G8B8A8_SRGB,
+                include_bytes!("../../shaders/scene/materials/muelle-color.rgba"),
+            )?,
+            upload(
+                vk::Format::R8G8B8A8_UNORM,
+                include_bytes!("../../shaders/scene/materials/muelle-superficie.rgba"),
+            )?,
+        ];
+        const ATLAS_SIZE: u32 = 2048;
+        const ATLAS_LEVELS: u32 = 6;
+        const WHITE: [u8; 4] = [255, 255, 255, 255];
+        const FLAT_SURFACE: [u8; 4] = [128, 128, 255, 0];
+        let atlas_extent = vk::Extent2D {
+            width: ATLAS_SIZE,
+            height: ATLAS_SIZE,
+        };
+        let (atlas_extent, atlas_levels, color_bytes, surface_bytes) = if let (
+            Some(color),
+            Some(surface),
+        ) =
+            (character_color_atlas, character_surface_atlas)
+        {
+            (atlas_extent, ATLAS_LEVELS, color, surface)
+        } else {
+            (
+                vk::Extent2D {
+                    width: 1,
+                    height: 1,
+                },
+                1,
+                &WHITE[..],
+                &FLAT_SURFACE[..],
+            )
+        };
+        maps.push(FrameImage::upload_rgba(
+            &self.device,
+            memory,
+            &self.pool,
+            self.queue,
+            (atlas_extent, atlas_levels),
+            vk::Format::R8G8B8A8_SRGB,
+            color_bytes,
+        )?);
+        maps.push(FrameImage::upload_rgba(
+            &self.device,
+            memory,
+            &self.pool,
+            self.queue,
+            (atlas_extent, atlas_levels),
+            vk::Format::R8G8B8A8_UNORM,
+            surface_bytes,
+        )?);
+        let views = maps.iter().map(|image| image.view).collect::<Vec<_>>();
+        let previous_pose = crate::memory::Buffer::upload(
+            &self.device,
+            memory,
+            bytemuck::cast_slice(&scene_uniform),
+            vk::BufferUsageFlags::UNIFORM_BUFFER | vk::BufferUsageFlags::TRANSFER_DST,
+        )?;
+        let pipeline = Pipeline::new(
+            &self.device,
+            HDR,
+            Some(&palette),
+            &views,
+            Some(&previous_pose),
+        )?;
+        let shadow_pipeline = Pipeline::new(
+            &self.device,
+            DEPTH_FORMAT,
+            Some(&palette),
+            &[],
+            Some(&previous_pose),
+        )?;
+        let planar_pipeline = planar_enabled
+            .then(|| Pipeline::new_planar(&self.device, HDR, &palette, &views, &previous_pose))
+            .transpose()?;
+        // SAFETY: se espera al dispositivo antes de reemplazar recursos de un cuadro previo.
+        unsafe { self.device.device_wait_idle() }.map_err(Error::Vulkan)?;
+        self.pipeline = pipeline;
+        self.external_images.clear();
+        self.terrain = Some(Box::new(Terrain {
+            layers: Default::default(),
+            static_ground: Default::default(),
+            active_static_ground: None,
+            static_props: Default::default(),
+            active_static_props: None,
+            shadow_pipeline,
+            planar_pipeline,
+            water_level,
+            _palette: palette,
+            previous_pose,
+            _material_maps: maps,
+            mesh,
+            depth,
+            frame,
+            memory,
+        }));
+        Ok(())
+    }
+
+    pub fn load_world_layer(
+        &mut self,
+        id: usize,
+        vertices: &[[f32; 10]],
+        indices: &[u32],
+    ) -> Result<(), Error> {
+        let terrain = self
+            .terrain
+            .as_mut()
+            .ok_or(Error::Unsupported("capa sin terreno"))?;
+        let mesh = Mesh::new(&self.device, terrain.memory, vertices, indices, (0, 0))?;
+        self.sync.wait()?;
+        terrain.layers.insert(id, mesh);
+        Ok(())
+    }
+
+    pub fn release_world_layer(&mut self, id: usize) -> Result<(), Error> {
+        self.sync.wait()?;
+        if let Some(t) = &mut self.terrain {
+            t.layers.remove(&id);
+        }
+        Ok(())
+    }
+}

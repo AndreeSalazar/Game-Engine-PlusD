@@ -179,6 +179,7 @@ pub(crate) struct Model {
     instance_capacity: usize,
     placements: u32,
     batched: bool,
+    vertices_reactive: bool,
     uvs: wgpu::Buffer,
     materials: Vec<wgpu::BindGroup>,
     shadow_batch: Option<(wgpu::Buffer, u32)>,
@@ -288,6 +289,7 @@ impl Model {
             instance_capacity,
             placements: 1,
             batched: false,
+            vertices_reactive: false,
             uvs,
             materials,
             shadow_batch: None,
@@ -315,6 +317,7 @@ impl Model {
                 return Err("model pose is not finite");
             }
             *instance_data = material_instance(matrix, part);
+            instance_data[3][3] = 1.0;
         }
         queue.write_buffer(
             &self.instance_buffer,
@@ -361,14 +364,38 @@ impl Model {
             });
             self.instance_capacity = capacity;
         }
+        let old_placements = self.placements as usize;
+        let was_batched = self.batched;
+        let mut changed = Vec::with_capacity(size);
+        for part_index in 0..self.parts.len() {
+            for (index, placement) in placements.iter().enumerate() {
+                let old_index = part_index * old_placements + index;
+                changed.push(
+                    !was_batched
+                        || old_placements != placements.len()
+                        || self
+                            .instances
+                            .get(old_index)
+                            .is_none_or(|previous| !same_transform(previous, placement.transform)),
+                );
+            }
+        }
         self.instances.clear();
-        for part in &self.parts {
-            self.instances.extend(placements.iter().map(|p| {
-                let mut data = material_instance(p.transform, part);
-                data[1][3] = p.fade;
-                data[2][3] = p.wind;
-                data
-            }));
+        for (part_index, part) in self.parts.iter().enumerate() {
+            self.instances
+                .extend(placements.iter().enumerate().map(|(index, p)| {
+                    let instance_index = part_index * placements.len() + index;
+                    let mut data = material_instance(p.transform, part);
+                    data[1][3] = p.fade;
+                    data[2][3] = p.wind;
+                    data[3][3] =
+                        if self.vertices_reactive || p.wind > 0.0 || changed[instance_index] {
+                            1.0
+                        } else {
+                            0.0
+                        };
+                    data
+                }));
         }
         self.placements = count;
         self.batched = true;
@@ -383,7 +410,7 @@ impl Model {
     }
 
     pub(crate) fn write_vertices(
-        &self,
+        &mut self,
         queue: &wgpu::Queue,
         vertices: &[[f32; 6]],
     ) -> Result<(), &'static str> {
@@ -393,6 +420,17 @@ impl Model {
             return Err("invalid model vertex update");
         }
         queue.write_buffer(&self.mesh.vertices, 0, bytemuck::cast_slice(vertices));
+        self.vertices_reactive = true;
+        for instance in &mut self.instances {
+            instance[3][3] = 1.0;
+        }
+        if !self.instances.is_empty() {
+            queue.write_buffer(
+                &self.instance_buffer,
+                0,
+                bytemuck::cast_slice(&self.instances),
+            );
+        }
         Ok(())
     }
 
@@ -504,5 +542,11 @@ fn material_instance(matrix: [[f32; 4]; 4], part: &ModelPart) -> Instance {
     let (alpha, cutoff) = part.alpha_mask.unwrap_or((1.0, -1.0));
     let mut data = instance(matrix, [r, g, b, alpha]);
     data[0][3] = cutoff;
+    data[3][3] = 0.0;
     data
+}
+
+fn same_transform(instance: &Instance, transform: [[f32; 4]; 4]) -> bool {
+    (0..3).all(|row| (0..3).all(|column| instance[row][column] == transform[row][column]))
+        && (0..3).all(|column| instance[3][column] == transform[3][column])
 }

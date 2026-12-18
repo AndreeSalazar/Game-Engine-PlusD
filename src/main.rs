@@ -8,13 +8,14 @@ use plusd_window::{Event, Key, Window, WindowConfig};
 
 mod animated_prop;
 mod atlas_workers;
-mod benchmarks;
 mod audio;
+mod benchmarks;
 mod explore;
 mod grass;
 mod ground_layout;
 mod local_lighting;
 mod model_asset;
+mod nieves_fixture;
 mod paged_terrain;
 mod play;
 mod portal_stream;

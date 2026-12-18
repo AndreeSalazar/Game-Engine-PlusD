@@ -144,6 +144,16 @@ void main() {
         // Water alone stores its unresolved wave footprint in motion.z. Its
         // temporal history is disabled; compose uses this to filter reflections.
         motion.z=subpixelWaves;
+    } else if(surface_type==15.0) {
+        vec3 n=normalize(surface_normal);
+        vec3 point=vec3(local_xz.x,altitude,local_xz.y);
+        float detail=groundNoise(point.xz*22.0);
+        vec3 albedo=tint*mix(0.87,1.04,detail);
+        sceneLight.rgb=albedo*vec3(0.53,0.62,0.75)*skyLight();
+        float spec=dielectricSpec(n,-direction,sun,0.73);
+        localDirect=sampleLocalLights(point,n,-direction,albedo,0.73,false);
+        color=sceneLight.rgb+(albedo+vec3(spec))*max(dot(n,sun),0.0)*direct*keyLight()+localDirect;
+        sceneLight.rgb+=localDirect;
     } else if(surface_type==11.0 || surface_type==8.0) {
         // Madera and pier planks share the packed world-aligned PBR atlas.
         color=shadePier(vec3(local_xz.x,altitude,local_xz.y),normalize(surface_normal),tint,

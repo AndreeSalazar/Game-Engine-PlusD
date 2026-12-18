@@ -42,6 +42,13 @@ Los materiales con máscara descartan píxeles sin cobertura antes de evaluar la
 
 Los marcos dejan ver el terreno inmediato. La vista del destino a través de la abertura, el cruce continuo con cuerpos físicos y la herramienta gravitatoria requieren profundidad de portal, colisión y un contrato de pose y velocidades. El laboratorio independiente [Atlas Boreal](../Atlas%20Boreal/README.md) conserva sus saltos de diagnóstico.
 
+## Visor nativo con ash
+
+Abre `tools\NievesVulkan.cmd` desde Windows. Para medir, añade
+`-Backend ash` al comando del benchmark de abajo. Esta ruta sigue el mismo
+itinerario Refugio ↔ Torre y conserva dos sectores en GPU, pero no reemplaza
+el visor WGPU ni iguala todavía sus materiales.
+
 ## Benchmark automático de dos sectores
 
 Desde la raíz de PlusD, en Windows:

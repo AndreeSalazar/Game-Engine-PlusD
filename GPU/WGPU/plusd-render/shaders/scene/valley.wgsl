@@ -23,10 +23,13 @@ struct SkyPoint {
 @vertex
 fn sky_vertex(@builtin(vertex_index) index: u32) -> SkyPoint {
     let corners = array(vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
-    let xy = corners[index];
+    let jitter = camera.reflection_clip.zw;
+    let unjittered = corners[index];
+    // Interpolated corner coordinates already subtract the viewport's jitter.
+    let sample_position = unjittered;
     let ray = camera.forward.xyz
-        + (camera.right.xyz * xy.x * camera.eye_and_aspect.w + camera.up.xyz * xy.y) / camera.projection.x;
-    return SkyPoint(vec4(xy, 1.0, 1.0), ray);
+        + (camera.right.xyz * sample_position.x * camera.eye_and_aspect.w + camera.up.xyz * sample_position.y) / camera.projection.x;
+    return SkyPoint(vec4(unjittered + jitter, 1.0, 1.0), ray);
 }
 
 @fragment
@@ -39,6 +42,7 @@ struct SurfacePoint {
     @location(0) world: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) tint: vec4<f32>,
+    @location(3) @interpolate(flat) reactive: f32,
 }
 
 struct VertexInput {
@@ -54,7 +58,7 @@ struct VertexInput {
 fn project(input: VertexInput) -> SurfacePoint {
     let basis = mat3x3(input.model_x.xyz, input.model_y.xyz, input.model_z.xyz);
     let world = basis * input.position + input.translation.xyz;
-    return SurfacePoint(world_to_clip(world), world, basis * input.normal, input.tint);
+    return SurfacePoint(world_to_clip(world), world, basis * input.normal, input.tint, input.translation.w);
 }
 
 @vertex
@@ -70,6 +74,7 @@ struct ModelPoint {
     @location(3) uv: vec2<f32>,
     @location(4) @interpolate(flat) cutoff: f32,
     @location(5) @interpolate(flat) fade: f32,
+    @location(6) @interpolate(flat) reactive: f32,
 }
 
 @vertex
@@ -77,7 +82,8 @@ fn model_vertex(input: VertexInput, @location(7) uv: vec2<f32>) -> ModelPoint {
     var point = project(input);
     point.world += wind_offset(input.position.y, input.translation.xz, input.model_x.w, input.model_z.w, camera.projection.w);
     point.clip = world_to_clip(point.world);
-    return ModelPoint(point.clip, point.world, point.normal, point.tint, uv, input.model_x.w, input.model_y.w);
+    let reactive = max(input.translation.w, input.model_z.w);
+    return ModelPoint(point.clip, point.world, point.normal, point.tint, uv, input.model_x.w, input.model_y.w, reactive);
 }
 
 fn field_sample(cell: vec2<i32>) -> f32 {
@@ -171,7 +177,9 @@ fn fragment(point: SurfacePoint) -> @location(0) vec4<f32> {
     if camera.terrain_options.y > 0.5 {
         let winter = textured_snow(point, normal, field);
         if point.tint.a == 0.0 {
-            return winter;
+            var output = winter;
+            output.a = select(1.0, 0.0, point.reactive > 0.5);
+            return output;
         }
     }
     let green = mix(vec3(0.08, 0.23, 0.056), vec3(0.37, 0.54, 0.12), field);
@@ -191,8 +199,10 @@ fn fragment(point: SurfacePoint) -> @location(0) vec4<f32> {
     let contact = contact_visibility(point.world, normal);
     let receiver_color = mix(ground_color, point.tint.rgb, point.tint.a);
     let local = receiver_color * local_diffuse(point.world, normal);
-    return with_local_fog(color * sunlight_visibility(point.world, normal) * contact,
+    var output = with_local_fog(color * sunlight_visibility(point.world, normal) * contact,
         local * mix(1.0, contact, 0.45), point.world);
+    output.a = select(1.0, 0.0, point.reactive > 0.5);
+    return output;
 }
 
 @fragment
@@ -248,7 +258,9 @@ fn model_fragment(point: ModelPoint, @builtin(front_facing) front: bool) -> @loc
         local = albedo * local_diffuse(point.world, normal);
     }
     let glow = textureSampleGrad(emission, emission_sampler, point.uv, du_x, du_y).rgb * material.emissive_and_pbr.rgb;
-    return with_local_fog(lit * contact, local * mix(1.0, contact, 0.45) + glow, point.world);
+    var output = with_local_fog(lit * contact, local * mix(1.0, contact, 0.45) + glow, point.world);
+    output.a = select(1.0, 0.0, point.reactive > 0.5);
+    return output;
 }
 
 fn shade_pbr(base: vec3<f32>, n: vec3<f32>, world: vec3<f32>, rough: f32, metal: f32, ao: f32,

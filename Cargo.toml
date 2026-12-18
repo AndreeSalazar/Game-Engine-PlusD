@@ -45,7 +45,15 @@ wgpu-game = [
     "dep:serde",
     "dep:serde_json",
 ]
-vulkan-preview = ["plusd-vulkan/preview", "dep:plusd-host-port", "dep:image", "dep:serde", "dep:serde_json"]
+vulkan-preview = [
+    "plusd-vulkan/preview",
+    "dep:plusd-host-port",
+    "dep:plusd-animation",
+    "dep:plusd-assets",
+    "dep:image",
+    "dep:serde",
+    "dep:serde_json",
+]
 
 [lints]
 workspace = true
@@ -63,6 +71,11 @@ required-features = ["vulkan-preview"]
 [[example]]
 name = "host_port_dx12"
 path = "GPU/D3D12/host_port_dx12.rs"
+required-features = ["wgpu-game"]
+
+[[test]]
+name = "pbr_chart_import"
+path = "tests/pbr_chart_import.rs"
 required-features = ["wgpu-game"]
 
 [dependencies]

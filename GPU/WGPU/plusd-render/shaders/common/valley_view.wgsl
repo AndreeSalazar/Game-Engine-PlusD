@@ -28,8 +28,8 @@ fn world_to_clip(world: vec3<f32>) -> vec4<f32> {
     let near = camera.projection.y;
     let far = camera.projection.z;
     return vec4(
-        dot(offset, camera.right.xyz) * focal / camera.eye_and_aspect.w,
-        dot(offset, camera.up.xyz) * focal,
+        dot(offset, camera.right.xyz) * focal / camera.eye_and_aspect.w + camera.reflection_clip.z * depth,
+        dot(offset, camera.up.xyz) * focal + camera.reflection_clip.w * depth,
         (depth - near) * far / (far - near),
         depth,
     );

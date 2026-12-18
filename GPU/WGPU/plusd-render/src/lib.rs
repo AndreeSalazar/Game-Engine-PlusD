@@ -277,7 +277,12 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
 
     pub fn adapter_summary(&self) -> impl fmt::Display {
         let info = self.adapter.get_info();
-        alloc::format!("{:?} / {}", info.backend, info.name)
+        alloc::format!(
+            "{:?} / {} · linear scene target {:?}",
+            info.backend,
+            info.name,
+            self.scene_format
+        )
     }
 
     pub fn supports_terrain_kernel(&self) -> bool {
@@ -474,8 +479,8 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
         vertices: &[[f32; 6]],
     ) -> Result<(), &'static str> {
         self.raster
-            .as_ref()
-            .and_then(|raster| raster.models.get(model.0))
+            .as_mut()
+            .and_then(|raster| raster.models.get_mut(model.0))
             .ok_or("model ID is out of range")?
             .write_vertices(&self.queue, vertices)
     }
@@ -691,6 +696,7 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
         }
         if size.contains(&0) {
             self.config = None;
+            self.post.reset_history();
             return Ok(None);
         }
         if markers.len() > raster::MAX_MARKERS
@@ -716,11 +722,19 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
             .as_ref()
             .is_none_or(|target| target.size != size)
         {
+            self.post.reset_history();
             self.scene_color = Some(
                 self.post
                     .create_target(&self.device, size, self.scene_format),
             );
         }
+        let temporal_camera = self.raster.as_ref().map(|raster| post::TemporalCamera {
+            basis: camera,
+            projection: raster.projection,
+        });
+        let temporal_enabled =
+            temporal_camera.is_some() && self.scene_format == wgpu::TextureFormat::Rgba16Float;
+        let jitter = self.post.jitter(size, temporal_enabled);
         let scene_color = self
             .scene_color
             .as_ref()
@@ -741,6 +755,7 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
                     format: scene_color.format,
                     size,
                     camera,
+                    jitter,
                 },
                 (markers, terrain),
                 &mut self.timing,
@@ -766,12 +781,18 @@ impl<T: Clone + Into<wgpu::SurfaceTarget<'static>>> Renderer<T> {
             });
         }
         self.timing.begin(&mut encoder, timing::Pass::Post);
+        let depth = self.raster.as_ref().and_then(raster::Raster::depth_view);
         self.post.draw(
             &self.device,
             &self.queue,
             &mut encoder,
-            scene_color,
-            &frame.texture,
+            post::PostFrame {
+                scene: scene_color,
+                depth,
+                camera: temporal_camera,
+                jitter,
+                output: &frame.texture,
+            },
         );
         self.timing.end(&mut encoder, timing::Pass::Post);
         if self.reticle.style.is_some() {
