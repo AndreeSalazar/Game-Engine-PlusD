@@ -200,6 +200,12 @@ vec3 lightDirection(){return hasCycle()?normalize(unpackUnorm4x8(settings.lightD
 #define CLOUD_KEY_WEATHER settings.keyCloud
 #include "atmosfera.glsl"
 #undef noise2
+#include "spindrift.glsl"
+
+vec3 winterWorldRay(vec2 slope) {
+    return normalize(probeData.winterSkyCamera[1].xyz*slope.x
+          -probeData.winterSkyCamera[2].xyz*slope.y+probeData.winterSkyCamera[3].xyz);
+}
 
 vec3 winterSky(vec3 ray,vec3 up,vec3 sun,vec3 right){
     float y=dot(ray,up);
@@ -245,8 +251,7 @@ void main(){
         vec3(settings.rightX,settings.rightY,settings.rightZ));
     if(winterCloudFront()){
         vec3 origin=probeData.winterSkyCamera[0].xyz;
-        vec3 ray=normalize(probeData.winterSkyCamera[1].xyz*slope.x
-            -probeData.winterSkyCamera[2].xyz*slope.y+probeData.winterSkyCamera[3].xyz);
+        vec3 ray=winterWorldRay(slope);
         // The low storm deck is the same volume that shadows the terrain. The
         // composition pass provides background for sky pixels without geometry.
         skyRadiance=hazeSky(sky(origin,ray,12),ray,origin.y,sea,settings.lightDir,
@@ -368,6 +373,9 @@ void main(){
         color+=bounce;
     }
  }
+ if(isinf(sea)&&sea>0.0&&probeData.winterGroundParams.x>0.018)
+    color=compositeDriftingSnow(color,probeData.winterSkyCamera[0].xyz,
+        winterWorldRay(slope),center.w>0.0?length(position):32.0);
  float exposure=exp2(settings.exposure);
  color=max(color*exposure,vec3(0));
  if(effects) color+=0.12*bloomHalo(pixel,size,exposure);

@@ -1,7 +1,7 @@
 use alloc::{boxed::Box, format, string::String, sync::Arc, vec::Vec};
 use core::{
     error::Error,
-    sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
+    sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed},
 };
 
 use cpal::{
@@ -45,6 +45,7 @@ pub struct Output {
     clip_count: usize,
     summary: String,
     counters: Arc<Counters>,
+    loop_level: Arc<AtomicU32>,
 }
 
 impl Output {
@@ -71,9 +72,17 @@ impl Output {
         let mixer = Mixer::new(clips, config.sample_rate, master_gain)?;
         let (commands, consumer) = RingBuffer::new(COMMAND_CAPACITY);
         let counters = Arc::new(Counters::default());
+        let loop_level = Arc::new(AtomicU32::new(1.0_f32.to_bits()));
         macro_rules! output {
             ($sample:ty) => {
-                stream::<$sample>(&device, config, mixer, consumer, Arc::clone(&counters))
+                stream::<$sample>(
+                    &device,
+                    config,
+                    mixer,
+                    consumer,
+                    Arc::clone(&counters),
+                    Arc::clone(&loop_level),
+                )
             };
         }
         let stream = match format {
@@ -98,7 +107,16 @@ impl Output {
             clip_count,
             summary,
             counters,
+            loop_level,
         })
+    }
+
+    /// Set without enqueuing a new audio voice or changing system volume.
+    pub fn set_loop_level(&self, level: f32) {
+        if level.is_finite() {
+            self.loop_level
+                .store(level.clamp(0.0, 2.0).to_bits(), Relaxed);
+        }
     }
 
     pub fn play(&mut self, clip: usize, gain: f32) -> Result<(), &'static str> {
@@ -141,12 +159,14 @@ fn stream<T: SizedSample + FromSample<f32>>(
     mut mixer: Mixer,
     mut commands: Consumer<Play>,
     counters: Arc<Counters>,
+    loop_level: Arc<AtomicU32>,
 ) -> Result<cpal::Stream, cpal::Error> {
     let channels = usize::from(config.channels);
     let errors = Arc::clone(&counters);
     device.build_output_stream(
         config,
         move |buffer: &mut [T], _| {
+            mixer.set_loop_level(f32::from_bits(loop_level.load(Relaxed)));
             let mut dropped = 0;
             for _ in 0..COMMAND_CAPACITY {
                 let Ok(command) = commands.pop() else {

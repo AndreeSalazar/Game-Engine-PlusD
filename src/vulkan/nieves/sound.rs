@@ -134,6 +134,10 @@ impl Sound {
         })
     }
 
+    pub(super) fn wind_level(&self, gain: f32) {
+        self.wind.set_loop_level(gain);
+    }
+
     pub(super) fn foot(&mut self, hardness: f32) {
         let _ = self.wind.play(clip_index(foley(hardness), self.step), 0.69);
         self.step += 1;

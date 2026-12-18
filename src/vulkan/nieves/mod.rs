@@ -16,6 +16,7 @@ mod snow_burial;
 mod snow_surface;
 mod solid_lab;
 mod sound;
+mod spindrift;
 mod tracks;
 mod walk;
 
@@ -79,6 +80,8 @@ struct Options {
     weather_dynamic: bool,
     cloud_motion_off: bool,
     sky_shot: bool,
+    ground_snow: bool,
+    spindrift_shot: Option<bool>,
     weather_at: Option<u32>,
     snow_off: bool,
     snow_contact_off: bool,
@@ -174,6 +177,8 @@ impl Options {
         let mut weather_dynamic = false;
         let mut cloud_motion_off = false;
         let mut sky_shot = false;
+        let mut ground_snow = false;
+        let mut spindrift_shot = None;
         let mut weather_at = None;
         let mut snow_off = false;
         let mut snow_contact_off = false;
@@ -493,6 +498,10 @@ impl Options {
                 sky_shot = true;
                 continue;
             }
+            if flag == "--ground-snow" || flag == "--ground-snow-off" {
+                ground_snow = flag == "--ground-snow";
+                continue;
+            }
             if flag == "--snow-off" {
                 snow_off = true;
                 continue;
@@ -612,6 +621,10 @@ impl Options {
                 (Some("--forecast"),Some(value))=>forecast=Some(value.parse().ok().filter(|n|*n<=9999).ok_or("forecast must be in 0..=9999")?),
                 (Some("--snow-load"),Some(value))=>snow_load=value.parse().ok().filter(|n|(1..=4).contains(n)).ok_or("snow-load must be in 1..=4")?,
                 (Some("--wind-scale"),Some(value))=>wind_scale=value.parse().ok().filter(|n|(0.5..=3.0).contains(n)).ok_or("wind-scale must be in 0.5..=3")?,
+                (Some("--spindrift-shot"),Some(value))=>{
+                    spindrift_shot=Some(match value { "sheltered"=>true,"open"=>false,
+                        _=>return Err("--spindrift-shot needs sheltered or open".into()) });
+                }
                 (Some("--snow-burial-close"),Some(value))=>{
                     burial_close=Some(match value { "sheltered"=>0,"open"=>1,
                         _=>return Err("--snow-burial-close needs sheltered or open".into()) });
@@ -639,7 +652,7 @@ impl Options {
                     weather_at=Some(value.parse().ok().filter(|n|*n<=3600)
                         .ok_or("--weather-at requires whole seconds in 0..=3600")?);
                 }
-                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-dynamic] [--weather-at <seconds>] [--cloud-motion-off] [--sky-shot] [--snow-off] [--snow-contact-off] [--deep-snow|--deep-snow-flat|--deep-snow-classic|--deep-snow-shot|--deep-snow-overhead|--deep-snow-seam|--deep-snow-roundtrip|--deep-snow-fixed|--deep-snow-mixed-seam|--deep-snow-impact|--deep-snow-impact-base] [--capture-yaw <deg>] [--refuge-classic|--refuge-no-window-light] [--refuge-shot] [--snow-surface auto|powder|crust] [--snow-burial-shot <0..64> [--snow-burial-close sheltered|open] [--snow-burial-clean]] [--snow-foley-export <wav>] [--solid-lab [--solid-mode tension|compression|spin|rotated-tension] [--solid-strain <fraction>] [--solid-mesh coarse|fine|mirrored] [--solid-notch] [--solid-cutaway] [--solid-stress|--solid-mises] [--solid-frame <0..600>|--solid-check] [--solid-export <json>]] [--beam-lab [--beam-force <N>] [--beam-spread <N/m>] [--beam-point <fraction>] [--beam-material timber|stone|steel] [--beam-uniform-material] [--beam-dynamic|--beam-pulse] [--beam-stress] [--beam-frame <0..600>|--beam-check]] [--fracture-lab|--fracture-check] [--fracture-wall|--fracture-wall-baked|--collapse-demo] [--fracture-material brick|stone|wood] [--collapse-no-snow] [--collapse-varied|--collapse-chaos] [--collapse-generation 0..=999] [--collapse-wake] [--fracture-cells|--fracture-volume] [--structural-load [--structural-stress <Pa>] [--structural-pressure <Pa>] [--structural-overlay] [--structural-control]] [--fracture-seed <u32|random>] [--fracture-no-live-cut] [--fracture-hit left|center|right|high] [--fracture-power 0.25..=8] [--fracture-preview intact|broken|impact|--fracture-frame 0..=600] [--no-fracture-fx] [--fracture-boxes|--fracture-flat] [--forecast 0..=9999] [--snow-load 1..=4] [--wind-scale 0.5..=3] [--eyes-off|--eyes-stats] [--torch]".into())
+                _=>return Err("usage: plusd-vulkan --nieves <project> [--cycles 1..=100] [--assets resident|streamed] [--terrain cache|rebuild] [--surface pbr|vertex] [--prop-material pbr|vertex] [--fab-local] [--walk-check|--tour-check] [--look original|polished] [--mute|--sound-check] [--capture <png>] [--weather-demo|--weather-dynamic] [--weather-at <seconds>] [--cloud-motion-off] [--sky-shot] [--ground-snow|--ground-snow-off] [--spindrift-shot open|sheltered] [--snow-off] [--snow-contact-off] [--deep-snow|--deep-snow-flat|--deep-snow-classic|--deep-snow-shot|--deep-snow-overhead|--deep-snow-seam|--deep-snow-roundtrip|--deep-snow-fixed|--deep-snow-mixed-seam|--deep-snow-impact|--deep-snow-impact-base] [--capture-yaw <deg>] [--refuge-classic|--refuge-no-window-light] [--refuge-shot] [--snow-surface auto|powder|crust] [--snow-burial-shot <0..64> [--snow-burial-close sheltered|open] [--snow-burial-clean]] [--snow-foley-export <wav>] [--solid-lab [--solid-mode tension|compression|spin|rotated-tension] [--solid-strain <fraction>] [--solid-mesh coarse|fine|mirrored] [--solid-notch] [--solid-cutaway] [--solid-stress|--solid-mises] [--solid-frame <0..600>|--solid-check] [--solid-export <json>]] [--beam-lab [--beam-force <N>] [--beam-spread <N/m>] [--beam-point <fraction>] [--beam-material timber|stone|steel] [--beam-uniform-material] [--beam-dynamic|--beam-pulse] [--beam-stress] [--beam-frame <0..600>|--beam-check]] [--fracture-lab|--fracture-check] [--fracture-wall|--fracture-wall-baked|--collapse-demo] [--fracture-material brick|stone|wood] [--collapse-no-snow] [--collapse-varied|--collapse-chaos] [--collapse-generation 0..=999] [--collapse-wake] [--fracture-cells|--fracture-volume] [--structural-load [--structural-stress <Pa>] [--structural-pressure <Pa>] [--structural-overlay] [--structural-control]] [--fracture-seed <u32|random>] [--fracture-no-live-cut] [--fracture-hit left|center|right|high] [--fracture-power 0.25..=8] [--fracture-preview intact|broken|impact|--fracture-frame 0..=600] [--no-fracture-fx] [--fracture-boxes|--fracture-flat] [--forecast 0..=9999] [--snow-load 1..=4] [--wind-scale 0.5..=3] [--eyes-off|--eyes-stats] [--torch]".into())
             }
         }
         if walk_check && cycles.is_some() {
@@ -650,6 +663,18 @@ impl Options {
         }
         if capture.is_some() && (walk_check || cycles.is_some()) {
             return Err("--capture is a separate static camera run".into());
+        }
+        if spindrift_shot.is_some()
+            && (capture.is_none()
+                || sky_shot
+                || refuge_shot
+                || deep_snow_shot
+                || burial_shot.is_some()
+                || solid_lab_enabled
+                || beam_mode
+                || fracture_lab)
+        {
+            return Err("--spindrift-shot needs a dedicated outdoor capture".into());
         }
         if sky_shot
             && (capture.is_none()
@@ -976,6 +1001,8 @@ impl Options {
             weather_dynamic,
             cloud_motion_off,
             sky_shot,
+            ground_snow,
+            spindrift_shot,
             weather_at,
             walk_check,
             capture,
@@ -1498,6 +1525,10 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         gpu.remember_initial_static_ground(0)?;
                         eyes[0] = Some(ground.eye);
                     }
+                    if options.ground_snow {
+                        let (rect, grid) = spindrift::grid(&scene, 0)?;
+                        gpu.set_winter_ground_snow(rect, &grid);
+                    }
                     let walk = if manual {
                         let start = if options.refuge_shot {
                             let [x, z] = scene.refuge_position;
@@ -1529,7 +1560,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             start,
                             scene.floor(start).ok_or("invalid Nieves walking spawn")?,
                         );
-                        if options.sky_shot {
+                        if let Some(sheltered) = options.spindrift_shot {
+                            walk = spindrift::probe(&scene, sheltered)?;
+                        } else if options.sky_shot {
                             let [x, z] = scene.refuge_position;
                             walk.face([x + 1.2, z]);
                             walk.set_photo_pose(2.45, -0.28);
@@ -1701,6 +1734,10 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                         snow_policy,
                                     )?);
                                 }
+                                if options.ground_snow {
+                                    let (rect, grid) = spindrift::grid(&scene, index)?;
+                                    state.gpu.set_winter_ground_snow(rect, &grid);
+                                }
                                 loaded[index] = true;
                                 if options.deep_snow_roundtrip && seam_phase == 2 && index == 0 {
                                     state.walk = Some(deep_snow::seam_camera(&scene, 0)?);
@@ -1787,6 +1824,24 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         }
                     }
                     if let Some(walk) = &mut state.walk {
+                        if let Some(sample) = last_weather {
+                            let force = spindrift::force(sample);
+                            let wake = spindrift::wake(&scene, walk.view().0);
+                            let gain = spindrift::wind_gain(sample.wind_mps, wake);
+                            if options.ground_snow {
+                                state.gpu.set_winter_ground_force(force);
+                            }
+                            if let Some(sound) = &state.sound {
+                                sound.wind_level(gain);
+                            }
+                            if options.spindrift_shot.is_some() && frames == 0 {
+                                println!(
+                                    "{}",
+                                    json!({"type":"nieves_spindrift","force":force,"wake":wake,
+                                    "wind_gain":gain,"enabled":options.ground_snow,"wind_mps":sample.wind_mps})
+                                );
+                            }
+                        }
                         let from = walk.position();
                         if let Some(solid) = &mut solid {
                             if let Some(frame) = options.solid_frame {

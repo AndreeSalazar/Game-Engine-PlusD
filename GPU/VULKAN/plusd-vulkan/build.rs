@@ -50,6 +50,7 @@ fn main() {
     println!("cargo:rerun-if-changed=shaders/scene/oclusion.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/atmosfera.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/niebla.glsl");
+    println!("cargo:rerun-if-changed=shaders/scene/spindrift.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/rebote.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/sondas.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/scene-probe-data.glsl");

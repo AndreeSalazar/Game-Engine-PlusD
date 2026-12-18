@@ -1,4 +1,4 @@
 @echo off
 setlocal
-call "%~dp0NievesNieveProfunda.cmd" --weather-dynamic --snow-load 3 --wind-scale 2 %*
+call "%~dp0NievesNieveProfunda.cmd" --weather-dynamic --ground-snow --snow-load 3 --wind-scale 2.4 %*
 exit /b %errorlevel%

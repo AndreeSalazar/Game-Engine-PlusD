@@ -424,6 +424,8 @@ impl<W> Present<W> {
             snow_load: 1,
             winter_air: [0.0; 2],
             winter_clouds: [0.0; 4],
+            winter_ground: [[0.0; 4]; 75],
+            winter_ground_dirty: std::cell::Cell::new(false),
             winter_snow_seed: None,
             winter_shelter: if polished {
                 blockers.first().copied()
@@ -526,6 +528,22 @@ impl<W> Present<W> {
     pub fn set_winter_sole_polish(&mut self, enabled: bool) {
         if let Some(t) = self.terrain.as_mut() {
             t.winter_sole_polish = enabled && t.winter_footprints.is_some();
+        }
+    }
+
+    pub fn set_winter_ground_snow(&mut self, rect: [f32; 4], grid: &[[f32; 4]; 73]) {
+        if let Some(t) = self.terrain.as_mut() {
+            t.winter_ground[1] = rect;
+            t.winter_ground[2..].copy_from_slice(grid);
+            t.winter_ground_dirty.set(true);
+        }
+    }
+
+    pub fn set_winter_ground_force(&mut self, force: f32) {
+        if let Some(t) = self.terrain.as_mut()
+            && force.is_finite()
+        {
+            t.winter_ground[0][0] = force.clamp(0.0, 1.0);
         }
     }
 

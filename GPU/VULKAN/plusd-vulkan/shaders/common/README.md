@@ -31,7 +31,8 @@ Los laboratorios de vigas y sólidos usan etiquetas de material 296–359 para i
 | `eyeTorch` | 16 B | dirección e intensidad de linterna del taller |
 | `winterClouds` | 16 B | fase de semilla, cobertura, deriva inferior y deriva alta |
 | `winterSkyCamera[4]` | 64 B | ojo y base mundial para el cielo en composición |
-| **Total** | **14 624 B** | bloque `std140`, vectores de 16 B |
+| `winterGroundParams`, `winterGroundBox`, `winterGroundHeight[73]` | 1200 B | fuerza, límites y alturas de la rejilla de nieve arrastrada |
+| **Total** | **15 824 B** | bloque `std140`, vectores de 16 B |
 
 La cámara y el ciclo de luz viajan en push constants del shader de escena. El
 binding 0 conserva la paleta de vértices; los bindings 1–4 son mapas de suelo y

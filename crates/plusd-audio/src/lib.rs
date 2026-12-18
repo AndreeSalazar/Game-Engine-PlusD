@@ -22,6 +22,8 @@ pub struct Mixer {
     voices: [Option<Voice>; MAX_VOICES],
     output_rate: u32,
     master_gain: f32,
+    loop_level: f32,
+    loop_target: f32,
     completed: u64,
 }
 
@@ -43,6 +45,8 @@ impl Mixer {
             voices: [None; MAX_VOICES],
             output_rate,
             master_gain,
+            loop_level: 1.0,
+            loop_target: 1.0,
             completed: 0,
         })
     }
@@ -71,10 +75,19 @@ impl Mixer {
         Ok(())
     }
 
+    /// Target amplitude for loops only; the mixer smooths changes without touching one-shots.
+    pub fn set_loop_level(&mut self, level: f32) {
+        if level.is_finite() {
+            self.loop_target = level.clamp(0.0, 2.0);
+        }
+    }
+
     /// Produces one stereo frame at the output sample rate.
     pub fn next_frame(&mut self) -> [f32; 2] {
         let mut result = [0.0; 2];
         let rate = u64::from(self.output_rate);
+        self.loop_level +=
+            (self.loop_target - self.loop_level) * (18.0 / self.output_rate as f32).min(1.0);
         for slot in &mut self.voices {
             let Some(voice) = slot else {
                 continue;
@@ -89,7 +102,8 @@ impl Mixer {
                 .unwrap_or_else(|| if voice.looped { clip.frames[0] } else { a });
             let fraction = (voice.phase % rate) as f32 / self.output_rate as f32;
             for (channel, sample) in result.iter_mut().enumerate() {
-                *sample += (a[channel] + (b[channel] - a[channel]) * fraction) * voice.gain;
+                let gain = voice.gain * if voice.looped { self.loop_level } else { 1.0 };
+                *sample += (a[channel] + (b[channel] - a[channel]) * fraction) * gain;
             }
             voice.phase += u64::from(clip.sample_rate);
             let end = clip.frames.len() as u64 * rate;
@@ -139,6 +153,25 @@ mod tests {
         assert_eq!(mixer.next_frame(), [0.5, -0.5]);
         assert_eq!(mixer.next_frame(), [0.5, -0.5]);
         assert_eq!(mixer.next_frame(), [0.0, 0.0]);
+        assert_eq!(mixer.completed_voices(), 1);
+    }
+
+    #[test]
+    fn loop_gain_smooths_without_resetting_phase_or_weakening_one_shots() {
+        let wind = Clip::from_stereo_pcm(24000, vec![[0.25, 0.0], [0.35, 0.0]]).unwrap();
+        let step = Clip::from_stereo_pcm(24000, vec![[0.0, 0.4]; 3]).unwrap();
+        let mut mixer = Mixer::new(vec![wind, step], 24000, 1.0).unwrap();
+        mixer.play_looped(0, 1.0).unwrap();
+        assert_eq!(mixer.next_frame(), [0.25, 0.0]);
+        mixer.set_loop_level(0.2);
+        mixer.play(1, 1.0).unwrap();
+        let next = mixer.next_frame();
+        assert!((next[0] - 0.35).abs() < 0.001);
+        assert_eq!(next[1], 0.4);
+        for _ in 0..12000 {
+            mixer.next_frame();
+        }
+        assert!((mixer.next_frame()[0] - 0.05).abs() < 0.001);
         assert_eq!(mixer.completed_voices(), 1);
     }
 

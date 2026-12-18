@@ -185,7 +185,19 @@ impl<W> Present<W> {
                         sky_offset,
                         bytemuck::bytes_of(&sky_packet),
                     );
+                    let ground_offset = (crate::pipeline::WINTER_GROUND_WORD * 4) as u64;
+                    let count = if t.winter_ground_dirty.replace(false) {
+                        75
+                    } else {
+                        1
+                    };
+                    let ground_data = bytemuck::cast_slice(&t.winter_ground[..count]);
+                    self.device
+                        .cmd_update_buffer(command, buffer, ground_offset, ground_data);
                     let barrier = [
+                        dependency[0]
+                            .offset(ground_offset)
+                            .size(ground_data.len() as u64),
                         dependency[0].offset(offset).size(bytes.len() as u64),
                         dependency[0].offset(sky_offset).size(80),
                     ];

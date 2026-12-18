@@ -66,6 +66,8 @@ struct Terrain {
     snow_load: u32,
     winter_air: [f32; 2],
     winter_clouds: [f32; 4],
+    winter_ground: [[f32; 4]; 75],
+    winter_ground_dirty: std::cell::Cell<bool>,
     winter_snow_seed: Option<u32>,
     winter_shelter: Option<[[f32; 4]; 2]>,
     _palette: crate::memory::Buffer,
