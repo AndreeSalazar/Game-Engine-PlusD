@@ -59,6 +59,7 @@ fn main() {
     println!("cargo:rerun-if-changed=shaders/scene/practical-shape.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/refuge-studio-detail.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/refuge-studio-air.glsl");
+    println!("cargo:rerun-if-changed=shaders/scene/storm-practicals-air.glsl");
     for include in [
         "refuge-room.glsl",
         "refuge-lamp.glsl",

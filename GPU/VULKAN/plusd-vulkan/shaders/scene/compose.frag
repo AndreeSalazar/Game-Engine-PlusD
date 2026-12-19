@@ -213,9 +213,10 @@ vec3 lightDirection(){return hasCycle()?normalize(unpackUnorm4x8(settings.lightD
 #define CLOUD_KEY_WEATHER settings.keyCloud
 #include "atmosfera.glsl"
 #undef noise2
-#include "refuge-night.glsl"
 #include "refuge-studio.glsl"
+#include "refuge-night.glsl"
 #include "refuge-studio-air.glsl"
+#include "storm-practicals-air.glsl"
 #include "spindrift.glsl"
 
 vec3 winterWorldRay(vec2 slope) {
@@ -413,6 +414,10 @@ void main(){
  }
  if(opaque && room>0.01){
     color=refugeStudioAir(color,probeData.winterSkyCamera[0].xyz,winterWorldRay(slope),length(position));
+ }
+ if(winterNightCycle() && room<0.96 && nievesStormArt()>0.001){
+    color=stormPorchAir(color,probeData.winterSkyCamera[0].xyz,winterWorldRay(slope),
+                       center.w>0.0?length(position):128.0);
  }
  bool refugeDisplay=probeData.winterSkyCamera[2].w>0.5;
  float exposure=exp2(settings.exposure-(refugeDisplay?0.08:0.0));

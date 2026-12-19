@@ -182,7 +182,8 @@ void main() {
             float lamp=exp(-4.0*dot((uv-vec2(0.48,0.48))*vec2(0.82,1.48),(uv-vec2(0.48,0.48))*vec2(0.82,1.48)));
             float veil=0.72+0.20*curtain+0.13*glass;
             vec3 warm=tint*(0.29+inner*(0.46+0.62*lamp))*veil*(1.0-0.34*graze);
-            color=warm+vec3(0.12,0.19,0.27)*(0.13+0.45*graze)*mix(0.71,1.06,glass);
+            color=warm*(1.0-0.15*nievesStormArt())+
+                  vec3(0.12,0.19,0.27)*(0.13+0.45*graze)*mix(0.71,1.06,glass);
         }
         sceneLight.rgb=color;
     } else if(surface_type>=425.0&&surface_type<=428.0){

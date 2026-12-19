@@ -62,6 +62,7 @@ vec3 sampleLocalLightsWithSpec(vec3 point, vec3 normal, vec3 view, vec3 albedo,
     bool roomActive=dot(probeData.refugeDoor.zw,probeData.refugeDoor.zw)>0.5;
     vec3 q=point-probeData.refugeOriginLamp.xyz;
     bool shaped=nievesPracticals();
+    float stormArt=nievesStormArt();
     // A warm pool on the landing. Preserve the authored fixture positions and occluders.
     float landing=roomActive && nightPools>0.0
         ?smoothstep(2.50,2.96,q.z)*(1.0-smoothstep(4.8,7.15,q.z))
@@ -99,12 +100,15 @@ vec3 sampleLocalLightsWithSpec(vec3 point, vec3 normal, vec3 view, vec3 albedo,
             if(porch && !fill){
                 float splash=(1.0-smoothstep(2.0,3.25,abs(q.x-0.96)))
                             *smoothstep(2.58,2.96,q.z)*(1.0-smoothstep(5.3,7.1,q.z));
-                irradiance*=1.0+0.29*splash*max(shadingNormal.y,0.0);
+                irradiance*=1.0+(0.29+0.55*stormArt*directed)*splash*max(shadingNormal.y,0.0);
+                // Protect the eaves from the more forceful downward accent.
+                irradiance*=mix(1.0,mix(0.59,1.04,directed),0.68*stormArt);
             }
         }
         float specular = clamp(dielectricSpec(shadingNormal, view, direction, roughness), 0.0, 1.5);
+        vec3 chroma=porch?light.colorLumens.rgb*mix(vec3(1),vec3(1.14,0.96,0.78),stormArt):light.colorLumens.rgb;
         sum += (albedo * 0.318309886 + vec3(specular * specWeight))
-             * light.colorLumens.rgb * (irradiance * ndl);
+             * chroma * (irradiance * ndl);
     }
     // This practical is confined to its room; the exterior proxy keeps its existing blockers.
     float indoors=refugeInterior(point);
@@ -148,7 +152,7 @@ vec3 sampleLocalLightsWithSpec(vec3 point, vec3 normal, vec3 view, vec3 albedo,
                 // A low outer lobe retains a readable secondary shadow on the
                 // tool case while the task light concentrates on the receiver.
                 float task=1.0-smoothstep(0.50,1.33,length((q-vec3(1.86,1.48,-1.18))*vec3(1.0,0.48,1.48)));
-                hood*=mix(0.47,0.72,beam)+0.98*beam*task;
+                hood*=mix(0.47-0.14*stormArt,0.72,beam)+(0.98+0.57*stormArt)*beam*task;
             }
             float vis=1.0;
             if(q.y<1.40){

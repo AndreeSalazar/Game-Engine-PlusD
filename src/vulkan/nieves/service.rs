@@ -255,6 +255,7 @@ impl Layout {
         studio_detail: bool,
         studio_focus: bool,
         practicals: bool,
+        storm_art: bool,
     ) -> [[f32; 4]; GUIDES + 1] {
         let mut out = [[0.0; 4]; GUIDES + 1];
         let lamps = &self.guides[sector];
@@ -270,7 +271,8 @@ impl Layout {
                 if studio_focus { 3.0 } else { 2.0 }
             } else {
                 1.0
-            }) + if practicals { 4.0 } else { 0.0 },
+            }) + if practicals { 4.0 } else { 0.0 }
+                + if storm_art { 8.0 } else { 0.0 },
         ];
         for (slot, &[x, y, z]) in out[1..].iter_mut().zip(lamps) {
             *slot = [x, y, z, 4.0];

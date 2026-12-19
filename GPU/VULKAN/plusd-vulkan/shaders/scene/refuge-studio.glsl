@@ -3,7 +3,13 @@ const vec3 refugeStudioCenter=vec3(2.26,2.91,-1.14);
 const vec3 refugeStudioColor=vec3(0.22,0.83,0.97);
 bool refugeStudioDetail(){ return mod(probeData.serviceLights[0].w,4.0)>1.5; }
 bool refugeStudioFocus(){ return mod(probeData.serviceLights[0].w,4.0)>2.5; }
-bool nievesPracticals(){ return probeData.serviceLights[0].w>=4.0; }
+bool nievesPracticals(){ return mod(probeData.serviceLights[0].w,8.0)>=4.0; }
+
+float nievesStormArt(){
+    if(probeData.serviceLights[0].w<8.0) return 0.0;
+    return smoothstep(0.43,0.86,probeData.winterNight.z)
+           *smoothstep(0.48,0.91,probeData.winterNight.x);
+}
 
 // The louvers aim toward the receiver rather than the shelving. The source
 // remains at the actual ceiling fixture for visibility and shadow geometry.
