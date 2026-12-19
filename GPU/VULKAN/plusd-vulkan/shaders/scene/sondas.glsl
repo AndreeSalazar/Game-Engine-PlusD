@@ -50,6 +50,7 @@ vec3 sampleIrradiance(vec3 point, vec3 normal, vec3 ambient) {
 #include "refuge-lamp.glsl"
 #include "refuge-studio.glsl"
 #include "refuge-studio-detail.glsl"
+#include "practical-shape.glsl"
 
 // Isotropic practical lights use a finite-radius quadratic window and inverse-square
 // falloff. Their radiance is stored with the indirect channel so sun shadows do not
@@ -60,6 +61,7 @@ vec3 sampleLocalLightsWithSpec(vec3 point, vec3 normal, vec3 view, vec3 albedo,
     float nightPools=mod(probeData.winterMoonClock.w,4.0)>=2.0?smoothstep(0.24,0.94,probeData.winterNight.x):0.0;
     bool roomActive=dot(probeData.refugeDoor.zw,probeData.refugeDoor.zw)>0.5;
     vec3 q=point-probeData.refugeOriginLamp.xyz;
+    bool shaped=nievesPracticals();
     // A warm pool on the landing. Preserve the authored fixture positions and occluders.
     float landing=roomActive && nightPools>0.0
         ?smoothstep(2.50,2.96,q.z)*(1.0-smoothstep(4.8,7.15,q.z))
@@ -85,10 +87,20 @@ vec3 sampleLocalLightsWithSpec(vec3 point, vec3 normal, vec3 view, vec3 albedo,
         float edge = 1.0 - distanceSquared / radiusSquared;
         float irradiance = light.colorLumens.w * edge * edge
                          / (12.566371 * max(distanceSquared, 0.25));
-        if(landing>0.0){
-            vec3 emitter=light.positionRadius.xyz-probeData.refugeOriginLamp.xyz;
-            bool porch=abs(emitter.x-0.96)<0.25&&emitter.z>2.8&&emitter.z<4.0;
-            if(porch) irradiance*=1.0+1.95*nightPools*landing;
+        vec3 emitter=light.positionRadius.xyz-probeData.refugeOriginLamp.xyz;
+        bool porch=roomActive && abs(emitter.x-0.96)<0.25&&emitter.z>2.8&&emitter.z<4.0;
+        if(landing>0.0 && porch) irradiance*=1.0+1.95*nightPools*landing;
+        if(shaped){
+            float directed=practicalCone(direction,normalize(vec3(0,1,-0.28)),0.03,0.86);
+            float cutoff=porch?mix(0.19,0.98,directed):mix(0.58,1.0,directed);
+            // A dimmer floor fill, with the real wall and the lampshade doing the shaping.
+            bool fill=porch && emitter.y<1.55;
+            irradiance*=cutoff*(fill?0.55:1.0);
+            if(porch && !fill){
+                float splash=(1.0-smoothstep(2.0,3.25,abs(q.x-0.96)))
+                            *smoothstep(2.58,2.96,q.z)*(1.0-smoothstep(5.3,7.1,q.z));
+                irradiance*=1.0+0.29*splash*max(shadingNormal.y,0.0);
+            }
         }
         float specular = clamp(dielectricSpec(shadingNormal, view, direction, roughness), 0.0, 1.5);
         sum += (albedo * 0.318309886 + vec3(specular * specWeight))
@@ -112,9 +124,10 @@ vec3 sampleLocalLightsWithSpec(vec3 point, vec3 normal, vec3 view, vec3 albedo,
             float invD=inversesqrt(d2);
             float lambert=max(0.0,dot(normal,delta*invD));
             // The hood directs the extra light towards the snow, not into the sky.
-            float under=smoothstep(-0.08,0.56,delta.y*invD);
+            float under=shaped?practicalCone(delta*invD,vec3(0,1,0),0.19,0.80):smoothstep(-0.08,0.56,delta.y*invD);
             vec3 poolColor=vec3(0.15,0.80,0.62)+nightPools*vec3(0.18,0.20,0.21);
-            sum+=albedo*poolColor*((0.44+2.15*nightPools*under*(1.0-0.66*landing)
+            float spread=shaped?mix(0.20,0.55,under):0.44;
+            sum+=albedo*poolColor*((spread+2.15*nightPools*under*(1.0-0.66*landing)
                      *(mod(probeData.winterMoonClock.w,8.0)>=4.0?0.24:1.0))*edge*edge*lambert/(0.48+d2));
         }
     }
@@ -153,7 +166,17 @@ vec3 sampleLocalLightsWithSpec(vec3 point, vec3 normal, vec3 view, vec3 albedo,
             sum+=refugeStudioColor*(albedo*(4.65/(1.05+d2))+vec3(gloss*2.25))*strength;
             // Extend the ceiling emitter analytically on worn horizontal boards.
             // It evaluates an area-light highlight; it does not reflect scene geometry.
-            if(q.y<0.60 && normal.y>0.75 && roughness<0.70){
+            if(shaped && q.y<0.63 && normal.y>0.65){
+                float floorFade=1.0-smoothstep(0.53,0.63,q.y);
+                float sheen=practicalSoftSheen(q,normal,view,refugeStudioCenter,roughness);
+                // Fade the light blocked by the desk instead of stamping its
+                // binary silhouette into the floor reflection.
+                float softVisibility=mix(0.42,1.0,vis);
+                // The fragment also has to fade before the enclosing light
+                // radius test. Without this, a smooth lobe is still cut into a disk.
+                float rangeFade=1.0-smoothstep(7.15,11.5,d2);
+                sum+=refugeStudioColor*(floorFade*softVisibility*sheen*rangeFade*0.145);
+            }else if(!shaped && q.y<0.60 && normal.y>0.75 && roughness<0.70){
                 vec3 mirror=reflect(-view,normal);
                 if(mirror.y>0.19){
                     vec2 emitter=q.xz+mirror.xz*(towards.y/mirror.y);

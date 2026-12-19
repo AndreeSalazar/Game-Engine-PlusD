@@ -174,6 +174,16 @@ void main() {
         float frost=groundNoise(p.xy*13.0)*0.49+groundNoise(p.xy*39.0)*0.51;
         float curtain=smoothstep(0.20,0.87,0.54+0.26*sin(uv.x*18.0+0.41)+0.12*frost);
         color=tint*(0.82+0.61*clear+0.21*curtain)+vec3(0.13,0.19,0.29)*(1.0-clear)*frost;
+        if(nievesPracticals()){
+            vec3 n=normalize(surface_normal);
+            float graze=pow(1.0-abs(dot(n,-direction)),3.0);
+            float inner=smoothstep(0.018,0.24,border);
+            float glass=groundNoise(p.xy*9.4+vec2(4.0,7.0))*0.62+frost*0.38;
+            float lamp=exp(-4.0*dot((uv-vec2(0.48,0.48))*vec2(0.82,1.48),(uv-vec2(0.48,0.48))*vec2(0.82,1.48)));
+            float veil=0.72+0.20*curtain+0.13*glass;
+            vec3 warm=tint*(0.29+inner*(0.46+0.62*lamp))*veil*(1.0-0.34*graze);
+            color=warm+vec3(0.12,0.19,0.27)*(0.13+0.45*graze)*mix(0.71,1.06,glass);
+        }
         sceneLight.rgb=color;
     } else if(surface_type>=425.0&&surface_type<=428.0){
         float stage=probeData.serviceLights[0].x;
@@ -256,6 +266,17 @@ void main() {
     } else if(surface_type==38.0) {
         vec3 p=vec3(local_xz.x,altitude,local_xz.y);
         vec3 frost=vec3(1.85,0.96,0.47)*(0.82+0.16*groundNoise(vec2(p.x+p.z,p.y)*23.0));
+        if(nievesPracticals() && dot(probeData.refugeDoor.zw,probeData.refugeDoor.zw)>0.5){
+            vec3 q=p-probeData.refugeOriginLamp.xyz-vec3(0.96,2.86,2.70);
+            vec3 n=normalize(surface_normal);
+            float bottom=max(-n.y,0.0);
+            float front=max(n.z,0.0);
+            vec2 face=vec2(q.x/0.17,mix(q.y/0.095,q.z/0.11,bottom));
+            float inset=1.0-smoothstep(0.68,0.87,max(abs(face.x),abs(face.y)));
+            float glow=(0.79+0.34*exp(-2.7*dot(face,face)))*inset*max(0.91*bottom,0.53*front);
+            vec3 casing=vec3(0.078,0.064,0.048)*(0.61+0.43*max(n.y,0.0));
+            frost=casing+vec3(1.75,0.86,0.38)*glow;
+        }
         color=frost;
         sceneLight.rgb=frost;
     } else if(surface_type==17.0 || surface_type==36.0 || surface_type==432.0 || surface_type==434.0) {

@@ -13,7 +13,7 @@ use raw_window_handle::{
 };
 use winit::{
     application::ApplicationHandler,
-    dpi::LogicalSize,
+    dpi::{LogicalSize, PhysicalSize},
     event::{DeviceEvent, DeviceId, ElementState, MouseButton, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     keyboard::{KeyCode, PhysicalKey},
@@ -168,10 +168,21 @@ pub fn run(
     config: WindowConfig<'_>,
     callback: impl FnMut(&Window, Event) -> CallbackResult,
 ) -> CallbackResult {
+    run_with_capture_size(config, false, callback)
+}
+
+/// A capture can specify an exact pixel size without stealing desktop focus.
+/// Ordinary playable windows keep their logical sizing and resize behavior.
+pub fn run_with_capture_size(
+    config: WindowConfig<'_>,
+    fixed_capture: bool,
+    callback: impl FnMut(&Window, Event) -> CallbackResult,
+) -> CallbackResult {
     let event_loop = EventLoop::new()?;
     event_loop.set_control_flow(ControlFlow::Wait);
     let mut app = App {
         config,
+        fixed_capture,
         callback,
         window: None,
         error: None,
@@ -182,6 +193,7 @@ pub fn run(
 
 struct App<'a, F> {
     config: WindowConfig<'a>,
+    fixed_capture: bool,
     callback: F,
     window: Option<Window>,
     error: Option<Box<dyn Error>>,
@@ -194,9 +206,15 @@ impl<F: FnMut(&Window, Event) -> CallbackResult> ApplicationHandler for App<'_, 
         }
 
         let [width, height] = self.config.logical_size;
-        let attributes = winit::window::Window::default_attributes()
-            .with_title(self.config.title)
-            .with_inner_size(LogicalSize::new(width, height));
+        let attributes = winit::window::Window::default_attributes().with_title(self.config.title);
+        let attributes = if self.fixed_capture {
+            attributes
+                .with_inner_size(PhysicalSize::new(width, height))
+                .with_resizable(false)
+                .with_active(false)
+        } else {
+            attributes.with_inner_size(LogicalSize::new(width, height))
+        };
         let window = match event_loop.create_window(attributes) {
             Ok(window) => Window(Arc::new(NativeWindow {
                 window,

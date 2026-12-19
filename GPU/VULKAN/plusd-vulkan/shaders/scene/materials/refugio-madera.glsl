@@ -112,8 +112,9 @@ vec3 shadeRefugeWood(vec3 p,vec3 n,vec3 local,vec3 view,vec3 sun,float direct,
     if(floorBoard && refugeStudioReady()){
         vec2 lane=(p-probeData.refugeOriginLamp.xyz).xz-vec2(0.78,0.51);
         float wear=(1.0-smoothstep(0.28,1.0,length(lane/vec2(1.84,1.17))))*(0.61+0.39*boards);
-        rough=mix(rough,0.24,wear*0.79);
-        moisture=max(moisture,0.83*wear);
+        bool shaped=nievesPracticals();
+        rough=mix(rough,shaped?0.36:0.24,wear*(shaped?0.74:0.79));
+        moisture=max(moisture,wear*(shaped?0.63:0.83));
         albedo*=1.0-0.22*wear;
     }
     vec3 skyTint=mix(vec3(0.26,0.30,0.37),vec3(0.46,0.51,0.59),0.5+0.5*n.y);

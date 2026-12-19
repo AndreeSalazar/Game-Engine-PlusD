@@ -254,6 +254,7 @@ impl Layout {
         bloom: bool,
         studio_detail: bool,
         studio_focus: bool,
+        practicals: bool,
     ) -> [[f32; 4]; GUIDES + 1] {
         let mut out = [[0.0; 4]; GUIDES + 1];
         let lamps = &self.guides[sector];
@@ -265,11 +266,11 @@ impl Layout {
             },
             if bloom { 0.0 } else { 1.0 },
             lamps.len() as f32,
-            if studio_detail {
+            (if studio_detail {
                 if studio_focus { 3.0 } else { 2.0 }
             } else {
                 1.0
-            },
+            }) + if practicals { 4.0 } else { 0.0 },
         ];
         for (slot, &[x, y, z]) in out[1..].iter_mut().zip(lamps) {
             *slot = [x, y, z, 4.0];
@@ -296,6 +297,15 @@ impl Layout {
 
     pub(super) fn receiver_camera(&self, scene: &Scene) -> Result<Walk, AnyError> {
         self.probe(scene, 0, self.receiver)
+    }
+
+    fn practical_relay_camera(&self, scene: &Scene) -> Result<Walk, AnyError> {
+        let [x, y, z] = self.guides[1][0];
+        let p = [x - 1.6, z + 4.3];
+        let floor = scene.floor(p).ok_or("missing relay light camera floor")?;
+        let mut camera = Walk::new(p, p, floor);
+        face(&mut camera, [x, y - 0.51, z], 1.56);
+        Ok(camera)
     }
 
     pub(super) fn guide_camera(&self, scene: &Scene) -> Result<Walk, AnyError> {
@@ -399,6 +409,7 @@ pub(super) enum Shot {
     Dark,
     Lit,
     Tower,
+    PracticalRelay,
     Radio,
     Doorway,
     Art,
@@ -489,7 +500,10 @@ impl Replay {
                 if link.stage(t) != SignalStage::Online {
                     return Err("service link failed to start".into());
                 }
-                if self.shot == Shot::Tower {
+                if matches!(self.shot, Shot::Tower | Shot::PracticalRelay) {
+                    if self.shot == Shot::PracticalRelay {
+                        *walk = layout.practical_relay_camera(scene)?;
+                    }
                     self.settled = true;
                     self.phase = 5;
                     ReplayAction::None

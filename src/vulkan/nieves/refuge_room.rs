@@ -49,6 +49,25 @@ pub(super) struct Draft {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum PracticalView {
+    Porch,
+    Floor,
+    FloorSide,
+    Relay,
+}
+
+impl PracticalView {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Porch => "porch",
+            Self::Floor => "floor",
+            Self::FloorSide => "floor-side",
+            Self::Relay => "relay",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum FocusView {
     Entry,
     Desk,
@@ -457,6 +476,33 @@ impl Room {
         }
         self.aim(&mut walk, self.world([1.97, 1.59, -1.20]), 1.51);
         Ok(walk)
+    }
+
+    pub(super) fn practical_camera(
+        &mut self,
+        scene: &Scene,
+        view: PracticalView,
+    ) -> Result<Walk, AnyError> {
+        let (p, target, height) = match view {
+            PracticalView::Porch => ([2.99, 6.14], [1.63, 2.04, 2.74], 1.57),
+            PracticalView::Floor => ([-0.89, 1.54], [1.83, 1.22, -0.92], 1.59),
+            PracticalView::FloorSide => ([-0.26, 1.71], [1.89, 1.18, -0.96], 1.59),
+            PracticalView::Relay => return Err("relay practical uses the tower pose".into()),
+        };
+        if view != PracticalView::Porch {
+            self.lamp_on = false;
+            self.lamp = 0.0;
+        }
+        let p = self.world_xz(p);
+        let mut camera = Walk::new(
+            p,
+            p,
+            self.floor(scene, p)
+                .ok_or("missing practical camera floor")?,
+        );
+        camera.set_photo_pose(height, 0.0);
+        self.aim(&mut camera, self.world(target), height);
+        Ok(camera)
     }
 
     pub(super) fn studio_camera(&self, scene: &Scene) -> Result<Walk, AnyError> {

@@ -25,7 +25,7 @@ try{
         if($name -in 'neutro','interior-base'){$launch+=@('--night-plain-art')}
         if($name -in 'interior','interior-base'){
             $launch[2]='--art-studio-shot'
-            $launch+=@('--focus-flat')
+            $launch+=@('--focus-flat','--practical-flat')
         }
         if($name -eq 'materiales'){$launch+=@('--art-surface-mask')}
         if($name -eq 'detalle'){$launch+=@('--art-close')}

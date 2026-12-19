@@ -153,6 +153,8 @@ struct Options {
     corner_shot: Option<CornerShot>,
     focus_shot: Option<refuge_room::FocusView>,
     focus_flat: bool,
+    practical_flat: bool,
+    practical_shot: Option<refuge_room::PracticalView>,
     night_cycle: bool,
     solar_hour: Option<f32>,
     day_length: f32,
@@ -408,6 +410,8 @@ impl Options {
         let mut corner_shot = None;
         let mut focus_shot = None;
         let mut focus_flat = false;
+        let mut practical_flat = false;
+        let mut practical_shot = None;
         let mut night_cycle = false;
         let mut solar_hour = None;
         let mut day_length = 360.0;
@@ -457,6 +461,31 @@ impl Options {
             }
             if flag == "--art-surface-mask" {
                 art_mask = true;
+                continue;
+            }
+            if flag == "--practical-flat" {
+                practical_flat = true;
+                continue;
+            }
+            if flag == "--practical-shot" {
+                practical_shot = Some(
+                    match args.next().and_then(|s| s.into_string().ok()).as_deref() {
+                        Some("porch") => refuge_room::PracticalView::Porch,
+                        Some("floor") => refuge_room::PracticalView::Floor,
+                        Some("floor-side") => refuge_room::PracticalView::FloorSide,
+                        Some("relay") => refuge_room::PracticalView::Relay,
+                        _ => {
+                            return Err(
+                                "--practical-shot expects porch|floor|floor-side|relay".into()
+                            );
+                        }
+                    },
+                );
+                art_studio = true;
+                art_shot = true;
+                night_shot = true;
+                refuge_interior = true;
+                service_no_bloom = true;
                 continue;
             }
             if flag == "--focus-flat" {
@@ -1606,6 +1635,8 @@ impl Options {
             corner_shot,
             focus_shot,
             focus_flat,
+            practical_flat,
+            practical_shot,
             night_cycle,
             solar_hour,
             day_length,
@@ -1885,13 +1916,17 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
     let mut service_replay = options
         .service_shot
         .or_else(|| {
-            options.night_shot.then_some(if options.art_studio {
-                service::Shot::Studio
-            } else if options.art_shot {
-                service::Shot::Art
-            } else {
-                service::Shot::Doorway
-            })
+            options.night_shot.then_some(
+                if options.practical_shot == Some(refuge_room::PracticalView::Relay) {
+                    service::Shot::PracticalRelay
+                } else if options.art_studio {
+                    service::Shot::Studio
+                } else if options.art_shot {
+                    service::Shot::Art
+                } else {
+                    service::Shot::Doorway
+                },
+            )
         })
         .map(service::Replay::new);
     let night_active = options.night_cycle || options.solar_hour.is_some() || options.night_shot;
@@ -2214,11 +2249,12 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
     let mut impact_frame_gaps = Vec::with_capacity(6);
     let mut impact_benchmark_frames = 0_u32;
     let mut walk_gaps: Vec<f64> = Vec::new();
-    plusd_window::run(
+    plusd_window::run_with_capture_size(
         WindowConfig {
             title: "PlusD | Nieves · Vulkan nativo",
             logical_size: scene.size,
         },
+        options.practical_shot.is_some(),
         |window, event| {
             match event {
                 Event::Ready => {
@@ -2641,7 +2677,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             }
                             service::ReplayAction::Studio => {
                                 let room = room.as_mut().ok_or("studio shot requires room")?;
-                                *walk = if let Some(view) = options.focus_shot {
+                                *walk = if let Some(view) = options.practical_shot {
+                                    room.practical_camera(&scene, view)?
+                                } else if let Some(view) = options.focus_shot {
                                     room.focus_camera(&scene, view)?
                                 } else if let Some(shot) = options.corner_shot {
                                     room.corner_camera(&scene, shot.moved, shot.warm, shot.side)?
@@ -3278,6 +3316,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             !options.service_no_bloom,
                             studio_detail,
                             studio_focus,
+                            !options.practical_flat,
                         ));
                         if let Some(walk) = &state.walk
                             && let Some(cue) = service_link.arrival(
@@ -3333,7 +3372,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 r.adaptation_weight(w.view().0, powered)
                             });
                         let target_ev = light.target_ev(weight);
-                        let ev = if options.focus_shot.is_some() {
+                        let ev = if options.practical_shot.is_some() {
+                            -0.32
+                        } else if options.focus_shot.is_some() {
                             -0.36
                         } else if options.corner_shot.is_some() {
                             target_ev
@@ -3370,6 +3411,13 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         Ok(Some(rgba)) => {
                             if let Some(replay) = &service_replay {
                                 println!("{}", replay.report(&service_link, frames, index)?);
+                            }
+                            if let Some(view) = options.practical_shot {
+                                println!(
+                                    "{}",
+                                    json!({"type":"nieves_practical","view":view.name(),
+                                    "shaped":!options.practical_flat,"sector":index})
+                                );
                             }
                             if let Some((view, room)) = options.focus_shot.zip(room.as_ref()) {
                                 println!(

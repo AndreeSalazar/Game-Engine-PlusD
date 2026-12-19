@@ -386,9 +386,11 @@ void main(){
         vec3 diffusion=skinDiffusion(pixel,size,center,diffuse,scale,specularColor);
         color+=diffusion*mix(visibility,sunVisibility,0.55);
     }
-    if(settings.materialView!=10.0 && (room<0.999 || bounceView)){
+    bool authored=nievesPracticals();
+    bool fittedFacade=scene.a==32.0 || scene.a==28.0 || scene.a==29.0 || scene.a==38.0;
+    if(settings.materialView!=10.0 && (bounceView || (room<0.999 && !(authored && fittedFacade)))){
         vec3 lightRight=vec3(settings.rightX,settings.rightY,settings.rightZ);
-        BounceLight lighting=BounceLight(sun,lightRight,worldUp,skyTint,solar,eyeHeight,sea);
+        BounceLight lighting=BounceLight(sun,lightRight,worldUp,skyTint,solar,eyeHeight,sea,authored);
         vec3 bounce=sceneBounce(pixel,size,position,center.xyz,scale,light.rgb,visibility,lighting);
         if(bounceView){
             result=vec4(1.0-exp(-bounce*30.0),1.0);

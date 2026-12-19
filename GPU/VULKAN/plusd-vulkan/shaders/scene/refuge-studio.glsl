@@ -1,8 +1,9 @@
 // Local radio bay: analytic ceiling emitter shared by opaque lighting and the fog.
 const vec3 refugeStudioCenter=vec3(2.26,2.91,-1.14);
 const vec3 refugeStudioColor=vec3(0.22,0.83,0.97);
-bool refugeStudioDetail(){ return probeData.serviceLights[0].w>1.5; }
-bool refugeStudioFocus(){ return probeData.serviceLights[0].w>2.5; }
+bool refugeStudioDetail(){ return mod(probeData.serviceLights[0].w,4.0)>1.5; }
+bool refugeStudioFocus(){ return mod(probeData.serviceLights[0].w,4.0)>2.5; }
+bool nievesPracticals(){ return probeData.serviceLights[0].w>=4.0; }
 
 // The louvers aim toward the receiver rather than the shelving. The source
 // remains at the actual ceiling fixture for visibility and shadow geometry.

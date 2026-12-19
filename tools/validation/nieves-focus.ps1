@@ -21,7 +21,7 @@ try {
         $view=$name -replace '-flat$',''
         $directed=$name -notlike '*-flat'
         $argsBase=@('--nieves','projects/Test 3D World/Labs/Nieves','--focus-shot',$view,
-            '--solar-hour','22.2','--forecast','17','--weather-dynamic','--weather-at','86','--mute')
+            '--solar-hour','22.2','--forecast','17','--weather-dynamic','--weather-at','86','--practical-flat','--mute')
         if(!$directed){$argsBase+='--focus-flat'}
         $png=Join-Path $out "$name.png"
         for($attempt=1;$attempt -le 3;$attempt++){

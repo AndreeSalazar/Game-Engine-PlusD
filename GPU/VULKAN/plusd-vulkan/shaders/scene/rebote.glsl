@@ -6,6 +6,7 @@ struct BounceLight {
     vec3 solar;
     float eyeHeight;
     float sea;
+    bool authoredPracticals;
 };
 
 // Cheaper sunlight test for a secondary emitter. The receiver keeps the
@@ -74,6 +75,10 @@ vec3 sceneBounce(ivec2 pixel, ivec2 size, vec3 receiver, vec3 normal, float scal
             if (receive<=0.0) continue;
             vec4 source=texelFetch(sceneHDR,tap,0);
             if (source.a<0.0 || source.a==2.0) continue;
+            // Authored spill already gives these emissives a world-space
+            // footprint. Do not echo their screen silhouette into the wall.
+            if(light.authoredPracticals && (source.a==28.0 || source.a==35.0 || source.a==38.0 ||
+                                           (source.a>=425.0 && source.a<=430.0 && source.a!=428.0))) continue;
             bool water=source.a==1.0;
             vec3 sourceNormal=water?light.worldUp:surface.xyz;
             float facing=dot(sourceNormal,-travel);

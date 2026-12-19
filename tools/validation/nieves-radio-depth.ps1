@@ -21,7 +21,7 @@ try {
     function Run-Studio([string]$Name,[bool]$Legacy,[bool]$Bloom,[bool]$Walk){
         $shot=if($Bloom){'--art-studio-bloom-shot'}else{'--art-studio-shot'}
         $png=Join-Path $out "$Name.png"
-        $launch=@($base)+@($shot,'--focus-flat','--capture',$png)
+        $launch=@($base)+@($shot,'--focus-flat','--practical-flat','--capture',$png)
         if($Legacy){$launch+='--studio-legacy'}
         if($Walk){$launch+='--studio-walk'}
         $log=@(& $Binary @launch 2>&1);$code=$LASTEXITCODE
