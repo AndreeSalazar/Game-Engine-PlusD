@@ -13,6 +13,25 @@ const RADIO: f32 = 427.0;
 const HOUSING: f32 = 428.0;
 pub(super) const GUIDES: usize = 4;
 
+pub(super) struct LightLook {
+    pub bloom: bool,
+    pub studio_detail: bool,
+    pub studio_focus: bool,
+    pub practicals: bool,
+    pub storm_art: bool,
+}
+
+impl LightLook {
+    fn flags(&self) -> f32 {
+        let room = if self.studio_detail {
+            if self.studio_focus { 3 } else { 2 }
+        } else {
+            1
+        };
+        f32::from(room + 4 * u8::from(self.practicals) + 8 * u8::from(self.storm_art))
+    }
+}
+
 #[derive(Deserialize)]
 pub(super) struct Authored {
     console: [f32; 3],
@@ -251,10 +270,7 @@ impl Layout {
         &self,
         sector: usize,
         stage: SignalStage,
-        bloom: bool,
-        studio_detail: bool,
-        studio_focus: bool,
-        practicals: bool,
+        look: LightLook,
     ) -> [[f32; 4]; GUIDES + 1] {
         let mut out = [[0.0; 4]; GUIDES + 1];
         let lamps = &self.guides[sector];
@@ -264,13 +280,9 @@ impl Layout {
                 SignalStage::Starting => 1.0,
                 SignalStage::Online => 2.0,
             },
-            if bloom { 0.0 } else { 1.0 },
+            if look.bloom { 0.0 } else { 1.0 },
             lamps.len() as f32,
-            (if studio_detail {
-                if studio_focus { 3.0 } else { 2.0 }
-            } else {
-                1.0
-            }) + if practicals { 4.0 } else { 0.0 },
+            look.flags(),
         ];
         for (slot, &[x, y, z]) in out[1..].iter_mut().zip(lamps) {
             *slot = [x, y, z, 4.0];

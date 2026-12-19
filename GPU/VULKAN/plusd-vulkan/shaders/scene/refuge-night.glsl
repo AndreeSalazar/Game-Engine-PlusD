@@ -54,5 +54,7 @@ vec3 winterNightDepth(vec3 color,vec3 origin,vec3 ray,float endM,float room){
                 *mix(0.28,1.0,height);
     float transmission=exp(-depth);
     vec3 air=skyLight()*mix(vec3(0.36,0.46,0.59),vec3(0.36,0.52,0.76),night);
+    float key=nievesStormArt();
+    air=mix(air,air*vec3(0.72,0.90,1.11),key*0.60);
     return mix(color,air,(1.0-transmission)*(1.0-room));
 }

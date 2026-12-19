@@ -50,6 +50,7 @@ pub(super) struct Draft {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum PracticalView {
+    Approach,
     Porch,
     Floor,
     FloorSide,
@@ -59,6 +60,7 @@ pub(super) enum PracticalView {
 impl PracticalView {
     pub(super) fn name(self) -> &'static str {
         match self {
+            Self::Approach => "approach",
             Self::Porch => "porch",
             Self::Floor => "floor",
             Self::FloorSide => "floor-side",
@@ -484,12 +486,13 @@ impl Room {
         view: PracticalView,
     ) -> Result<Walk, AnyError> {
         let (p, target, height) = match view {
+            PracticalView::Approach => ([4.08, 11.72], [1.20, 1.38, 2.73], 1.66),
             PracticalView::Porch => ([2.99, 6.14], [1.63, 2.04, 2.74], 1.57),
             PracticalView::Floor => ([-0.89, 1.54], [1.83, 1.22, -0.92], 1.59),
             PracticalView::FloorSide => ([-0.26, 1.71], [1.89, 1.18, -0.96], 1.59),
             PracticalView::Relay => return Err("relay practical uses the tower pose".into()),
         };
-        if view != PracticalView::Porch {
+        if !matches!(view, PracticalView::Approach | PracticalView::Porch) {
             self.lamp_on = false;
             self.lamp = 0.0;
         }

@@ -154,6 +154,7 @@ struct Options {
     focus_shot: Option<refuge_room::FocusView>,
     focus_flat: bool,
     practical_flat: bool,
+    storm_art_flat: bool,
     practical_shot: Option<refuge_room::PracticalView>,
     night_cycle: bool,
     solar_hour: Option<f32>,
@@ -411,6 +412,7 @@ impl Options {
         let mut focus_shot = None;
         let mut focus_flat = false;
         let mut practical_flat = false;
+        let mut storm_art_flat = false;
         let mut practical_shot = None;
         let mut night_cycle = false;
         let mut solar_hour = None;
@@ -463,6 +465,10 @@ impl Options {
                 art_mask = true;
                 continue;
             }
+            if flag == "--storm-art-flat" {
+                storm_art_flat = true;
+                continue;
+            }
             if flag == "--practical-flat" {
                 practical_flat = true;
                 continue;
@@ -470,13 +476,15 @@ impl Options {
             if flag == "--practical-shot" {
                 practical_shot = Some(
                     match args.next().and_then(|s| s.into_string().ok()).as_deref() {
+                        Some("approach") => refuge_room::PracticalView::Approach,
                         Some("porch") => refuge_room::PracticalView::Porch,
                         Some("floor") => refuge_room::PracticalView::Floor,
                         Some("floor-side") => refuge_room::PracticalView::FloorSide,
                         Some("relay") => refuge_room::PracticalView::Relay,
                         _ => {
                             return Err(
-                                "--practical-shot expects porch|floor|floor-side|relay".into()
+                                "--practical-shot expects approach|porch|floor|floor-side|relay"
+                                    .into(),
                             );
                         }
                     },
@@ -1636,6 +1644,7 @@ impl Options {
             focus_shot,
             focus_flat,
             practical_flat,
+            storm_art_flat,
             practical_shot,
             night_cycle,
             solar_hour,
@@ -3313,10 +3322,18 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         state.gpu.set_service_lights(layout.frame(
                             index,
                             service_link.stage(service_now),
-                            !options.service_no_bloom,
-                            studio_detail,
-                            studio_focus,
-                            !options.practical_flat,
+                            service::LightLook {
+                                bloom: !options.service_no_bloom,
+                                studio_detail,
+                                studio_focus,
+                                practicals: !options.practical_flat,
+                                storm_art: !options.storm_art_flat
+                                    && !options.practical_flat
+                                    && !options.art_plain
+                                    && night_active
+                                    && options.cup_shot.is_none()
+                                    && options.corner_shot.is_none(),
+                            },
                         ));
                         if let Some(walk) = &state.walk
                             && let Some(cue) = service_link.arrival(
@@ -3416,7 +3433,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                                 println!(
                                     "{}",
                                     json!({"type":"nieves_practical","view":view.name(),
-                                    "shaped":!options.practical_flat,"sector":index})
+                                    "shaped":!options.practical_flat,"storm_art":!options.storm_art_flat && !options.practical_flat && !options.art_plain,"sector":index})
                                 );
                             }
                             if let Some((view, room)) = options.focus_shot.zip(room.as_ref()) {
