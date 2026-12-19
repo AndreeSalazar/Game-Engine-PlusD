@@ -478,12 +478,13 @@ impl Options {
                     match args.next().and_then(|s| s.into_string().ok()).as_deref() {
                         Some("approach") => refuge_room::PracticalView::Approach,
                         Some("porch") => refuge_room::PracticalView::Porch,
+                        Some("beacon") => refuge_room::PracticalView::Beacon,
                         Some("floor") => refuge_room::PracticalView::Floor,
                         Some("floor-side") => refuge_room::PracticalView::FloorSide,
                         Some("relay") => refuge_room::PracticalView::Relay,
                         _ => {
                             return Err(
-                                "--practical-shot expects approach|porch|floor|floor-side|relay"
+                                "--practical-shot expects approach|porch|beacon|floor|floor-side|relay"
                                     .into(),
                             );
                         }

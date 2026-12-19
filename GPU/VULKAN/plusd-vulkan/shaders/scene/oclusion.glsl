@@ -1,12 +1,16 @@
 // Estimate the obscured hemisphere with two world-space neighbourhoods.
 // The plane bias suppresses self-occlusion from depth quantisation.
-float ambientVisibility(ivec2 pixel, ivec2 size, vec3 position, vec3 normal, float scale, float room) {
+float ambientVisibility(ivec2 pixel, ivec2 size, vec3 position, vec3 normal, float scale, float room,
+                        bool worldPracticals) {
     vec2 slope = (vec2(pixel)+0.5-0.5*vec2(size))/scale;
     float obscurance = 0.0;
-    for (int band=0; band<2; ++band) {
-        float bandStrength=band==0?mix(0.30,0.10,room):0.23*(1.0-room);
+    // Sparse, meter-wide screen taps repeat silhouettes of thin posts and
+    // window frames across the authored pools. Keep only tight contact there.
+    int bands=worldPracticals?1:2;
+    for (int band=0; band<bands; ++band) {
+        float bandStrength=band==0?(worldPracticals?mix(0.14,0.10,room):mix(0.30,0.10,room)):0.23*(1.0-room);
         if(bandStrength<0.001) continue;
-        float radius = band==0 ? mix(0.18,0.075,room) : 1.15;
+        float radius = band==0 ? mix(worldPracticals?0.095:0.18,0.075,room) : 1.15;
         float projected = radius*scale/position.z;
         float bandFade = smoothstep(1.0,3.0,projected);
         float sum = 0.0;
@@ -44,7 +48,7 @@ float materialAoWeight(float layer) {
 }
 
 float materialAmbientVisibility(ivec2 pixel, ivec2 size, vec3 position,
-                                vec3 normal, float scale, float layer, float room) {
-    float rawVisibility = ambientVisibility(pixel, size, position, normal, scale, room);
+                                vec3 normal, float scale, float layer, float room, bool worldPracticals) {
+    float rawVisibility = ambientVisibility(pixel, size, position, normal, scale, room, worldPracticals);
     return mix(1.0, rawVisibility, materialAoWeight(layer));
 }

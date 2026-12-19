@@ -130,9 +130,23 @@ vec3 sampleLocalLightsWithSpec(vec3 point, vec3 normal, vec3 view, vec3 albedo,
             // The hood directs the extra light towards the snow, not into the sky.
             float under=shaped?practicalCone(delta*invD,vec3(0,1,0),0.19,0.80):smoothstep(-0.08,0.56,delta.y*invD);
             vec3 poolColor=vec3(0.15,0.80,0.62)+nightPools*vec3(0.18,0.20,0.21);
-            float spread=shaped?mix(0.20,0.55,under):0.44;
-            sum+=albedo*poolColor*((spread+2.15*nightPools*under*(1.0-0.66*landing)
-                     *(mod(probeData.winterMoonClock.w,8.0)>=4.0?0.24:1.0))*edge*edge*lambert/(0.48+d2));
+            if(shaped){
+                // Approximate a finite diffuser. The shoulder stops a drift
+                // close to the bulb from turning into a solid cyan patch.
+                float reach=edge*edge;
+                float current=(mix(0.18,0.43,under)+1.62*nightPools*under*(1.0-0.66*landing)
+                    *(mod(probeData.winterMoonClock.w,8.0)>=4.0?0.24:1.0))/(0.72+d2);
+                current=current/(1.0+0.9*current);
+                float nearPost=1.0-smoothstep(0.06,0.24,length(delta.xz));
+                float foot=smoothstep(0.56,0.91,delta.y);
+                float contact=1.0-0.59*nearPost*foot;
+                // Keep the lens teal but let the snow retain its own color and detail.
+                vec3 spill=mix(poolColor,vec3(0.62,0.88,0.89),0.39);
+                sum+=albedo*spill*(current*reach*lambert*contact);
+            }else{
+                sum+=albedo*poolColor*((0.44+2.15*nightPools*under*(1.0-0.66*landing)
+                    *(mod(probeData.winterMoonClock.w,8.0)>=4.0?0.24:1.0))*edge*edge*lambert/(0.48+d2));
+            }
         }
     }
     bool focus=roomActive && refugeStudioReady() && refugeStudioFocus();

@@ -52,6 +52,7 @@ pub(super) struct Draft {
 pub(super) enum PracticalView {
     Approach,
     Porch,
+    Beacon,
     Floor,
     FloorSide,
     Relay,
@@ -62,6 +63,7 @@ impl PracticalView {
         match self {
             Self::Approach => "approach",
             Self::Porch => "porch",
+            Self::Beacon => "beacon",
             Self::Floor => "floor",
             Self::FloorSide => "floor-side",
             Self::Relay => "relay",
@@ -488,11 +490,15 @@ impl Room {
         let (p, target, height) = match view {
             PracticalView::Approach => ([4.08, 11.72], [1.20, 1.38, 2.73], 1.66),
             PracticalView::Porch => ([2.99, 6.14], [1.63, 2.04, 2.74], 1.57),
+            PracticalView::Beacon => ([6.35, 5.30], [2.48, 0.89, 3.76], 1.57),
             PracticalView::Floor => ([-0.89, 1.54], [1.83, 1.22, -0.92], 1.59),
             PracticalView::FloorSide => ([-0.26, 1.71], [1.89, 1.18, -0.96], 1.59),
             PracticalView::Relay => return Err("relay practical uses the tower pose".into()),
         };
-        if !matches!(view, PracticalView::Approach | PracticalView::Porch) {
+        if !matches!(
+            view,
+            PracticalView::Approach | PracticalView::Porch | PracticalView::Beacon
+        ) {
             self.lamp_on = false;
             self.lamp = 0.0;
         }

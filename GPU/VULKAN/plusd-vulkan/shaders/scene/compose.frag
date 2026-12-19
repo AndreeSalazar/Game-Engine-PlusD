@@ -294,6 +294,8 @@ void main(){
     vec3 world=probeData.winterSkyCamera[0].xyz+winterWorldRay(slope)*length(position);
     room=refugeInterior(world);
  }
+ // Apply the same rule to every receiver in both Nieves sectors, not just the facade.
+ bool worldPracticals=nievesPracticals() && isinf(sea) && sea>0.0;
  bool bounceView=settings.materialView==9.0;
  if(bounceView && !opaque){
     result=vec4(0.0,0.0,0.0,1.0);
@@ -318,7 +320,7 @@ void main(){
     return;
  }
  if(settings.materialView==6.0){
-    float visibility=opaque?materialAmbientVisibility(pixel,size,position,center.xyz,scale,scene.a,room):1.0;
+    float visibility=opaque?materialAmbientVisibility(pixel,size,position,center.xyz,scale,scene.a,room,worldPracticals):1.0;
     result=vec4(vec3(visibility),1.0);
     return;
  }
@@ -379,7 +381,7 @@ void main(){
     vec3 airlight=min(color,coastalAirlight(skyTint,solar,dot(direction,sun),dot(worldUp,sun),sea)*haze);
     vec3 indirect=min(light.rgb,color-airlight);
     vec3 direct=max(color-airlight-indirect,vec3(0.0));
-    float visibility=materialAmbientVisibility(pixel,size,position,center.xyz,scale,scene.a,room);
+    float visibility=materialAmbientVisibility(pixel,size,position,center.xyz,scale,scene.a,room,worldPracticals);
     color=airlight+indirect*visibility+direct*sunVisibility;
     if(scene.a==4.0 && settings.materialView!=5.0){
         vec3 specularColor=skinSpecularColor();
@@ -387,18 +389,16 @@ void main(){
         vec3 diffusion=skinDiffusion(pixel,size,center,diffuse,scale,specularColor);
         color+=diffusion*mix(visibility,sunVisibility,0.55);
     }
-    bool authored=nievesPracticals();
-    bool fittedFacade=scene.a==32.0 || scene.a==28.0 || scene.a==29.0 || scene.a==38.0;
-    if(settings.materialView!=10.0 && (bounceView || (room<0.999 && !(authored && fittedFacade)))){
+    if(settings.materialView!=10.0 && (bounceView || (!worldPracticals && room<0.999))){
         vec3 lightRight=vec3(settings.rightX,settings.rightY,settings.rightZ);
-        BounceLight lighting=BounceLight(sun,lightRight,worldUp,skyTint,solar,eyeHeight,sea,authored);
+        BounceLight lighting=BounceLight(sun,lightRight,worldUp,skyTint,solar,eyeHeight,sea,worldPracticals);
         vec3 bounce=sceneBounce(pixel,size,position,center.xyz,scale,light.rgb,visibility,lighting);
         if(bounceView){
             result=vec4(1.0-exp(-bounce*30.0),1.0);
             return;
         }
-        // Broad sparse screen taps repeat nearby silhouettes. The refuge uses its
-        // world-space practical and a diffuse fill instead of this approximation.
+        // The diagnostic remains available; normal Nieves lighting uses
+        // world-space fixtures and sky fill rather than recycling screen patches.
         color+=bounce*(1.0-room);
     }
  }
