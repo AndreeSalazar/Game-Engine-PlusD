@@ -103,6 +103,7 @@ float dielectricSpec(vec3 n, vec3 view, vec3 sun, float roughness) {
 #include "materials/nieve.glsl"
 #include "materials/props-nieves.glsl"
 #include "materials/refugio-madera.glsl"
+#include "materials/refugio-intemperie.glsl"
 
 #include "atmosfera.glsl"
 #include "niebla.glsl"
@@ -158,10 +159,17 @@ void main() {
         vec2 q=vec2(p.x*0.82+p.z*0.57,p.z*0.82-p.x*0.57);
         float drift=groundNoise(q*1.37)+0.45*groundNoise(q*3.8+vec2(3.7,-4.5));
         float grain=groundNoise(q*24.0+vec2(p.y*5.1,-p.y*8.3));
-        n=detailNormal(n,0.007*drift+0.0013*grain,dFdx(p),dFdy(p));
+        float relief=0.007*drift+0.0013*grain;
+        if(nievesPracticals()) relief+=shelteredPowder(p,q,n,grain);
+        n=detailNormal(n,relief,dFdx(p),dFdy(p));
         float fresh=smoothstep(0.0,28.0,probeData.winterWeather.y);
         vec3 powder=tint*vec3(0.74,0.80,0.88)*(0.85+0.105*drift+0.045*grain+0.07*fresh);
         vec3 sky=skyLight()*mix(vec3(0.29,0.33,0.39),vec3(0.47,0.51,0.57),max(n.y,0.0));
+        if(nievesPracticals()){
+            float clumps=smoothstep(0.32,0.77,grain);
+            float lee=smoothstep(0.16,0.78,n.y);
+            powder*=mix(vec3(0.86,0.91,0.99),vec3(1.07,1.06,1.04),mix(0.28,clumps,lee));
+        }
         localDirect=sampleLocalLights(p,n,-direction,powder,0.94,false)*0.58;
         sceneLight.rgb=powder*sky+localDirect;
         color=sceneLight.rgb+powder*keyLight()*direct*(0.07+0.71*max(dot(n,sun),0.0));
@@ -177,13 +185,7 @@ void main() {
         if(nievesPracticals()){
             vec3 n=normalize(surface_normal);
             float graze=pow(1.0-abs(dot(n,-direction)),3.0);
-            float inner=smoothstep(0.018,0.24,border);
-            float glass=groundNoise(p.xy*9.4+vec2(4.0,7.0))*0.62+frost*0.38;
-            float lamp=exp(-4.0*dot((uv-vec2(0.48,0.48))*vec2(0.82,1.48),(uv-vec2(0.48,0.48))*vec2(0.82,1.48)));
-            float veil=0.72+0.20*curtain+0.13*glass;
-            vec3 warm=tint*(0.29+inner*(0.46+0.62*lamp))*veil*(1.0-0.34*graze);
-            color=warm*(1.0-0.15*nievesStormArt())+
-                  vec3(0.12,0.19,0.27)*(0.13+0.45*graze)*mix(0.71,1.06,glass);
+            color=weatheredGlazing(p,clamp(material_uv.xy,vec2(0),vec2(1)),tint,graze);
         }
         sceneLight.rgb=color;
     } else if(surface_type>=425.0&&surface_type<=428.0){
@@ -191,11 +193,19 @@ void main() {
         vec3 n=normalize(surface_normal);
         vec3 p=vec3(local_xz.x,altitude,local_xz.y);
         vec3 ambient=skyLight()*mix(0.34,0.57,clamp(0.5+0.5*n.y,0.0,1.0));
-        localDirect=sampleLocalLights(p,n,-direction,tint,0.84,false);
         if(surface_type==428.0){
             float wear=groundNoise(p.xz*31.0+p.y*vec2(21.0,-13.0));
-            sceneLight.rgb=tint*ambient*(0.83+0.25*wear)+localDirect;
-            color=sceneLight.rgb+tint*keyLight()*direct*max(dot(n,sun),0.0)*0.60;
+            vec3 paint=tint;
+            float roughness=0.84;
+            bool enamel=nievesPracticals();
+            if(enamel){
+                vec2 finish=beaconEnamel(p,n,material_uv.xy,wear);
+                paint=mix(tint*vec3(0.87,0.94,1.06),vec3(0.34,0.40,0.45),finish.x);
+                roughness=finish.y;
+            }
+            localDirect=sampleLocalLightsWithSpec(p,n,-direction,paint,roughness,false,enamel?0.52:1.0);
+            sceneLight.rgb=paint*ambient*(0.83+0.25*wear)+localDirect;
+            color=sceneLight.rgb+paint*keyLight()*direct*max(dot(n,sun),0.0)*0.60;
         }else{
             bool bulb=surface_type==425.0;
             vec3 idle=bulb?vec3(0.0):vec3(0.51,0.10,0.027);
@@ -280,6 +290,10 @@ void main() {
         }
         color=frost;
         sceneLight.rgb=frost;
+    } else if(surface_type==435.0) {
+        color=weatheredDoor(vec3(local_xz.x,altitude,local_xz.y),material_uv,normalize(surface_normal),
+                            -direction,sun,direct,tint,sceneLight.rgb,localDirect);
+        sceneLight.rgb+=localDirect;
     } else if(surface_type==17.0 || surface_type==36.0 || surface_type==432.0 || surface_type==434.0) {
         color=shadeWinterProp(vec3(local_xz.x,altitude,local_xz.y),
             normalize(surface_normal),material_uv,-direction,sun,direct,surface_type==36.0,sceneLight.rgb,localDirect);

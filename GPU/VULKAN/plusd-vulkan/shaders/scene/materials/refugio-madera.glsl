@@ -117,6 +117,19 @@ vec3 shadeRefugeWood(vec3 p,vec3 n,vec3 local,vec3 view,vec3 sun,float direct,
         moisture=max(moisture,wear*(shaped?0.63:0.83));
         albedo*=1.0-0.22*wear;
     }
+    if(nievesPracticals() && local.z>2.615 && !floorBoard){
+        // Selected board ends retain a warmer core. Cold grey fibres, damp streaks
+        // and a thin worn shoulder make the seam read as a joint, not black ink.
+        float streak=groundNoise(vec2(local.x*37.0+face,local.y*1.75+choice*6.2));
+        float streakMask=smoothstep(0.61,0.84,streak)*(0.35+0.65*bottom)*resolved;
+        float shoulder=(1.0-smoothstep(0.004,0.014,dRow))*smoothstep(0.001,0.005,dRow);
+        shoulder*=resolved*float(!trim);
+        float core=smoothstep(0.42,0.68,broad+0.17*boards);
+        albedo*=mix(vec3(0.83,0.91,1.02),vec3(1.14,1.04,0.91),core);
+        albedo=albedo*(1.0-0.44*streakMask)+albedo*0.17*shoulder;
+        rough=mix(rough,0.62,0.72*streakMask+0.18*shoulder);
+        moisture=max(moisture,0.63*streakMask);
+    }
     vec3 skyTint=mix(vec3(0.26,0.30,0.37),vec3(0.46,0.51,0.59),0.5+0.5*n.y);
     indirect=albedo*skyTint*skyLight()*(1.0-0.18*joint)*mix(1.0,0.50,refugeInterior(p));
     if(mod(probeData.winterMoonClock.w,8.0)>=4.0){

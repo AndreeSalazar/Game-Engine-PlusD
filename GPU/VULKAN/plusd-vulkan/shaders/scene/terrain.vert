@@ -178,6 +178,10 @@ void main() {
             n.yz=turn*n.yz;
         }
         kind=17.0;
+        if(material==33.0 && mod(probeData.serviceLights[0].w,8.0)>=4.0){
+            kind=435.0;
+            material_uv=position-probeData.refugeOriginLamp.xyz;
+        }
     }
     if(material==27.0) {
         material_uv.z=27.0;

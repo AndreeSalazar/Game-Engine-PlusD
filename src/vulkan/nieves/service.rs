@@ -119,13 +119,7 @@ impl Layout {
                 LENS,
                 [0.17, 0.67, 0.57],
             );
-            box_mesh(
-                mesh,
-                [x, y + 0.121, z],
-                [0.168, 0.032, 0.122],
-                HOUSING,
-                [0.48, 0.56, 0.61],
-            );
+            beacon_cap(mesh, [x, y + 0.134, z]);
         }
         if sector == 0 {
             let [sx, sy, sz] = self.studio;
@@ -596,6 +590,35 @@ mod tests {
     use std::path::Path;
 
     #[test]
+    fn beacon_cap_bevels_are_bounded_and_face_outward() {
+        let mut mesh = Mesh::default();
+        beacon_cap(&mut mesh, [0.0; 3]);
+        assert_eq!(mesh.vertices.len(), mesh.uvs.len());
+        assert_eq!(mesh.indices.len(), 180);
+        assert!(
+            mesh.vertices
+                .iter()
+                .all(|v| v[0].abs() <= 0.1701 && v[1].abs() <= 0.0351 && v[2].abs() <= 0.1251)
+        );
+        assert!(
+            mesh.vertices
+                .iter()
+                .any(|v| v[4].abs() > 0.15 && v[4].abs() < 0.95)
+        );
+        for tri in mesh.indices.chunks_exact(3) {
+            let [a, b, c] = [tri[0], tri[1], tri[2]].map(|i| mesh.vertices[i as usize]);
+            let u: [f32; 3] = std::array::from_fn(|i| b[i] - a[i]);
+            let v: [f32; 3] = std::array::from_fn(|i| c[i] - a[i]);
+            let cross = [
+                u[1] * v[2] - u[2] * v[1],
+                u[2] * v[0] - u[0] * v[2],
+                u[0] * v[1] - u[1] * v[0],
+            ];
+            assert!(cross.iter().zip(&a[3..6]).map(|(x, y)| x * y).sum::<f32>() > 0.0);
+        }
+    }
+
+    #[test]
     fn walkable_nieves_route_reaches_panel_and_returns_to_workbench() {
         let scene = Scene::load_variant(
             Path::new("projects/Test 3D World/Labs/Nieves"),
@@ -706,6 +729,78 @@ fn cable_mesh(mesh: &mut Mesh, a: [f32; 3], b: [f32; 3], sag: f32, radius: f32) 
             }
         }
     }
+}
+
+/// Powder-coated beacon cap: an eight-sided profile with actual rolled lips.
+/// The emitter position and pool remain unchanged.
+fn beacon_cap(mesh: &mut Mesh, center: [f32; 3]) {
+    const PROFILE: [[f32; 2]; 4] = [[-0.035, 0.008], [-0.023, 0.0], [0.021, 0.0], [0.035, 0.010]];
+    let ring = |i: usize| {
+        let [y, inset] = PROFILE[i];
+        let x = 0.170 - inset;
+        let z = 0.125 - inset;
+        let cut = 0.022 - inset * 0.35;
+        [
+            [x - cut, y, z],
+            [x, y, z - cut],
+            [x, y, -z + cut],
+            [x - cut, y, -z],
+            [-x + cut, y, -z],
+            [-x, y, -z + cut],
+            [-x, y, z - cut],
+            [-x + cut, y, z],
+        ]
+    };
+    let color = [0.24, 0.29, 0.34];
+    let mut face = |points: &[[f32; 3]], uc: bool| {
+        let a: [f32; 3] = std::array::from_fn(|i| points[1][i] - points[0][i]);
+        let b: [f32; 3] = std::array::from_fn(|i| points[2][i] - points[0][i]);
+        let raw = [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ];
+        let flip = (0..3)
+            .map(|i| raw[i] * points.iter().map(|p| p[i]).sum::<f32>())
+            .sum::<f32>()
+            < 0.0;
+        let norm = raw[0].hypot(raw[1]).hypot(raw[2]) * if flip { -1.0 } else { 1.0 };
+        let first = mesh.vertices.len() as u32;
+        for (i, &p) in points.iter().enumerate() {
+            mesh.vertices.push([
+                p[0] + center[0],
+                p[1] + center[1],
+                p[2] + center[2],
+                raw[0] / norm,
+                raw[1] / norm,
+                raw[2] / norm,
+                HOUSING,
+                color[0],
+                color[1],
+                color[2],
+            ]);
+            let [u, v] = if uc {
+                [p[0] / 0.340 + 0.5, p[2] / 0.250 + 0.5]
+            } else {
+                [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]][i]
+            };
+            mesh.uvs.push([u, v, 0.0]);
+        }
+        for k in 1..points.len() as u32 - 1 {
+            let triangle = if flip { [0, k + 1, k] } else { [0, k, k + 1] };
+            mesh.indices.extend(triangle.map(|i| first + i));
+        }
+    };
+    face(&ring(0), true);
+    for i in 0..3 {
+        let low = ring(i);
+        let high = ring(i + 1);
+        for j in 0..8 {
+            let k = (j + 1) % 8;
+            face(&[low[j], low[k], high[k], high[j]], false);
+        }
+    }
+    face(&ring(3), true);
 }
 
 pub(super) fn box_mesh(mesh: &mut Mesh, c: [f32; 3], h: [f32; 3], kind: f32, color: [f32; 3]) {
