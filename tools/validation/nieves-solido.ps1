@@ -81,7 +81,7 @@ try {
     }
     $python=Get-Command python -ErrorAction SilentlyContinue
     if($python) {
-        $reader=Join-Path $repo 'tools/houdini/plusd_tetra_sop.py'
+        $reader=Join-Path $repo 'Construcción para blender/Python/Utilidades/Houdini/plusd_tetra_sop.py'
         & $python.Source $reader $doc
         if($LASTEXITCODE){throw 'El lector del snapshot rechazó el JSON'}
     }

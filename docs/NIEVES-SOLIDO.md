@@ -21,7 +21,7 @@ Esta probeta extiende la [viga FEM](NIEVES-VIGA.md) a un volumen que puede contr
 ```powershell
 pwsh -NoProfile -File tools/validation/nieves-solido.ps1
 .\tools\NievesSolido.cmd --solid-notch --solid-cutaway --solid-stress --solid-frame 72 --capture entalla.png --solid-export entalla.solid.json
-python tools/houdini/plusd_tetra_sop.py entalla.solid.json
+python 'Construcción para blender/Python/Utilidades/Houdini/plusd_tetra_sop.py' entalla.solid.json
 ```
 
 Los dos archivos de captura deben ser nuevos. Cada JSON incluye coordenadas en reposo y actuales, fuerza interna por nodo, índices de tetraedros, tensor de Cauchy, esfuerzos principales, Jacobiano, superficie exterior, sección central y la cara de mayor apertura. Coordenadas en metros, fuerzas en N y tensiones en Pa. No se escriben archivos dentro de Houdini.
@@ -30,7 +30,7 @@ Para inspeccionarlo en Houdini, crea un **Python SOP** con un parámetro de text
 
 ```python
 import runpy
-runpy.run_path(r"C:\ruta\Game Engine PlusD\tools\houdini\plusd_tetra_sop.py")["cook"]()
+runpy.run_path(r"C:\ruta\Game Engine PlusD\Construcción para blender\Python\Utilidades\Houdini\plusd_tetra_sop.py")["cook"]()
 ```
 
 El adaptador crea puntos compartidos y tetraedros nativos, les copia los atributos y agrupa los dos elementos adyacentes a la cara candidata en `opening_candidate_neighbors`. La lectura del JSON se valida con Python sin Houdini; el cook del nodo se basa en [la API de geometría HOM de SideFX](https://www.sidefx.com/docs/houdini/hom/hou/Geometry.html) y no se ejecutó dentro de Houdini en esta prueba.

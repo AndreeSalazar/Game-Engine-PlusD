@@ -27,7 +27,7 @@ $blender = 'C:\Program Files (x86)\Steam\steamapps\common\Blender\blender.exe'
 $fab = Join-Path $env:LOCALAPPDATA 'com.epicgames.eglv2/FabLibrary'
 $roca = Join-Path $fab 'Rocky Snow Pile-256278dc/rocky_snow_pile_xemjafmqx_high.glb'
 $nieve = Join-Path $fab 'Snow Clump-7671b700/snow_clump_xe0nfaoqx_high.glb'
-& $blender --background --factory-startup --python-exit-code 2 --python tools/preparar-nieve-fab.py -- $roca $nieve
+& $blender --background --factory-startup --python-exit-code 2 --python 'Construcción para blender/Python/Entornos/preparar-nieve-fab.py' -- $roca $nieve
 pwsh -NoProfile -File tools/validation/nieves-fab-entrada.ps1
 ```
 

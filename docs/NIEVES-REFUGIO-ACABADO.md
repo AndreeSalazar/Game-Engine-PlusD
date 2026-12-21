@@ -46,5 +46,5 @@ triángulos (28 416 en el original); las ramas delgadas se hicieron con
 separación real, sin máscaras ni texturas nuevas. Para volver a generarlo:
 
 ```powershell
-blender --background --factory-startup --python-exit-code 2 --python tools/make-winter-station.py -- --abeto-refugio-fino
+blender --background --factory-startup --python-exit-code 2 --python 'Construcción para blender/Python/Entornos/make-winter-station.py' -- --abeto-refugio-fino
 ```

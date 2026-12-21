@@ -22,7 +22,9 @@ La meta inicial no es “tener todos los gráficos de un AAA”. Es completar un
 
 ## Crear en Blender y probar en PlusD
 
-Blender es el taller de la escena. Python automatiza las tareas repetibles, desde variar las dimensiones de un mueble hasta preparar sus materiales y movimientos. Ya hay ejemplos para el [muelle](tools/make-dock.py) y los [edificios](tools/make-world-buildings.py). El juego conserva su propia cámara, física y render Vulkan.
+[Construcción para blender](Construcción%20para%20blender/README.md) reúne los scripts públicos de Python. El [estudio femenino de anime semirrealista](Construcción%20para%20blender/Python/Femenina/Anime/Semirrealista/README.md) permite comparar tres ajustes de rostro en Blender.
+
+Blender es el taller de la escena. Python automatiza las tareas repetibles, desde variar las dimensiones de un mueble hasta preparar sus materiales y movimientos. Ya hay ejemplos para el [muelle](Construcción%20para%20blender/Python/Entornos/make-dock.py) y los [edificios](Construcción%20para%20blender/Python/Entornos/make-world-buildings.py). El juego conserva su propia cámara, física y render Vulkan.
 
 **Live Link es una propuesta pendiente.** La idea es abrir PlusD una vez, mover una puerta en Blender y ver cómo gira en la vista del juego sin recompilar ni exportar un modelo a mano con cada cambio. Al publicar, el juego cargará contenido preparado y podrá arrancar sin Blender.
 

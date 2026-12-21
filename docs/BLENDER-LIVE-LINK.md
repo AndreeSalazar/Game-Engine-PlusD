@@ -32,14 +32,14 @@ Cada fila propone un cambio independiente. Las rutas indican quién sería respo
 
 | Carril | Qué hace y por qué | Qué consume y entrega | Archivos dueños | Prueba de salida |
 | --- | --- | --- | --- | --- |
-| BL01 · Pieza | Automatiza una puerta para probar escala y giro | Ancho, alto, espesor y semilla → marco, hoja, bisagra y material | Python en `tools/`, escena en `projects/Test 3D World/Assets/` | Regenerar dos veces, comparar dimensiones, pivote y materiales. Abrir la pieza preparada en el juego. |
-| BL02 · Vista | Sincroniza una colección para editar sin exportación manual | BL01 y P1/P2 → copia inicial y cambios de objetos | Complemento en `tools/`, recepción en `src/vulkan/`, recursos en `GPU/VULKAN/plusd-vulkan/` | Mover, duplicar, editar, borrar y reconectar sin reiniciar ni duplicar recursos. |
-| BL03 · Movimiento | Comprueba que la vista y el juego coinciden | BL02, tiempo y transformaciones → puerta animada e interactiva | `tools/`, `src/vulkan/`, interacción en `crates/plusd-game/` | Comparar puerta a 0°, 45° y 90°, pausar, retroceder y alternar edición y juego. |
+| BL01 · Pieza | Automatiza una puerta para probar escala y giro | Ancho, alto, espesor y semilla → marco, hoja, bisagra y material | Python en `Construcción para blender\Python/Entornos/`, escena en `projects/Test 3D World/Assets/` | Regenerar dos veces, comparar dimensiones, pivote y materiales. Abrir la pieza preparada en el juego. |
+| BL02 · Vista | Sincroniza una colección para editar sin exportación manual | BL01 y P1/P2 → copia inicial y cambios de objetos | Complemento en `Construcción para blender\Python/`, recepción en `src/vulkan/`, recursos en `GPU/VULKAN/plusd-vulkan/` | Mover, duplicar, editar, borrar y reconectar sin reiniciar ni duplicar recursos. |
+| BL03 · Movimiento | Comprueba que la vista y el juego coinciden | BL02, tiempo y transformaciones → puerta animada e interactiva | `Construcción para blender\Python/`, `src/vulkan/`, interacción en `crates/plusd-game/` | Comparar puerta a 0°, 45° y 90°, pausar, retroceder y alternar edición y juego. |
 | BL04 · Entrega | Separa la edición de la distribución | Escena aprobada y datos P2 → contenido reproducible | `tools/`, `projects/`, pruebas en `tests/` | Cerrar Blender, arrancar el juego y comparar la misma toma y los tres ángulos. |
 
 ## Lista de comprobación
 
-- [x] Identificar ejemplos existentes de [arquitectura](../tools/make-world-buildings.py) y [muelle modular](../tools/make-dock.py).
+- [x] Identificar ejemplos existentes de [arquitectura](../Construcción%20para%20blender/Python/Entornos/make-world-buildings.py) y [muelle modular](../Construcción%20para%20blender/Python/Entornos/make-dock.py).
 - [ ] Elegir la habitación y registrar dimensiones, versión de Blender, semilla, licencia y cámara de referencia.
 - [ ] Verificar BL01 en el ejecutable antes de abrir la conexión.
 - [ ] Completar BL02 con PlusD abierto, sin ejecutar Cargo ni escribir un GLB por cambio. Comprobar que renombrar conserva la identidad.

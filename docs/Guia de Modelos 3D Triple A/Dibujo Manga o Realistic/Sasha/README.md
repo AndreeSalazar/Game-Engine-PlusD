@@ -8,7 +8,7 @@ Desde la raíz, con Python 3 (puedes usar el intérprete incluido con Blender):
 
 ```powershell
 $python = 'C:\Program Files (x86)\Steam\steamapps\common\Blender\5.3\python\bin\python.exe'
-$guia = 'docs/Guia de Modelos 3D Triple A/Python/head/guia.py'
+$guia = 'Construcción para blender/Python/Personajes/head/guia.py'
 & $python $guia generar
 & $python $guia comparar '<archivo-de-mediciones.json>'
 ```
@@ -21,7 +21,7 @@ Para el próximo constructor, la posición en la lámina es `x = eje_x + u / esc
 
 ```powershell
 $blender = 'C:\Program Files (x86)\Steam\steamapps\common\Blender\blender.exe'
-& $blender --background --factory-startup --python-exit-code 1 --threads 8 --python 'docs/Guia de Modelos 3D Triple A/Python/head/construir.py'
+& $blender --background --factory-startup --python-exit-code 1 --threads 8 --python 'Construcción para blender/Python/Personajes/head/construir.py'
 ```
 
 El constructor reutiliza la topología estilizada CC0 y entrega una malla continua de cabeza y cuello, dos globos oculares y ocho curvas Bézier de revisión. El grupo `Unión al cuello` identifica el borde abierto a 1,348 m en el sistema de coordenadas del personaje. Activa la visibilidad de las curvas desde el Outliner. Para verlas en un render usa también el icono de cámara o abre `Curvas.png`.
@@ -30,7 +30,7 @@ El constructor reutiliza la topología estilizada CC0 y entrega una malla contin
 
 El comando guarda el .blend, las vistas en arcilla, `Comparacion.svg` y `Mediciones.json`. Usa `-- --salida <carpeta nueva>` para otra revisión. `Mediciones.json` guarda aproximaciones obtenidas de la malla evaluada y del punto frontal de los globos neutros. Comprueba las sondas de nariz y labios en la superposición cuando cambie la forma. El comparador mide el encuadre, y la revisión de anatomía y parecido se hace con el perfil y los tres cuartos.
 
-Consulta [las reglas de anatomía y tamaño](../../Python/head/README.md) antes de ajustar una región.
+Consulta [las reglas de anatomía y tamaño](../../../../Construcción%20para%20blender/Python/Personajes/head/README.md) antes de ajustar una región.
 
 ## Referencias que definen el estudio
 
@@ -63,14 +63,14 @@ Desde la raíz de PlusD:
 
 ```powershell
 $blender = 'C:\Program Files (x86)\Steam\steamapps\common\Blender\blender.exe'
-& $blender --background --factory-startup --python-exit-code 1 --python 'docs/Guia de Modelos 3D Triple A/Python/model_sheet.py'
+& $blender --background --factory-startup --python-exit-code 1 --python 'Construcción para blender/Python/Personajes/model_sheet.py'
 ```
 
 El script escribe `Model sheet - Sasha.svg` y `Sasha - Planos de referencia.blend` en `Salidas/Sasha/`. Abre el SVG en un navegador o editor vectorial. En Blender usa las vistas ortográficas frontal, izquierda y posterior. Las imágenes están empaquetadas en el .blend y los hitos quedan en una colección visible independiente.
 
 ## Retrato por capas
 
-El [generador del retrato](../../Python/retrato.py) abre la base estilizada CC0, conserva sus UV y recorta el soporte en los hombros. La [ficha del retrato](retrato.json) guarda las dimensiones del pelo, altura de iris y corte del busto. El model sheet guía la revisión visual.
+El [generador del retrato](../../../../Construcción%20para%20blender/Python/Personajes/retrato.py) abre la base estilizada CC0, conserva sus UV y recorta el soporte en los hombros. La [ficha del retrato](retrato.json) guarda las dimensiones del pelo, altura de iris y corte del busto. El model sheet guía la revisión visual.
 
 | Colección de Blender | Qué permite revisar |
 | --- | --- |
@@ -84,7 +84,7 @@ El [generador del retrato](../../Python/retrato.py) abre la base estilizada CC0,
 Blender conserva mallas, modificadores, curvas, materiales y luces editables en el mismo archivo. Es la herramienta de autoría del retrato.
 
 ```powershell
-& $blender --background --factory-startup --python-exit-code 1 --threads 8 --python 'docs/Guia de Modelos 3D Triple A/Python/retrato.py'
+& $blender --background --factory-startup --python-exit-code 1 --threads 8 --python 'Construcción para blender/Python/Personajes/retrato.py'
 ```
 
 La salida está en `Salidas/Sasha/Retrato/`. Usa `-- --salida <ruta>` para una revisión nueva si has editado el .blend a mano. La máscara de colores bajo el cuello es una aproximación de vestuario sobre el soporte. El retrato permite evaluar silueta y parecido, con el cuerpo completo, pelo fino, prendas completas y exportación a PlusD aún por hacer.

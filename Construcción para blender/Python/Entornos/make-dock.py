@@ -84,7 +84,7 @@ def export(name):
             point = obj.matrix_world @ mesh.vertices[mesh.loops[index].vertex_index].co
             uv.data[index].uv = (point[u] * .65, point[v] * .65)
     destination = (
-        Path(__file__).resolve().parent.parent
+        Path(__file__).resolve().parents[3]
         / "projects/Embarcadero PlusD/Assets/Environment" / f"{name}.glb"
     )
     destination.parent.mkdir(parents=True, exist_ok=True)

@@ -149,7 +149,7 @@ JSONL de cada modo y sus resúmenes. En equipos sin NVIDIA se puede omitir `-Gpu
 
 Los cinco mapas de 512² tienen su cadena de mips completa y suman **6,67 MiB** de texels RGBA8. La profundidad de sombra de 4096² equivale a **64 MiB** lógicos en Depth32Float. Son cifras de recursos concretos. La memoria total incluye GLB, buffers, targets, alineación y recursos de otros procesos. La escena pide 1600 × 900 en el arranque.
 
-Las texturas originales se regeneran con `node tools/make-winter-textures.mjs` en Node 24. Los props originales se regeneran con Blender y `tools/make-winter-station.py`. Los mapas generados son procedurales. Los dos objetos de Fab aportan el detalle fotográfico escaneado.
+Las texturas originales se regeneran con `node tools/make-winter-textures.mjs` en Node 24. Los props originales se regeneran con Blender y `Construcción para blender/Python/Entornos/make-winter-station.py`. Los mapas generados son procedurales. Los dos objetos de Fab aportan el detalle fotográfico escaneado.
 
 ### Evidencia del arranque anterior (N02)
 
@@ -186,7 +186,7 @@ La disponibilidad y la licencia se comprueban por adquisición. Fab Standard per
 Los originales se conservan en `Assets/Source/Fab/`, las copias preparadas en `Assets/Imported/Fab/` y los anclajes locales en `ProjectSettings/LocalModels.json`. El nivel base abre desde Git. Para preparar un GLB estático descargado, ejecutar desde la raíz con Blender instalado.
 
 ```powershell
-& $blender --background --factory-startup --python-exit-code 1 --python tools/prepare-static-glb.py -- $source $destination --pbr
+& $blender --background --factory-startup --python-exit-code 1 --python 'Construcción para blender/Python/Entornos/prepare-static-glb.py' -- $source $destination --pbr
 ```
 
 Para reproducir la colocación local, usar estas entradas en la lista `decorations`. Cada `model` incluye `Assets/Imported/Fab/` desde la raíz del proyecto. Los anclajes opcionales de contacto oscurecen el apoyo.

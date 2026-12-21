@@ -8,7 +8,7 @@ import bpy
 from mathutils import Matrix, Vector
 
 
-ROOT = Path(__file__).resolve().parents[1] / "projects/Test 3D World/Labs/Nieves"
+ROOT = Path(__file__).resolve().parents[3] / "projects/Test 3D World/Labs/Nieves"
 OUT = ROOT / "Assets/Imported/Fab"
 MANIFEST = ROOT / "ProjectSettings/LocalModels.json"
 SPECS = [

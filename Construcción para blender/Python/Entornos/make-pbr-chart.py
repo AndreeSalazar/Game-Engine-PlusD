@@ -125,7 +125,7 @@ def main():
         obj.data.materials.append(mapped(name, color, metal, roughness, pattern))
         label(x, name, lettering)
     path = (
-        Path(__file__).resolve().parent.parent
+        Path(__file__).resolve().parents[3]
         / "projects/Test 3D World/Labs/PBR/Assets/Materials/Surface chart.glb"
     )
     path.parent.mkdir(parents=True, exist_ok=True)

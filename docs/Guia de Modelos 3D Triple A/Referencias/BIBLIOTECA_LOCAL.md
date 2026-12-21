@@ -24,6 +24,6 @@ Para datos reutilizables se usan [las láminas abiertas y la malla CC0](FUENTES.
 
 ## Orden de aplicación
 
-1. **Cabeza.** Lauricella, Zarins y Spencer sirven para comprobar masas, planos, órbita, transición mandibular y cuello. Las posiciones objetivo de Sasha salen de la lámina de Kuvshinov. [Reglas de la cabeza](../Python/head/README.md)
+1. **Cabeza.** Lauricella, Zarins y Spencer sirven para comprobar masas, planos, órbita, transición mandibular y cuello. Las posiciones objetivo de Sasha salen de la lámina de Kuvshinov. [Reglas de la cabeza](../../../Construcción%20para%20blender/Python/Personajes/head/README.md)
 2. **Cuerpo.** Comparar encaje óseo y masas desde distintas vistas. Usar las formas de TACO para simplificar, la línea de acción de Mattesi para comprobar la pose y el estudio de manos y pies de Lauricella para las uniones pequeñas.
 3. **Expresión, ropa y acabado.** Probar cierre, apertura y giro sobre la malla antes de fijar materiales. Diseñar la ropa con anclajes, contacto y caída. Comprobar deformación en arcilla antes de iluminar.

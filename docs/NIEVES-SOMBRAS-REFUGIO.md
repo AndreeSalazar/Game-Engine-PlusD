@@ -7,7 +7,7 @@ de pantalla de alcance amplio; la transición usa los límites del refugio.
 El exterior mantiene su composición anterior.
 
 La luz del farol nace en el vidrio. La tapa, el pie, la mesa, la taza y
-la estantería usan proxies locales derivados de `tools/make-winter-station.py`.
+la estantería usan proxies locales derivados de `Construcción para blender/Python/Entornos/make-winter-station.py`.
 Una prueba rayo-caja suave por proxy controla solo la luz directa; el
 relleno cálido permanece. No requiere nueva textura, mapa de sombras,
 ni pase de Vulkan. Si cambia el mobiliario, actualizar los límites del shader

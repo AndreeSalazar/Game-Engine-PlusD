@@ -1,5 +1,5 @@
 // Low-cost world-space occluders for the fixed practical at the workbench.
-// Room-local bounds match tools/make-winter-station.py: Blender (x,y,z) -> (x,z,-y).
+// Room-local bounds match Construcción para blender/Python/Entornos/make-winter-station.py: Blender (x,y,z) -> (x,z,-y).
 // Keep these inside the bevels so the proxies do not extend past the visible mesh.
 const vec3 refugeLampCenter=vec3(2.52,1.645,-1.25);
 

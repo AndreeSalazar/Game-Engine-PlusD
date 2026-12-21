@@ -1,6 +1,6 @@
 # Cabeza de Sasha
 
-Esta carpeta contiene el constructor, la guía de medición y las reglas para revisar la cabeza independiente. [Inventario y lectura de la biblioteca](../../Referencias/BIBLIOTECA_LOCAL.md)
+Esta carpeta contiene el constructor, la guía de medición y las reglas para revisar la cabeza independiente. [Inventario y lectura de la biblioteca](../../../../docs/Guia%20de%20Modelos%203D%20Triple%20A/Referencias/BIBLIOTECA_LOCAL.md)
 
 ## Qué se mide y por qué
 
@@ -13,7 +13,7 @@ Esta carpeta contiene el constructor, la guía de medición y las reglas para re
 | Labios | El cierre está entre los dos bordes de piel. La sonda acota el tramo que se hunde en la abertura. | Desplazamientos máximos de 9 mm hacia abajo y 2 mm hacia atrás, ponderados por zona. | Revisar arco, comisuras y cierre en arcilla. Probar apertura con rig. |
 | Cuello | Une la cabeza con el torso y conserva una sección de unión identificable. | Corte a 1,348 m en la escala de trabajo de 1,67 m. La revisión conserva 48 aristas en el borde. | El bucle es continuo y el constructor deja sus vértices marcados. |
 
-Son controles de **esta malla estilizada**. Los objetivos visibles, sus bandas y las proyecciones proceden de la [ficha de Sasha](../../Dibujo%20Manga%20o%20Realistic/Sasha/cabeza.json). Los factores de escala, desplazamientos y ventana de la sonda viven en [forma-cabeza.json](../../Dibujo%20Manga%20o%20Realistic/Sasha/forma-cabeza.json). Los libros orientan la estructura y el orden de revisión. El diseño de Kuvshinov fija el parecido.
+Son controles de **esta malla estilizada**. Los objetivos visibles, sus bandas y las proyecciones proceden de la [ficha de Sasha](../../../../docs/Guia%20de%20Modelos%203D%20Triple%20A/Dibujo%20Manga%20o%20Realistic/Sasha/cabeza.json). Los factores de escala, desplazamientos y ventana de la sonda viven en [forma-cabeza.json](../../../../docs/Guia%20de%20Modelos%203D%20Triple%20A/Dibujo%20Manga%20o%20Realistic/Sasha/forma-cabeza.json). Los libros orientan la estructura y el orden de revisión. El diseño de Kuvshinov fija el parecido.
 
 ## Secuencia de revisión
 
@@ -29,7 +29,7 @@ Desde la raíz del proyecto, con Blender 5.3:
 ```powershell
 $blender = 'C:\Program Files (x86)\Steam\steamapps\common\Blender\blender.exe'
 $python = 'C:\Program Files (x86)\Steam\steamapps\common\Blender\5.3\python\bin\python.exe'
-$head = 'docs/Guia de Modelos 3D Triple A/Python/head'
+$head = 'Construcción para blender/Python/Personajes/head'
 & $blender --background --factory-startup --python-exit-code 1 --threads 8 --python "$head/construir.py"
 & $python "$head/guia.py" comparar 'docs/Guia de Modelos 3D Triple A/Salidas/Sasha/Cabeza/Revision 04/Mediciones.json'
 ```

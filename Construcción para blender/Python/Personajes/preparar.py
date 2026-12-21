@@ -11,7 +11,7 @@ from zipfile import ZipFile
 import bpy
 from mathutils import Matrix, Vector
 
-GUIDE = Path(__file__).resolve().parent.parent
+GUIDE = Path(__file__).resolve().parents[3] / "docs/Guia de Modelos 3D Triple A"
 BUNDLE = "human-base-meshes-bundle-v1.4.1"
 MEMBER = BUNDLE + "/human_base_meshes_bundle.blend"
 BUNDLE_SHA256 = "811f43accbb31a88266d932f8f5563b2d13586fca0ba2693aad1f5fe582b3515"

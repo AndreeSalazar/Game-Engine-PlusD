@@ -290,7 +290,7 @@ def light(name, position, energy, size, color):
 
 def main():
     args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    out = Path(args[0]).resolve() if args else Path(__file__).resolve().parents[2] / "Salidas/Historico"
+    out = Path(args[0]).resolve() if args else Path(__file__).resolve().parents[4] / "docs/Guia de Modelos 3D Triple A" / "Salidas/Historico"
     out.mkdir(parents=True, exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene

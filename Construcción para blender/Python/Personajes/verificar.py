@@ -6,7 +6,7 @@ from pathlib import Path
 
 import bpy
 
-guide = Path(__file__).resolve().parent.parent
+guide = Path(__file__).resolve().parents[3] / "docs/Guia de Modelos 3D Triple A"
 scene = bpy.context.scene
 profile = scene["Perfil"]
 config = json.loads((guide / "Femenina" / profile / "perfil.json").read_text(encoding="utf-8"))

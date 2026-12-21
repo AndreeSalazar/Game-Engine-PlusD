@@ -1,6 +1,6 @@
 # Carta PBR de Terreno calido
 
-Escena de referencia independiente con cuatro esferas del mismo tamaño bajo la misma luz. De izquierda a derecha hay madera, ladrillo, metal y una superficie dieléctrica lisa de referencia para vidrio. Las etiquetas, las esferas y los pedestales son contenido original generado con `tools/make-pbr-chart.py`.
+Escena de referencia independiente con cuatro esferas del mismo tamaño bajo la misma luz. De izquierda a derecha hay madera, ladrillo, metal y una superficie dieléctrica lisa de referencia para vidrio. Las etiquetas, las esferas y los pedestales son contenido original generado con `Construcción para blender/Python/Entornos/make-pbr-chart.py`.
 
 ```powershell
 .\tools\plusd.ps1 -Offline -Run -Backend dx12 -Project 'projects/Test 3D World/Labs/PBR'

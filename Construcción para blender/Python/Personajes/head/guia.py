@@ -9,7 +9,7 @@ from math import isfinite
 from pathlib import Path
 
 
-GUIDE = Path(__file__).resolve().parents[2]
+GUIDE = Path(__file__).resolve().parents[4] / "docs/Guia de Modelos 3D Triple A"
 SASHA = GUIDE / "Dibujo Manga o Realistic" / "Sasha"
 OUTPUT = GUIDE / "Salidas" / "Sasha" / "Cabeza"
 

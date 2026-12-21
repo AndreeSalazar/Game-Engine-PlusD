@@ -7,10 +7,12 @@ Herramientas de Python para crear, revisar y documentar personajes en Blender an
 | [Femenina/Anime](Femenina/Anime/perfil.json) | Malla estilizada CC0 y escala para estudiar el diseño anime. |
 | [Femenina/Hiperrealista](Femenina/Hiperrealista/perfil.json) | Base realista CC0 para estudiar anatomía y preparar una escultura de detalle. |
 | [Femenina/Glamur adulto](Femenina/Glamur%20adulto/perfil.json) | Base realista con ajuste reversible de cintura y cadera, para una dirección de moda adulta. |
-| [Python](Python/preparar.py) | Importación de cuerpo y ojos, normalización, variantes editables, iluminación y cámaras. El generador anterior se conserva en `Python/Historico/`. |
+| [Python](../../Construcción%20para%20blender/Python/Personajes/preparar.py) | Importación de cuerpo y ojos, normalización, variantes editables, iluminación y cámaras. El generador anterior se conserva en `Construcción para blender/Python/Personajes/Historico/`. |
 | [Referencias](Referencias/FUENTES.md) | Descargas, licencias, sumas SHA-256 y láminas anatómicas. |
 | [Dibujo Manga o Realistic](Dibujo%20Manga%20o%20Realistic/README.md) | Model sheets, fuentes visuales y datos para trasladar un personaje de 2D a Blender. |
 | `Salidas/` | Un .blend por variante y renders de frente, perfil, espalda y rostro. |
+
+El [nuevo estudio semirrealista](../../Construcción%20para%20blender/Python/Femenina/Anime/Semirrealista/README.md) tiene su propio perfil y genera una cabeza en lugar de una figura completa.
 
 ## Preparar los estudios
 
@@ -19,7 +21,7 @@ Herramientas de Python para crear, revisar y documentar personajes en Blender an
 
 ```powershell
 $blender = 'C:\Program Files (x86)\Steam\steamapps\common\Blender\blender.exe'
-& $blender --background --factory-startup --python-exit-code 1 --threads 8 --python '.\docs\Guia de Modelos 3D Triple A\Python\preparar.py'
+& $blender --background --factory-startup --python-exit-code 1 --threads 8 --python '.\Construcción para blender\Python\Personajes\preparar.py'
 ```
 
 Para generar una sola variante, añade `-- --perfil Anime`. Añade `--sin-render` después de `--` para generar solo el .blend. `--salidas <ruta>` permite generar una copia de comparación. El comando reemplaza las salidas generadas en la ruta elegida.
@@ -27,7 +29,7 @@ Para generar una sola variante, añade `-- --perfil Anime`. Añade `--sin-render
 Para verificar la escala, las UV y las cuatro vistas tras reabrir el archivo:
 
 ```powershell
-& $blender --background '.\docs\Guia de Modelos 3D Triple A\Salidas\Anime\Estudio.blend' --python-exit-code 1 --python '.\docs\Guia de Modelos 3D Triple A\Python\verificar.py'
+& $blender --background '.\docs\Guia de Modelos 3D Triple A\Salidas\Anime\Estudio.blend' --python-exit-code 1 --python '.\Construcción para blender\Python\Personajes\verificar.py'
 ```
 
 ## Revisar y avanzar

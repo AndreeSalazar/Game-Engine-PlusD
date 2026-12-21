@@ -11,7 +11,7 @@ import bpy
 from mathutils import Euler
 
 
-GUIDE = Path(__file__).resolve().parents[1]
+GUIDE = Path(__file__).resolve().parents[3] / "docs/Guia de Modelos 3D Triple A"
 SASHA = GUIDE / "Dibujo Manga o Realistic" / "Sasha"
 REFS = SASHA / "Referencias locales"
 OUT = GUIDE / "Salidas" / "Sasha"

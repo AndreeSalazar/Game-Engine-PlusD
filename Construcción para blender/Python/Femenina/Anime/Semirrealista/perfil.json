@@ -1,0 +1,10 @@
+{
+  "source": "GEO-body_female_realistic",
+  "height_m": 1.70,
+  "clay": [0.51, 0.39, 0.33],
+  "subdivision": 1,
+  "corte_m": 1.452,
+  "ojos": 0.85,
+  "nariz": 0.65,
+  "mandibula": 0.7
+}

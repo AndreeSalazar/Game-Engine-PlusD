@@ -61,20 +61,20 @@ Al caminar en primera persona suena un paso cada 1,5 metros recorridos. `step_so
 Con Python 3.12 y UnityPy 1.25.4, ejecutar desde la raíz del motor.
 
 ```powershell
-python .\tools\recover-family-time.py "C:\Users\Salazar\Downloads\Nueva carpeta (2)"
+python ".\Construcción para blender\Python\Utilidades\FamilyTime\recover-family-time.py" "C:\Users\Salazar\Downloads\Nueva carpeta (2)"
 ```
 
 El script trabaja en lectura sobre `FamilyTime_Data`. Copia sus contenedores y archivos de datos asociados, exporta los medios y escribe el manifiesto al completar la recuperación. Para otra pasada, usar `--output` con una carpeta nueva. Los OBJ, PNG, WAV y datos de Unity son fuentes para preparar los recursos de PlusD. La escena usa los GLB validados de `Imported/`.
 
-Ejecutar `python .\tools\convert-ration.py` para generar la malla texturizada de la ración y su procedencia en `Assets/Imported/Props/`.
+Ejecutar `python ".\Construcción para blender\Python\Utilidades\FamilyTime\convert-ration.py"` para generar la malla texturizada de la ración y su procedencia en `Assets/Imported/Props/`.
 
-Ejecutar `python .\tools\convert-hud.py` con Pillow para generar el atlas de la interfaz en `Assets/Imported/UI/`. `hud_atlas` en `LocalModels.json` activa los marcos, la tipografía Neuton Cursive y el icono de comida recuperados. Los proyectos sin ese ajuste usan el HUD de prueba.
+Ejecutar `python ".\Construcción para blender\Python\Utilidades\FamilyTime\convert-hud.py"` con Pillow para generar el atlas de la interfaz en `Assets/Imported/UI/`. `hud_atlas` en `LocalModels.json` activa los marcos, la tipografía Neuton Cursive y el icono de comida recuperados. Los proyectos sin ese ajuste usan el HUD de prueba.
 
 Con esa recuperación disponible, ejecutar `node tools/convert-wolf-girl.mjs` con Node.js 22.2 o posterior para regenerar el GLB del personaje y su procedencia. La malla, el albedo, el esqueleto, los pesos y las pistas esqueléticas de `wolf_girl_headpats_idle` vienen de la build. Cerca de Wolf Girl, apunta al personaje y pulsa **H** durante el día para reproducir el clip de cinco segundos. Al terminar vuelve a la espera. Los clips de espera, celebración y sueño son animaciones de prueba de PlusD. Los canales faciales y los efectos del shader de Unity quedan pendientes.
 
-Ejecutar `python .\tools\convert-tree.py` con Pillow instalado para generar los dos GLB del árbol y su procedencia. La variante cercana conserva el tronco y reconstruye las tarjetas de follaje con la textura y los anclajes originales. El color de la copa es aproximado. La variante lejana usa una vista del atlas original en un plano que gira hacia la cámara.
+Ejecutar `python ".\Construcción para blender\Python\Utilidades\FamilyTime\convert-tree.py"` con Pillow instalado para generar los dos GLB del árbol y su procedencia. La variante cercana conserva el tronco y reconstruye las tarjetas de follaje con la textura y los anclajes originales. El color de la copa es aproximado. La variante lejana usa una vista del atlas original en un plano que gira hacia la cámara.
 
-En `Morning.scene.json`, `tree.position` coloca el árbol del campamento y `tree.lod_pixels` fija la altura estimada en píxeles para el cambio de variante. El valor inicial es `90`. Usa `0` para mantener la malla cercana. **F1** alterna entre las vistas de primera persona y orbital para comparar ambas variantes desde el punto de inicio. Si ya habías convertido los árboles, vuelve a ejecutar `python .\tools\convert-tree.py` para aplicar el ajuste de color a los dos GLB locales.
+En `Morning.scene.json`, `tree.position` coloca el árbol del campamento y `tree.lod_pixels` fija la altura estimada en píxeles para el cambio de variante. El valor inicial es `90`. Usa `0` para mantener la malla cercana. **F1** alterna entre las vistas de primera persona y orbital para comparar ambas variantes desde el punto de inicio. Si ya habías convertido los árboles, vuelve a ejecutar `python ".\Construcción para blender\Python\Utilidades\FamilyTime\convert-tree.py"` para aplicar el ajuste de color a los dos GLB locales.
 
 ## Detalle del terreno
 

@@ -29,7 +29,7 @@ Para reexportar una edición guardada, abre PowerShell en la raíz y ejecuta:
 ```powershell
 $blender = 'C:\Program Files (x86)\Steam\steamapps\common\Blender\blender.exe'
 $fuente = 'projects/Test 3D World/Labs/Nieves/Assets/Source/RefugioHabitable.blend'
-& $blender --background $fuente --python-exit-code 2 --python tools/make-winter-station.py -- --exportar-refugio
+& $blender --background $fuente --python-exit-code 2 --python 'Construcción para blender/Python/Entornos/make-winter-station.py' -- --exportar-refugio
 ```
 
 El exportador escribe `Assets/Environment/RefugioHabitable.glb`. Puedes
