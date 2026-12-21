@@ -20,6 +20,14 @@ La meta inicial no es “tener todos los gráficos de un AAA”. Es completar un
 - **Calidad con presupuesto medido.** Cada mejora visual se compara con una cámara, escena, hardware y resolución fijos.
 - **Inspiración, implementación propia.** Las referencias públicas guían categorías técnicas; shaders, código y contenido de PlusD se desarrollan o licencian para PlusD.
 
+## Crear en Blender y probar en PlusD
+
+Blender es el taller de la escena. Python automatiza las tareas repetibles, desde variar las dimensiones de un mueble hasta preparar sus materiales y movimientos. Ya hay ejemplos para el [muelle](tools/make-dock.py) y los [edificios](tools/make-world-buildings.py). El juego conserva su propia cámara, física y render Vulkan.
+
+**Live Link es una propuesta pendiente.** La idea es abrir PlusD una vez, mover una puerta en Blender y ver cómo gira en la vista del juego sin recompilar ni exportar un modelo a mano con cada cambio. Al publicar, el juego cargará contenido preparado y podrá arrancar sin Blender.
+
+El [plan de Blender, Python y Live Link](docs/BLENDER-LIVE-LINK.md) explica qué automatizar, cómo probar el movimiento y cuándo pasar de una habitación a un barrio.
+
 ## Estado actual
 
 Este inventario refleja el código y las bitácoras del repositorio al 18 de diciembre de 2026; no declara paridad con RAGE o Unreal.

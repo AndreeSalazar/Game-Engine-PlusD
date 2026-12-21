@@ -100,6 +100,10 @@ Estos registros demuestran subsistemas funcionales y prototipos. No prueban toda
 
 P0 precede a todos los demás hitos. P1 permite que Vulkan sostenga las pruebas. P2 y P3 alimentan P4/P5. P6 empieza cuando haya una escena y carga de assets medibles. P7 integra sistemas ya validados. P8 acompaña cada hito y no se deja solo para el final.
 
+## Herramientas de creación en Blender
+
+El [plan de automatización y Live Link](BLENDER-LIVE-LINK.md) acompaña a P2 con una puerta de prueba. La vista en vivo se abre después de validar la escena en el ejecutable, la ventana de P1 y los datos de P2. P5 aporta poses y clips para personajes, P6 permite probar barrios por sectores y P8 verifica que el juego distribuido arranca por separado. El enlace es opcional para jugar y medir P0.
+
 ## Referencias técnicas públicas
 
 - [Lumen: iluminación global y reflejos](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-global-illumination-and-reflections-in-unreal-engine): rebote difuso, reflejos indirectos, iluminación del cielo y coste.
