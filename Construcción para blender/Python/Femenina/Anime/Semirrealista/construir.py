@@ -11,10 +11,11 @@ from mathutils import Vector
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2] / "Personajes"))
 sys.path.insert(0, str(HERE))
+from actuacion import animar
 from acabado import finish, follow
 from cuello import isolate_neck
 from preparar import BUNDLE, bounds, load_figure, orient, source_library, studio
-from rasgos import CONTROLES, NUEVOS, VERSION, validar
+from rasgos import NUEVOS, VERSION, validar
 
 
 def eye_offset(p, centers):
@@ -131,24 +132,28 @@ def main():
         for area in screen.areas:
             if area.type == "VIEW_3D":
                 area.spaces.active.region_3d.view_perspective = "CAMERA"
-    scene.render.filepath = "//Tres cuartos.png"
+                area.spaces.active.overlay.show_overlays = False
+                area.spaces.active.shading.type = "MATERIAL"
+
+    def foto(cam, nombre):
+        scene.camera = cam
+        scene.render.filepath = str(dest/(nombre+".png"))
+        bpy.ops.render.render(write_still=True)
+
+    if not args.sin_render:
+        foto(cameras[1], "Anterior")
+        foto(cameras[0], "Antes-frente")
+    animar(scene, head)
+    scene.camera = cameras[1]
+    scene.frame_set(72)
+    scene.render.filepath = "//Secuencia/"
     bpy.ops.wm.save_as_mainfile(filepath=str(dest/"Estudio.blend"))
     if not args.sin_render:
         for cam in cameras:
-            scene.camera = cam
-            scene.render.filepath = str(dest/(cam.name+".png"))
-            bpy.ops.render.render(write_still=True)
-        scene.camera = cameras[1]
-        keys = head.data.shape_keys.key_blocks
-        try:
-            for label, controls in (("Anterior", NUEVOS), ("Base", CONTROLES)):
-                for name in controls:
-                    keys[name].value = 0
-                scene.render.filepath = str(dest/(label+".png"))
-                bpy.ops.render.render(write_still=True)
-        finally:
-            for name in CONTROLES:
-                keys[name].value = cfg[name]
+            foto(cam, cam.name)
+        for frame, nombre in [(18,"Atencion"), (24,"Cierre"), (35,"Sorpresa"), (52,"Abajo")]:
+            scene.frame_set(frame)
+            foto(cameras[1], nombre)
 
 
 if __name__ == "__main__":

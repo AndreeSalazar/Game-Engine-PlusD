@@ -1,7 +1,7 @@
 """Desplazamientos locales en metros para la base femenina CC0 1.4.1."""
 from math import exp, isfinite
 
-VERSION = "0.2"
+VERSION = "0.3"
 ORIGINALES = ("ojos", "nariz", "mandibula")
 
 

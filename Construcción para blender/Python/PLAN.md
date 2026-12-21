@@ -6,7 +6,7 @@ La [variante femenina de anime semirrealista](Femenina/Anime/Semirrealista/READM
 | --- | --- | --- | --- |
 | 0.1 | Base comprobada | Importar la malla CC0 con UV y ojos, conservar la forma original y fijar cuatro cámaras. | Reabrir el estudio y comparar las vistas con todos los controles a cero. |
 | 0.2 | Técnica comprobada, arte en revisión | Editar proporciones sin rehacer la malla. Separar pómulos, mentón, labios y comisuras. | Comparar las imágenes anterior y actual a cámara fija. Probar extremos, seguimiento de los ojos y presupuesto. Revisar el gesto en reposo. |
-| 0.3 | Siguiente | Dar vida a la mirada y a la boca. | Girar la mirada a ambos lados, cerrar y abrir párpados y recuperar el reposo. Verificar contacto y volumen en tres cuartos. |
+| 0.3 | Técnica comprobada con el perfil incluido, arte en revisión | Animar mirada, parpadeo, atención, sorpresa y sonrisa. | Medir el cierre frontal de ambos ojos y la vuelta al reposo. Revisar párpados, cejas y labios en tres cuartos. |
 | 0.4 | Pendiente | Construir cabello por masas y mechones editables. | Girar la cabeza en ocho pasos. Revisar frente despejada, línea de implantación y nuca. |
 | 0.5 | Pendiente | Separar color, sombras estilizadas y reflejos. | Comparar luz neutra, contraluz y luz lateral con exposición fija. Revisar que piel, ojos y cabello se distingan. |
 | 0.6 | Pendiente | Integrar cuerpo, manos y articulaciones. | Comprobar unión del cuello, flexión del codo, agarre de un objeto y apoyo de pies. |

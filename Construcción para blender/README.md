@@ -20,7 +20,7 @@ Se consultaron como referencias. La prueba funciona sin estos complementos. No s
 
 ## Versiones de personajes
 
-El [plan de Python 0.1 a 1.0](Python/PLAN.md) separa pruebas técnicas, revisión artística y posibles experimentos de aprendizaje automático. La versión 0.2 incorpora siete controles faciales.
+El [plan de Python 0.1 a 1.0](Python/PLAN.md) separa pruebas técnicas, revisión artística y posibles experimentos de aprendizaje automático. La [versión 0.3](Python/Femenina/Anime/Semirrealista/README.md) conserva los siete ajustes de proporciones de 0.2 y añade una actuación facial de cuatro segundos.
 
 ## Criterio de trabajo
 
