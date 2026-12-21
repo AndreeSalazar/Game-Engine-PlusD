@@ -22,8 +22,8 @@ impl Art {
             Ok(im.into_rgba8())
         };
         Ok(Self {
-            title: load("title.png")?,
-            platform: load("platform.png")?,
+            title: load("UI/title.png")?,
+            platform: load("Scenes/platform.png")?,
         })
     }
     pub(super) fn paint(&self, g: &Game) -> RgbaImage {

@@ -21,6 +21,19 @@ Antes de crear una carpeta, identifica quién consume el cambio, qué datos reci
 
 El [mapa de ejecutables](../src/README.md), las [reglas de GPU](../GPU/README.md) y las [licencias de contenido](ASSET-LICENSING.md) detallan cada frontera.
 
+## Del dibujo al juego
+
+El [andén de XENOFALL](../projects/XENOFALL/README.md) permite seguir una idea desde la ilustración hasta la presentación. La prueba actual utiliza fondos 2D. La columna de evolución indica qué incorporar al pasar a modelos animados.
+
+| Trabajo | Qué usa hoy | Qué aporta al siguiente paso |
+| --- | --- | --- |
+| Crear y revisar | `projects/XENOFALL/Design/` y `Assets/` separan las decisiones visuales de los archivos que lee el juego. | Blender conserva el original editable. Python en `tools/` puede repetir cámaras, poses y exportaciones. |
+| Cargar | `src/vulkan/xenofall/art.rs` valida las dimensiones de cada PNG. | `plusd-assets` decodifica mallas, jerarquías y clips. Probar un modelo antes de preparar un lote. |
+| Jugar | `plusd-window` entrega coordenadas físicas. La aplicación decide si el disparo acierta y `plusd-audio` reproduce el efecto. | Extraer reglas reutilizables a `plusd-game` cuando haya otro consumidor. Separar las pruebas de lógica de la GPU. |
+| Mover y encuadrar | Los cinco ojos están fijos en la imagen. | `plusd-scene` define la cámara y `plusd-animation` evalúa la pose. Proyectar la posición del ojo y comprobar que coincide con el impacto. |
+| Dibujar | `GPU/VULKAN/plusd-vulkan/` presenta el cuadro RGBA. | El backend conserva las mallas, texturas y pases. Medir el coste de las sombras anime y los contornos con la misma cámara. |
+| Verificar | `tools/plusd.ps1` ejecuta los controles y `No incluye/` guarda la evidencia local. | Comparar capturas y tiempos antes de cambiar la versión jugable. Guardar instrucciones reproducibles en el README del proyecto. |
+
 ## De función a módulo o crate
 
 1. **Mismo dueño y ciclo de vida.** Amplía el módulo actual. Usa nombres de archivo en `snake_case` que indiquen la tarea, por ejemplo `probe_bake.rs`.
