@@ -26,6 +26,12 @@ vec3 shadeWinterProp(vec3 p,vec3 n,vec3 uv,vec3 view,vec3 sun,float direct,bool 
     vec2 tx=dFdx(uv.xy)*scale, ty=dFdy(uv.xy)*scale;
     vec4 surface=textureGrad(characterSurface,sampleUV,tx,ty);
     vec3 albedo=textureGrad(characterColor,sampleUV,tx,ty).rgb*tint;
+    // Model viewer: isolate imported albedo from lighting and normal maps.
+    if(clock_data.material_view==12.0 && surface_type==17.0) {
+        indirect=albedo;
+        localDirect=vec3(0.0);
+        return albedo;
+    }
     // The authored work map is uncoated paper, not a plastic diffuser.
     bool deskPaper=surface_type==434.0 && refugeStudioFocus() && refugeStudioReady();
     if(deskPaper) albedo*=0.53+0.07*scanGrain(p,geo,84.0);

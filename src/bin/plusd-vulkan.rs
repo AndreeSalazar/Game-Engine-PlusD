@@ -77,6 +77,13 @@ fn run() -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "vulkan-preview")]
     if std::env::args_os()
         .nth(1)
+        .is_some_and(|v| v == "--visor-glb")
+    {
+        return nieves::view_glb(std::env::args_os().skip(2));
+    }
+    #[cfg(feature = "vulkan-preview")]
+    if std::env::args_os()
+        .nth(1)
         .is_some_and(|v| v == "--cook-fracture")
     {
         return nieves::cook_fracture(std::env::args_os().skip(2));

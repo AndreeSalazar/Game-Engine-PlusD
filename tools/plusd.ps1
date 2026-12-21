@@ -9,6 +9,7 @@ param(
     [string]$Project,
     [string]$Sector,
     [string]$Model,
+    [string]$CaptureDir,
     [string]$Prop,
     [ValidateSet('on', 'off')]
     [string]$TerrainCulling = 'on',
@@ -48,7 +49,7 @@ function Resolve-ProjectContent([string]$Path) {
     return (Resolve-Path -LiteralPath $Path).Path
 }
 if ($Run -and $Backend -eq 'vulkan-native') {
-    foreach ($option in 'Project','Model','Prop','TerrainCulling','TerrainLodPixels') {
+    foreach ($option in 'Project','Prop','TerrainCulling','TerrainLodPixels') {
         if ($PSBoundParameters.ContainsKey($option)) {
             throw "Vulkan nativo ejecuta el visor de terreno. La opción -$option corresponde al juego en -Backend wgpu-vulkan o wgpu-dx12."
         }
@@ -60,6 +61,14 @@ if ($PSBoundParameters.ContainsKey('AtlasBench') -and (!$Run -or !$Project -or $
 if ($Sector -and ($Backend -ne 'vulkan-native' -or !$Run -or $PSBoundParameters.ContainsKey('Seed'))) {
     throw '-Sector requiere -Run -Backend vulkan-native y selecciona la costa en lugar de la semilla.'
 }
+if ($PSBoundParameters.ContainsKey('CaptureDir') -and (!$Run -or !$Model -or $Backend -ne 'vulkan-native')) {
+    throw '-CaptureDir requiere -Run -Backend ash -Model <archivo.glb>.'
+}
+if ($Run -and $Model -and $Backend -eq 'vulkan-native' -and
+    ($Sector -or $PSBoundParameters.ContainsKey('Seed'))) {
+    throw '-Model selecciona el visor GLB; no se combina con -Sector ni -Seed en Vulkan nativo.'
+}
+$capturePath = if ($CaptureDir) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($CaptureDir) }
 $sectorPath = if ($Sector) { Resolve-ProjectContent $Sector }
 $projectPath = if ($Project) { Resolve-ProjectContent $Project }
 $modelPath = if ($Model) { Resolve-ProjectContent $Model }
@@ -151,6 +160,12 @@ try {
         Invoke-Cargo (@('clippy') + $native + $mode + @('--', '-D', 'warnings'))
         Invoke-Cargo (@('test', '-p', 'plusd-vulkan', '--features', 'preview') + $mode)
         if (!$Run) { return }
+        if ($modelPath) {
+            $viewer = @('--visor-glb', $modelPath)
+            if ($capturePath) { $viewer += @('--capturas', $capturePath) }
+            Invoke-Cargo (@('run') + $native + $mode + @('--') + $viewer)
+            return
+        }
         if ($sectorPath) {
             Invoke-Cargo (@('run') + $native + $mode + @('--', '--costa', $sectorPath))
             return

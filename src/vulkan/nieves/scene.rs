@@ -955,7 +955,7 @@ mod trail_tests {
     }
 }
 
-fn flatten(
+pub(super) fn flatten(
     model: &plusd_assets::Model,
     slots: Option<&[u16]>,
     refuge: bool,

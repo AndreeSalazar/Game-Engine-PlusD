@@ -143,6 +143,31 @@ fn pack_atlas(paths: &BTreeSet<&Path>, sharp: bool) -> Result<Atlas, AnyError> {
     })
 }
 
+/// Pack an already decoded static model so the viewer never reopens the input.
+pub(super) fn single(model: &Model) -> Result<([Vec<u8>; 2], Vec<u16>), AnyError> {
+    if model.parts.is_empty() || model.parts.len() > 64 {
+        return Err("El visor GLB admite de 1 a 64 partes".into());
+    }
+    let size = (0..LEVELS).map(|m| 4 * (SIZE >> m).pow(2)).sum();
+    let mut maps = [vec![0; size], vec![0; size]];
+    let mut slots = Vec::with_capacity(model.parts.len());
+    for (cell, part) in model.parts.iter().enumerate() {
+        let wrap = part
+            .texture
+            .or(part.maps[0])
+            .or(part.maps[1])
+            .map_or([Wrap::Repeat; 2], |i| model.textures[i].wrap);
+        let address = |mode| match mode {
+            Wrap::Repeat => 0,
+            Wrap::Clamp => 1,
+            Wrap::Mirror => 2,
+        };
+        write_tile(&mut maps, cell, TILE, model, part);
+        slots.push((cell + 64 * (address(wrap[0]) + 3 * address(wrap[1]))) as u16);
+    }
+    Ok((maps, slots))
+}
+
 fn write_tile(out: &mut [Vec<u8>; 2], index: usize, span: usize, model: &Model, part: &Part) {
     let tex = |index: Option<usize>| index.map(|i| &model.textures[i]);
     let mut color = Vec::with_capacity(span * span * 4);

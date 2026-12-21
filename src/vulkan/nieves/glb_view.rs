@@ -1,0 +1,412 @@
+//! Native, static GLB inspection. Shares the production prop raster path.
+use super::{
+    props_pbr,
+    scene::{AnyError, Mesh, flatten},
+};
+use plusd_assets::load_glb;
+use plusd_scene::View;
+use plusd_vulkan::{Context, Present, TerrainView};
+use plusd_window::{Event, Key, Window, WindowConfig};
+use std::{
+    ffi::OsString,
+    fs,
+    path::{Path, PathBuf},
+};
+
+const SIZE: [u32; 2] = [1280, 720];
+const COLOR: [f32; 4] = [0.026, 0.040, 0.067, 1.0];
+
+struct Options {
+    model: PathBuf,
+    capture: Option<PathBuf>,
+}
+
+impl Options {
+    fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Self, AnyError> {
+        let model = PathBuf::from(args.next().ok_or("--visor-glb requiere un archivo .glb")?);
+        if !model
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("glb"))
+        {
+            return Err("--visor-glb requiere extensión .glb".into());
+        }
+        let capture = match args.next() {
+            None => None,
+            Some(flag) if flag == "--capturas" => Some(PathBuf::from(
+                args.next()
+                    .ok_or("--capturas requiere un directorio nuevo")?,
+            )),
+            _ => {
+                return Err("Uso: --visor-glb <modelo.glb> [--capturas <directorio-nuevo>]".into());
+            }
+        };
+        if args.next().is_some() {
+            return Err("Argumentos adicionales del visor GLB".into());
+        }
+        Ok(Self { model, capture })
+    }
+}
+
+struct Bounds {
+    center: [f32; 3],
+    radius: f32,
+    bottom: f32,
+}
+
+impl Bounds {
+    fn from_vertices(vertices: &[[f32; 10]]) -> Result<Self, AnyError> {
+        let mut low = [f32::INFINITY; 3];
+        let mut high = [f32::NEG_INFINITY; 3];
+        for v in vertices {
+            for i in 0..3 {
+                if !v[i].is_finite() || v[i].abs() > 1e5 {
+                    return Err("Posición GLB inválida o fuera de la escala del visor".into());
+                }
+                low[i] = low[i].min(v[i]);
+                high[i] = high[i].max(v[i]);
+            }
+        }
+        let center = std::array::from_fn(|i| (low[i] + high[i]) * 0.5);
+        let radius = (high[0] - low[0])
+            .hypot(high[1] - low[1])
+            .hypot(high[2] - low[2])
+            * 0.5;
+        if !(0.0001..=500.0).contains(&radius) {
+            return Err("GLB sin volumen visible o escala GLB fuera de rango".into());
+        }
+        Ok(Self {
+            center,
+            radius,
+            bottom: low[1],
+        })
+    }
+
+    fn view(&self, close: bool, yaw: f32, extent: [u32; 2]) -> TerrainView {
+        let focal = 1.64;
+        let aspect = (extent[0] as f32 / (extent[1].max(1) as f32)).clamp(0.05, 1.0);
+        let pitch = if close { 0.04 } else { 0.12 };
+        let mut camera = View::from_eye([0.0; 3], yaw, pitch);
+        let fit = (focal / aspect).hypot(1.0);
+        let distance = self.radius * fit * if close { 0.97 } else { 1.87 };
+        camera.eye = std::array::from_fn(|i| self.center[i] - camera.forward[i] * distance);
+        TerrainView {
+            basis: [camera.eye, camera.right, camera.up, camera.forward],
+            focal,
+            near: (self.radius * 0.04).max(0.0001),
+            far: distance + self.radius * 5.0 + 2.0,
+        }
+    }
+}
+
+fn light(night: bool, albedo: bool) -> [u32; 5] {
+    let rgba = u32::from_le_bytes;
+    if night {
+        [
+            rgba([110, 213, 197, 3]),
+            rgba([111, 195, 255, 9]),
+            rgba([114, 151, 238, 45]),
+            1.15_f32.to_bits(),
+            (-0.31_f32).to_bits(),
+        ]
+    } else {
+        [
+            rgba([173, 235, 190, if albedo { 5 } else { 7 }]),
+            rgba([255, 244, 234, 0]),
+            rgba([232, 242, 255, 88]),
+            1.72_f32.to_bits(),
+            0.0_f32.to_bits(),
+        ]
+    }
+}
+
+struct Asset {
+    mesh: Mesh,
+    atlas: [Vec<u8>; 2],
+    bounds: Bounds,
+    parts: usize,
+    textures: usize,
+}
+
+impl Asset {
+    fn load(path: &Path) -> Result<Self, AnyError> {
+        let model = load_glb(path)?;
+        if model.skin.is_some() || !model.clips.is_empty() {
+            return Err(format!("{}: el visor admite GLB estático; usa la pose de evaluación exportada sin rig ni clips", path.display()).into());
+        }
+        if let Some(part) = model.parts.iter().find(|p| p.alpha_mask.is_some()) {
+            return Err(format!(
+                "{}: material {:?}: el visor no admite máscara alfa",
+                path.display(),
+                part.material_name.as_deref().unwrap_or("(sin nombre)")
+            )
+            .into());
+        }
+        let (atlas, slots) = props_pbr::single(&model)?;
+        let mesh = flatten(&model, Some(&slots), false, false)?;
+        let bounds = Bounds::from_vertices(&mesh.vertices)?;
+        Ok(Self {
+            mesh,
+            atlas,
+            bounds,
+            parts: model.parts.len(),
+            textures: model.textures.len(),
+        })
+    }
+
+    fn upload(&self, gpu: &mut Present<Window>) -> Result<(), AnyError> {
+        let [x, _, z] = self.bounds.center;
+        let y = self.bounds.bottom - self.bounds.radius * 0.008;
+        let r = self.bounds.radius;
+        // The ground only initializes the terrain pass; it sits under the model.
+        let ground = [
+            [x - r, y, z - r, 0.0, 1.0, 0.0, 9.0, 0.10, 0.12, 0.15],
+            [x - r, y, z + r, 0.0, 1.0, 0.0, 9.0, 0.10, 0.12, 0.15],
+            [x + r, y, z + r, 0.0, 1.0, 0.0, 9.0, 0.10, 0.12, 0.15],
+            [x + r, y, z - r, 0.0, 1.0, 0.0, 9.0, 0.10, 0.12, 0.15],
+        ];
+        gpu.set_winter_scene(
+            &ground,
+            &[0, 1, 2, 0, 2, 3],
+            &[],
+            &[],
+            None,
+            Some([&self.atlas[0], &self.atlas[1]]),
+            None,
+        )?;
+        gpu.prepare_static_props(
+            0,
+            &self.mesh.vertices,
+            &self.mesh.indices,
+            Some(&self.mesh.uvs),
+        )?;
+        gpu.select_static_props(0)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Shot {
+    close: bool,
+    night: bool,
+    name: &'static str,
+    albedo: bool,
+}
+
+const ALBEDO_VIEW: u32 = 12;
+const SHOTS: [Shot; 5] = [
+    Shot {
+        close: true,
+        night: false,
+        name: "neutra-cerca.png",
+        albedo: false,
+    },
+    Shot {
+        close: false,
+        night: false,
+        name: "neutra-lejos.png",
+        albedo: false,
+    },
+    Shot {
+        close: true,
+        night: true,
+        name: "anden-cerca.png",
+        albedo: false,
+    },
+    Shot {
+        close: false,
+        night: true,
+        name: "anden-lejos.png",
+        albedo: false,
+    },
+    Shot {
+        close: true,
+        night: false,
+        name: "albedo-cerca.png",
+        albedo: true,
+    },
+];
+
+pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> {
+    let opts = Options::parse(args)?;
+    let asset = Asset::load(&opts.model)?;
+    // No output or window until decoding and static-material validation succeed.
+    if let Some(dir) = &opts.capture {
+        fs::create_dir(dir)?;
+    }
+    let mut gpu: Option<Present<Window>> = None;
+    let (mut yaw, mut close, mut night, mut albedo) = (0.26, true, false, false);
+    let mut captured = 0;
+    let mut retries = 0;
+    let mut adapter = String::new();
+    let mut extent = [0, 0];
+    let result = plusd_window::run_with_capture_size(
+        WindowConfig {
+            title: "PlusD · Visor GLB · F1/F2 vistas · F3 luz · F6 textura · ←/→ giro",
+            logical_size: SIZE,
+        },
+        opts.capture.is_some(),
+        |window, event| {
+            match event {
+                Event::Ready => {
+                    let mut config = plusd_vulkan::validation_from_env();
+                    config.presentation = true;
+                    let ctx = Context::new(config)?;
+                    adapter = ctx.summary();
+                    let mut present = Present::new(ctx, window.clone(), window.drawable_size())?;
+                    asset.upload(&mut present)?;
+                    eprintln!(
+                        "Visor GLB: {adapter} · {} partes · {} texturas",
+                        asset.parts, asset.textures
+                    );
+                    gpu = Some(present);
+                    window.request_redraw();
+                }
+                Event::Resized | Event::ScaleFactorChanged => {
+                    if let Some(gpu) = gpu.as_mut() {
+                        gpu.resize(window.drawable_size())?;
+                        window.request_redraw();
+                    }
+                }
+                Event::Key {
+                    key,
+                    pressed: true,
+                    repeat: false,
+                } => {
+                    match key {
+                        Key::Escape => window.request_exit(),
+                        Key::F1 => close = true,
+                        Key::F2 => close = false,
+                        Key::F3 => {
+                            night = !night;
+                            albedo = false;
+                        }
+                        Key::F6 => albedo = !albedo,
+                        Key::Left => yaw -= 0.24,
+                        Key::Right => yaw += 0.24,
+                        _ => {}
+                    }
+                    window.request_redraw();
+                }
+                Event::RedrawRequested if !window.drawable_size().contains(&0) => {
+                    let Some(gpu) = gpu.as_mut() else {
+                        return Ok(());
+                    };
+                    extent = gpu.extent();
+                    if let Some(dir) = &opts.capture {
+                        let Some(shot) = SHOTS.get(captured) else {
+                            return Ok(());
+                        };
+                        gpu.set_daylight(light(shot.night, shot.albedo));
+                        gpu.set_material_view(if shot.albedo { ALBEDO_VIEW } else { 0 });
+                        let view = asset.bounds.view(shot.close, 0.26, extent);
+                        match gpu.capture_terrain_rgba(COLOR, view) {
+                            Ok(rgba) => {
+                                image::save_buffer(
+                                    dir.join(shot.name),
+                                    &rgba,
+                                    extent[0],
+                                    extent[1],
+                                    image::ColorType::Rgba8,
+                                )?;
+                                captured += 1;
+                                retries = 0;
+                                if captured == SHOTS.len() {
+                                    window.request_exit();
+                                } else {
+                                    window.request_redraw();
+                                }
+                            }
+                            Err(plusd_vulkan::Error::OutOfDate) if retries < 3 => {
+                                retries += 1;
+                                gpu.resize(window.drawable_size())?;
+                                window.request_redraw();
+                            }
+                            Err(e) => return Err(e.into()),
+                        }
+                    } else {
+                        gpu.set_daylight(light(night && !albedo, albedo));
+                        gpu.set_material_view(if albedo { ALBEDO_VIEW } else { 0 });
+                        let view = asset.bounds.view(close, yaw, extent);
+                        match gpu.draw_terrain(COLOR, view) {
+                            Err(plusd_vulkan::Error::OutOfDate) => {
+                                gpu.resize(window.drawable_size())?;
+                                window.request_redraw();
+                            }
+                            other => other?,
+                        }
+                    }
+                }
+                _ => {}
+            }
+            Ok(())
+        },
+    );
+    drop(gpu);
+    result?;
+    if let Some(dir) = &opts.capture {
+        if captured != SHOTS.len() {
+            return Err("Captura incompleta: no se escribió informe".into());
+        }
+        let report = serde_json::json!({
+            "hardware": adapter, "resolucion": extent, "triangulos": asset.mesh.indices.len()/3,
+            "partes": asset.parts, "texturas":asset.textures, "radio_m":asset.bounds.radius,
+            "capturas": SHOTS.map(|s| s.name),
+        });
+        fs::write(
+            dir.join("informe.json"),
+            serde_json::to_vec_pretty(&report)?,
+        )?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_flags_and_keeps_paths_with_spaces() {
+        let args = |values: &'static [&'static str]| values.iter().map(OsString::from);
+        let opts = Options::parse(args(&["a b.GLB", "--capturas", "d e"])).unwrap();
+        assert_eq!(opts.model, Path::new("a b.GLB"));
+        assert_eq!(opts.capture.as_deref(), Some(Path::new("d e")));
+        for bad in [
+            &[][..],
+            &["a.gltf"],
+            &["a.glb", "--capturas"],
+            &["a.glb", "--extra"],
+        ] {
+            assert!(Options::parse(args(bad)).is_err());
+        }
+    }
+
+    #[test]
+    fn camera_keeps_scale_and_rejects_bad_bounds() {
+        let mut vertices = [[0.0; 10]; 2];
+        assert!(Bounds::from_vertices(&vertices).is_err());
+        vertices[0][1] = 1.4;
+        vertices[1][1] = 1.7;
+        let bounds = Bounds::from_vertices(&vertices).unwrap();
+        assert!((bounds.center[1] - 1.55).abs() < 0.0001);
+        let close = bounds.view(true, 0.26, SIZE);
+        let far = bounds.view(false, 0.26, SIZE);
+        assert!(far.basis[0][2] > close.basis[0][2]);
+        assert!(bounds.view(true, 0.26, [400, 900]).basis[0][2] > close.basis[0][2]);
+        vertices[1][0] = f32::NAN;
+        assert!(Bounds::from_vertices(&vertices).is_err());
+    }
+
+    #[test]
+    fn raster_data_from_versioned_pbr_chart() {
+        let asset = Asset::load(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("projects/Test 3D World/Labs/PBR/Assets/Materials/Surface chart.glb")
+                .as_path(),
+        )
+        .unwrap();
+        assert_eq!(asset.textures, 8);
+        assert_eq!(asset.mesh.vertices.len(), asset.mesh.uvs.len());
+        assert!(asset.mesh.vertices.iter().all(|v| v[6] == 17.0));
+        assert!(asset.atlas[0].iter().any(|&v| v != 0));
+    }
+}
