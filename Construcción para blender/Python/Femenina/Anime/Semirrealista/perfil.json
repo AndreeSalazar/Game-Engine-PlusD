@@ -6,5 +6,9 @@
   "corte_m": 1.452,
   "ojos": 0.85,
   "nariz": 0.65,
-  "mandibula": 0.7
+  "mandibula": 0.7,
+  "pomulos": 0.68,
+  "menton": 0.78,
+  "labios": 0.96,
+  "comisuras": 0.75
 }

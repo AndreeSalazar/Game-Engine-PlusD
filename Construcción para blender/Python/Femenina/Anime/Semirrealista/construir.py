@@ -14,6 +14,7 @@ sys.path.insert(0, str(HERE))
 from acabado import finish, follow
 from cuello import isolate_neck
 from preparar import BUNDLE, bounds, load_figure, orient, source_library, studio
+from rasgos import CONTROLES, NUEVOS, VERSION, validar
 
 
 def eye_offset(p, centers):
@@ -88,25 +89,30 @@ def sculpt(cfg):
         follow(control, k)
     key(head, "nariz", nose_offset, cfg["nariz"])
     key(head, "mandibula", jaw_offset, cfg["mandibula"])
+    for name, offset in NUEVOS.items():
+        key(head, name, lambda p: Vector(offset(*p)), cfg[name])
     finish(head)
     return head
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--salida", type=Path, default=HERE.parents[3]/"Salidas"/"Semirrealista")
+    parser.add_argument("--salida", type=Path, default=HERE.parents[3]/"Salidas"/f"Semirrealista-{VERSION}")
+    parser.add_argument("--perfil", type=Path, default=HERE/"perfil.json")
     parser.add_argument("--sin-render", action="store_true")
     args = parser.parse_args(sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else [])
     dest = args.salida.resolve()
+    cfg = json.loads(args.perfil.read_text(encoding="utf-8-sig"))
+    validar(cfg)
+    if dest.exists() and any(dest.iterdir()):
+        raise FileExistsError("Usa --salida con una carpeta vacía para conservar la revisión anterior")
     dest.mkdir(parents=True, exist_ok=True)
-    if (dest/"Estudio.blend").exists():
-        raise FileExistsError("Usa --salida con otra carpeta para conservar el estudio anterior")
-    cfg = json.loads((HERE/"perfil.json").read_text(encoding="utf8"))
-    if any(not 0 <= cfg[k] <= 1 for k in ("ojos", "nariz", "mandibula")):
-        raise ValueError("Los tres ajustes faciales deben estar entre 0 y 1")
     head = sculpt(cfg)
     scene = bpy.context.scene
     scene["Procedencia"] = f"Blender Studio {BUNDLE} · CC0"
+    scene["Version facial"] = VERSION
+    scene["Perfil facial"] = json.dumps(cfg, sort_keys=True)
+    (dest/"perfil.json").write_text(json.dumps(cfg, indent=2)+"\n", encoding="utf8")
     cameras = studio(cfg["height_m"])
     target = Vector((0, -.031, 1.575))
     for obj in scene.objects:
@@ -132,11 +138,17 @@ def main():
             scene.camera = cam
             scene.render.filepath = str(dest/(cam.name+".png"))
             bpy.ops.render.render(write_still=True)
-        for k in list(head.data.shape_keys.key_blocks)[1:]:
-            k.value = 0
         scene.camera = cameras[1]
-        scene.render.filepath = str(dest/"Base.png")
-        bpy.ops.render.render(write_still=True)
+        keys = head.data.shape_keys.key_blocks
+        try:
+            for label, controls in (("Anterior", NUEVOS), ("Base", CONTROLES)):
+                for name in controls:
+                    keys[name].value = 0
+                scene.render.filepath = str(dest/(label+".png"))
+                bpy.ops.render.render(write_still=True)
+        finally:
+            for name in CONTROLES:
+                keys[name].value = cfg[name]
 
 
 if __name__ == "__main__":

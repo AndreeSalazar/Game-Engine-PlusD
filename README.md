@@ -22,7 +22,7 @@ La meta inicial no es “tener todos los gráficos de un AAA”. Es completar un
 
 ## Crear en Blender y probar en PlusD
 
-[Construcción para blender](Construcción%20para%20blender/README.md) reúne los scripts públicos de Python. El [estudio femenino de anime semirrealista](Construcción%20para%20blender/Python/Femenina/Anime/Semirrealista/README.md) permite comparar tres ajustes de rostro en Blender.
+[Construcción para blender](Construcción%20para%20blender/README.md) reúne los scripts públicos de Python. El [estudio femenino de anime semirrealista](Construcción%20para%20blender/Python/Femenina/Anime/Semirrealista/README.md) permite comparar siete ajustes de rostro en Blender.
 
 Blender es el taller de la escena. Python automatiza las tareas repetibles, desde variar las dimensiones de un mueble hasta preparar sus materiales y movimientos. Ya hay ejemplos para el [muelle](Construcción%20para%20blender/Python/Entornos/make-dock.py) y los [edificios](Construcción%20para%20blender/Python/Entornos/make-world-buildings.py). El juego conserva su propia cámara, física y render Vulkan.
 

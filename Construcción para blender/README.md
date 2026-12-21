@@ -18,6 +18,10 @@ Todo el Python público de PlusD se reúne aquí. El punto de partida para perso
 
 Se consultaron como referencias. La prueba funciona sin estos complementos. No se incorporó código de esos repositorios. La [biblioteca de Blender Studio](../docs/Guia%20de%20Modelos%203D%20Triple%20A/Referencias/FUENTES.md) sí es necesaria para los estudios de cabeza.
 
+## Versiones de personajes
+
+El [plan de Python 0.1 a 1.0](Python/PLAN.md) separa pruebas técnicas, revisión artística y posibles experimentos de aprendizaje automático. La versión 0.2 incorpora siete controles faciales.
+
 ## Criterio de trabajo
 
 Comparar la misma cámara con los controles en cero y con los valores propuestos. Revisar perfil y tres cuartos antes de invertir en cabello o ropa. Guardar en Git las recetas, rutas y pruebas reproducibles. Reservar los diseños privados y las salidas de cada juego para su espacio local.
