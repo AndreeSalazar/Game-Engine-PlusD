@@ -30,11 +30,26 @@ pub struct Window(Arc<NativeWindow>);
 
 struct NativeWindow {
     window: winit::window::Window,
+    pointer: std::sync::Mutex<Option<[f64; 2]>>,
     cursor_captured: AtomicBool,
     exit_requested: AtomicBool,
 }
 
 impl Window {
+    /// Last client position in physical pixels, absent outside the window.
+    pub fn pointer_position(&self) -> Option<[f64; 2]> {
+        *self.0.pointer.lock().ok()?
+    }
+
+    pub fn set_crosshair(&self, active: bool) {
+        use winit::window::CursorIcon;
+        self.0.window.set_cursor(if active {
+            CursorIcon::Crosshair
+        } else {
+            CursorIcon::Default
+        });
+    }
+
     /// Returns zero size while minimized so presentation can suspend.
     pub fn drawable_size(&self) -> [u32; 2] {
         if self.0.window.is_minimized() == Some(true) {
@@ -218,6 +233,7 @@ impl<F: FnMut(&Window, Event) -> CallbackResult> ApplicationHandler for App<'_, 
         let window = match event_loop.create_window(attributes) {
             Ok(window) => Window(Arc::new(NativeWindow {
                 window,
+                pointer: std::sync::Mutex::new(None),
                 cursor_captured: AtomicBool::new(false),
                 exit_requested: AtomicBool::new(false),
             })),
@@ -251,6 +267,18 @@ impl<F: FnMut(&Window, Event) -> CallbackResult> ApplicationHandler for App<'_, 
         }
 
         let event = match event {
+            WindowEvent::CursorMoved { position, .. } => {
+                if let Ok(mut pointer) = window.0.pointer.lock() {
+                    *pointer = Some([position.x, position.y]);
+                }
+                return;
+            }
+            WindowEvent::CursorLeft { .. } => {
+                if let Ok(mut pointer) = window.0.pointer.lock() {
+                    *pointer = None;
+                }
+                return;
+            }
             WindowEvent::Resized(_) => Event::Resized,
             WindowEvent::ScaleFactorChanged { .. } => Event::ScaleFactorChanged,
             WindowEvent::RedrawRequested => Event::RedrawRequested,

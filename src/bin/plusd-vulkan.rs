@@ -17,6 +17,9 @@ mod coast;
 #[path = "../vulkan/gpu_batch/mod.rs"]
 mod gpu_batch;
 #[cfg(feature = "vulkan-preview")]
+#[path = "../vulkan/xenofall/mod.rs"]
+mod xenofall;
+#[cfg(feature = "vulkan-preview")]
 use plusd_host_port as host_port;
 
 #[cfg(feature = "vulkan-preview")]
@@ -74,6 +77,16 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
+    #[cfg(feature = "vulkan-preview")]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|flag| flag == "--xenofall")
+    {
+        let path = std::env::args_os()
+            .nth(2)
+            .unwrap_or_else(|| "projects/XENOFALL".into());
+        return xenofall::run(std::path::Path::new(&path));
+    }
     #[cfg(feature = "vulkan-preview")]
     if std::env::args_os()
         .nth(1)
