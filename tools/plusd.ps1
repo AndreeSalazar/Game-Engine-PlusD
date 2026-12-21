@@ -1,7 +1,6 @@
 [CmdletBinding()]
 param(
     [switch]$Run,
-    [switch]$Xenofall,
     [switch]$Offline,
     [switch]$StructureOnly,
     [ValidateSet('d3d12', 'wgpu', 'ash', 'dx12', 'vulkan', 'wgpu-dx12', 'wgpu-vulkan', 'vulkan-native')]
@@ -47,9 +46,6 @@ function Resolve-ProjectContent([string]$Path) {
         }
     }
     return (Resolve-Path -LiteralPath $Path).Path
-}
-if ($Xenofall -and (!$Run -or $Backend -ne 'vulkan-native' -or $Sector -or $PSBoundParameters.ContainsKey('Seed'))) {
-    throw '-Xenofall requiere -Run -Backend ash sin sector ni semilla.'
 }
 if ($Run -and $Backend -eq 'vulkan-native') {
     foreach ($option in 'Project','Model','Prop','TerrainCulling','TerrainLodPixels') {
@@ -155,10 +151,6 @@ try {
         Invoke-Cargo (@('clippy') + $native + $mode + @('--', '-D', 'warnings'))
         Invoke-Cargo (@('test', '-p', 'plusd-vulkan', '--features', 'preview') + $mode)
         if (!$Run) { return }
-        if ($Xenofall) {
-            Invoke-Cargo (@('run') + $native + $mode + @('--', '--xenofall', (Join-Path $root 'projects/XENOFALL')))
-            return
-        }
         if ($sectorPath) {
             Invoke-Cargo (@('run') + $native + $mode + @('--', '--costa', $sectorPath))
             return

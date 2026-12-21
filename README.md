@@ -81,8 +81,6 @@ no es una cifra de todo el Atlas.
 
 ## Estructura
 
-Para empezar con un juego pequeño, abre [XENOFALL](projects/XENOFALL/README.md). El recorrido [del dibujo al juego](docs/ORGANIZACION.md#del-dibujo-al-juego) explica qué carpetas intervienen al pasar de una imagen a un modelo animado.
-
 La [guía de organización](docs/ORGANIZACION.md) explica dónde añadir un módulo Rust, cuándo abrir un crate y cómo comprobar un traslado. Para listar los paquetes y revisar su ubicación, dependencias internas y límite de líneas sin compilar, ejecuta `.\tools\plusd.ps1 -Offline -StructureOnly`.
 
 | Ruta | Responsabilidad |
