@@ -480,3 +480,13 @@ y fue retirada. Por tanto la ruta gráfica de resize quedó demostrada en
 una pasada, pero la no activación de Nieves sigue intermitente: no lanzar
 sesión larga mientras el usuario está en Blender. Faltan reproducción
 estable sin activación y prueba prolongada; no declarar beta.
+
+### Pruebas de archivos con TEMP bloqueado
+
+Windows de Eddi reprodujo PermissionDenied (código 5) en la primera
+escritura de la prueba de ruinas bajo AppData/Local/Temp. La prueba
+crea ahora un directorio único junto al ejecutable de test de Cargo,
+escribe, verifica, reemplaza, comprueba que no queda temporal, limpia
+y rechaza JSON parcial. El test de proyecto WGPU usa la misma política
+de scratch de build. No se cambian permisos del sistema, no se omite
+la prueba y el escritor de partidas de producción no cambia.

@@ -797,8 +797,13 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let directory =
-            std::env::temp_dir().join(format!("PlusD test {} {timestamp}", std::process::id()));
+        // This is an isolated Cargo test fixture, not a user project.
+        // Use the build directory rather than a possibly policy-blocked TEMP.
+        let executable = std::env::current_exe().expect("locate Cargo test binary");
+        let directory = executable
+            .parent()
+            .expect("Cargo test binary has a parent")
+            .join(format!("PlusD test {} {timestamp}", std::process::id()));
         fs::create_dir(&directory).unwrap();
         let test = TestProject(directory);
         let root = test.0.canonicalize().unwrap();

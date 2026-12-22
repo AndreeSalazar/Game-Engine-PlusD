@@ -250,12 +250,30 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let path =
-            std::env::temp_dir().join(format!("plusd-ruins-{}-{key}.json", std::process::id()));
-        atomic_write(&path, b"first").unwrap();
-        atomic_write(&path, b"second").unwrap();
+        // Cargo has already written the test executable here, even when the
+        // platform TEMP directory is blocked by Windows policy. Keep test
+        // files in a private, unique directory beside the build, never in a
+        // player's save folder. This still exercises the real atomic writer.
+        let executable = std::env::current_exe().expect("locate Cargo test binary");
+        let scratch = executable
+            .parent()
+            .expect("Cargo test binary has a parent")
+            .join(format!("plusd-ruins-test-{}-{key}", std::process::id()));
+        fs::create_dir(&scratch).unwrap_or_else(|error| {
+            panic!(
+                "cannot create ruins test directory {}: {error}",
+                scratch.display()
+            )
+        });
+        let path = scratch.join("slot.json");
+        atomic_write(&path, b"first").expect("create save");
+        assert_eq!(fs::read(&path).unwrap(), b"first");
+        atomic_write(&path, b"second").expect("replace save");
         assert_eq!(fs::read(&path).unwrap(), b"second");
-        fs::remove_file(path).unwrap();
+        // The successful replace must not leave the temporary writer behind.
+        assert_eq!(fs::read_dir(&scratch).unwrap().count(), 1);
+        fs::remove_file(&path).unwrap();
+        fs::remove_dir(&scratch).unwrap();
         assert!(decode(&b"{\"format\": "[..]).is_err());
     }
 }
