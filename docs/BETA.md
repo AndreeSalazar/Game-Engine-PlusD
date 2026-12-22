@@ -240,3 +240,33 @@ Mejora pequena (0.38-0.58 ms del total observado), no cierre del
 objetivo. Limite: falta reducir los casters de las decoraciones
 con contratos de deformacion conservadores; los objetos dinamicos
 sin limite verificable deben mantenerse.
+
+### Recorte de casters de decoraciones con deformacion acotada
+
+La misma unidad de 6144 indices admite ahora lotes cuyos materiales
+tienen contrato explicito de posicion en terrain.vert. Los materiales
+de decoracion rigidos no requieren margen extra; 10/12/13 tienen
+margen 0.22 m en X (amplitud maxima 0.21), y 17 conserva +/-1.2 m en
+XZ (flex <=0.5; amplitud de viento <=2.33 con storm y gust acotados).
+Cualquier lote que contenga una puerta, personaje, fractura, nieve
+dinamica, cielo, u otro material sin limite conocido, no se descarta.
+No se modifica el pase de color ni la deformacion real.
+
+RTX3060, A/B debug con validacion, igual encuadre y clima:
+52.334 muestras de fachada/primer plano exactamente iguales en
+cada modo de sombra. Release color, A/B/A con 100 muestras GPU:
+
+| Lotes de casters | Total GPU p95 | Setup+cascadas p95 | Mapa local p95 | Gap p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Completos | 25.21 ms | 11.67 ms | 4.55 ms | 25.69 ms |
+| Recortados | 20.32 ms | 9.87 ms | 1.05 ms | 20.75 ms |
+| Recortados, repeticion | 20.19 ms | 9.70 ms | 1.05 ms | 20.47 ms |
+
+Reduccion observada de ~19-20% del tiempo GPU total y ~77% del
+mapa local, sin alterar las muestras de sombra verificadas.
+No se promete 60 FPS sostenidos: quedan 3.5 ms o mas para el
+objetivo p95 GPU de 16.67 ms. La captura release de fachada
+fue identica en la primera comparacion, y la repeticion difiere
+en menos de 0.001 nivel medio por canal. 151 pruebas ash.
+Medir tambien escenas moviles y resize en Nieves; futuro nuevo
+material/deformacion debe mantener fallback o documentar su limite.

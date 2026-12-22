@@ -1,4 +1,4 @@
-//! Conservative caster range culling for strictly static ground.
+//! Conservative caster range culling with explicit vertex motion bounds.
 use super::Mesh;
 type ShadowCameraData = [[f32; 4]; 4];
 
@@ -10,26 +10,48 @@ pub(super) struct Batch {
     count: u32,
     lo: [f32; 3],
     hi: [f32; 3],
+    bounded: bool,
+}
+
+// Matches the position-deformation branches in scene/terrain.vert.
+// Unknown or unbounded materials are never rejected by spatial culling.
+fn displacement(material: f32) -> Option<[f32; 3]> {
+    match material {
+        0.0 | 7.0 | 8.0 | 9.0 | 11.0 | 14.0 | 15.0 | 16.0 | 28.0 | 29.0 | 32.0 | 37.0 | 38.0
+        | 425.0 | 426.0 | 427.0 | 428.0 | 429.0 | 430.0 | 431.0 | 434.0 => Some([0.0; 3]),
+        // terrain.vert: maximum anchored crown displacement is 0.21m on X.
+        10.0 | 12.0 | 13.0 => Some([0.22, 0.0, 0.0]),
+        // Positive fractional atlas flex <=0.5, wind amplitude <=1+0.24+
+        // storm*(0.21+0.88*gust) <=2.33, storm clamped to [0,1].
+        // winterWindAxis components <=1, so 1.2m covers X and Z.
+        17.0 => Some([1.2, 0.0, 1.2]),
+        _ => None,
+    }
 }
 
 pub(super) fn build(vertices: &[[f32; 10]], indices: &[u32]) -> Vec<Batch> {
-    // Terrain materials 15/16 do not participate in any vertex deformation.
-    // Unknown/mixed meshes, skinned models, snow banks and props keep full draws.
-    if indices.len() <= INDICES_PER_BATCH || !vertices.iter().all(|v| v[6] == 15.0 || v[6] == 16.0)
-    {
+    if indices.len() <= INDICES_PER_BATCH {
         return Vec::new();
     }
-    indices
+    let batches: Vec<_> = indices
         .chunks(INDICES_PER_BATCH)
         .enumerate()
         .map(|(i, chunk)| {
             let mut lo = [f32::INFINITY; 3];
             let mut hi = [f32::NEG_INFINITY; 3];
+            let mut bounded = true;
             for &index in chunk {
                 let vertex = vertices[index as usize]; // already validated by Mesh::new_with_uv
+                let pad = match displacement(vertex[6]) {
+                    Some(pad) => pad,
+                    None => {
+                        bounded = false;
+                        [0.; 3]
+                    }
+                };
                 for axis in 0..3 {
-                    lo[axis] = lo[axis].min(vertex[axis]);
-                    hi[axis] = hi[axis].max(vertex[axis]);
+                    lo[axis] = lo[axis].min(vertex[axis] - pad[axis]);
+                    hi[axis] = hi[axis].max(vertex[axis] + pad[axis]);
                 }
             }
             Batch {
@@ -37,13 +59,21 @@ pub(super) fn build(vertices: &[[f32; 10]], indices: &[u32]) -> Vec<Batch> {
                 count: chunk.len() as u32,
                 lo,
                 hi,
+                bounded,
             }
         })
-        .collect()
+        .collect();
+    if batches.iter().any(|batch| batch.bounded) {
+        batches
+    } else {
+        Vec::new()
+    }
 }
-
 impl Batch {
     fn visible(&self, camera: &ShadowCameraData) -> bool {
+        if !self.bounded {
+            return true;
+        }
         // Compute conservative intervals in light space; no center-only test.
         // Padding accounts for the GPU's f32 position/projection arithmetic.
         let center: [f64; 3] = std::array::from_fn(|i| {
@@ -131,18 +161,21 @@ mod tests {
             count: 3,
             lo: [-1., -1., 1.],
             hi: [20., 1., 4.],
+            bounded: true,
         };
         let right = Batch {
             first: 3,
             count: 3,
             lo: [12., 0., 2.],
             hi: [14., 1., 3.],
+            bounded: true,
         };
         let back = Batch {
             first: 6,
             count: 3,
             lo: [-1., -1., -3.],
             hi: [1., 1., -2.],
+            bounded: true,
         };
         for mode in [true, false] {
             let c = camera(mode);
@@ -159,13 +192,14 @@ mod tests {
             count: 3,
             lo: [x, 0., 1.],
             hi: [x + 0.1, 1., 2.],
+            bounded: true,
         };
         let batches = [b(0, 0.), b(3, 0.), b(6, 9.), b(9, 0.)];
         assert_eq!(ranges(&batches, &camera(true)), vec![(0, 6), (9, 3)]);
     }
 
     #[test]
-    fn only_known_static_ground_materials_are_batched() {
+    fn known_geometry_and_wind_are_bounded_unknown_keeps_full_range() {
         let mut vertices = vec![[0.; 10]; 3];
         for vertex in &mut vertices {
             vertex[6] = 16.;
@@ -177,6 +211,18 @@ mod tests {
         assert_eq!(batches.len(), 2);
         assert_eq!(batches[1].count, 3);
         vertices[1][6] = 17.;
+        let wind = build(&vertices, &indices);
+        assert!(wind.iter().all(|b| b.bounded));
+        assert!(wind[0].lo[0] <= -1.2 && wind[0].hi[2] >= 1.2);
+        vertices[1][6] = 33.; // hinged door: keep any batch that contains it
         assert!(build(&vertices, &indices).is_empty());
+        let unknown = Batch {
+            first: 0,
+            count: 3,
+            lo: [50., 50., 50.],
+            hi: [51., 51., 51.],
+            bounded: false,
+        };
+        assert!(unknown.visible(&camera(true)));
     }
 }
