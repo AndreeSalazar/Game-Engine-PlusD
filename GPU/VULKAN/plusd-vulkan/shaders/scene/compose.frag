@@ -334,14 +334,23 @@ void main(){
     reflectionConfidence=waterReflectionHit(position+center.xyz*0.04,reflectionRay,scale,size,
                                             reflectionPixel,reflectionPoint);
             }
-    // SSR general para metal, vidrio y suelo mojado.
-    if (opaque && effects && staticSurface(scene.a) && scene.a != 10.0) {
-        vec3 viewDir = -direction;
-        vec3 normal = center.xyz;
-        vec3 ssrColor = ssrReflect(position, viewDir, normal, 0.35, 0.65, size, scale, 36.0);
-        if (dot(ssrColor, ssrColor) > 0.0) {
-            color = mix(color, ssrColor, 0.7);
-        }
+    // The old generic SSR was discarded by resolveEdges and used constants.
+    // Explicit diagnostics first; default color and water stay unchanged.
+    bool ssrInspect=settings.materialView>=18.0 && settings.materialView<=20.0;
+    float packedMaterial=ssrInspect && opaque && scene.a==17.0?texelFetch(sceneLight,pixel,0).a:0.0;
+    vec2 reflectMaterial=packedMaterial>0.0?ssrMaterial(packedMaterial):vec2(1.0,0.0);
+    if(settings.materialView==18.0){
+        result=vec4(packedMaterial>0.0?vec3(reflectMaterial.y,reflectMaterial.x,ssrEligibility(reflectMaterial)):vec3(0.0),1.0);
+        return;
+    }
+    float propConfidence=0.0;
+    ivec2 propHit=ivec2(0);
+    vec3 propPoint=vec3(0.0);
+    if(ssrInspect && packedMaterial>0.0)
+        propConfidence=ssrHit(position,center.xyz,reflectMaterial,scale,size,propHit,propPoint);
+    if(settings.materialView==19.0){
+        result=vec4(vec3(propConfidence),1.0);
+        return;
     }
     if(settings.materialView==7.0){
     result=vec4(vec3(reflectionConfidence),1.0);
@@ -430,6 +439,20 @@ void main(){
         // world-space fixtures and sky fill rather than recycling screen patches.
         color+=bounce*(1.0-room);
     }
+ }
+ // Add only a bounded, confidence-weighted reflection after edge/history
+ // and direct/indirect lighting. No hit means no change. This experiment
+ // does not yet replace a physically matched IBL specular term.
+ if(settings.materialView==20.0 && propConfidence>0.0){
+    vec3 reflected=texelFetch(sceneHDR,propHit,0).rgb;
+    vec3 ambient=texelFetch(sceneLight,propHit,0).rgb;
+    vec3 normal=texelFetch(geometry,propHit,0).xyz;
+    vec3 lightRight=vec3(settings.rightX,settings.rightY,settings.rightZ);
+    float visible=shadowVisibility(propPoint,normal,sun,lightRight,probeData.shadowCascade);
+    reflected-=max(reflected-ambient,vec3(0.0))*(1.0-visible);
+    float fresnel=mix(0.04,0.75,reflectMaterial.y);
+    fresnel+=(1.0-fresnel)*pow(1.0-clamp(dot(center.xyz,-direction),0.0,1.0),5.0);
+    color+=max(reflected,vec3(0.0))*propConfidence*ssrEligibility(reflectMaterial)*fresnel*0.65;
  }
  if(winterNightCycle()){
     float rayEnd=center.w>0.0?length(position):128.0;

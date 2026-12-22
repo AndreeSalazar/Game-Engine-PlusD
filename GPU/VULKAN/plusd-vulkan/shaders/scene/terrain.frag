@@ -304,7 +304,7 @@ void main() {
         sceneLight.rgb+=localDirect;
     } else if(surface_type==17.0 || surface_type==36.0 || surface_type==432.0 || surface_type==434.0) {
         color=shadeWinterProp(vec3(local_xz.x,altitude,local_xz.y),
-            normalize(surface_normal),material_uv,-direction,sun,direct,surface_type==36.0,sceneLight.rgb,localDirect);
+            normalize(surface_normal),material_uv,-direction,sun,direct,surface_type==36.0,sceneLight.rgb,localDirect,sceneLight.a);
         sceneLight.rgb+=localDirect;
         if(surface_type==434.0 && refugeStudioFocus() && refugeStudioReady()){
             // Roll off the brightest response of the aged paper smoothly,
@@ -588,6 +588,8 @@ void main() {
         haze=winterStormHaze(haze,distance,probeData.winterWeather.x);
     vec3 air=coastalAirlight(skyLight(),keyLight(),dot(direction,sun),sun.y,clock_data.waterLevel);
     if(surface_type==1.0) sceneLight.a*=1.0-haze;
+    else if(surface_type==17.0 && clock_data.material_view>=18.0 && clock_data.material_view<=20.0)
+        sceneLight.rgb*=1.0-haze; // material data is not radiance
     else sceneLight*=1.0-haze;
     target = vec4(mix(color,air,haze),surface_type);
 }

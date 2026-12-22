@@ -22,3 +22,8 @@ Generado por tools/validation/make_glb_skin_fixture.py, sin datos de
 terceros, dos placas de color, dos joints y clip Bend. Licencia Apache-2.0.
 SHA-256: 6f4738eb83472be383410202df9aa8a4d687ca473219c214386e089337365827.
 El fixture es una prueba tecnica de deformacion, no un personaje artistico.
+Fixture SSR original generado con tools/validation/make_glb_ssr_fixture.py:
+dos planos de metal pulido/dieléctrico mate y una placa roja. Sin datos de
+terceros; Apache-2.0. El GLB temporal se genera en target, no se distribuye
+en el runtime. SHA-256 de la salida determinista:
+9d2b5a4aca165dd2491448eef597ddbaa817ed71d803f95d8488e1cd761177a8.

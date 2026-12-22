@@ -10,7 +10,8 @@ float scanGrain(vec3 p,vec3 n,float frequency) {
                       groundNoise(p.xy*frequency+vec2(23.4,6.7))));
 }
 vec3 shadeWinterProp(vec3 p,vec3 n,vec3 uv,vec3 view,vec3 sun,float direct,bool scan,
-                     out vec3 indirect,out vec3 localDirect) {
+                     out vec3 indirect,out vec3 localDirect,out float reflectionMaterial) {
+    reflectionMaterial=0.0;
     vec3 geo=n;
     float exposedSky=n.y;
     int code=int(round(uv.z));
@@ -91,6 +92,9 @@ vec3 shadeWinterProp(vec3 p,vec3 n,vec3 uv,vec3 view,vec3 sun,float direct,bool 
         rough=mix(rough,0.91,coat);
         metal*=1.0-coat;
     }
+    // Five bits each fit exactly as an integer in the existing RGBA16F alpha.
+    if(surface_type==17.0 && clock_data.material_view>=18.0 && clock_data.material_view<=20.0)
+        reflectionMaterial=1.0+round(31.0*rough)+32.0*round(31.0*metal);
     vec3 diffuse=albedo*(1.0-metal);
     vec3 f0=mix(vec3(0.04),albedo,metal);
     vec3 h=normalize(sun+view+vec3(1e-5));

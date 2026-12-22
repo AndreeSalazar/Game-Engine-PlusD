@@ -384,3 +384,36 @@ resize/minimizar/restaurar y puerta ash de 155 pruebas. Limitado a un clip
 LINEAR T/R, un skin, materiales opacos; pendiente piel de pesos mezclados,
 texturas reales, selección de clips, locomoción y prueba visual prolongada.
 No equivale a un personaje comercial ni declara beta.
+
+### Reflejos opacos: diagnóstico material y preview SSR
+
+Encontramos SSR anterior de roughness/metalness constantes, sobrescrito por
+resolveEdges. Se reemplaza por una prueba opt-in con datos de atlas PBR real
+(5 bits roughness + 5 metalness en alfa de sceneLight, solo vistas 18–20).
+El rayo reutiliza intersección perspectiva finita del agua, sin modificar
+su camino. Se aplica contribución después de composición de luz, con
+confianza y Fresnel aproximado; la ruta normal no activa SSR opaco.
+RTX 3060, Vulkan 1.4.341, 1280x720: fixture original de dos receptores,
+646 muestras en metal con acierto (+135.85 niveles R promedio), 592 de
+metal sin acierto y 589 de material mate idénticas a la base. Validación
+sin mensajes. No declara reflejos fuera de pantalla, energía, rugosidad
+difusa, movimiento ni coste final; siguientes pruebas por carril.
+
+**Madurez visual, por prioridad (no cantidad de efectos):**
+
+| Sistema | Estado en ash | Cierre requerido |
+| --- | --- | --- |
+| PBR/HDR y sombras | Implementados, pruebas de materiales/cascadas y un foco local | Entornos distintos, exposición, alpha, estabilidad y presupuesto. |
+| SSR | Agua/planar existentes; metal opaco preview por material | Desoclusiones, normal map, rugosidad, fallback de probe, energía y coste. |
+| SSS | Difusión de pantalla piel ID 4, 16 taps, radios 4/12 mm | Mapa de espesor, perfiles de piel, contraluz, ojos, importación de personaje. |
+| SSAO y rebote | Aproximaciones de pantalla y probes | AO sin franjas, iluminación fuera de pantalla, escenas de referencia. |
+| TAA/reconstrucción | Historial parcial, no TAA estable general | Vectores de movimiento, jitter coherente, disoclusiones y secuencias. |
+| Personajes y contenido | GLB rig único, MASK estático | Pesos mixtos, múltiples clips, texturas, piel, cabello, locomoción y LOD. |
+| Ray tracing/indirecta avanzada | Opcional, no requisito de beta | Hacerlo solo tras perfil y fallback raster; no inferir soporte RT por Vulkan. |
+
+La prueba de ciclo de ventana del 22 dic. tras recompilar SSR falló la primera
+vez por timeout de cierre: log solo registra el tamaño inicial y rebuild
+inyectado. Repetición con el mismo binario pasó tres tamaños, suspensión,
+restauración y cierre sin mensajes de validation. No atribuir causa sin
+instrumentar arranque; próximo P1 espera explícita del primer cuadro y
+rebuild antes del resize. MASK, rig y las 155 pruebas pasaron.

@@ -27,6 +27,7 @@ struct Options {
     model: PathBuf,
     capture: Option<PathBuf>,
     cycle: bool,
+    ssr: bool,
     profile: Option<profile::Options>,
 }
 
@@ -40,6 +41,7 @@ impl Options {
             return Err("--visor-glb requiere extensión .glb".into());
         }
         let mut cycle = false;
+        let mut ssr = false;
         let mut profile = None;
         let capture = match args.next() {
             Some(flag) if flag == "--perfil" => {
@@ -74,12 +76,15 @@ impl Options {
                 cycle = true;
                 None
             }
-            Some(flag) if flag == "--capturas" => Some(PathBuf::from(
-                args.next()
-                    .ok_or("--capturas requiere un directorio nuevo")?,
-            )),
+            Some(flag) if flag == "--capturas" || flag == "--capturas-ssr" => {
+                ssr = flag == "--capturas-ssr";
+                Some(PathBuf::from(
+                    args.next()
+                        .ok_or("Capturas requieren un directorio nuevo")?,
+                ))
+            }
             _ => {
-                return Err("Uso: --visor-glb <modelo.glb> [--capturas <directorio-nuevo> | --ciclo-ventana | --perfil <cuadros> <informe.json> [--fps <límite>]]".into());
+                return Err("Uso: --visor-glb <modelo.glb> [--capturas <directorio-nuevo> | --capturas-ssr <directorio-nuevo> | --ciclo-ventana | --perfil <cuadros> <informe.json> [--fps <límite>]]".into());
             }
         };
         if args.next().is_some() {
@@ -89,6 +94,7 @@ impl Options {
             model,
             capture,
             cycle,
+            ssr,
             profile,
         })
     }
@@ -129,9 +135,12 @@ impl Bounds {
     }
 
     fn view(&self, close: bool, yaw: f32, extent: [u32; 2]) -> TerrainView {
+        self.view_with_pitch(close, yaw, if close { 0.04 } else { 0.12 }, extent)
+    }
+
+    fn view_with_pitch(&self, close: bool, yaw: f32, pitch: f32, extent: [u32; 2]) -> TerrainView {
         let focal = 1.64;
         let aspect = (extent[0] as f32 / (extent[1].max(1) as f32)).clamp(0.05, 1.0);
-        let pitch = if close { 0.04 } else { 0.12 };
         let mut camera = View::from_eye([0.0; 3], yaw, pitch);
         let fit = (focal / aspect).hypot(1.0);
         let distance = self.radius * fit * if close { 0.97 } else { 1.87 };
@@ -333,6 +342,33 @@ const RIG_SHOTS: [Shot; 4] = [
     },
 ];
 
+const SSR_SHOTS: [Shot; 4] = [
+    Shot {
+        close: true,
+        night: false,
+        name: "ssr-base.png",
+        albedo: false,
+    },
+    Shot {
+        close: true,
+        night: false,
+        name: "ssr-material.png",
+        albedo: false,
+    },
+    Shot {
+        close: true,
+        night: false,
+        name: "ssr-confidence.png",
+        albedo: false,
+    },
+    Shot {
+        close: true,
+        night: false,
+        name: "ssr-preview.png",
+        albedo: false,
+    },
+];
+
 pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> {
     let opts = Options::parse(args)?;
     if opts.profile.as_ref().is_some_and(|p| p.output.exists()) {
@@ -341,10 +377,12 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
     let loading = Instant::now();
     let asset = Asset::load(&opts.model)?;
     let asset_cpu_ms = loading.elapsed().as_secs_f64() * 1000.0;
-    if asset.rig.is_some() && (opts.profile.is_some() || opts.cycle) {
-        return Err("Perfil y ciclo de ventana rig pendientes; usa visor o capturas".into());
+    if asset.rig.is_some() && (opts.profile.is_some() || opts.cycle || opts.ssr) {
+        return Err("Perfil, SSR y ciclo de ventana rig pendientes; usa visor o capturas".into());
     }
-    let shots: &[Shot] = if asset.rig.is_some() {
+    let shots: &[Shot] = if opts.ssr {
+        &SSR_SHOTS
+    } else if asset.rig.is_some() {
         &RIG_SHOTS
     } else {
         &SHOTS
@@ -471,8 +509,13 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         gpu.set_actor_walk([0.0; 4], rig.duration * phase);
                     }
                     gpu.set_daylight(light(shot.night, shot.albedo));
-                    gpu.set_material_view(if shot.albedo { ALBEDO_VIEW } else { 0 });
-                    let view = asset.bounds.view(shot.close, 0.26, extent);
+                    let view = if opts.ssr {
+                        gpu.set_material_view([0, 18, 19, 20][captured]);
+                        asset.bounds.view_with_pitch(true, 0.0, 0.42, extent)
+                    } else {
+                        gpu.set_material_view(if shot.albedo { ALBEDO_VIEW } else { 0 });
+                        asset.bounds.view(shot.close, 0.26, extent)
+                    };
                     match gpu.capture_terrain_rgba(COLOR, view) {
                         Ok(rgba) => {
                             image::save_buffer(
@@ -589,6 +632,8 @@ mod tests {
         let opts = Options::parse(args(&["a b.GLB", "--capturas", "d e"])).unwrap();
         assert_eq!(opts.model, Path::new("a b.GLB"));
         assert_eq!(opts.capture.as_deref(), Some(Path::new("d e")));
+        let ssr = Options::parse(args(&["a.glb", "--capturas-ssr", "new"])).unwrap();
+        assert!(ssr.ssr && ssr.capture.as_deref() == Some(Path::new("new")));
         let cycle = Options::parse(args(&["a.glb", "--ciclo-ventana"])).unwrap();
         assert!(cycle.cycle && cycle.capture.is_none());
         let prof = Options::parse(args(&["a.glb", "--perfil", "120", "sample.json"])).unwrap();

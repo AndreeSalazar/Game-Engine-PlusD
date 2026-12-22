@@ -151,3 +151,15 @@ PNG inicial y retorno idénticos por SHA-256. La pequeña superposición de
 placas coplanares a mitad del clip es del fixture, no un modelo de personaje.
 La prueba también comprueba el contrato de paleta CPU y rechaza STEP y pesos
 nulos. No mide calidad de sombras animadas, locomoción, ni skinning general.
+
+## Diagnóstico SSR opaco (opt-in)
+
+    .\tools\validation\glb_ssr_test.ps1
+    target/debug/plusd-vulkan.exe --visor-glb modelo.glb --capturas-ssr 'No incluye/ssr-nuevo'
+
+Solo visor estático. Cámara fija elevada; produce ssr-base, ssr-material
+(R metalness, G roughness, B elegibilidad), ssr-confidence y ssr-preview.
+El fixture es original, con metal pulido, mate y una placa roja. El preview
+no cambia la configuración normal. La prueba RTX 3060 verifica 646 muestras
+reflectivas, +135.85 R promedio, y 592 miss/589 mate idénticas al render base.
+Los números describen una prueba controlada, no calidad de producción.
