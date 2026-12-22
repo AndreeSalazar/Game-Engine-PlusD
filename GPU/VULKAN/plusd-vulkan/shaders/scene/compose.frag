@@ -294,6 +294,13 @@ void main(){
     result=vec4(vec3(1.0-haze),1.0);
     return;
  }
+ // Isolate the directional shadow map from lighting, bloom, SSR, AO and history.
+ if(settings.materialView==13.0){
+    vec3 lightRight=vec3(settings.rightX,settings.rightY,settings.rightZ);
+    float visibility=center.w>0.0?shadowVisibility(position,center.xyz,sun,lightRight,probeData.shadowCascade):1.0;
+    result=vec4(vec3(visibility),1.0);
+    return;
+ }
  bool effects=(settings.lightDir & 0x04000000u)==0u;
  bool opaque=center.w>0.0 && scene.a!=1.0;
  float room=0.0;
@@ -351,7 +358,7 @@ void main(){
  }
  if(effects && center.w>0.0){
     vec3 lightRight=vec3(settings.rightX,settings.rightY,settings.rightZ);
-    sunVisibility=shadowVisibility(position,center.xyz,sun,lightRight);
+    sunVisibility=shadowVisibility(position,center.xyz,sun,lightRight,probeData.shadowCascade);
     if(water){
        vec3 skyReflection=waterLight.rgb*waterLight.a;
        vec4 ambient=unpackUnorm4x8(settings.skyAmbient);
@@ -379,7 +386,7 @@ void main(){
             sampleColor.rgb=mix(sampleColor.rgb,clamp(prev.rgb,sampleColor.rgb-0.06,sampleColor.rgb+0.06),0.25*prev.a);
     }
     vec3 lightRight=vec3(settings.rightX,settings.rightY,settings.rightZ);
-    float visible=shadowVisibility(reflectionPoint,surface.xyz,sun,lightRight);
+    float visible=shadowVisibility(reflectionPoint,surface.xyz,sun,lightRight,probeData.shadowCascade);
     vec3 ambient=texelFetch(sceneLight,reflectionPixel,0).rgb;
     sampleColor.rgb-=max(sampleColor.rgb-ambient,vec3(0.0))*(1.0-visible);
     reflectionEnvironment=mix(reflectionEnvironment,sampleColor.rgb,reflectionConfidence*waterReflectionSharpness);
@@ -407,7 +414,7 @@ void main(){
     }
     if(settings.materialView!=10.0 && (bounceView || (!worldPracticals && room<0.999))){
         vec3 lightRight=vec3(settings.rightX,settings.rightY,settings.rightZ);
-        BounceLight lighting=BounceLight(sun,lightRight,worldUp,skyTint,solar,eyeHeight,sea,worldPracticals);
+        BounceLight lighting=BounceLight(sun,lightRight,worldUp,skyTint,solar,eyeHeight,sea,worldPracticals,probeData.shadowCascade);
         vec3 bounce=sceneBounce(pixel,size,position,center.xyz,scale,light.rgb,visibility,lighting);
         if(bounceView){
             result=vec4(1.0-exp(-bounce*30.0),1.0);

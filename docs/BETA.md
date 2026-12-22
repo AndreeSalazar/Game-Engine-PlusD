@@ -60,3 +60,27 @@ Véase [VISOR-GLB.md](VISOR-GLB.md).
 4. Integrar una misión corta y empaquetar la beta de Windows. P6 se mide sólo a la escala de esa misión.
 
 Para comandos y detalles de cada requisito, consultar [ROADMAP.md](ROADMAP.md), [QUALITY-BASELINE.md](QUALITY-BASELINE.md) y [ORGANIZACION.md](ORGANIZACION.md).
+
+## Sombras direccionales Vulkan
+
+Comparacion en el mismo encuadre de Nieves: porch, 21.7 h, pronostico 17,
+tiempo meteorologico 86 s, 1600x900. En PowerShell, activar
+$env:PLUSD_VK_VALIDATION=1 y $env:PLUSD_SHADOW_VISIBILITY=1 para una
+captura de visibilidad (blanco iluminado, negro ocluido); retirar la
+segunda variable para color normal. Usar una ruta de captura nueva.
+
+    cargo run --locked --offline --no-default-features --features vulkan-preview --bin plusd-vulkan -- --nieves 'projects/Test 3D World/Labs/Nieves' --practical-shot porch --solar-hour 21.7 --forecast 17 --weather-dynamic --weather-at 86 --mute --capture target/porche-sombras.png
+
+Cascadas con radios 16/64/128 m y mapas 2048/2048/1024; el mismo
+contrato Rust define dimension del mapa, proyeccion y span del receptor.
+Alineacion al texel en el plano de luz, mezcla entre cascadas y sesgo
+escalado por texel. Coste nominal de profundidad D32: 36 MiB frente a
+12 MiB previos. Se retira jitter que alteraba la base ortonormal de
+camara; el TAA con reproyeccion correcta sigue pendiente.
+
+RTX 3060: 143 pruebas ash, comprobacion de formato, captura de
+diagnostico y de color sin errores de validacion reportados; el recorte
+GLB MASK conserva sus medidas verificadas (100%, 64.17%, 29.89%).
+El contorno de sombras mejora; quedan bordes y franjas de luces
+locales y materiales, estabilidad temporal, prueba dia/noche y perfil
+release. Estas capturas no certifican calidad visual final.

@@ -7,6 +7,7 @@ struct BounceLight {
     float eyeHeight;
     float sea;
     bool authoredPracticals;
+    vec4 shadowCascades[3];
 };
 
 // Cheaper sunlight test for a secondary emitter. The receiver keeps the
@@ -21,13 +22,20 @@ float emitterShadowTap(sampler2D map, vec2 lightXY, float span, float depth) {
 float emitterSun(vec3 point, BounceLight light) {
     vec3 lightUp=cross(light.sun,light.lightRight);
     vec2 xy=vec2(dot(point,light.lightRight),-dot(point,lightUp));
-    float edge=max(abs(xy.x),abs(xy.y));
     float depth=0.5-dot(point,light.sun)/shadowDepthSpan;
-    if (edge>=127.5 || depth<0.0 || depth>1.0) return 1.0;
-    if (edge<=20.0) return emitterShadowTap(shadowNear,xy,48.0,depth);
-    float distant=emitterShadowTap(shadowFar,xy,256.0,depth);
-    if (edge>=23.8) return mix(distant,1.0,smoothstep(122.0,127.5,edge));
-    return mix(emitterShadowTap(shadowNear,xy,48.0,depth),distant,smoothstep(20.0,23.8,edge));
+    if(depth<0.0 || depth>1.0) return 1.0;
+    vec4 a=light.shadowCascades[0], b=light.shadowCascades[1], c=light.shadowCascades[2];
+    vec2 nearXY=xy-a.xy, midXY=xy-b.xy, farXY=xy-c.xy;
+    float nearEdge=max(abs(nearXY.x),abs(nearXY.y))/(0.5*a.z);
+    float midEdge=max(abs(midXY.x),abs(midXY.y))/(0.5*b.z);
+    float farEdge=max(abs(farXY.x),abs(farXY.y))/(0.5*c.z);
+    if(nearEdge<=0.82) return emitterShadowTap(shadowNear,nearXY,a.z,depth);
+    if(nearEdge<0.98) return mix(emitterShadowTap(shadowNear,nearXY,a.z,depth),emitterShadowTap(shadowMid,midXY,b.z,depth),smoothstep(0.82,0.98,nearEdge));
+    if(midEdge<=0.82) return emitterShadowTap(shadowMid,midXY,b.z,depth);
+    if(farEdge>=0.99) return 1.0;
+    float distant=emitterShadowTap(shadowFar,farXY,c.z,depth);
+    if(midEdge<0.98) return mix(emitterShadowTap(shadowMid,midXY,b.z,depth),distant,smoothstep(0.82,0.98,midEdge));
+    return mix(distant,1.0,smoothstep(0.94,0.99,farEdge));
 }
 
 float screenBounceVisibility(vec3 receiver, vec3 emitter, float scale, ivec2 size) {

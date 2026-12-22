@@ -16,6 +16,8 @@ pub use eyes::EyeStats;
 #[cfg(feature = "preview")]
 mod passes;
 #[cfg(feature = "preview")]
+mod shadow;
+#[cfg(feature = "preview")]
 mod timer;
 #[cfg(feature = "preview")]
 use timer::GpuTimer;
@@ -61,7 +63,6 @@ struct Terrain {
     refuge_draft: bool,
     winter_deep_relief: bool,
     winter_sole_polish: bool,
-    frame_index: u32,
     winter_night: Option<[[f32; 4]; 2]>,
     fracture_poses: Option<[[f32; 4]; crate::pipeline::FRACTURE_PIECES]>,
     fracture_rolls: Option<[[f32; 4]; crate::pipeline::FRACTURE_PIECES]>,
@@ -185,14 +186,10 @@ impl SceneFrame {
         let light = FrameImage::new(device, memory, extent, HDR)?;
         let history = FrameImage::new(device, memory, extent, HDR)?;
         let previous_geometry = FrameImage::new(device, memory, extent, HDR)?;
-        let shadow_extent = vk::Extent2D {
-            width: 1024,
-            height: 1024,
-        };
         let shadow = [
-            FrameImage::new(device, memory, shadow_extent, DEPTH_FORMAT)?,
-            FrameImage::new(device, memory, shadow_extent, DEPTH_FORMAT)?,
-            FrameImage::new(device, memory, shadow_extent, DEPTH_FORMAT)?,
+            FrameImage::new(device, memory, shadow::extent(0), DEPTH_FORMAT)?,
+            FrameImage::new(device, memory, shadow::extent(1), DEPTH_FORMAT)?,
+            FrameImage::new(device, memory, shadow::extent(2), DEPTH_FORMAT)?,
         ];
         let compose = Pipeline::new_composition(
             device,
@@ -201,7 +198,7 @@ impl SceneFrame {
                 hdr.view,
                 geometry.view,
                 history.view,
-                shadow[0].view, // near: radius 24
+                shadow[0].view, // near
                 shadow[2].view, // far: radius 128
                 shadow[1].view, // mid: radius 64
                 previous_geometry.view,
@@ -371,7 +368,7 @@ impl<W> Present<W> {
 
     #[cfg(feature = "preview")]
     pub fn set_material_view(&mut self, view: u32) {
-        self.material_view = view.min(12);
+        self.material_view = view.min(13);
     }
 
     #[cfg(feature = "preview")]

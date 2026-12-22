@@ -20,15 +20,10 @@ impl<W> Present<W> {
     ) {
         let mut compose_params = [0.0; 27];
         if let (Some(t), Some(cam)) = (self.terrain.as_mut(), camera) {
-            let mut cam = *cam;
-            // Jitter de cámara para TAA: offset sub-pixel en el plano de
-            // proyección basado en secuencia Halton. Se aplica a la copia
-            // local; previous.camera del frame anterior ya tendrá su propio
-            // jitter, así que resolveHistory se compensa automáticamente.
-            t.frame_index = t.frame_index.wrapping_add(1);
-            let jitter = halton_jitter(t.frame_index);
-            cam[1][0] += jitter[0] * 0.0005;
-            cam[1][1] += jitter[1] * 0.0005;
+            // The camera basis is an orthonormal transform, not a projection
+            // offset. Do not perturb it for TAA until projection jitter and
+            // its inverse/reprojection are represented explicitly.
+            let cam = *cam;
             if let Some(timer) = &self.timer {
                 timer.mark(command, 0);
             }
@@ -376,20 +371,26 @@ impl<W> Present<W> {
             if let Some((_, eyes)) = &t.eyes {
                 eyes.select(command, &cam);
             }
-            // Reconstruct up from right and sun in the composite.
-            let eye = std::array::from_fn::<_, 3, _>(|i| cam[0][i] + sun[i] * 400.0);
-            // Shadows write depth, then transition each cascade for sampling.
-            let shadow_size = vk::Extent2D {
-                width: 1024,
-                height: 1024,
-            };
-            for (shadow, radius) in t.frame.shadow.iter().zip([24.0, 64.0, 128.0]) {
-                let light_cam = [
-                    [eye[0], eye[1], eye[2], 1.0],
-                    [right[0], right[1], right[2], radius],
-                    [up[0], up[1], up[2], -1.0],
-                    [-sun[0], -sun[1], -sun[2], 800.0],
-                ];
+            let cascades = std::array::from_fn::<_, 3, _>(|i| {
+                super::shadow::camera(cam[0], sun, right, up, i)
+            });
+            let receiver = cascades.map(|(_, packet)| packet);
+            let offset = (crate::pipeline::SHADOW_OFFSET_WORD * 4) as u64;
+            let bytes = bytemuck::cast_slice(&receiver);
+            let barrier = [dependency[0].offset(offset).size(bytes.len() as u64)];
+            // SAFETY: this tail belongs to the frame-fenced uniform buffer.
+            unsafe {
+                self.device
+                    .cmd_update_buffer(command, buffer, offset, bytes);
+                self.device.cmd_pipeline_barrier2(
+                    command,
+                    &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
+                );
+            }
+            // Each cascade uses the same layout for allocation and drawing.
+            for (i, shadow) in t.frame.shadow.iter().enumerate() {
+                let shadow_size = super::shadow::extent(i);
+                let light_cam = cascades[i].0;
                 let attachment = shadow.attachment(command);
                 let shadow_info = vk::RenderingInfo::default()
                     .layer_count(1)
@@ -672,28 +673,6 @@ fn continuous_view(current: &CameraData, previous: &CameraData) -> bool {
         .sum();
     let zoom_change = (current[1][3] - previous[1][3]).abs();
     travel_sq <= 4.0 && alignment >= 0.866 && zoom_change <= 0.1 * previous[1][3]
-}
-
-// Secuencia Halton 2D para jitter de cámara en TAA.
-// Distribuye sub-pixels uniformemente a lo largo de los frames para reducir el
-// aliasing temporal sin patrones repetitivos visibles.
-fn radical_inverse(mut n: u32, base: u32) -> f32 {
-    let mut inv_base = 1.0 / base as f32;
-    let mut result = 0.0;
-    while n > 0 {
-        result += (n % base) as f32 * inv_base;
-        n /= base;
-        inv_base /= base as f32;
-    }
-    result
-}
-
-/// Devuelve un offset sub-pixel en [0,1)^2 basado en el índice de frame.
-fn halton_jitter(frame_index: u32) -> [f32; 2] {
-    [
-        radical_inverse(frame_index, 2),
-        radical_inverse(frame_index, 3),
-    ]
 }
 
 #[cfg(test)]

@@ -17,7 +17,7 @@ float nearShadowRadius(sampler2D map, vec2 pixel, ivec2 nearest, ivec2 size,
     }
     float metres = shadowDepthSpan*separation/max(weight, 0.001);
     // Approximate the sun's angular radius, then cap the penumbra to the filter footprint.
-    return clamp(1.35 + metres*0.0047/texelMetres.x, 1.35, 2.5);
+    return clamp(1.65 + metres*0.0047/texelMetres.x, 1.65, 2.5);
 }
 
 // Compare each stored depth at its texel centre on the receiver's plane.
@@ -43,20 +43,37 @@ float filterShadow(sampler2D map, vec2 lightXY, float span, float depth,
     return lit / max(weights,0.001);
 }
 
-float shadowVisibility(vec3 position, vec3 normal, vec3 sun, vec3 right) {
+// Transition before reaching the edge of a cascade, leaving room for PCF taps.
+float shadowVisibility(vec3 position, vec3 normal, vec3 sun, vec3 right, vec4 cascades[3]) {
     vec3 up = cross(sun,right);
     vec2 lightXY = vec2(dot(position,right), -dot(position,up));
-    float edge = max(abs(lightXY.x),abs(lightXY.y));
     float depth = 0.5 - dot(position,sun)/shadowDepthSpan;
-    if (edge>127.5 || depth<0.0 || depth>1.0) return 1.0;
-
+    if (depth<0.0 || depth>1.0) return 1.0;
     float ndl = dot(normal,sun);
     vec2 slope = vec2(dot(normal,right), -dot(normal,up))
                / (shadowDepthSpan*(ndl<0.0?-1.0:1.0)*max(abs(ndl),0.05));
-    float bias = (0.008+0.0009*length(position))/shadowDepthSpan;
-    if (edge<=24.0) return filterShadow(shadowNear,lightXY,48.0,depth,slope,bias,true);
-    float farValue = filterShadow(shadowFar,lightXY,256.0,depth,slope,bias*2.0,false);
-    if (edge>=64.0) return mix(farValue,1.0,smoothstep(122.0,127.5,edge));
-    float midValue = filterShadow(shadowMid,lightXY,128.0,depth,slope,bias*1.5,false);
-    return mix(midValue,farValue,smoothstep(24.0,64.0,edge));
+    vec2 nearXY=lightXY-cascades[0].xy;
+    vec2 midXY=lightXY-cascades[1].xy;
+    vec2 farXY=lightXY-cascades[2].xy;
+    float nearEdge=max(abs(nearXY.x),abs(nearXY.y))/(0.5*cascades[0].z);
+    float midEdge=max(abs(midXY.x),abs(midXY.y))/(0.5*cascades[1].z);
+    float farEdge=max(abs(farXY.x),abs(farXY.y))/(0.5*cascades[2].z);
+    float grazing=1.0+sqrt(max(0.0,1.0-ndl*ndl));
+    float nearBias=(max(0.008,0.25*grazing*cascades[0].z/float(textureSize(shadowNear,0).x))+0.0006*length(position))/shadowDepthSpan;
+    if(nearEdge<=0.82) return filterShadow(shadowNear,nearXY,cascades[0].z,depth,slope,nearBias,true);
+    float midBias=(max(0.008,0.25*grazing*cascades[1].z/float(textureSize(shadowMid,0).x))+0.0006*length(position))/shadowDepthSpan;
+    if(nearEdge<0.98){
+        float nearValue=filterShadow(shadowNear,nearXY,cascades[0].z,depth,slope,nearBias,true);
+        float midValue=filterShadow(shadowMid,midXY,cascades[1].z,depth,slope,midBias,false);
+        return mix(nearValue,midValue,smoothstep(0.82,0.98,nearEdge));
+    }
+    if(midEdge<=0.82) return filterShadow(shadowMid,midXY,cascades[1].z,depth,slope,midBias,false);
+    if(farEdge>=0.99) return 1.0;
+    float farBias=(max(0.008,0.25*grazing*cascades[2].z/float(textureSize(shadowFar,0).x))+0.0006*length(position))/shadowDepthSpan;
+    float farValue=filterShadow(shadowFar,farXY,cascades[2].z,depth,slope,farBias,false);
+    if(midEdge<0.98){
+        float midValue=filterShadow(shadowMid,midXY,cascades[1].z,depth,slope,midBias,false);
+        return mix(midValue,farValue,smoothstep(0.82,0.98,midEdge));
+    }
+    return mix(farValue,1.0,smoothstep(0.94,0.99,farEdge));
 }

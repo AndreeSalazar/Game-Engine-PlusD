@@ -41,6 +41,9 @@ impl AppState {
                 contacts: self.scene.contacts.each_ref().map(Vec::as_slice),
             }),
         )?;
+        if std::env::var_os("PLUSD_SHADOW_VISIBILITY").is_some() {
+            gpu.set_material_view(13);
+        }
         gpu.set_winter_contact_look(self.snow_contact);
         gpu.set_winter_refuge_finish(self.finish >= 2, self.finish >= 4);
         gpu.set_winter_deep_relief(self.deep_relief);
