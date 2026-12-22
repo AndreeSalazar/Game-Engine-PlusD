@@ -117,6 +117,10 @@ impl Pipeline {
         let snow = flavor == Flavor::Snow;
         let terrain = buffer.is_some();
         let shadows = format == DEPTH_FORMAT && terrain;
+        let masked_shadows = shadows && !images.is_empty();
+        if masked_shadows && images.len() != 6 {
+            return Err(Error::Unsupported("atlas de sombras recortadas"));
+        }
         let post = !terrain && !images.is_empty();
         let external_image = post && matches!(images.len(), 1 | 2);
         let palette = if terrain || post {
@@ -148,6 +152,8 @@ impl Pipeline {
                 include_bytes!(concat!(env!("OUT_DIR"), "/external.vert.spv"))
             } else if post {
                 include_bytes!(concat!(env!("OUT_DIR"), "/compose.vert.spv"))
+            } else if masked_shadows {
+                include_bytes!(concat!(env!("OUT_DIR"), "/terrain-mask-shadow.vert.spv"))
             } else if terrain {
                 // The shared vertex shader handles the light-camera packet as well
                 // as deformation. The experimental matrix caster requires a different ABI.
@@ -168,6 +174,8 @@ impl Pipeline {
                 include_bytes!(concat!(env!("OUT_DIR"), "/compose.frag.spv"))
             } else if planar {
                 include_bytes!(concat!(env!("OUT_DIR"), "/planar.frag.spv"))
+            } else if masked_shadows {
+                include_bytes!(concat!(env!("OUT_DIR"), "/prop-mask.frag.spv"))
             } else if terrain {
                 TERRAIN_FRAGMENT
             } else {
@@ -282,7 +290,11 @@ impl Pipeline {
             rendering = rendering.depth_attachment_format(DEPTH_FORMAT);
         }
         let mut info = vk::GraphicsPipelineCreateInfo::default()
-            .stages(if shadows { &stages[..1] } else { &stages })
+            .stages(if shadows && !masked_shadows {
+                &stages[..1]
+            } else {
+                &stages
+            })
             .layout(layout)
             .vertex_input_state(&input)
             .input_assembly_state(&assembly)

@@ -133,6 +133,31 @@ impl<W> Present<W> {
         )
     }
 
+    /// Opt in to alpha-masked prop casting after installing the winter scene.
+    /// Opaque-only callers keep the original depth-only pipeline.
+    pub fn enable_masked_prop_shadows(&mut self) -> Result<(), Error> {
+        let terrain = self
+            .terrain
+            .as_mut()
+            .ok_or(Error::Unsupported("sombras recortadas sin escena"))?;
+        let views: Vec<_> = terrain
+            ._material_maps
+            .iter()
+            .map(|image| image.view)
+            .collect();
+        let pipeline = Pipeline::new(
+            &self.device,
+            DEPTH_FORMAT,
+            Some(&terrain._palette),
+            &views,
+            Some(&terrain.previous_pose),
+        )?;
+        // SAFETY: the old caster may be in flight; retire it after the device is idle.
+        unsafe { self.device.device_wait_idle() }.map_err(Error::Vulkan)?;
+        terrain.shadow_pipeline = pipeline;
+        Ok(())
+    }
+
     /// Installs a scene with optional per-pixel character UVs and a mipmapped material atlas.
     /// The surface atlas packs tangent normal XY, perceptual roughness, and metalness in RGBA.
     #[expect(

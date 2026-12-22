@@ -1,12 +1,21 @@
 #version 450
+// The masked depth-only variant uses the same deformation/projection but
+// exposes only the two varyings consumed by its fragment shader.
+#ifdef PLUSD_MASK_SHADOW
+#define SCENE_OUT(loc)
+#define SCENE_FLAT_OUT(loc)
+#else
+#define SCENE_OUT(loc) layout(location=loc) out
+#define SCENE_FLAT_OUT(loc) layout(location=loc) flat out
+#endif
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 normal;
 layout(location=2) in float material;
 layout(location=2) flat out float surface_type;
-layout(location=3) out vec2 local_xz;
-layout(location=4) out vec3 ray;
-layout(location = 0) out vec3 surface_normal;
-layout(location = 1) out float altitude;
+SCENE_OUT(3) vec2 local_xz;
+SCENE_OUT(4) vec3 ray;
+SCENE_OUT(0) vec3 surface_normal;
+SCENE_OUT(1) float altitude;
 layout(push_constant) uniform Camera {
     vec4 eye_aspect;
     vec4 right_focal;
@@ -22,7 +31,7 @@ layout(push_constant) uniform Camera {
 
 layout(location=3) in vec3 base_color;
 layout(location=4) in vec4 strandFrame;
-layout(location=5) out vec3 tint;
+SCENE_OUT(5) vec3 tint;
 layout(location=5) in vec3 atlas_uv;
 layout(location=12) out vec3 material_uv;
 layout(set=0,binding=0,std430) readonly buffer Motion { uint data[]; } motion;
@@ -100,10 +109,10 @@ vec3 ribbonOffset(vec3 axis, vec3 n, vec3 facing, float width) {
     return side*(width*inversesqrt(max(dot(side,side),1e-8)));
 }
 
-layout(location=7) out vec3 viewNormal;
-layout(location=8) flat out mat3 worldToView;
-layout(location=6) out float ribbon_side;
-layout(location=11) out vec4 surfaceMotion;
+SCENE_OUT(7) vec3 viewNormal;
+SCENE_FLAT_OUT(8) mat3 worldToView;
+SCENE_OUT(6) float ribbon_side;
+SCENE_OUT(11) vec4 surfaceMotion;
 void main() {
     ribbon_side = 0.0;
     surfaceMotion=vec4(0.0);

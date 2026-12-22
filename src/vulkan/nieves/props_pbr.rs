@@ -14,6 +14,8 @@ const TILE: usize = 256;
 const BORDER: usize = 16;
 const LEVELS: usize = 6;
 const WIDE_CODE: usize = 64 * 9;
+// 0..1152: existing opaque/wide addressing; the next range tags MASK.
+const MASK_CODE: usize = 2 * WIDE_CODE;
 const HEROES: [&str; 2] = ["EntradaRocaFab.glb", "RockySnowPile.glb"];
 
 #[derive(Debug)]
@@ -163,7 +165,12 @@ pub(super) fn single(model: &Model) -> Result<([Vec<u8>; 2], Vec<u16>), AnyError
             Wrap::Mirror => 2,
         };
         write_tile(&mut maps, cell, TILE, model, part);
-        slots.push((cell + 64 * (address(wrap[0]) + 3 * address(wrap[1]))) as u16);
+        let mask = if part.alpha_mask.is_some() {
+            MASK_CODE
+        } else {
+            0
+        };
+        slots.push((cell + 64 * (address(wrap[0]) + 3 * address(wrap[1])) + mask) as u16);
     }
     Ok((maps, slots))
 }
@@ -176,7 +183,10 @@ fn write_tile(out: &mut [Vec<u8>; 2], index: usize, span: usize, model: &Model, 
     for y in 0..span {
         for x in 0..span {
             let uv = [x, y].map(|p| (p as f32 - BORDER as f32 + 0.5) / (span - 2 * BORDER) as f32);
-            let base = sample(tex(part.texture), uv, [255; 4]);
+            let mut base = sample(tex(part.texture), uv, [255; 4]);
+            if let Some((factor, cutoff)) = part.alpha_mask {
+                base[3] = mask_alpha(base[3], factor, cutoff);
+            }
             let normal = sample(tex(part.maps[0]), uv, [128, 128, 255, 255]);
             let packed = sample(tex(part.maps[1]), uv, [255; 4]);
             let slope = |v: u8| byte((f32::from(v) / 255.0 - 0.5) * part.surface[2] + 0.5);
@@ -195,6 +205,21 @@ fn write_tile(out: &mut [Vec<u8>; 2], index: usize, span: usize, model: &Model, 
     ]) {
         blit(atlas, &source, index, span);
     }
+}
+
+// Recenter signed alpha distance around 128 in the linear alpha channel.
+// Filtering that distance approximates the filtered glTF threshold without
+// allocating another atlas. Preserve the exact side of the threshold at texels.
+fn mask_alpha(alpha: u8, factor: f32, cutoff: f32) -> u8 {
+    let distance = f32::from(alpha) / 255.0 * factor - cutoff;
+    let encoded = distance * 127.0;
+    (128.0
+        + if encoded < 0.0 {
+            encoded.floor()
+        } else {
+            encoded.ceil()
+        })
+    .clamp(0.0, 255.0) as u8
 }
 
 fn blit(atlas: &mut [u8], source: &[u8], tile: usize, span: usize) {
@@ -234,6 +259,16 @@ fn sample(texture: Option<&Texture>, uv: [f32; 2], fallback: [u8; 4]) -> [u8; 4]
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn alpha_mask_preserves_threshold_equality_and_factor() {
+        assert!(mask_alpha(0, 1.0, 0.5) < 128);
+        assert!(mask_alpha(255, 1.0, 0.5) >= 128);
+        assert_eq!(mask_alpha(255, 0.5, 0.5), 128);
+        assert!(mask_alpha(255, 0.5, 0.5001) < 128);
+        assert_eq!(mask_alpha(0, 0.0, 0.0), 128);
+        assert!(mask_alpha(255, 1.0, 1.0001) < 128);
+    }
+
     #[test]
     fn wide_regions_reserve_four_cells_and_mips_stay_inside() {
         let mut used = [false; 64];

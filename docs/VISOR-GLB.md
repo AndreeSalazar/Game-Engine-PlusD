@@ -1,7 +1,7 @@
 # Visor GLB estático · Vulkan
 
 **Hace:** revisa una malla GLB por ruta, sin copiarla al workspace ni tocar su
-fuente. **Consume:** GLB estático, mallas opacas y texturas integradas. **Entrega:**
+fuente. **Consume:** GLB estático, mallas opacas o MASK y texturas integradas. **Entrega:**
 visor, dos distancias, iluminación neutra y una luz nocturna tipo Andén, más
 una vista de albedo. **Existe** para separar fallos de cámara, geometría,
 textura e iluminación. **Dueños:** app ash en src/vulkan/nieves/glb_view.rs,
@@ -50,6 +50,25 @@ Prueba verificada en RTX 3060 / Vulkan 1.4.341: tamaños renderizados
 No se observó activación del visor en las comprobaciones. La prueba CPU
 también verifica SUBOPTIMAL tanto de adquisición como de presentación.
 
+## Máscara alfa (MASK)
+
+    .\tools\validation\glb_mask_test.ps1
+
+La prueba genera una carta sintética sin assets de terceros. Conserve el
+contrato de glTF: OPAQUE ignora el alfa; MASK multiplica por el factor
+del material y compara el umbral. La distancia al umbral se codifica en
+el alfa lineal del atlas (cuantización de 8 bits; bordes filtrados
+aproximados). La variante de sombra utiliza el mismo vertex shader y
+las mismas coordenadas de atlas que el color, con interfaz específica;
+el pipeline opaco conserva su fragmento de profundidad sin lectura de alfa.
+
+RTX 3060: 5 partes, 2 MASK, captura neutra/nocturna/albedo; cero mensajes
+de validación en la prueba final. Muestreo determinista del framebuffer:
+100% rojo opaco, 64,2% verde con factor 1, 29,9% azul con factor 0,5; el
+fondo aparece en los huecos. La sombra recortada es técnicamente funcional;
+falta cerrar calidad de penumbra, estabilidad de la sombra y recorte
+del atlas general de Nieves. BLEND se mantiene rechazado.
+
 ## Perfil sin capturas
 
     .\tools\validation\vulkan_glb_profile.ps1 -Frames 1800 -LimitFps 60
@@ -86,8 +105,8 @@ juego completo ni a la prueba de 30 minutos todavía pendiente.
 ## Contrato y prueba de salida
 
 Usa plusd-assets y el atlas de props existente: color base, normal y
-metallic/roughness. De 1 a 64 partes; rig, clips, transparencia y máscaras no
-se admiten. Occlusion y emisión por textura no se reproducen. La luz tipo
+metallic/roughness. De 1 a 64 partes; rig, clips y transparencia mezclada (BLEND) no
+se admiten. MASK está disponible en el visor. Occlusion y emisión por textura no se reproducen. La luz tipo
 Andén es un preset de inspección, no el escenario del juego. La luz neutra
 desactiva efectos de composición; la toma nocturna los conserva. F6 verifica
 los colores importados sin iluminación del modelo.

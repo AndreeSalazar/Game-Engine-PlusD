@@ -1,9 +1,5 @@
 // Static prop textures share bindings 5/6 with the character atlas, per scene.
-float propWrap(float v,int mode) {
-    if(mode==1) return clamp(v,0.0,1.0);
-    if(mode==2) return 1.0-abs(mod(v,2.0)-1.0);
-    return fract(v);
-}
+#include "prop-atlas.glsl"
 
 // Smooth, filtered metre-space detail across the scan's UV seams.
 float scanGrain(vec3 p,vec3 n,float frequency) {
@@ -18,14 +14,14 @@ vec3 shadeWinterProp(vec3 p,vec3 n,vec3 uv,vec3 view,vec3 sun,float direct,bool 
     vec3 geo=n;
     float exposedSky=n.y;
     int code=int(round(uv.z));
-    int slot=code % 64;
-    int wrap=(code / 64) % 9;
-    vec2 edge=vec2(float(slot % 8),float(slot / 8))*0.125;
-    float scale=(code>=576?480.0:224.0)/2048.0;
-    vec2 sampleUV=edge+16.0/2048.0+scale*vec2(propWrap(uv.x,wrap % 3),propWrap(uv.y,wrap / 3));
+    float scale;
+    int wrap;
+    vec2 sampleUV=propAtlasUV(uv,scale,wrap);
     vec2 tx=dFdx(uv.xy)*scale, ty=dFdy(uv.xy)*scale;
     vec4 surface=textureGrad(characterSurface,sampleUV,tx,ty);
-    vec3 albedo=textureGrad(characterColor,sampleUV,tx,ty).rgb*tint;
+    vec4 base=textureGrad(characterColor,sampleUV,tx,ty);
+    if(propMaskReject(base,uv)) discard;
+    vec3 albedo=base.rgb*tint;
     // Model viewer: isolate imported albedo from lighting and normal maps.
     if(clock_data.material_view==12.0 && surface_type==17.0) {
         indirect=albedo;

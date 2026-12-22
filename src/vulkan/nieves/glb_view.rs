@@ -169,6 +169,7 @@ struct Asset {
     bounds: Bounds,
     parts: usize,
     textures: usize,
+    masked_parts: usize,
 }
 
 impl Asset {
@@ -177,14 +178,11 @@ impl Asset {
         if model.skin.is_some() || !model.clips.is_empty() {
             return Err(format!("{}: el visor admite GLB estático; usa la pose de evaluación exportada sin rig ni clips", path.display()).into());
         }
-        if let Some(part) = model.parts.iter().find(|p| p.alpha_mask.is_some()) {
-            return Err(format!(
-                "{}: material {:?}: el visor no admite máscara alfa",
-                path.display(),
-                part.material_name.as_deref().unwrap_or("(sin nombre)")
-            )
-            .into());
-        }
+        let masked_parts = model
+            .parts
+            .iter()
+            .filter(|p| p.alpha_mask.is_some())
+            .count();
         let (atlas, slots) = props_pbr::single(&model)?;
         let mesh = flatten(&model, Some(&slots), false, false)?;
         let bounds = Bounds::from_vertices(&mesh.vertices)?;
@@ -194,6 +192,7 @@ impl Asset {
             bounds,
             parts: model.parts.len(),
             textures: model.textures.len(),
+            masked_parts,
         })
     }
 
@@ -217,6 +216,9 @@ impl Asset {
             Some([&self.atlas[0], &self.atlas[1]]),
             None,
         )?;
+        if self.masked_parts != 0 {
+            gpu.enable_masked_prop_shadows()?;
+        }
         gpu.prepare_static_props(
             0,
             &self.mesh.vertices,
@@ -474,7 +476,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         }
         let report = serde_json::json!({
             "hardware": adapter, "resolucion": extent, "triangulos": asset.mesh.indices.len()/3,
-            "partes": asset.parts, "texturas":asset.textures, "radio_m":asset.bounds.radius,
+            "partes": asset.parts, "texturas":asset.textures, "partes_recortadas":asset.masked_parts, "radio_m":asset.bounds.radius,
             "capturas": SHOTS.map(|s| s.name),
         });
         fs::write(
