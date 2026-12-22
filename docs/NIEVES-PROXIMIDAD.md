@@ -1,6 +1,6 @@
 # Nieves: activación de destrucción por proximidad
 
-Desde la raíz, ejecuta `tools\NievesProximidad.cmd --fracture-seed 21`. Acércate al muro del taller, apúntale y pulsa **R**. **P** empuja restos alcanzables, **F10** muestra el estado en la consola y **B** reconstruye el muro explícitamente cuando estás cerca y no lo ocupas. Para un impacto débil, añade `--fracture-power 0.25`. El alcance del impacto apuntado en el modo proximidad es de **3 m** desde la cámara, además del rango de activación.
+Desde la raíz, ejecuta `tools\launchers\nieves\NievesProximidad.cmd --fracture-seed 21`. Acércate al muro del taller, apúntale y pulsa **R**. **P** empuja restos alcanzables, **F10** muestra el estado en la consola y **B** reconstruye el muro explícitamente cuando estás cerca y no lo ocupas. Para un impacto débil, añade `--fracture-power 0.25`. El alcance del impacto apuntado en el modo proximidad es de **3 m** desde la cámara, además del rango de activación.
 
 | Fase | Entra / sale (m desde el ancla del taller) | Trabajo |
 | --- | --- | --- |
@@ -21,7 +21,7 @@ Al salir del rango de física deja de aportar colisiones y pasos de simulación,
 ## Verificación
 
 ```powershell
-pwsh -NoProfile -File tools/validation/nieves-proximidad.ps1
+pwsh -NoProfile -File tools/validation/nieves-physics/nieves-proximidad.ps1
 ```
 
 El recorrido nativo Vulkan con semilla 21 registra las bandas, verifica que un golpe fuerte no afecte al muro mientras se arma, comprueba que el muro bloquea al personaje, y confirma que un golpe débil no cambia las juntas cuando está activo. Después aplica el golpe normal, recorre los restos y cruza el radio de física para comprobar que la geometría siga en Vulkan a 40 m sin participar en colisiones. Compara exactamente piezas, orientaciones, colliders, juntas y reposo sin avanzar la simulación entre ambos snapshots. La recarga no debe generar otra vez ni la estructura ni el polvo.

@@ -1,7 +1,7 @@
 # Nieves: nieve en las botas al entrar al refugio
 
 ```powershell
-.\tools\NievesRefugioFab.cmd --forecast 17 --weather-at 86
+.\tools\launchers\nieves\NievesRefugioFab.cmd --forecast 17 --weather-at 86
 ```
 
 Antes de entrar, da unos pasos en la nieve. Pulsa **F** mirando la puerta y
@@ -28,7 +28,7 @@ Si inicias o te mueves dentro con las botas secas no se crean marcas.
 ## Prueba
 
 ```powershell
-.\tools\validation\nieves-refuge-wet.ps1
+.\tools\validation\nieves-world\nieves-refuge-wet.ps1
 ```
 
 Recorre el exterior, abre la hoja con la interacción normal y pasa por los

@@ -26,7 +26,7 @@ Estos registros demuestran subsistemas funcionales y prototipos. No prueban toda
 
 **Objetivo:** conseguir comparaciones repetibles antes de ampliar contenido o coste de render.
 
-**Trabajo:** usar `projects/Costa PlusD/Assets/Paseo.scene.json` como escena pequeña de referencia; fijar replay de movimiento, ciclo de luz, resolución y estado de historia; guardar hardware, driver, CPU, memoria, mensajes de validación y tiempos GPU. `tools/plusd-profile.ps1` automatiza build ash offline y pasadas de 600 cuadros útiles más 60 de drenaje para sol a las 16:00 y noche a las 21:00; genera logs y JSON ignorados en `No incluye/Perfiles Vulkan/`. La pasada inicial es 1280×720; `-Reference2x` mide 2560×1440.
+**Trabajo:** usar `projects/Costa PlusD/Assets/Paseo.scene.json` como escena pequeña de referencia; fijar replay de movimiento, ciclo de luz, resolución y estado de historia; guardar hardware, driver, CPU, memoria, mensajes de validación y tiempos GPU. `tools/profiling/plusd-profile.ps1` automatiza build ash offline y pasadas de 600 cuadros útiles más 60 de drenaje para sol a las 16:00 y noche a las 21:00; genera logs y JSON ignorados en `No incluye/Perfiles Vulkan/`. La pasada inicial es 1280×720; `-Reference2x` mide 2560×1440.
 
 **Cierre:** completar las dos pasadas sin mensajes de validación ni ventanas GPU ausentes; revisar capturas comparables de día/noche en reposo/movimiento y registrar defectos visuales. Los tiempos disponibles ahora son CPU total del proceso y medias GPU de sombras, escena y composición/historial por bloques de 60 cuadros; todavía no son percentiles CPU/GPU por cuadro ni captura automatizada de frame. La meta futura de 1080p/30 FPS (33,3 ms por cuadro) es un presupuesto inicial, no una promesa ni criterio para el equipo actual.
 

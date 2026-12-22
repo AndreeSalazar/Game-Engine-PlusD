@@ -1,12 +1,43 @@
 # Herramientas de PlusD
 
-| Categoría | Entrada |
-| --- | --- |
-| Arranque | `plusd.ps1` verifica y ejecuta; los lanzadores `.cmd` conocidos se mantienen aquí. |
-| Rendimiento | `plusd-profile.ps1` y `plusd-nieves-bench.ps1`; no son parte del juego. |
-| Validación | `validation/`: ciclo de ventana ash y WGPU, SPIR-V, referencias de render y `nieves-look.ps1` (captura y paseo A/B), y `nieves-weather.ps1` (clima y superficie), y `nieves-snow.ps1` (proyección 3D de copos). `nieves-eyes.ps1` compara descarte, linterna y colisiones; `nieves-materials.ps1` verifica empuje y polvo de fractura. |
-| Python | [Construcción para blender](../Construcción%20para%20blender/README.md) reúne los scripts de personajes, entornos, inventario, conversión y Houdini. |
-| Generación de contenido | `make-*`, `write-*` y auxiliares compartidos. Varios consumen rutas relativas a `tools/`: no moverlos sin actualizar y probar al consumidor. |
+La entrada principal permanece en la raíz de tools: `plusd.ps1`. Para Windows
+con una política que no permite scripts sin firma, usa `plusd.cmd`, que
+invoca PowerShell 7 con autorización solo para ese proceso, sin cambiar
+la configuración del sistema. Ejecuta solo código de confianza.
 
-Los binarios, cachés y registros recién generados se quedan en `target/`.
-La evidencia que se quiera conservar va a `No incluye/Evidencia/`, fuera de Git.
+    .\tools\plusd.cmd -Offline -Backend ash
+    .\tools\plusd.cmd -Offline -Run -Backend ash
+
+| Carpeta | Responsabilidad |
+| --- | --- |
+| [launchers/costa](launchers/costa/) | Lanzadores de Costa, Leonida y Mandy. |
+| [launchers/nieves](launchers/nieves/) | Lanzadores de Nieves, clima, refugio y destrucción. |
+| [profiling](profiling/) | Perfiles de rendimiento de Costa, Nieves y visor GLB. |
+| [capture](capture/) | Exportación de impacto y capturas por cuadro. |
+| [content](content/) | Generadores y conversores JS de contenido, incluyendo sus auxiliares. |
+| [fixtures](fixtures/) | Generadores Python de GLB originales para pruebas. |
+| [validation](validation/README.md) | Pruebas por subsistema y verificación del motor. |
+
+`Costa.cmd` y `NievesVulkan.cmd` de esta raíz son accesos compatibles a los
+lanzadores principales. Los demás lanzadores se encuentran en su familia.
+`validation/vulkan_glb_window_cycle.ps1` mantiene compatibilidad con el
+comando anteriormente documentado.
+
+Ejemplos:
+
+    .\tools\launchers\nieves\NievesVulkan.cmd
+    pwsh -NoProfile -ExecutionPolicy Bypass -File tools/validation/assets/glb_mixed_rig_test.ps1
+    pwsh -NoProfile -ExecutionPolicy Bypass -File tools/validation/window/vulkan_glb_window_cycle.ps1 -Nieves
+
+Los scripts de arte de Blender/Houdini permanecen en
+[Construcción para blender](../Construcción%20para%20blender/README.md).
+No depositar binarios, registros ni caché en tools: resultados temporales
+en target y evidencia/local privada en No incluye.
+
+Para comprobar la organización sin abrir ventanas:
+
+    pwsh -NoProfile -ExecutionPolicy Bypass -File tools/validation/structure/tools-layout.ps1
+
+Verifica rutas concretas del repositorio, raíces de scripts, sintaxis e
+imports. Requiere Node.js y Python para revisar sus lenguajes; no añade
+esas dependencias a la compilación Rust.

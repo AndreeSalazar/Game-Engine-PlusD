@@ -58,7 +58,7 @@ El modo path tracing total es el escalón de coste más alto. El avance de PlusD
 El comando relativo `.\tools\plusd.ps1` falla si PowerShell está en `C:\Windows\System32`; además, la directiva de scripts de Windows puede bloquear `.ps1`. El lanzador `.cmd` ya cambia a la raíz del motor y no depende de la política de PowerShell:
 
 ```powershell
-& 'C:\Users\Salazar\Documents\Game Engine PlusD\tools\PaseoCosta.cmd'
+& 'C:\Users\Salazar\Documents\Game Engine PlusD\tools\launchers\costa\PaseoCosta.cmd'
 ```
 
 Para una ejecución corta de diagnóstico desde cualquier directorio (el binario debe estar compilado):

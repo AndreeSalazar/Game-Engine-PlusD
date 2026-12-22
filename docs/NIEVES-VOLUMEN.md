@@ -1,9 +1,9 @@
 # Nieves: volumen de nieve cercano
 
 ```powershell
-.\tools\NievesVentisca.cmd --forecast 17
-.\tools\NievesVentisca.cmd --forecast 17 --snow-banks-off
-.\tools\NievesVentisca.cmd --forecast 17 --snow-banks-classic
+.\tools\launchers\nieves\NievesVentisca.cmd --forecast 17
+.\tools\launchers\nieves\NievesVentisca.cmd --forecast 17 --snow-banks-off
+.\tools\launchers\nieves\NievesVentisca.cmd --forecast 17 --snow-banks-classic
 ```
 
 El refugio y el relé tienen dos depósitos generados cerca de cada hito. Las
@@ -29,8 +29,8 @@ Las zonas apartadas conservan la acumulación visual anterior.
   La capa sigue residente cuando se omite. No se modifica el suelo de colisión.
 
 ```powershell
-pwsh -NoProfile -File tools/validation/nieves-volumen.ps1 -Perf
-pwsh -NoProfile -File tools/validation/nieves-costura-nieve.ps1 -Drifts -Banks -SkipBuild
+pwsh -NoProfile -File tools/validation/nieves-physics/nieves-volumen.ps1 -Perf
+pwsh -NoProfile -File tools/validation/nieves-snow/nieves-costura-nieve.ps1 -Drifts -Banks -SkipBuild
 ```
 
 La comparación congela el frente, la cámara y la animación de los abetos.

@@ -3,7 +3,7 @@
 Prueba, desde la raíz del repo:
 
 ```powershell
-.\tools\NievesProximidad.cmd --fracture-seed 21 --fracture-save .\target\nieves-partida.json
+.\tools\launchers\nieves\NievesProximidad.cmd --fracture-seed 21 --fracture-save .\target\nieves-partida.json
 ```
 
 Acércate al muro, apunta desde menos de 3 m y pulsa **R**. **F9** guarda en ese archivo; también se guarda al cerrar normalmente la ventana. Abre con el mismo comando para encontrar el derrumbe. **B** reconstruye el muro a propósito; al volver a guardar se elimina la ruina de este archivo. Sin `--fracture-save` se mantiene el modo de sesión, sin escritura. Usa un archivo nuevo para otra semilla o material. La carpeta padre debe existir.
@@ -15,7 +15,7 @@ El formato `plusd.nieves-ruins.v1` comprueba escena, receta, física de material
 ## Prueba reproducible en Vulkan
 
 ```powershell
-pwsh -NoProfile -File tools/validation/nieves-guardado-ruinas.ps1
+pwsh -NoProfile -File tools/validation/nieves-physics/nieves-guardado-ruinas.ps1
 ```
 
 El primer proceso recorre, derriba, deja dormir los restos y guarda en un archivo nuevo. Un segundo proceso reabre el archivo, instala los colliders, presenta el muro restaurado y compara la huella del estado físico, la malla y los límites de colisión **antes del primer paso de simulación**. La prueba también verifica que un cambio de semilla o un archivo truncado se rechacen sin modificar el contenido. La continuación de un resto en movimiento se verifica por separado paso a paso en el crate.

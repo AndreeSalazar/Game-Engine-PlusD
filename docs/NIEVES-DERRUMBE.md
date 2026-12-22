@@ -1,7 +1,7 @@
 # Nieves: derrumbe y nieve reactiva
 
 ```powershell
-.\tools\NievesDerrumbe.cmd --fracture-seed 7
+.\tools\launchers\nieves\NievesDerrumbe.cmd --fracture-seed 7
 ```
 
 Acércate al muro a la derecha del refugio. **R** golpea donde apuntas,
@@ -33,9 +33,9 @@ Sin semilla explícita, este lanzador abre el [modo de ruinas variado](NIEVES-RU
 ## Comparar y medir
 
 ```powershell
-pwsh -NoProfile -File tools/NievesImpacto.ps1 -Collapse -Material wood -Seed 21 -Hit center -First 24 -Last 24
-pwsh -NoProfile -File tools/NievesImpacto.ps1 -Collapse -Seed 7 -Hit left -First 72 -Last 72 -NoSnow
-pwsh -NoProfile -File tools/validation/nieves-collapse.ps1
+pwsh -NoProfile -File tools/capture/NievesImpacto.ps1 -Collapse -Material wood -Seed 21 -Hit center -First 24 -Last 24
+pwsh -NoProfile -File tools/capture/NievesImpacto.ps1 -Collapse -Seed 7 -Hit left -First 72 -Last 72 -NoSnow
+pwsh -NoProfile -File tools/validation/nieves-physics/nieves-collapse.ps1
 ```
 
 `-NoSnow` apaga surcos y contacto sin cambiar la física. `timeline.jsonl`

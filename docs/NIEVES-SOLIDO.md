@@ -5,9 +5,9 @@ Esta probeta extiende la [viga FEM](NIEVES-VIGA.md) a un volumen que puede contr
 ## Probar con Vulkan nativo
 
 ```powershell
-.\tools\NievesSolido.cmd --solid-notch --solid-cutaway --solid-stress
-.\tools\NievesSolido.cmd --solid-mode spin --solid-stress
-.\tools\NievesSolido.cmd --solid-mode compression --solid-mises
+.\tools\launchers\nieves\NievesSolido.cmd --solid-notch --solid-cutaway --solid-stress
+.\tools\launchers\nieves\NievesSolido.cmd --solid-mode spin --solid-stress
+.\tools\launchers\nieves\NievesSolido.cmd --solid-mode compression --solid-mises
 ```
 
 - **R** aplica o retira la carga de los extremos (o el giro en el modo `spin`). **B** reinicia.
@@ -19,8 +19,8 @@ Esta probeta extiende la [viga FEM](NIEVES-VIGA.md) a un volumen que puede contr
 ## Verificar y llevar una captura a Houdini
 
 ```powershell
-pwsh -NoProfile -File tools/validation/nieves-solido.ps1
-.\tools\NievesSolido.cmd --solid-notch --solid-cutaway --solid-stress --solid-frame 72 --capture entalla.png --solid-export entalla.solid.json
+pwsh -NoProfile -File tools/validation/nieves-physics/nieves-solido.ps1
+.\tools\launchers\nieves\NievesSolido.cmd --solid-notch --solid-cutaway --solid-stress --solid-frame 72 --capture entalla.png --solid-export entalla.solid.json
 python 'Construcción para blender/Python/Utilidades/Houdini/plusd_tetra_sop.py' entalla.solid.json
 ```
 

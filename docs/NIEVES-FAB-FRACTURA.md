@@ -3,7 +3,7 @@
 En la raíz de PlusD:
 
 ```powershell
-.\tools\NievesRocaFab.cmd --forecast 17
+.\tools\launchers\nieves\NievesRocaFab.cmd --forecast 17
 ```
 
 Acércate a la roca grande a la izquierda de la escalera, apunta y pulsa **R**.
@@ -44,7 +44,7 @@ requisito es la preparación de `EntradaRocaFab.glb` que figura en
 ## Validación
 
 ```powershell
-.\tools\validation\nieves-fab-fracture.ps1
+.\tools\validation\nieves-physics\nieves-fab-fracture.ps1
 ```
 
 Captura intacta y dos cortes a cámara fija en Vulkan nativo con validación.

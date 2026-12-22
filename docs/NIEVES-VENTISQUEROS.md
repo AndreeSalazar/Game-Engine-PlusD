@@ -1,8 +1,8 @@
 # Ventisqueros: acumulación por terreno en Nieves
 
 ```powershell
-.\tools\NievesVentisca.cmd --forecast 17
-.\tools\NievesVentisca.cmd --forecast 17 --snow-drifts-off
+.\tools\launchers\nieves\NievesVentisca.cmd --forecast 17
+.\tools\launchers\nieves\NievesVentisca.cmd --forecast 17 --snow-drifts-off
 ```
 
 La ventisca ahora afecta al material fuera del sendero. Se nota en la roca que queda
@@ -25,8 +25,8 @@ no es una simulación de fluidos ni conserva masa de nieve.
 Validación en Vulkan nativo:
 
 ```powershell
-pwsh -NoProfile -File tools/validation/nieves-ventisqueros.ps1 -Perf
-pwsh -NoProfile -File tools/validation/nieves-costura-nieve.ps1 -Drifts -SkipBuild
+pwsh -NoProfile -File tools/validation/nieves-snow/nieves-ventisqueros.ps1 -Perf
+pwsh -NoProfile -File tools/validation/nieves-snow/nieves-costura-nieve.ps1 -Drifts -SkipBuild
 ```
 
 Las fotos comparan exactamente la misma cámara y tiempo de clima, sin copos ni nube

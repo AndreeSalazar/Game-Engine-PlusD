@@ -3,7 +3,7 @@
 Para jugar con las copias locales ya preparadas:
 
 ```powershell
-.\tools\NievesRefugioFab.cmd --forecast 17
+.\tools\launchers\nieves\NievesRefugioFab.cmd --forecast 17
 ```
 
 La acumulación con roca queda a un lado de la escalera y tiene una caja de
@@ -28,7 +28,7 @@ $fab = Join-Path $env:LOCALAPPDATA 'com.epicgames.eglv2/FabLibrary'
 $roca = Join-Path $fab 'Rocky Snow Pile-256278dc/rocky_snow_pile_xemjafmqx_high.glb'
 $nieve = Join-Path $fab 'Snow Clump-7671b700/snow_clump_xe0nfaoqx_high.glb'
 & $blender --background --factory-startup --python-exit-code 2 --python 'Construcción para blender/Python/Entornos/preparar-nieve-fab.py' -- $roca $nieve
-pwsh -NoProfile -File tools/validation/nieves-fab-entrada.ps1
+pwsh -NoProfile -File tools/validation/nieves-world/nieves-fab-entrada.ps1
 ```
 
 Las copias ajustadas a la entrada suman 5.399 triángulos y 6,83 MB en disco,

@@ -1,12 +1,12 @@
 # Nieves: roles físicos de los restos
 
 ```powershell
-.\tools\NievesRestos.cmd --fracture-seed 21
+.\tools\launchers\nieves\NievesRestos.cmd --fracture-seed 21
 ```
 
 Acércate al muro, apunta dentro de 3 m y pulsa **R**. Espera a que se asiente; **F10** imprime los roles y la variante de corte. **P** despierta un resto empujable; no puede mover uno fijo. Puedes añadir `--fracture-save .\target\nieves-restos.json` para guardar con **F9** o al cerrar.
 
-**B** reconstruye el muro cuando no ocupas su espacio y avanza la variante volumétrica. El mismo punto y golpe ahora genera otro patrón de caras interiores. Un corte adicional en el mismo muro también incorpora el número de cortes aceptados. `--fracture-variation 0` o `1` fija la variante inicial para comparar; una partida existente restaura la que tenía. Esto varía el corte del fragmento afectado, no cambia el material, el muro intacto ni las reglas de fuerza. Para variar todo el muro, usa [Nieves Caos](NIEVES-CAOS.md). Para comparar a cámara fija: `pwsh -NoProfile -File tools/validation/nieves-variacion.ps1`.
+**B** reconstruye el muro cuando no ocupas su espacio y avanza la variante volumétrica. El mismo punto y golpe ahora genera otro patrón de caras interiores. Un corte adicional en el mismo muro también incorpora el número de cortes aceptados. `--fracture-variation 0` o `1` fija la variante inicial para comparar; una partida existente restaura la que tenía. Esto varía el corte del fragmento afectado, no cambia el material, el muro intacto ni las reglas de fuerza. Para variar todo el muro, usa [Nieves Caos](NIEVES-CAOS.md). Para comparar a cámara fija: `pwsh -NoProfile -File tools/validation/nieves-physics/nieves-variacion.ps1`.
 
 La malla, su pose y el ID no se modifican por cambiar de rol:
 
@@ -21,7 +21,7 @@ El crate permite retirar solamente piezas que duermen sobre terreno, una vez que
 ## Verificación
 
 ```powershell
-pwsh -NoProfile -File tools/validation/nieves-roles-restos.ps1
+pwsh -NoProfile -File tools/validation/nieves-physics/nieves-roles-restos.ps1
 ```
 
 Corre el mismo derrumbe y la misma ruta con y sin roles en Vulkan nativo; verifica el punto de bloqueo y el destino, que la pieza fija no acepte empuje y que un durmiente sí despierte. Abre la partida guardada en otro proceso y compara la huella exacta del estado y los proxies. No usa FPS para decidir si el cambio es correcto: la atención está en la interacción y en cuántos colliders hacen falta.

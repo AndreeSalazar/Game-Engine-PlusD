@@ -35,7 +35,7 @@ sirve para ejecutar solo este carril con dependencias fijadas.
 
 ## Ciclo real de ventana (Windows)
 
-    .\tools\validation\vulkan_glb_window_cycle.ps1
+    .\tools\validation\window\vulkan_glb_window_cycle.ps1
 
 Usa la carta PBR versionada, valida Vulkan, abre el mismo visor con una ventana
 redimensionable sin pedir activación, cambia dos tamaños, minimiza, restaura
@@ -52,7 +52,7 @@ también verifica SUBOPTIMAL tanto de adquisición como de presentación.
 
 ## Máscara alfa (MASK)
 
-    .\tools\validation\glb_mask_test.ps1
+    .\tools\validation\assets\glb_mask_test.ps1
 
 La prueba genera una carta sintética sin assets de terceros. Conserve el
 contrato de glTF: OPAQUE ignora el alfa; MASK multiplica por el factor
@@ -71,7 +71,7 @@ del atlas general de Nieves. BLEND se mantiene rechazado.
 
 ## Perfil sin capturas
 
-    .\tools\validation\vulkan_glb_profile.ps1 -Frames 1800 -LimitFps 60
+    .\tools\profiling\vulkan_glb_profile.ps1 -Frames 1800 -LimitFps 60
 
 El perfil usa el mismo GLB público, iluminación nocturna a 1280×720 y ventana
 fija inactiva. Calienta 60 cuadros, mide los siguientes N y drena la última
@@ -120,7 +120,7 @@ otros equipos ni animación. El ciclo automatizado de ventana está documentado 
 
 ## Inspección de rig (primer carril GPU)
 
-    .\tools\validation\glb_rig_test.ps1
+    .\tools\validation\assets\glb_rig_test.ps1
 
 El visor admite un GLB con un nodo de malla skinned y un clip seleccionado
 LINEAR de traslación/rotación. Usa los vértices de bind y el atlas existente;
@@ -154,7 +154,7 @@ nulos. No mide calidad de sombras animadas, locomoción, ni skinning general.
 
 ## Diagnóstico SSR opaco (opt-in)
 
-    .\tools\validation\glb_ssr_test.ps1
+    .\tools\validation\assets\glb_ssr_test.ps1
     target/debug/plusd-vulkan.exe --visor-glb modelo.glb --capturas-ssr 'No incluye/ssr-nuevo'
 
 Solo visor estático. Cámara fija elevada; produce ssr-base, ssr-material
@@ -166,7 +166,7 @@ Los números describen una prueba controlada, no calidad de producción.
 
 ### Ciclo de ventana sincronizado con presentación real
 
-    .\tools\validation\vulkan_glb_window_cycle.ps1 -UseExistingBuild -ReadyDelayMs 2500
+    .\tools\validation\window\vulkan_glb_window_cycle.ps1 -UseExistingBuild -ReadyDelayMs 2500
 
 La prueba espera la presentación posterior al rebuild inyectado, cada tamaño
 físico realmente presentado, 0x0 y la presentación restaurada antes de enviar
@@ -184,7 +184,7 @@ OutOfDate ni prueba una sesión de juego prolongada.
 
     target/debug/plusd-vulkan.exe --visor-glb tests/fixtures/rigged-mixed-two-clips.glb --clip 'Bend and shift' --capturas 'No incluye/rig-bend-nuevo'
     target/debug/plusd-vulkan.exe --visor-glb tests/fixtures/rigged-mixed-two-clips.glb --clip Lift
-    .\tools\validation\glb_mixed_rig_test.ps1
+    .\tools\validation\assets\glb_mixed_rig_test.ps1
 
 Se añade fixture original conectado (seis vértices, cuatro triángulos, dos
 joints), pesos 100/0, 50/50 y 0/100, textura tricolor de base y material PBR
@@ -208,7 +208,7 @@ normal de piel, IK, transición o locomoción.
 
 ## Sombra direccional de rig y recorte MASK animado
 
-    .\tools\validation\glb_rig_shadow_test.ps1
+    .\tools\validation\assets\glb_rig_shadow_test.ps1
     target/debug/plusd-vulkan.exe --visor-glb tests/fixtures/rigged-mixed-two-clips.glb --clip 'Bend and shift' --capturas-sombra-rig 'No incluye/rig-sombra-nueva'
 
 Modo diagnóstico exclusivo de rig. Amplía el receptor del visor y fija cámara

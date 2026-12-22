@@ -34,9 +34,9 @@ mantiene las caras posteriores fuera de la imagen de esta prueba.
 ## Probar
 
 ```powershell
-.\tools\NievesVulkanFractura.cmd
+.\tools\launchers\nieves\NievesVulkanFractura.cmd
 # Diagnóstico reproducible:
-pwsh -NoProfile -File .\tools\validation\nieves-eyes.ps1
+pwsh -NoProfile -File .\tools\validation\nieves-world\nieves-eyes.ps1
 ```
 
 El script mide la pared desde el mismo encuadre con y sin descarte,

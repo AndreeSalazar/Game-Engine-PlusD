@@ -13,7 +13,7 @@ relleno cálido permanece. No requiere nueva textura, mapa de sombras,
 ni pase de Vulkan. Si cambia el mobiliario, actualizar los límites del shader
 `refuge-lamp.glsl` o trasladarlos a datos del modelo si crece el número de luces.
 
-Validación: `pwsh -File tools/validation/nieves-refuge-lamp.ps1`.
+Validación: `pwsh -File tools/validation/nieves-world/nieves-refuge-lamp.ps1`.
 Tres capturas reproducibles (encendido, apagado y lateral). La comparación
 enciende el farol sin mover la cámara y comprueba que ilumina más el hueco
 entre latas que su sombra, y que no ilumina de lleno debajo de la mesa.

@@ -44,7 +44,7 @@ Los marcos dejan ver el terreno inmediato. La vista del destino a través de la 
 
 ## Visor nativo con ash
 
-Abre `tools\NievesVulkan.cmd` desde Windows. Para medir, añade
+Abre `tools\launchers\nieves\NievesVulkan.cmd` desde Windows. Para medir, añade
 `-Backend ash` al comando del benchmark de abajo. Esta ruta sigue el mismo
 itinerario Refugio ↔ Torre y conserva dos sectores en GPU. Camina con
 **WASD**; **clic** captura el ratón, **Esc** lo libera y **F6** alterna la
@@ -52,8 +52,8 @@ altura de ojos con una vista alta. **E** conserva el salto de laboratorio.
 Sigue el sendero alrededor del refugio y cruza el marco para continuar a la
 torre. La ruta nativa tiene bruma, nieve pisada, contacto bajo los objetos,
 pinos con viento y crujidos al caminar; no requiere descargar recursos.
-Para medir este paseo, usa `tools/validation/nieves-look.ps1`.
-El lanzador `tools\NievesVulkanFab.cmd` añade los tres escaneos locales si
+Para medir este paseo, usa `tools/validation/nieves-world/nieves-look.ps1`.
+El lanzador `tools\launchers\nieves\NievesVulkanFab.cmd` añade los tres escaneos locales si
 ya están en `Assets/Imported/Fab/`. Añade `-VertexSnow` o `-VertexProps`
 para comparar cada material con su control por vértice en ash.
 
@@ -65,7 +65,7 @@ materiales, clima, iluminación, vegetación, agua e hielo, estabilidad,
 audio, reactividad, streaming y herramientas. Cada carril tiene una prueba
 de salida; no se considera hecho sólo por añadir una opción al menú.
 
-Prueba `tools\NievesVulkanClima.cmd`: F7 reinicia el frente acelerado de
+Prueba `tools\launchers\nieves\NievesVulkanClima.cmd`: F7 reinicia el frente acelerado de
 nieve y deshielo. Los copos son 3D: al girar, siguen en el valle y
 desaparecen detrás de objetos. El viento alinea la caída, las copas y el
 barrido sobre el sendero. No cambia la geometría, la colisión ni el benchmark de
@@ -73,7 +73,7 @@ teletransporte. El relieve dinámico y el guardado se desarrollan aparte.
 
 ## Talleres de fractura procedural
 
-Arranca `tools\NievesVulkanFractura.cmd`. Acércate al taller a la derecha
+Arranca `tools\launchers\nieves\NievesVulkanFractura.cmd`. Acércate al taller a la derecha
 del Refugio y pulsa **R** apuntando a una pieza para fracturar, o **P** a
 corta distancia de una caja suelta para empujarla sin romperla. **B** lo reconstruye si
 no ocupas el muro. **F8** alterna la linterna de la Regla de Ojos.
@@ -85,7 +85,7 @@ Consulta el [contrato y las pruebas](../../../../docs/NIEVES-FRACTURA.md).
 Desde la raíz de PlusD, en Windows:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\plusd-nieves-bench.ps1 -Cycles 21 -GpuMemory
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\profiling\plusd-nieves-bench.ps1 -Cycles 21 -GpuMemory
 ```
 
 Para una verificación rápida: `-Cycles 2`. En una segunda medición usa `-StreamedFirst`
@@ -116,7 +116,7 @@ JSONL de cada modo y sus resúmenes. En equipos sin NVIDIA se puede omitir `-Gpu
   El script registra el pico observado del working set del proceso y, con `nvidia-smi`,
   el uso total del adaptador (incluye escritorio/otras apps; muestreo cada 200 ms).
 - **Dueños:** `src/benchmarks/nieves_bench.rs` define ruta y métricas, `src/explore.rs` integra
-  activación/presentación, y `tools/plusd-nieves-bench.ps1` ejecuta el par y guarda informes.
+  activación/presentación, y `tools/profiling/plusd-nieves-bench.ps1` ejecuta el par y guarda informes.
 - **Salida del carril:** cada modo debe emitir 42 saltos con 21 ciclos, dos primeras visitas
   y dos resúmenes de 20 regresos. Resident no debe subir modelos en los saltos; streamed los
   sube sólo en las dos primeras llegadas. Confirmar a ojo que refugio y torre aparecen en
@@ -149,7 +149,7 @@ JSONL de cada modo y sus resúmenes. En equipos sin NVIDIA se puede omitir `-Gpu
 
 Los cinco mapas de 512² tienen su cadena de mips completa y suman **6,67 MiB** de texels RGBA8. La profundidad de sombra de 4096² equivale a **64 MiB** lógicos en Depth32Float. Son cifras de recursos concretos. La memoria total incluye GLB, buffers, targets, alineación y recursos de otros procesos. La escena pide 1600 × 900 en el arranque.
 
-Las texturas originales se regeneran con `node tools/make-winter-textures.mjs` en Node 24. Los props originales se regeneran con Blender y `Construcción para blender/Python/Entornos/make-winter-station.py`. Los mapas generados son procedurales. Los dos objetos de Fab aportan el detalle fotográfico escaneado.
+Las texturas originales se regeneran con `node tools/content/make-winter-textures.mjs` en Node 24. Los props originales se regeneran con Blender y `Construcción para blender/Python/Entornos/make-winter-station.py`. Los mapas generados son procedurales. Los dos objetos de Fab aportan el detalle fotográfico escaneado.
 
 ### Evidencia del arranque anterior (N02)
 

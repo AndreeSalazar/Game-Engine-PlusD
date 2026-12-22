@@ -67,7 +67,7 @@ El volumen no es apto para todo Atlas sin la estrategia de orígenes por
 página; la prueba actual es Nieves.
 
 ```powershell
-pwsh -NoProfile -File .\tools\validation\nieves-snow.ps1
+pwsh -NoProfile -File .\tools\validation\nieves-snow\nieves-snow.ps1
 ```
 
 La prueba congela la misma nevada y compara dos orientaciones desde el
@@ -126,9 +126,9 @@ Tiene pronósticos alternativos y un modo de carga GPU de copos.
   teletransporte de referencia. El clima se activa a propósito.
 
 ```powershell
-.\tools\NievesVulkanClima.cmd
+.\tools\launchers\nieves\NievesVulkanClima.cmd
 # F7 reinicia el frente; WASD camina; clic captura el ratón; E cruza.
-pwsh -NoProfile -File .\tools\validation\nieves-weather.ps1
+pwsh -NoProfile -File .\tools\validation\nieves-snow\nieves-weather.ps1
 ```
 
 El script guarda tres PNG y registros en `target/nieves-weather/<fecha>/`.

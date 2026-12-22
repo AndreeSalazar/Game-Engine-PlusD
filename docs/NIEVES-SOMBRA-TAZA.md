@@ -1,6 +1,6 @@
 # Nieves: taza móvil y sombra del plafón
 
-Desde la raíz del proyecto, abre `.\tools\NievesNoche.cmd --solar-hour 22.2 --forecast 17`.
+Desde la raíz del proyecto, abre `.\tools\launchers\nieves\NievesNoche.cmd --solar-hour 22.2 --forecast 17`.
 Restaura el relé, vuelve al refugio y apunta a la taza de la mesa. **F** la
 desliza 46 cm; otro **F** apuntando a su posición nueva la devuelve. El
 deslizamiento se limita al tablón. La taza reutiliza el esmalte del modelo,
@@ -14,7 +14,7 @@ contacto se mueve con la base. No depende de la cámara, no usa ray tracing
 de la escena y no añade un pase Vulkan. Este cálculo está acotado a la
 taza y a la mesa, no sustituye las sombras del resto de la cabaña.
 
-`.\tools\validation\nieves-cup-shadow.ps1` prueba las dos posiciones y una
+`.\tools\validation\nieves-lighting\nieves-cup-shadow.ps1` prueba las dos posiciones y una
 segunda cámara. Cada foto tiene un control que cambia solo la sombra directa
 del plafón: conserva la geometría, la sombra de contacto, el farol y la
 exposición. Todas se toman sin bloom. Imágenes y registros quedan en

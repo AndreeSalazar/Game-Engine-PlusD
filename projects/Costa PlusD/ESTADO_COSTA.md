@@ -1,6 +1,6 @@
 # Estado del recorrido de costa en PlusD
 
-Entrada nativa: `tools/Costa.cmd` abre la muestra de agua y boyas. `tools/Mandy.cmd` abre el atuendo 0 de cs_mandy en un punto de exhibición de Costa12. Las flechas orbitan alrededor del personaje y W/S cambian la distancia. tools/Leonida.cmd abre el relieve general PAMH con Mandy. WASD desplaza al personaje sobre los triángulos del terreno y las flechas orbitan la cámara. Los tres visores usan Vulkan mediante ash.
+Entrada nativa: `tools/launchers/costa/Costa.cmd` abre la muestra de agua y boyas. `tools/launchers/costa/Mandy.cmd` abre el atuendo 0 de cs_mandy en un punto de exhibición de Costa12. Las flechas orbitan alrededor del personaje y W/S cambian la distancia. tools/launchers/costa/Leonida.cmd abre el relieve general PAMH con Mandy. WASD desplaza al personaje sobre los triángulos del terreno y las flechas orbitan la cámara. Los tres visores usan Vulkan mediante ash.
 
 | Grupo | Dueño o código reutilizable | Estado en el visor nativo y prueba pendiente |
 | --- | --- | --- |
@@ -213,13 +213,13 @@ ASH2 conserva el orden de los 443.591 vertices y su tabla de indices de animacio
 
 La importacion final tiene 443.591 vertices, 400.494 triangulos, un ASH2 de 26.098.308 bytes y dos sidecars de 22.364.160 bytes cada uno. Se preservan los UV repetidos originales y se usan gradientes explicitos al envolverlos en el atlas. Catorce de los quince normal maps se aplican por pixel; el material de las manos usa UV1 para el albedo y UV0 para sus mapas de superficie, asi que conserva albedo y usa normal/roughness neutros para evitar desalinearlos. El pelo conserva las cintas animadas y no muestrea este atlas.
 
-`cargo fmt --all -- --check` y `cargo build --offline --locked --bin plusd-vulkan --no-default-features --features vulkan-preview` terminaron con codigo 0. La inspeccion visual de la nueva ruta queda pendiente; el shader compila, pero eso no valida aun su apariencia. El arranque de `tools/MandyEstudio.cmd` cargo 112 poses/966 huesos y 400.494 triangulos; RTX 3060, Vulkan 1.4.341, 1280x720 y swapchain sRGB. El proceso termino con codigo 0, pero la captura visual no se obtuvo porque el controlador UI fallo; aspecto visual pendiente. alphaMask usa corte fijo 0.5; la transparencia BLEND real, mapas de espesor/oclusion/emision y shading anisotropico por hebra siguen pendientes.
+`cargo fmt --all -- --check` y `cargo build --offline --locked --bin plusd-vulkan --no-default-features --features vulkan-preview` terminaron con codigo 0. La inspeccion visual de la nueva ruta queda pendiente; el shader compila, pero eso no valida aun su apariencia. El arranque de `tools/launchers/costa/MandyEstudio.cmd` cargo 112 poses/966 huesos y 400.494 triangulos; RTX 3060, Vulkan 1.4.341, 1280x720 y swapchain sRGB. El proceso termino con codigo 0, pero la captura visual no se obtuvo porque el controlador UI fallo; aspecto visual pendiente. alphaMask usa corte fijo 0.5; la transparencia BLEND real, mapas de espesor/oclusion/emision y shading anisotropico por hebra siguen pendientes.
 
 Para abrir la escena de Mandy:
 
 ```powershell
 Set-Location 'C:\Users\Salazar\Documents\Game Engine PlusD'
-.\tools\MandyEstudio.cmd
+.\tools\launchers\costa\MandyEstudio.cmd
 ```
 
 ### R06e · Relleno ambiental nocturno por elevación solar · 🟡
@@ -243,7 +243,7 @@ Pendiente de inspección visual: comparar el close-up y la marcha a 720p, revisa
 
 ## Perfil reproducible P0 — primera captura
 
-`tools/plusd-profile.ps1` compila ash offline y mide 600 cuadros útiles, además de 60 cuadros para drenar timestamps. Captura sol a las 16:00 y noche a las 21:00 a 1280 × 720, con replay determinista y validación Vulkan. Evidencia completa en `No incluye/Perfiles Vulkan/20261205-205334Z/`; datos del primer intento con incidencias en `No incluye/Perfiles Vulkan/20261205-205040Z/`.
+`tools/profiling/plusd-profile.ps1` compila ash offline y mide 600 cuadros útiles, además de 60 cuadros para drenar timestamps. Captura sol a las 16:00 y noche a las 21:00 a 1280 × 720, con replay determinista y validación Vulkan. Evidencia completa en `No incluye/Perfiles Vulkan/20261205-205334Z/`; datos del primer intento con incidencias en `No incluye/Perfiles Vulkan/20261205-205040Z/`.
 
 | Luz | CPU del proceso | Pico de memoria | Sombras | Escena | Composición/historial | Total de pases medidos |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |

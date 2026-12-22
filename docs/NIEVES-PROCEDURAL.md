@@ -14,9 +14,9 @@ No es una lista de animaciones predeterminadas: cambian los IDs de las
 piezas que se sueltan, los apoyos que quedan y las rutas entre escombros.
 
 ```powershell
-.\tools\NievesVulkanFractura.cmd --fracture-wall
-.\tools\NievesVulkanFractura.cmd --fracture-wall --fracture-seed 21
-.\tools\NievesVulkanFractura.cmd --fracture-wall --fracture-seed random
+.\tools\launchers\nieves\NievesVulkanFractura.cmd --fracture-wall
+.\tools\launchers\nieves\NievesVulkanFractura.cmd --fracture-wall --fracture-seed 21
+.\tools\launchers\nieves\NievesVulkanFractura.cmd --fracture-wall --fracture-seed random
 ```
 
 Sin argumento, la semilla depende del mundo y de `Muro.recipe.json`.
@@ -27,9 +27,9 @@ la imprime para poder repetirla. **E** cruza al otro lugar. El modo
 ## Comparar el mismo cuadro
 
 ```powershell
-pwsh -NoProfile -File tools/NievesImpacto.ps1 -First 24 -Last 24 -Seed 21 -Hit left
-pwsh -NoProfile -File tools/NievesImpacto.ps1 -First 24 -Last 24 -Seed 21 -Hit right
-pwsh -NoProfile -File tools/NievesImpacto.ps1 -First 24 -Last 24 -Seed 44 -Hit left
+pwsh -NoProfile -File tools/capture/NievesImpacto.ps1 -First 24 -Last 24 -Seed 21 -Hit left
+pwsh -NoProfile -File tools/capture/NievesImpacto.ps1 -First 24 -Last 24 -Seed 21 -Hit right
+pwsh -NoProfile -File tools/capture/NievesImpacto.ps1 -First 24 -Last 24 -Seed 44 -Hit left
 ```
 
 `-Hit` acepta `left`, `center`, `right` y `high`; `-Power` ajusta

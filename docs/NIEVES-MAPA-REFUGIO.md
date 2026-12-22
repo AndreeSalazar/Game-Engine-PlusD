@@ -11,4 +11,4 @@ el cruce y de la posición real de `Rele.glb`. La vista de lectura reutiliza
 la composición Vulkan y añade 32 bytes al uniforme existente, sin nuevas
 texturas ni pases. El paquete solo se sube al abrir o cerrar la vista.
 
-Regresión: `pwsh -File tools/validation/nieves-refuge-map.ps1`.
+Regresión: `pwsh -File tools/validation/nieves-world/nieves-refuge-map.ps1`.

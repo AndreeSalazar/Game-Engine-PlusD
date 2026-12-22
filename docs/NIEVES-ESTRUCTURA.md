@@ -5,7 +5,7 @@ Este laboratorio separa tres cosas: fracturar la geometría, decidir qué juntas
 ## Uso
 
 ```powershell
-.\tools\NievesEstructura.cmd --fracture-seed 21
+.\tools\launchers\nieves\NievesEstructura.cmd --fracture-seed 21
 ```
 
 - Mirar la mitad izquierda del muro y pulsar **R** para extraer el apoyo más cercano. El apoyo sale como cuerpo físico; los bloques que carga no reciben una patada del comando. **B** reconstruye, **P** empuja escombros sueltos y **F9** muestra el mapa de juntas.
@@ -15,7 +15,7 @@ Este laboratorio separa tres cosas: fracturar la geometría, decidir qué juntas
 Prueba independiente, sin extraer ningún apoyo:
 
 ```powershell
-.\tools\NievesEstructura.cmd --fracture-seed 21 --structural-pressure 7500
+.\tools\launchers\nieves\NievesEstructura.cmd --fracture-seed 21 --structural-pressure 7500
 ```
 
 **R** aplica una presión vertical de prueba a la superficie superior, repartida por el área horizontal proyectada de las caras exteriores. No es masa añadida a los escombros, no incluye una fuerza de impacto y deja de actuar sobre un bloque que se desprende. **B** retira la carga al reconstruir. No se recalibra la resistencia cuando se pulsa **R**.
@@ -23,11 +23,11 @@ Prueba independiente, sin extraer ningún apoyo:
 Capturar el mismo muro a 60 imágenes por segundo, con dos ticks de física por imagen:
 
 ```powershell
-pwsh -NoProfile -File tools/NievesImpacto.ps1 -Collapse -Structural -StructuralOverlay -Seed 21 -Hit left -First 0 -Last 48 -Step 4 -NoParticles -ValidateVulkan
-pwsh -NoProfile -File tools/NievesImpacto.ps1 -Collapse -Structural -StructuralControl -Seed 21 -Hit left -First 180 -Last 180 -NoParticles
+pwsh -NoProfile -File tools/capture/NievesImpacto.ps1 -Collapse -Structural -StructuralOverlay -Seed 21 -Hit left -First 0 -Last 48 -Step 4 -NoParticles -ValidateVulkan
+pwsh -NoProfile -File tools/capture/NievesImpacto.ps1 -Collapse -Structural -StructuralControl -Seed 21 -Hit left -First 180 -Last 180 -NoParticles
 ```
 
-El modo normal de impacto con **corte XYZ** se conserva en `.\tools\NievesFisica3D.cmd`. En el laboratorio estructural, **R** es un ensayo de extracción, no el cortador Voronoi.
+El modo normal de impacto con **corte XYZ** se conserva en `.\tools\launchers\nieves\NievesFisica3D.cmd`. En el laboratorio estructural, **R** es un ensayo de extracción, no el cortador Voronoi.
 
 ## Qué calcula
 
@@ -41,7 +41,7 @@ El modo normal de impacto con **corte XYZ** se conserva en `.\tools\NievesFisica
 ## Prueba de referencia
 
 ```powershell
-pwsh -NoProfile -File tools/validation/nieves-estructura.ps1
+pwsh -NoProfile -File tools/validation/nieves-physics/nieves-estructura.ps1
 ```
 
 En la semilla 21, el control de ladrillo se mantiene con 47 juntas y 56,15 kN de reacción. Al extraer el apoyo izquierdo, la primera falla secundaria aparece a los 14 ticks (117 ms); al tick 36 (300 ms) ya fallaron cinco juntas y cayeron seis piezas, además del apoyo extraído. La piedra tuvo seis fallos secundarios; en madera no falló ninguna junta más con la configuración de referencia.

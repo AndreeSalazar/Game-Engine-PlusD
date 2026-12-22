@@ -17,7 +17,7 @@ Antes de crear una carpeta, identifica quién consume el cambio, qué datos reci
 | Una escena, modelos o ajustes de juego | `projects/<proyecto>/Assets/` y `ProjectSettings/` | Identifica cada proyecto por `ProjectSettings/Project.json`. Hay proyectos anidados, por ejemplo los laboratorios de Test 3D World. |
 | Demostraciones integradas y marca | `assets/demo/`, `assets/branding/` | Verifica la procedencia y conserva las rutas de `include_bytes!`. |
 | Python público, incluidos los auxiliares de contenido | [Construcción para blender](../Construcción%20para%20blender/README.md) | Agrupar por consumidor dentro de Python. Las fuentes, los renders y las recetas privadas permanecen fuera del repositorio. |
-| Lanzadores, verificadores y conversores de otros lenguajes | `tools/` | Mantén `plusd.ps1` como punto de entrada. |
+| Lanzadores, verificadores y conversores de otros lenguajes | `tools/` | Mantén `plusd.ps1`/`plusd.cmd` como entrada; las familias viven en `launchers/`, `profiling/`, `capture/`, `content/`, `fixtures/` y `validation/`. |
 | Instrucciones reproducibles y evidencia | `docs/` para guías, `No incluye/` para evidencia local | La compilación debe funcionar sin la evidencia. Cargo genera `target/`. |
 
 El [mapa de ejecutables](../src/README.md), las [reglas de GPU](../GPU/README.md) y las [licencias de contenido](ASSET-LICENSING.md) detallan cada frontera.

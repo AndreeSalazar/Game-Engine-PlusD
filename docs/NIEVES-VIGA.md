@@ -6,13 +6,13 @@ Este laboratorio complementa al [muro de juntas discretas](NIEVES-ESTRUCTURA.md)
 
 ```powershell
 # Flexión elástica
-.\tools\NievesViga.cmd --beam-stress
+.\tools\launchers\nieves\NievesViga.cmd --beam-stress
 
 # Daño acumulado y liberación de un tramo con colisión 3D
-.\tools\NievesViga.cmd --beam-force 3600 --beam-stress
+.\tools\launchers\nieves\NievesViga.cmd --beam-force 3600 --beam-stress
 
 # Retirar de golpe la carga y ver la vibración amortiguada
-.\tools\NievesViga.cmd --beam-pulse --beam-stress
+.\tools\launchers\nieves\NievesViga.cmd --beam-pulse --beam-stress
 ```
 
 **R** inicia la rampa de carga o descarga. En la prueba de pulso, se retira automáticamente a los 160 ticks (1,33 s) después de iniciarla. **B** reinicia si el jugador no está encima de la viga. **F9** alterna el mapa de tensión y la regla visual de la punta: cada marca pequeña son 5 cm y la marca cian es la posición de equilibrio bajo peso propio. El color va de cian (baja utilización) a amarillo (cerca del límite) y rojo (sobrecarga). El mapa pinta la relación entre esfuerzo y resistencia de cada sección, no temperatura.
@@ -38,7 +38,7 @@ Controles opcionales:
 ## Cómo sabemos si está bien
 
 ```powershell
-pwsh -NoProfile -File tools/validation/nieves-viga.ps1
+pwsh -NoProfile -File tools/validation/nieves-physics/nieves-viga.ps1
 ```
 
 | Caso | Qué exige la prueba |

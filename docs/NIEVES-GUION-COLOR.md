@@ -18,7 +18,7 @@ dispersión del brillo. La máscara no cambia la colisión ni simula calor o
 agua. Su efecto baja con la distancia y no pinta de húmedo un montículo de
 polvo.
 
-`pwsh -File tools/validation/nieves-color-script.ps1` captura los tres
+`pwsh -File tools/validation/nieves-lighting/nieves-color-script.ps1` captura los tres
 momentos a cámara fija y sin bloom. La hoja de contacto coloca las tomas
 en color sobre las mismas imágenes en gris para revisar la jerarquía.
 Las tomas de detalle y diagnóstico comparten cámara, exposición y luz;

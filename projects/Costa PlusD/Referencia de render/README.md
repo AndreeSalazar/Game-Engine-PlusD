@@ -13,7 +13,7 @@ El HOST produce la reflexión y registra su SHA-256. PlusD conserva el índice, 
 ## Verificación desde la raíz de PlusD
 
 ```powershell
-& ./tools/validation/verificar-referencia-render.ps1
+& ./tools/validation/render/verificar-referencia-render.ps1
 & ./tools/plusd.ps1 -Offline -Run -Backend vulkan-native -Sector 'Costa PlusD/Assets/Paseo.scene.json'
 ```
 

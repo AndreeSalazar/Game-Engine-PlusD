@@ -1,7 +1,7 @@
 # Nieves: fractura localizada por celdas
 
 ```powershell
-.\tools\NievesCeldas.cmd --fracture-seed 21
+.\tools\launchers\nieves\NievesCeldas.cmd --fracture-seed 21
 ```
 
 Mira el lado izquierdo del muro del refugio a media altura y pulsa
@@ -23,8 +23,8 @@ el corte y la física se resuelven en CPU.
 ## Comparación sin polvo
 
 ```powershell
-pwsh -NoProfile -File tools/NievesImpacto.ps1 -Collapse -Seed 21 -Hit left -First 12 -Last 12 -NoParticles
-pwsh -NoProfile -File tools/NievesImpacto.ps1 -Collapse -Cells -Seed 21 -Hit left -First 12 -Last 12 -NoParticles
+pwsh -NoProfile -File tools/capture/NievesImpacto.ps1 -Collapse -Seed 21 -Hit left -First 12 -Last 12 -NoParticles
+pwsh -NoProfile -File tools/capture/NievesImpacto.ps1 -Collapse -Cells -Seed 21 -Hit left -First 12 -Last 12 -NoParticles
 ```
 
 La primera corrida muestra el corte de referencia en dos, la segunda
@@ -41,7 +41,7 @@ plano del muro, el colisionador es un prisma y el giro sigue sobre
 un eje. Si el recorte no pasa la validación o no hay presupuesto de
 cuerpos, el muro deja caer la pieza original sin crear fragmentos inválidos.
 
-Prueba integrada: `pwsh -NoProfile -File tools/validation/nieves-cells.ps1`.
+Prueba integrada: `pwsh -NoProfile -File tools/validation/nieves-physics/nieves-cells.ps1`.
 En la RTX 3060 a 1600×900, el recorrido con la semilla 7 atravesó
 el hueco con cuatro prismas nuevos. Registró 13,98 ms de p95 y
 13,97 ms en el cuadro de impacto. Es una prueba localizada, no un

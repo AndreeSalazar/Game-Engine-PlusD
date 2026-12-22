@@ -2,14 +2,14 @@
 
 ## Abrir en Windows
 
-Desde la raíz del repositorio, ejecuta `tools\NievesVulkan.cmd`. El visor abre
+Desde la raíz del repositorio, ejecuta `tools\launchers\nieves\NievesVulkan.cmd`. El visor abre
 el sendero frente al refugio. **WASD** camina; **clic** captura el ratón y
 **Esc** lo libera. **F6** alterna la vista a pie con una vista alta y **E**
 conserva el salto de laboratorio entre Refugio y Torre. No es el portal
 con sensor del sandbox original.
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\plusd-nieves-bench.ps1 -Backend ash -Cycles 21 -GpuMemory -StreamedFirst
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\profiling\plusd-nieves-bench.ps1 -Backend ash -Cycles 21 -GpuMemory -StreamedFirst
 ```
 
 Añade `-RebuildTerrain` para reconstruir el terreno en cada salto en el **mismo**
@@ -128,11 +128,11 @@ El atlas del entorno no modifica el de personajes de Costa.
 
 ### Fab local
 
-`tools\NievesVulkanFab.cmd` incluye los tres GLB de nieve ya preparados en
+`tools\launchers\nieves\NievesVulkanFab.cmd` incluye los tres GLB de nieve ya preparados en
 `Assets/Imported/Fab/` y colocados con `ProjectSettings/LocalModels.json`:
 Snow Embankment, Snow Pile y Rocky Snow Pile. Son tres decoraciones adicionales
 del refugio (46), no de la torre (43). Si no están instalados, abre el lanzador
-normal `tools\NievesVulkan.cmd`. No hace falta abrir Epic para los ya
+normal `tools\launchers\nieves\NievesVulkan.cmd`. No hace falta abrir Epic para los ya
 descargados. Para una corrida automatizada, añade `-FabLocal` al script con
 `-Backend ash`.
 
@@ -149,7 +149,7 @@ leer de un SSD sin caché.
 
 ## Recorrido exterior
 
-`tools\NievesVulkan.cmd` abre sobre el sendero, a altura de ojos. **WASD**
+`tools\launchers\nieves\NievesVulkan.cmd` abre sobre el sendero, a altura de ojos. **WASD**
 mueve, **clic** captura el ratón y **Esc** lo suelta; las **flechas** también
 miran. **F6** alterna la altura a pie con una vista alta. **E** conserva el
 salto de laboratorio entre los dos sectores. El suelo se consulta en el
@@ -196,7 +196,7 @@ salida se puede caminar igual. `--mute` desactiva el audio.
 Desde la raíz de PlusD:
 
 ```powershell
-pwsh -NoProfile -File .\tools\validation\nieves-look.ps1 -Audio
+pwsh -NoProfile -File .\tools\validation\nieves-world\nieves-look.ps1 -Audio
 ```
 
 El script compara el encuadre original y pulido (`--capture <png>`),

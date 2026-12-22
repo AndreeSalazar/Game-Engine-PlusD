@@ -27,8 +27,8 @@ No es una calibración de materiales reales.
 ## Alcance y verificación
 
 ```powershell
-.\tools\NievesVulkanFractura.cmd
-pwsh -NoProfile -File .\tools\validation\nieves-cuts.ps1
+.\tools\launchers\nieves\NievesVulkanFractura.cmd
+pwsh -NoProfile -File .\tools\validation\nieves-physics\nieves-cuts.ps1
 ```
 
 La malla de cada pieza astillada se deriva de sus propias dimensiones y

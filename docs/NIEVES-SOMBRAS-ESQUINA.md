@@ -19,9 +19,9 @@ mantiene su rugosidad salvo donde hay humedad. El vidrio del farol tiene un
 núcleo cálido, bordes más oscuros y variación de transmisión. La caja conserva
 una pintura semimate.
 
-Desde la raíz: `.\tools\NievesNoche.cmd --solar-hour 22.2 --forecast 17`.
+Desde la raíz: `.\tools\launchers\nieves\NievesNoche.cmd --solar-hour 22.2 --forecast 17`.
 Para comprobar sin bloom añade `--service-no-bloom`. La comparación controlada
-está en `.\tools\validation\nieves-corner-shadow.ps1`: dos posiciones y dos
+está en `.\tools\validation\nieves-lighting\nieves-corner-shadow.ps1`: dos posiciones y dos
 vistas, con las luces separadas y con el bloqueador visible pero sin su
 sombra en cada control. Cada par conserva la misma exposición; la exposición
 puede variar entre estados del farol, tal como ocurre en la escena.

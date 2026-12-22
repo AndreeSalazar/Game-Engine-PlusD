@@ -1,11 +1,11 @@
 # Noche dinámica en Nieves
 
-`tools\NievesNoche.cmd` empieza al atardecer y avanza sin acoplar la hora
+`tools\launchers\nieves\NievesNoche.cmd` empieza al atardecer y avanza sin acoplar la hora
 al clima. El ciclo de ejemplo dura seis minutos reales. Para una noche
 fija y la ventisca de referencia:
 
 ```powershell
-.\tools\NievesRefugioFab.cmd --solar-hour 22.2 --forecast 17 --weather-at 86
+.\tools\launchers\nieves\NievesRefugioFab.cmd --solar-hour 22.2 --forecast 17 --weather-at 86
 ```
 
 Sin `--weather-at`, la nevada y el viento continúan variando.
@@ -25,7 +25,7 @@ o se pide una hora solar.
 - Los copos y la nieve baja se oscurecen con el ambiente. No hay
   texturas nuevas ni pases adicionales: 32 bytes en el uniforme existente.
 
-`pwsh -File tools/validation/nieves-night.ps1` compara atardecer, noche
+`pwsh -File tools/validation/nieves-lighting/nieves-night.ps1` compara atardecer, noche
 despejada, ventisca nocturna y puerta cerrada. Mismo encuadre, ambas
 transiciones de sector y bloom desactivado. Una toma adicional sin capa
 baja valida por separado que la bruma atenúa la baliza distante. El p95
@@ -38,6 +38,6 @@ Las balizas iluminan hacia abajo y dejan manchas turquesa sobre el camino.
 El farol del porche conserva sus oclusores y refuerza el ámbar de los
 escalones, mientras que el haz interior sigue la abertura de la hoja.
 La intensidad se añade solo al anochecer; no se sube la exposición general.
-`pwsh -File tools/validation/nieves-light-pools.ps1` compara la misma toma
+`pwsh -File tools/validation/nieves-lighting/nieves-light-pools.ps1` compara la misma toma
 sin bloom ni cambio de clima, comprueba la nieve iluminada y vigila que
 el fondo conserve su nivel.

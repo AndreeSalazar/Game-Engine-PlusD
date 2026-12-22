@@ -15,7 +15,7 @@ a Vulkan en el siguiente dibujo, no en cada cuadro. Sin un corte válido
 sigue funcionando la fractura por uniones.
 
 ```powershell
-.\tools\NievesVulkanFractura.cmd --fracture-wall --fracture-seed 21
+.\tools\launchers\nieves\NievesVulkanFractura.cmd --fracture-wall --fracture-seed 21
 ```
 
 Apunta a media altura por el lado izquierdo del muro del refugio y
@@ -25,13 +25,13 @@ las piezas cortadas. El taller y `--fracture-wall-baked` no cambian.
 Para comparar el mismo golpe con y sin el corte real:
 
 ```powershell
-pwsh -NoProfile -File tools/NievesImpacto.ps1 -First 12 -Last 12 -Seed 21 -Hit left -NoParticles
-pwsh -NoProfile -File tools/NievesImpacto.ps1 -First 12 -Last 12 -Seed 21 -Hit left -NoParticles -NoLiveCut
+pwsh -NoProfile -File tools/capture/NievesImpacto.ps1 -First 12 -Last 12 -Seed 21 -Hit left -NoParticles
+pwsh -NoProfile -File tools/capture/NievesImpacto.ps1 -First 12 -Last 12 -Seed 21 -Hit left -NoParticles -NoLiveCut
 ```
 
 El registro `timeline.jsonl` incluye `mesh_cut`: el fragmento cortado,
 el nuevo ID, el eje y el plano local, y los volúmenes antes y después.
-`tools/validation/nieves-live-cut.ps1` comprueba que ese ID corresponda
+`tools/validation/nieves-physics/nieves-live-cut.ps1` comprueba que ese ID corresponda
 a otro cuerpo, que las piezas se separen y que el hueco siga siendo
 atravesable en el mundo de prueba.
 

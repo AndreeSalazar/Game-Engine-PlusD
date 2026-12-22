@@ -1,8 +1,8 @@
 # Nieves: depósitos a sotavento
 
 ```powershell
-.\tools\NievesRefugioFab.cmd --forecast 17
-.\tools\NievesRefugioFab.cmd --forecast 17 --snow-mold-islands
+.\tools\launchers\nieves\NievesRefugioFab.cmd --forecast 17
+.\tools\launchers\nieves\NievesRefugioFab.cmd --forecast 17 --snow-mold-islands
 ```
 
 La segunda ejecución compara con los montículos aislados del paso anterior.
@@ -35,7 +35,7 @@ GLB descargado. La dirección dominante no gira con las ráfagas: las
 ráfagas mantienen su variación independiente.
 
 ```powershell
-.\tools\validation\nieves-snow-mold.ps1
+.\tools\validation\nieves-snow\nieves-snow-mold.ps1
 ```
 
 Compara misma cámara y clima sin molde, con montículos aislados y con el

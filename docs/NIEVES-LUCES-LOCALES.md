@@ -17,5 +17,5 @@ con borde duro. Las huellas húmedas conservan su respuesta propia.
 No hay ray tracing, texturas nuevas ni un pase de iluminación adicional.
 Comparación en vivo: `--practical-flat` conserva el aspecto previo. Las
 capturas reproducibles de fachada, piso desde dos ángulos y relé se generan
-con `.\tools\validation\nieves-practicals.ps1`, con exposición fija y sin bloom.
+con `.\tools\validation\nieves-lighting\nieves-practicals.ps1`, con exposición fija y sin bloom.
 Resultados en `target/nieves-practicals/`.

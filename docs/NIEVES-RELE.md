@@ -9,7 +9,7 @@
    Al acercarte a la mesa dentro del refugio, la radio confirma la señal
    una vez. **F** permite volver a oírla.
 
-Ejecuta `tools\NievesRefugioFab.cmd --forecast 17 --weather-at 86` desde la
+Ejecuta `tools\launchers\nieves\NievesRefugioFab.cmd --forecast 17 --weather-at 86` desde la
 raíz para fijar las condiciones de ventisca de la prueba. Sin
 `--weather-at`, el clima sigue avanzando.
 
@@ -34,7 +34,7 @@ raíz para fijar las condiciones de ventisca de la prueba. Sin
 
 ## Prueba
 
-`pwsh -File tools/validation/nieves-service.ps1` comprueba los cruces reales
+`pwsh -File tools/validation/nieves-world/nieves-service.ps1` comprueba los cruces reales
 en Vulkan, el disparo de interacción por puntería, la señal al volver, un
 par de capturas sobre el mismo encuadre, una toma sin bloom y un WAV con
 estática, arranque y señal. El test Rust `walkable_nieves_route` recorre

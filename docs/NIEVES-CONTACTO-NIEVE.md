@@ -3,7 +3,7 @@
 La mejora vive en los materiales del renderer Vulkan, no en el posprocesado. En el modo pulido se activa por defecto. **F1** alterna la mejora desde la misma cámara; `--snow-contact-off` arranca con el control anterior.
 
 ```powershell
-.\tools\NievesVulkan.cmd
+.\tools\launchers\nieves\NievesVulkan.cmd
 ```
 
 - **Suelo y bases:** los mismos sellos de contacto marcan un núcleo más oscuro junto a troncos, balizas y al refugio. La dirección del viento desplaza la acumulación clara a un lado. Al borde del camino aparece un borde más claro y queda más compactado el paso central.
@@ -15,7 +15,7 @@ La rejilla que ya existía limita cada consulta a ocho sellos; se reutiliza para
 ## Comparación
 
 ```powershell
-pwsh -NoProfile -File tools/validation/nieves-contacto-nieve.ps1
+pwsh -NoProfile -File tools/validation/nieves-snow/nieves-contacto-nieve.ps1
 ```
 
 Misma cámara, resolución, luz y clima fijo, sin copos que alteren el resultado. Se compara una zona de cielo que no debería cambiar, el suelo, una base de pino y la fachada. El control no es otro perfil de iluminación. Los PNG y el resumen quedan bajo `target/nieves-contacto`.

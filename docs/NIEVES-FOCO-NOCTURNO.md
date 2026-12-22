@@ -15,10 +15,10 @@ toma el contraste de la clínica de [Never Fade Away](https://oggyart.artstation
 y la puesta en escena dinámica descrita en [Bringing Light to Night City](https://gdcvault.com/play/1027959/Advanced-Graphics-Summit-Cyberpunk-2077).
 No reutiliza sus modelos, imágenes ni shaders.
 
-Desde la raíz: `.\tools\NievesNoche.cmd --solar-hour 22.2 --forecast 17`. Restaura
+Desde la raíz: `.\tools\launchers\nieves\NievesNoche.cmd --solar-hour 22.2 --forecast 17`. Restaura
 el relé, vuelve al refugio y camina desde el umbral hasta la radio.
 `--service-no-bloom` desactiva el halo; `--focus-flat` conserva la luz anterior
-para comparar. La prueba `.\tools\validation\nieves-focus.ps1` lleva la cámara por
+para comparar. La prueba `.\tools\validation\nieves-lighting\nieves-focus.ps1` lleva la cámara por
 las colisiones del cuarto y captura la ida y el regreso, en ventisca, con
 la misma exposición y sin bloom. Los resultados quedan en
 `target/nieves-focus/`.

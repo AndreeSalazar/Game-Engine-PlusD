@@ -1,9 +1,9 @@
 # Nieves: nieve fresca, compactada y costra
 
 ```powershell
-.\tools\NievesNieveProfunda.cmd
-.\tools\NievesNieveProfunda.cmd --snow-surface powder
-.\tools\NievesNieveProfunda.cmd --snow-surface crust
+.\tools\launchers\nieves\NievesNieveProfunda.cmd
+.\tools\launchers\nieves\NievesNieveProfunda.cmd --snow-surface powder
+.\tools\launchers\nieves\NievesNieveProfunda.cmd --snow-surface crust
 ```
 
 El modo automático toma la compactación del sendero, una variación continua por posición y la nieve reciente del frente. La costra es un perfil de respuesta visual y sonora, no simulación térmica de hielo. No modifica la altura de colisión ni el movimiento del jugador. Los modos `powder` y `crust` son controles que fuerzan extremos comparables. En `--weather-demo` la nieve nueva ablanda la superficie para los pasos siguientes.
@@ -15,8 +15,8 @@ El modo automático toma la compactación del sendero, una variación continua p
 ## Repetir la prueba
 
 ```powershell
-pwsh -NoProfile -File tools/validation/nieves-superficies.ps1
-pwsh -NoProfile -File tools/validation/nieves-superficies.ps1 -Tour
+pwsh -NoProfile -File tools/validation/nieves-snow/nieves-superficies.ps1
+pwsh -NoProfile -File tools/validation/nieves-snow/nieves-superficies.ps1 -Tour
 ```
 
 El script captura las mismas nueve pisadas con la cámara inmóvil, compara el suelo y una zona de control fuera de las huellas, y exporta un WAV con tres pasos en polvo seguidos por tres en costra. El WAV sale de los clips y mezclador del juego, sin reproducción por el dispositivo durante el export. `-Tour` prueba también los bancos de sonido y el dispositivo en la ruta refugio–torre. Las muestras y registros quedan en `target/nieves-superficies`.

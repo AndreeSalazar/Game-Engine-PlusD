@@ -3,7 +3,7 @@
 Desde la raíz:
 
 ```powershell
-.\tools\NievesRefugio.cmd
+.\tools\launchers\nieves\NievesRefugio.cmd
 ```
 
 Apareces frente a la puerta. Usa el ratón para mirar, **WASD** para caminar
@@ -14,7 +14,7 @@ litera, la estufa, los mapas y los suministros son decorado. El interior
 es continuo con el mapa exterior y no requiere una carga de otro nivel.
 Los estados duran durante la sesión, no se guardan al cerrar.
 
-El mismo refugio también se puede visitar con `.\tools\NievesVentisca.cmd`;
+El mismo refugio también se puede visitar con `.\tools\launchers\nieves\NievesVentisca.cmd`;
 en ese caso conservas el punto de aparición habitual.
 
 ## En Blender
@@ -42,7 +42,7 @@ los nombres de material de las piezas móviles.
 ## Prueba reproducible
 
 ```powershell
-pwsh -NoProfile -File tools/validation/nieves-interior.ps1
+pwsh -NoProfile -File tools/validation/nieves-world/nieves-interior.ps1
 ```
 
 Esta prueba intenta entrar con la puerta cerrada, la abre, atraviesa las

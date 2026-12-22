@@ -4,7 +4,7 @@ Inspiración visual: la nieve que cede en [Midgard, God of War Ragnarök](https:
 La geometría, las huellas y el audio son propios de PlusD, no assets del juego.
 
 ```powershell
-.\tools\NievesRefugioFab.cmd --forecast 17
+.\tools\launchers\nieves\NievesRefugioFab.cmd --forecast 17
 ```
 
 Camina junto a los escalones y luego bordea el lateral derecho del refugio,
@@ -33,7 +33,7 @@ cabaña y no se agregan descargas.
 ## Comparación verificable
 
 ```powershell
-.\tools\validation\nieves-snow-steps.ps1
+.\tools\validation\nieves-snow\nieves-snow-steps.ps1
 ```
 
 Captura la pisada clásica y la nueva con cámara y clima fijos, y exporta un

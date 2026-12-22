@@ -4,8 +4,8 @@ Aplica por defecto a los cinco escaneos locales de nieve de Fab cuando se
 renderiza el paseo pulido con materiales PBR en Vulkan nativo.
 
 ```powershell
-.\tools\NievesRefugioFab.cmd --forecast 17
-.\tools\NievesRefugioFab.cmd --forecast 17 --fab-contact-classic
+.\tools\launchers\nieves\NievesRefugioFab.cmd --forecast 17
+.\tools\launchers\nieves\NievesRefugioFab.cmd --forecast 17 --fab-contact-classic
 ```
 
 El segundo comando usa el acabado anterior. `NievesRocaFab.cmd` también usa el
@@ -33,7 +33,7 @@ una implementación general de Runtime Virtual Textures o de sombras de contacto
 ## Prueba A/B
 
 ```powershell
-.\tools\validation\nieves-fab-contact.ps1
+.\tools\validation\nieves-world\nieves-fab-contact.ps1
 ```
 
 Se fijan cámara, tiempo y clima para comparar el montículo del sendero y el

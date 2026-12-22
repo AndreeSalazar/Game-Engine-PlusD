@@ -19,13 +19,13 @@ piezas grandes siguen usando la colisión real de PlusD.
 Desde la raíz, para jugar:
 
 ```powershell
-.\tools\NievesVulkanFractura.cmd --fracture-wall
+.\tools\launchers\nieves\NievesVulkanFractura.cmd --fracture-wall
 ```
 
 Desde la raíz, para exportar cada cuadro:
 
 ```powershell
-pwsh -NoProfile -File tools/NievesImpacto.ps1 -First 0 -Last 30
+pwsh -NoProfile -File tools/capture/NievesImpacto.ps1 -First 0 -Last 30
 ```
 
 El resultado está en `target/nieves-impacto/<fecha>/`, con PNG numerados
@@ -38,5 +38,5 @@ el límite ni el paso físico del juego.
 `-Step 6` guarda solo muestras. `-Seed`, `-Hit` y `-Power` comparan [variantes del impacto](NIEVES-PROCEDURAL.md). `-NoParticles` apaga los efectos GPU.
 `-Flat` conserva las piezas importadas sin el desconchado diagonal.
 Ambos permiten comparar el mismo impacto sin cambiar los contactos.
-`pwsh -NoProfile -File tools/validation/nieves-impact.ps1` compara
+`pwsh -NoProfile -File tools/validation/nieves-physics/nieves-impact.ps1` compara
 las capas por separado y comprueba que repetir un cuadro da los mismos datos.

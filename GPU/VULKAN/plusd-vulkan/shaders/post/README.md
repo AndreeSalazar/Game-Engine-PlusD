@@ -28,9 +28,9 @@ los ajustes de roughness/metalness de sombreado ya aplicados.
 
 Desde la raíz:
 
-    .\tools\validation\glb_ssr_test.ps1
+    .\tools\validation\assets\glb_ssr_test.ps1
 
-El fixture se genera sin activos externos (tools/validation/make_glb_ssr_fixture.py).
+El fixture se genera sin activos externos (tools/fixtures/make_glb_ssr_fixture.py).
 Compara una placa roja frente a dos receptores (metal pulido y dieléctrico mate).
 Las cuatro capturas vienen del framebuffer real con cámara fija. Verifica
 datos de material, acierto, aumento de rojo, ausencia de efecto en región

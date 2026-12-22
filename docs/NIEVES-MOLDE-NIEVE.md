@@ -1,8 +1,8 @@
 # Depósitos de nieve moldeados a partir de un GLB
 
 ```powershell
-.\tools\NievesRefugioFab.cmd --forecast 17
-.\tools\NievesRefugioFab.cmd --forecast 17 --snow-mold-seed 83
+.\tools\launchers\nieves\NievesRefugioFab.cmd --forecast 17
+.\tools\launchers\nieves\NievesRefugioFab.cmd --forecast 17 --snow-mold-seed 83
 ```
 
 El modo Fab usa la geometría de `EntradaNieveFab.glb` (Snow Clump) como molde.
@@ -25,7 +25,7 @@ del escaneo en el repositorio. Los montículos solo se generan en el sector
 de refugio y su forma se reproduce al volver con la misma semilla.
 
 ```powershell
-.\tools\validation\nieves-snow-mold.ps1
+.\tools\validation\nieves-snow\nieves-snow-mold.ps1
 ```
 
 El guion congela cámara y clima, compara apagado/encendido, comprueba que

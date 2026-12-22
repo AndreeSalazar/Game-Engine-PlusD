@@ -15,11 +15,11 @@ una cara ni iluminarla cambia su colisión. **P** empuja utilería suelta
 sin daño; **R** rompe uniones. Véase [Interacciones y materiales](INTERACCIONES-Y-MATERIALES.md).
 
 ```powershell
-.\tools\NievesVulkanFractura.cmd
+.\tools\launchers\nieves\NievesVulkanFractura.cmd
 # Aumenta candidatos GPU de la nevada, sin cambiar el solver:
-.\tools\NievesVulkanFractura.cmd --snow-load 4
+.\tools\launchers\nieves\NievesVulkanFractura.cmd --snow-load 4
 # Prueba reproducible, con capturas y métricas:
-pwsh -NoProfile -File .\tools\validation\nieves-fracture.ps1
+pwsh -NoProfile -File .\tools\validation\nieves-physics\nieves-fracture.ps1
 ```
 
 - Desde el Refugio, camina en diagonal hacia la derecha del marco, hasta

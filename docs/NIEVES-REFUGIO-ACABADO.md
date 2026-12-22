@@ -3,7 +3,7 @@
 En PlusD, ejecuta:
 
 ```powershell
-.\tools\NievesRefugioFab.cmd --forecast 17
+.\tools\launchers\nieves\NievesRefugioFab.cmd --forecast 17
 ```
 
 El acabado va activo por defecto en el paseo pulido con PBR. Para volver a la
@@ -13,7 +13,7 @@ la colisión, la simulación de fracturas ni el guardado del refugio.
 ## Comparación por etapas
 
 ```powershell
-.\tools\validation\nieves-refuge-finish.ps1
+.\tools\validation\nieves-world\nieves-refuge-finish.ps1
 ```
 
 La prueba encuadra el farol, los escalones, las rocas y el abeto de primer

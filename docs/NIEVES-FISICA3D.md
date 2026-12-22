@@ -1,21 +1,21 @@
 # Nieves: sólido y giro en 3D
 
 ```powershell
-.\tools\NievesFisica3D.cmd --fracture-seed 21
+.\tools\launchers\nieves\NievesFisica3D.cmd --fracture-seed 21
 ```
 
 Apunta al lado izquierdo del muro del refugio a media altura y pulsa
 **R**. **P** empuja escombros; **B** reconstruye. Usa
 `--fracture-material stone` o `--fracture-material wood` para probar
 otros materiales. El modo anterior por celdas de plano sigue disponible
-en `tools\NievesCeldas.cmd`.
+en `tools\launchers\nieves\NievesCeldas.cmd`.
 
 ## Qué se compara
 
 ```powershell
-pwsh -NoProfile -File tools/NievesImpacto.ps1 -Collapse -Cells -Seed 21 -Hit left -First 24 -Last 24 -NoParticles
-pwsh -NoProfile -File tools/NievesImpacto.ps1 -Collapse -Volume -Seed 21 -Hit left -First 24 -Last 24 -NoParticles
-pwsh -NoProfile -File tools/validation/nieves-fisica3d.ps1
+pwsh -NoProfile -File tools/capture/NievesImpacto.ps1 -Collapse -Cells -Seed 21 -Hit left -First 24 -Last 24 -NoParticles
+pwsh -NoProfile -File tools/capture/NievesImpacto.ps1 -Collapse -Volume -Seed 21 -Hit left -First 24 -Last 24 -NoParticles
+pwsh -NoProfile -File tools/validation/nieves-physics/nieves-fisica3d.ps1
 ```
 
 Las dos primeras pruebas parten del mismo muro y reproducen el mismo

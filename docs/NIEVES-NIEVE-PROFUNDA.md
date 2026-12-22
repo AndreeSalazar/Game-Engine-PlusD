@@ -1,7 +1,7 @@
 # Nieves: nieve profunda con relieve real
 
 ```powershell
-.\tools\NievesNieveProfunda.cmd
+.\tools\launchers\nieves\NievesNieveProfunda.cmd
 ```
 
 Camina entre el punto de aparición y el portal del refugio. **F2** alterna entre las mismas marcas dibujadas en una superficie plana y una superficie que se hunde y levanta nieve. **F3** compara el relieve ovalado con la suela pulida sin mover la cámara. **F1** sigue controlando la apariencia de nieve de contacto; son dos capas independientes.
@@ -20,7 +20,7 @@ Escena y sombras seleccionan el mismo rango de índices; los vértices son compa
 
 Al pisar dentro de la cubierta aparece un soplo corto de hasta 36 partículas de GPU, más débil en nieve compacta. El emisor toma la posición real de la suela, no la cámara, y caduca en menos de medio segundo. Al cruzar el portal se descarta el soplo; el historial de huellas sí queda en su sector.
 
-`./tools/NievesNieveProfunda.cmd --collapse-demo --fracture-seed 21` coloca la misma cubierta de 6 × 9 m debajo del muro de pruebas en vez de en el camino. Al caer un fragmento sobre la cubierta, su polvo de nieve nace en la superficie visible; fuera de la cubierta conserva el suelo original. El polvo de fractura que nace a la altura del golpe no cambia. La malla, las sombras y el emisor comparten la fórmula GLSL de espesor, compresión, relieve y envejecimiento. Se evalúa en el centro del contacto; no es colisión por partícula, no hace lectura de GPU a CPU y no cambia el solver ni el suelo que usa el jugador.
+`./tools/launchers/nieves/NievesNieveProfunda.cmd --collapse-demo --fracture-seed 21` coloca la misma cubierta de 6 × 9 m debajo del muro de pruebas en vez de en el camino. Al caer un fragmento sobre la cubierta, su polvo de nieve nace en la superficie visible; fuera de la cubierta conserva el suelo original. El polvo de fractura que nace a la altura del golpe no cambia. La malla, las sombras y el emisor comparten la fórmula GLSL de espesor, compresión, relieve y envejecimiento. Se evalúa en el centro del contacto; no es colisión por partícula, no hace lectura de GPU a CPU y no cambia el solver ni el suelo que usa el jugador.
 
 ## Fresca, compactada y costra
 
@@ -31,11 +31,11 @@ La nevada también [rellena el fondo de las huellas según el terreno y el abrig
 ## Validación y comparación
 
 ```powershell
-pwsh -NoProfile -File tools/validation/nieves-nieve-profunda.ps1
-pwsh -NoProfile -File tools/validation/nieves-suela.ps1
-pwsh -NoProfile -File tools/validation/nieves-costura-nieve.ps1
-pwsh -NoProfile -File tools/validation/nieves-nieve-lod.ps1 -Perf
-pwsh -NoProfile -File tools/validation/nieves-impacto-nieve.ps1 -Tour
+pwsh -NoProfile -File tools/validation/nieves-snow/nieves-nieve-profunda.ps1
+pwsh -NoProfile -File tools/validation/nieves-snow/nieves-suela.ps1
+pwsh -NoProfile -File tools/validation/nieves-snow/nieves-costura-nieve.ps1
+pwsh -NoProfile -File tools/validation/nieves-snow/nieves-nieve-lod.ps1 -Perf
+pwsh -NoProfile -File tools/validation/nieves-snow/nieves-impacto-nieve.ps1 -Tour
 ```
 
 La prueba de LOD compara dos capturas de la misma huella en una unión fina/gruesa con sincronización Vulkan validada. Con `-Perf` también recorre el refugio y la torre cuatro veces (fijo, adaptativo, adaptativo, fijo), sin capas de validación. Registra triángulos de nieve, p95 de tiempo entre cuadros y promedios de GPU de los pases completos de sombras y escena; no pretende aislar o extrapolar la carga de toda la GPU a un mapa grande.

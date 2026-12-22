@@ -19,11 +19,11 @@ hay ray tracing, texturas nuevas ni pases Vulkan adicionales.
 
 ## Probar
 
-Desde la raíz: `.\tools\NievesNoche.cmd --solar-hour 22.2 --forecast 17`. Activa
+Desde la raíz: `.\tools\launchers\nieves\NievesNoche.cmd --solar-hour 22.2 --forecast 17`. Activa
 el relé con F, vuelve por el portal y entra al refugio. Añade
 `--service-no-bloom` para comprobar que el volumen no depende del halo.
 
-`.\tools\validation\nieves-radio-depth.ps1` compara tres capturas del mismo
+`.\tools\validation\nieves-lighting\nieves-radio-depth.ps1` compara tres capturas del mismo
 encuadre: versión anterior, rebote y contacto sin bloom, y todo con bloom. Usa
 la misma hora, semilla, clima y exposición; verifica cambios en regiones de la
 mesa, el pie de la mesa y los emisores, y que no cambie la pared distante. También

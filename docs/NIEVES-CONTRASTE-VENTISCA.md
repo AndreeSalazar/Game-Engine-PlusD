@@ -17,10 +17,10 @@ La mezcla se desvanece cuando amanece o baja la nevada. El control
 ajustes del vidrio y del piso. Prueba desde la raíz:
 
 ```powershell
-.\tools\NievesNoche.cmd --solar-hour 22.2 --forecast 17 --weather-at 86
+.\tools\launchers\nieves\NievesNoche.cmd --solar-hour 22.2 --forecast 17 --weather-at 86
 ```
 
 Quita `--weather-at 86` si quieres que el tiempo avance. El relé sigue
 siendo necesario para encender el plafón. La comparación reproducible
-`.\tools\validation\nieves-storm-contrast.ps1` usa exposición fija,
+`.\tools\validation\nieves-snow\nieves-storm-contrast.ps1` usa exposición fija,
 sin bloom y con una comprobación adicional en calma.

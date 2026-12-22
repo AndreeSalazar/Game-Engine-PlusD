@@ -9,7 +9,7 @@ colocadas a mano. Vulkan nativo mueve sus fragmentos reales tras pulsar **R**.
 Desde la raíz:
 
 ```powershell
-.\tools\NievesVulkanFractura.cmd --fracture-wall
+.\tools\launchers\nieves\NievesVulkanFractura.cmd --fracture-wall
 ```
 
 Camina hacia el muro a la derecha del refugio. **R** prueba la rotura al
@@ -59,4 +59,4 @@ rotación ni colisión por triángulo. Las cajas son conservadoras para
 los biseles. La Regla de Ojos sigue en el taller procedural: esta ruta
 usa recorte por cámara y profundidad normales, no el filtro de cajas.
 
-Verificación reproducible: `pwsh -NoProfile -File tools/validation/nieves-wall.ps1`.
+Verificación reproducible: `pwsh -NoProfile -File tools/validation/nieves-physics/nieves-wall.ps1`.

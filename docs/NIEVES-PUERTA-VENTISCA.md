@@ -16,7 +16,7 @@ La puerta y sus colisiones siguen siendo las originales.
   pestillo. Los sonidos son generados por el motor; no se añaden grabaciones.
 
 ```powershell
-.\tools\validation\nieves-refuge-door.ps1
+.\tools\validation\nieves-world\nieves-refuge-door.ps1
 ```
 
 La prueba usa la misma cámara y el tiempo de la tormenta fijo. Guarda la

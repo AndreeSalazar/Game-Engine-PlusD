@@ -121,7 +121,7 @@ $env:PLUSD_VK_FRAMES='90'
 .\tools\plusd.ps1 -Offline -Run -Backend vulkan-native
 # Ciclo de ventana automático (usa la API Win32 sobre el proceso ya compilado):
 cargo build --no-default-features --features vulkan-preview --bin plusd-vulkan
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\validation\vulkan_resize_test.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\validation\window\vulkan_resize_test.ps1
 ```
 
 El visor requiere `glslc` y `spirv-val` del Vulkan SDK, a través de `VULKAN_SDK` o en `PATH`. Cargo solo los usa al habilitar `vulkan-preview`. El ejecutable nativo se construye con `--no-default-features`.
@@ -129,13 +129,13 @@ El visor requiere `glslc` y `spirv-val` del Vulkan SDK, a través de `VULKAN_SDK
 La sonda sale con 0 si hay al menos un dispositivo y con 1 si falta el cargador,
 falla Vulkan o no hay dispositivos. La demo cierra la ventana a mano o, con
 `PLUSD_VK_FRAMES`, tras presentar ese número de cuadros; sale con 0 si el
-contexto, la swapchain y la presentación funcionaron. `tools/validation/vulkan_resize_test.ps1`
+contexto, la swapchain y la presentación funcionaron. `tools/validation/window/vulkan_resize_test.ps1`
 redimensiona, minimiza, restaura y cierra la ventana; falla si el proceso sale con
 error o si la validación emite un mensaje.
 
 ### Recorrer el valle
 
-En Windows, `tools/plusd.ps1 -Offline -Run -Backend vulkan-native -Seed 8941` abre el valle. Usa **WASD** para moverte y las **flechas** para mirar. Con el binario recién compilado por el lanzador, `tools/validation/vulkan_resize_test.ps1 -TerrainSeed 8941` prueba el redimensionado del terreno y su profundidad.
+En Windows, `tools/plusd.ps1 -Offline -Run -Backend vulkan-native -Seed 8941` abre el valle. Usa **WASD** para moverte y las **flechas** para mirar. Con el binario recién compilado por el lanzador, `tools/validation/window/vulkan_resize_test.ps1 -TerrainSeed 8941` prueba el redimensionado del terreno y su profundidad.
 
 En Linux se requiere sesión X11, driver Vulkan 1.4 para el perfil predeterminado, Rust y las herramientas de shaders en PATH o en VULKAN_SDK. La ruta queda pendiente de prueba gráfica.
 
@@ -262,7 +262,7 @@ pantalla. Para comprobar el cambio de tamaño con el pase activo:
 
 ```powershell
 $env:VK_VALIDATION_VALIDATE_SYNC = 'true'
-.\tools\validation\vulkan_resize_test.ps1 -Sector 'projects/Costa PlusD/Assets/Paseo.scene.json'
+.\tools\validation\window\vulkan_resize_test.ps1 -Sector 'projects/Costa PlusD/Assets/Paseo.scene.json'
 ```
 
 RTX 3060, 1280 × 720. Pasaron diez pruebas, el ciclo de ventana en

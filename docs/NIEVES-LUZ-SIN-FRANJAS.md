@@ -16,7 +16,7 @@ Validación con Vulkan nativo, luz de servicio activa, ventisca 86, EV fijo y si
 
 ```powershell
 cargo build --release --locked --no-default-features --features vulkan-preview --bin plusd-vulkan
-.\tools\validation\nieves-beacon-light.ps1
+.\tools\validation\nieves-lighting\nieves-beacon-light.ps1
 ```
 
 En la toma de 1600×900, el salto horizontal medio del canal verde junto al poste

@@ -3,7 +3,7 @@
 La pasada exterior está activa por defecto en Nieves Vulkan nativo:
 
 ```powershell
-.\tools\NievesNieveProfunda.cmd
+.\tools\launchers\nieves\NievesNieveProfunda.cmd
 ```
 
 - **Abetos:** el bosque mantiene las mismas instancias y los mismos triángulos por árbol. Una elección determinista por posición da copas anchas, estrechas o vencidas por el viento. Se corrigen las normales junto con la forma; la base del tronco queda donde estaba y las ramas conservan su oscilación.
@@ -15,7 +15,7 @@ La pasada exterior está activa por defecto en Nieves Vulkan nativo:
 ## Comparación reproducible
 
 ```powershell
-pwsh -NoProfile -File tools/validation/nieves-refugio-arte.ps1
+pwsh -NoProfile -File tools/validation/nieves-world/nieves-refugio-arte.ps1
 ```
 
 Misma cámara, clima y exposición en tres capturas: acabado anterior (`--refuge-classic`), acabado nuevo y acabado nuevo sin las dos luces de ventana (`--refuge-no-window-light`). El último control aísla el efecto sobre la nieve. En la RTX 3060 a 1600 × 900 el cielo de control no cambió y 10.832 de las 18.056 muestras bajo el refugio se volvieron más cálidas por la luz de las ventanas.

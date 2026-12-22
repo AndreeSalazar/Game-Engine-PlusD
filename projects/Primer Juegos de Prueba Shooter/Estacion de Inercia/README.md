@@ -20,7 +20,7 @@ WASD mueve la cámara, las flechas cambian su altura, un clic captura el ratón 
 | [Project.json](ProjectSettings/Project.json) | Proyecto v1, resolución inicial, escena activa y resolución del mapa de sombras. |
 | [Patio de calibración](Assets/Scenes/Patio%20de%20calibracion.scene.json) | Cámara inicial en X/Z, semilla, terraza y colocación del asset con luces locales. |
 | [Station.glb](Assets/Environment/Station.glb) | Edificios, pavimento, escalera, barandas, marcos y dos objetos de calibración. Geometría original con factores PBR de bloqueo. |
-| [Generador](../../../tools/make-inertia-station.mjs) | Medidas y geometría en metros. Ejecutar `node tools/make-inertia-station.mjs` desde la raíz para regenerar el GLB. Node se usa para regenerar contenido. El motor carga el GLB versionado. |
+| [Generador](../../../tools/content/make-inertia-station.mjs) | Medidas y geometría en metros. Ejecutar `node tools/content/make-inertia-station.mjs` desde la raíz para regenerar el GLB. Node se usa para regenerar contenido. El motor carga el GLB versionado. |
 
 ## Atmósfera del patio
 

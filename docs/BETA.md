@@ -31,7 +31,7 @@ Los objetivos de rendimiento son criterios propuestos, no resultados ya alcanzad
 
 La reorganización separó cocina/fractura, laboratorio, configuración CLI, estado de aplicación, arranque, entrada, simulación, presentación y pruebas. Todos los archivos bajo el límite; se conservó la extracción de pruebas físicas y el conversor GLB previamente preparados. Se rechazó omitir la regresión de guardado si no podía escribir; el PDB generado se apartó a target.
 
-La única dependencia fundacional es la hoja de física documentada en ORGANIZACION.md. StructureOnly y la puerta ash pasan; 138 pruebas de Rust (13 backend, 80 aplicación, 39 destrucción, 2 física y 4 assets), sin omisiones. Las pruebas negativas de frontera se ejecutan con tools/validation/crate-boundaries.ps1.
+La única dependencia fundacional es la hoja de física documentada en ORGANIZACION.md. StructureOnly y la puerta ash pasan; 138 pruebas de Rust (13 backend, 80 aplicación, 39 destrucción, 2 física y 4 assets), sin omisiones. Las pruebas negativas de frontera se ejecutan con tools/validation/structure/crate-boundaries.ps1.
 
 Nieves: captura de porche nocturno a 1600×900 con validación activa, dos cruces de sector, salida 0 sin mensajes de validación reportados. p95 entre cuadros de 19,99 ms en esa pasada de depuración con captura; no comparar con el presupuesto release. Captura independiente del ciclo de ventana; estabilidad temporal y sesión sostenida pendientes, no se declara beta.
 
@@ -135,7 +135,7 @@ limite portable; una ampliacion posterior debe dividir el UBO.
 - PLUSD_SHADOW_STAGE=local-shadow: mapa de visibilidad del emisor
   seleccionado; puede incluir la aproximacion fuera de su proyeccion.
 - PLUSD_NO_LOCAL_SPOT_SHADOW=1: volver al proxy para comparar.
-- tools/validation/nieves_local_shadow_test.ps1: dos capturas reales
+- tools/validation/nieves-lighting/nieves_local_shadow_test.ps1: dos capturas reales
   de local-direct A/B, RTX3060, mismo encuadre 1600x900, hora/clima.
   Comprueba indicador del mapa, tamanos, validacion, region de la
   sombra proyectada por el tirador y region control en la puerta.
@@ -164,7 +164,7 @@ y la ultima en la ruta de captura solicitada. Archivos siempre nuevos.
 El carril no altera la entrada normal, la fisica ni el encuadre sin
 la variable de depuracion.
 
-    .\tools\validation\nieves_shadow_sweep_test.ps1
+    .\tools\validation\nieves-lighting\nieves_shadow_sweep_test.ps1
 
 Prueba visual automatizada con RTX3060, 1600x900, clima fijo 86 s:
 local-shadow nocturno a 21.7 h, directional diurno a 12 h. Dos cruces
@@ -222,7 +222,7 @@ orden, vertices e indices. Los materiales sin contrato rigido y
 las mallas con ventanas de indices siguen sin recorte. No cambia
 el pase de color. PLUSD_SHADOW_UNCULLED=1 restaura el dibujo completo.
 
-    .\tools\validation\nieves_shadow_culling_test.ps1
+    .\tools\validation\nieves-lighting\nieves_shadow_culling_test.ps1
 
 RTX3060, 1600x900, sombra local de noche y direccional de dia:
 52.334 muestras de fachada y primer plano identicas por modo entre
@@ -277,7 +277,7 @@ PLUSD_SHADOW_DEPTH_VERTEX=1 selecciona el mismo terrain.vert sin
 salidas de color/normal/movimiento, con glslc -O y spirv-val; la
 ruta MASK no cambia. SPIR-V 55.188 bytes vs 77.568 de la variante
 completa. La regresion
-tools/validation/nieves_shadow_culling_test.ps1 -DepthVertex confirma
+tools/validation/nieves-lighting/nieves_shadow_culling_test.ps1 -DepthVertex confirma
 52.334 muestras iguales de fachada y primer plano por modo
 en RTX3060, sin diagnosticos Vulkan. Build release, 100 muestras
 GPU p95 con recorte de casters activo en ambas variantes:
@@ -303,7 +303,7 @@ dibujo completo; no se alteran indices, materiales, orden ni poses.
 PLUSD_SCENE_UNCULLED=1 desactiva solamente este recorte de camara;
 PLUSD_SHADOW_UNCULLED=1 desactiva solamente el de luz.
 
-    .\tools\validation\nieves_shadow_culling_test.ps1 -SceneCull
+    .\tools\validation\nieves-lighting\nieves_shadow_culling_test.ps1 -SceneCull
 
 RTX3060 en debug/validacion, porche 1600x900 dia/noche: 52.334
 muestras RGB de fachada y primer plano; de dia cero diferencias,
@@ -364,7 +364,7 @@ con mapa activo, GLB rig y animacion con fixture reproducible.
 
 GLB versionado original tests/fixtures/rigged-two-joint.glb, dos
 placas articuladas, dos joints y clip Bend de 1 s. Se genera con
-tools/validation/make_glb_skin_fixture.py, sin Blender ni assets de
+tools/fixtures/make_glb_skin_fixture.py, sin Blender ni assets de
 terceros. El importador plusd-assets y Animator+Skin de Rust se
 ejecutan de verdad: la raiz permanece fija, la punta rota 90 grados
 a 0.5 s y retorna exactamente a los vertices iniciales a 1 s.
@@ -450,7 +450,7 @@ sombras de luces locales en personajes.
 
 ## P1 — Ciclo de ventana con sombra local activa (Nieves)
 
-    .\tools\validation\vulkan_glb_window_cycle.ps1 -UseExistingBuild -Nieves
+    .\tools\validation\window\vulkan_glb_window_cycle.ps1 -UseExistingBuild -Nieves
 
 Ruta dedicada `--nieves <proyecto> --ciclo-ventana <directorio-nuevo>`:
 porche 21.7 h, pronóstico 17, weather-at 86, silencio. Recorre el replay
@@ -472,7 +472,7 @@ y región de control: 3096 muestras idénticas inicial/rebuild y 1444
 idénticas antes/después de minimizar (sin afirmar igualdad de toda la
 imagen, nieve dinámica). El verificador es utilizable offline:
 
-    .\tools\validation\nieves_cycle_pixels.ps1 -EvidenceDir <directorio-de-prueba>
+    .\tools\validation\window\nieves_cycle_pixels.ps1 -EvidenceDir <directorio-de-prueba>
 
 Varias otras pasadas se detuvieron por activación inesperada durante el
 replay, sin concluir resize. La variante de ventana al fondo no lo resolvió

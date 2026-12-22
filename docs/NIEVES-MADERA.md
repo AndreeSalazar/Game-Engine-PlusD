@@ -1,8 +1,8 @@
 # Nieves: madera aserrada del refugio
 
 ```powershell
-.\tools\NievesVentisca.cmd --forecast 17
-.\tools\NievesVentisca.cmd --forecast 17 --refuge-wood-classic
+.\tools\launchers\nieves\NievesVentisca.cmd --forecast 17
+.\tools\launchers\nieves\NievesVentisca.cmd --forecast 17 --refuge-wood-classic
 ```
 
 La fachada anterior repetía bandas verticales de una normal de atlas sobre
@@ -25,7 +25,7 @@ para el ritmo de las tablas. Como apoyo para el desgaste exterior, ver el
 No se incorporaron fotos de referencia como texturas.
 
 ```powershell
-pwsh -NoProfile -File tools/validation/nieves-madera.ps1
+pwsh -NoProfile -File tools/validation/nieves-world/nieves-madera.ps1
 ```
 
 La prueba congela el clima, la cámara y las ramas; compara el alerce de frente y

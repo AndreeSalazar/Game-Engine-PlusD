@@ -30,8 +30,8 @@ y color de interior.
 ## Probar en Nieves
 
 ```powershell
-.\tools\NievesVulkanFractura.cmd
-pwsh -NoProfile -File .\tools\validation\nieves-materials.ps1
+.\tools\launchers\nieves\NievesVulkanFractura.cmd
+pwsh -NoProfile -File .\tools\validation\nieves-physics\nieves-materials.ps1
 ```
 
 - **P** empuja un objeto suelto o una pieza ya desprendida. Acércate a las
