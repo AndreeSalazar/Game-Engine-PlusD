@@ -29,9 +29,26 @@ Integración del lanzador:
 
     .\tools\plusd.ps1 -Offline -Run -Backend ash -Model 'C:/ruta/modelo.glb' -CaptureDir 'No incluye/revision-glb-nueva'
 
-El guardián del lanzador sigue bloqueado por el límite previo de 1000 líneas
-en cinco módulos de Nieves/destrucción; no se omitió ni cambió ese control.
-El comando Cargo de arriba ejecuta solo este carril con dependencias fijadas.
+El lanzador vuelve a superar la revisión estructural y las pruebas de Vulkan
+nativo. El control de 1000 líneas sigue vigente. El comando Cargo de arriba
+sirve para ejecutar solo este carril con dependencias fijadas.
+
+## Ciclo real de ventana (Windows)
+
+    .\tools\validation\vulkan_glb_window_cycle.ps1
+
+Usa la carta PBR versionada, valida Vulkan, abre el mismo visor con una ventana
+redimensionable sin pedir activación, cambia dos tamaños, minimiza, restaura
+y cierra. Verifica tamaños presentados y ausencia de mensajes de validación.
+El modo `--ciclo-ventana` también inyecta una reconstrucción del tamaño
+actual después del primer cuadro para ejercitar recursos reales; no afirma
+que el controlador haya emitido OutOfDate espontáneamente. No combina
+capturas fijas y ciclo. Registro en target/vulkan-glb-window-cycle/native-cycle.log.
+
+Prueba verificada en RTX 3060 / Vulkan 1.4.341: tamaños renderizados
+1280×720, 884×461 y 1084×611; suspensión 0×0, restauración y cierre correcto.
+No se observó activación del visor en las comprobaciones. La prueba CPU
+también verifica SUBOPTIMAL tanto de adquisición como de presentación.
 
 ## Contrato y prueba de salida
 
@@ -47,4 +64,4 @@ un busto privado sin copiarlo a Git. Windows, RTX 3060, Vulkan 1.4.341,
 validación solicitada. Cinco PNG a 1280×720; 62 819 triángulos, 17 partes y
 3 texturas. Pruebas nativas con Cargo offline; una prueba de Nieves necesita
 TEMP/TMP escribible en el entorno de ejecución. No se afirma validación de
-otros equipos, animación ni pruebas manuales de redimensionar/minimizar.
+otros equipos ni animación. El ciclo automatizado de ventana está documentado arriba.

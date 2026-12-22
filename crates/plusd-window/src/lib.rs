@@ -193,11 +193,29 @@ pub fn run_with_capture_size(
     fixed_capture: bool,
     callback: impl FnMut(&Window, Event) -> CallbackResult,
 ) -> CallbackResult {
+    run_configured(config, fixed_capture, !fixed_capture, callback)
+}
+
+/// A resizable diagnostic window that must not request desktop activation.
+pub fn run_inactive(
+    config: WindowConfig<'_>,
+    callback: impl FnMut(&Window, Event) -> CallbackResult,
+) -> CallbackResult {
+    run_configured(config, false, false, callback)
+}
+
+fn run_configured(
+    config: WindowConfig<'_>,
+    fixed_capture: bool,
+    active: bool,
+    callback: impl FnMut(&Window, Event) -> CallbackResult,
+) -> CallbackResult {
     let event_loop = EventLoop::new()?;
     event_loop.set_control_flow(ControlFlow::Wait);
     let mut app = App {
         config,
         fixed_capture,
+        active,
         callback,
         window: None,
         error: None,
@@ -209,6 +227,7 @@ pub fn run_with_capture_size(
 struct App<'a, F> {
     config: WindowConfig<'a>,
     fixed_capture: bool,
+    active: bool,
     callback: F,
     window: Option<Window>,
     error: Option<Box<dyn Error>>,
@@ -221,12 +240,13 @@ impl<F: FnMut(&Window, Event) -> CallbackResult> ApplicationHandler for App<'_, 
         }
 
         let [width, height] = self.config.logical_size;
-        let attributes = winit::window::Window::default_attributes().with_title(self.config.title);
+        let attributes = winit::window::Window::default_attributes()
+            .with_title(self.config.title)
+            .with_active(self.active);
         let attributes = if self.fixed_capture {
             attributes
                 .with_inner_size(PhysicalSize::new(width, height))
                 .with_resizable(false)
-                .with_active(false)
         } else {
             attributes.with_inner_size(LogicalSize::new(width, height))
         };

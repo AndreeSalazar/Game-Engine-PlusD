@@ -20,6 +20,7 @@ const COLOR: [f32; 4] = [0.026, 0.040, 0.067, 1.0];
 struct Options {
     model: PathBuf,
     capture: Option<PathBuf>,
+    cycle: bool,
 }
 
 impl Options {
@@ -31,20 +32,29 @@ impl Options {
         {
             return Err("--visor-glb requiere extensión .glb".into());
         }
+        let mut cycle = false;
         let capture = match args.next() {
             None => None,
+            Some(flag) if flag == "--ciclo-ventana" => {
+                cycle = true;
+                None
+            }
             Some(flag) if flag == "--capturas" => Some(PathBuf::from(
                 args.next()
                     .ok_or("--capturas requiere un directorio nuevo")?,
             )),
             _ => {
-                return Err("Uso: --visor-glb <modelo.glb> [--capturas <directorio-nuevo>]".into());
+                return Err("Uso: --visor-glb <modelo.glb> [--capturas <directorio-nuevo> | --ciclo-ventana]".into());
             }
         };
         if args.next().is_some() {
             return Err("Argumentos adicionales del visor GLB".into());
         }
-        Ok(Self { model, capture })
+        Ok(Self {
+            model,
+            capture,
+            cycle,
+        })
     }
 }
 
@@ -240,108 +250,134 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
     let mut retries = 0;
     let mut adapter = String::new();
     let mut extent = [0, 0];
-    let result = plusd_window::run_with_capture_size(
-        WindowConfig {
-            title: "PlusD · Visor GLB · F1/F2 vistas · F3 luz · F6 textura · ←/→ giro",
-            logical_size: SIZE,
-        },
-        opts.capture.is_some(),
-        |window, event| {
-            match event {
-                Event::Ready => {
-                    let mut config = plusd_vulkan::validation_from_env();
-                    config.presentation = true;
-                    let ctx = Context::new(config)?;
-                    adapter = ctx.summary();
-                    let mut present = Present::new(ctx, window.clone(), window.drawable_size())?;
-                    asset.upload(&mut present)?;
-                    eprintln!(
-                        "Visor GLB: {adapter} · {} partes · {} texturas",
-                        asset.parts, asset.textures
-                    );
-                    gpu = Some(present);
-                    window.request_redraw();
-                }
-                Event::Resized | Event::ScaleFactorChanged => {
-                    if let Some(gpu) = gpu.as_mut() {
-                        gpu.resize(window.drawable_size())?;
-                        window.request_redraw();
-                    }
-                }
-                Event::Key {
-                    key,
-                    pressed: true,
-                    repeat: false,
-                } => {
-                    match key {
-                        Key::Escape => window.request_exit(),
-                        Key::F1 => close = true,
-                        Key::F2 => close = false,
-                        Key::F3 => {
-                            night = !night;
-                            albedo = false;
-                        }
-                        Key::F6 => albedo = !albedo,
-                        Key::Left => yaw -= 0.24,
-                        Key::Right => yaw += 0.24,
-                        _ => {}
+    let mut forced_rebuild = false;
+    let config = WindowConfig {
+        title: "PlusD · Visor GLB · F1/F2 vistas · F3 luz · F6 textura · ←/→ giro",
+        logical_size: SIZE,
+    };
+    let callback = |window: &Window, event| -> Result<(), AnyError> {
+        match event {
+            Event::Ready => {
+                let mut config = plusd_vulkan::validation_from_env();
+                config.presentation = true;
+                let ctx = Context::new(config)?;
+                adapter = ctx.summary();
+                let mut present = Present::new(ctx, window.clone(), window.drawable_size())?;
+                asset.upload(&mut present)?;
+                eprintln!(
+                    "Visor GLB: {adapter} · {} partes · {} texturas",
+                    asset.parts, asset.textures
+                );
+                gpu = Some(present);
+                window.request_redraw();
+            }
+            Event::Resized | Event::ScaleFactorChanged => {
+                if let Some(gpu) = gpu.as_mut() {
+                    let size = window.drawable_size();
+                    gpu.resize(size)?;
+                    if opts.cycle {
+                        eprintln!("GLB cycle size {}x{}", size[0], size[1]);
                     }
                     window.request_redraw();
                 }
-                Event::RedrawRequested if !window.drawable_size().contains(&0) => {
-                    let Some(gpu) = gpu.as_mut() else {
+            }
+            Event::Key {
+                key,
+                pressed: true,
+                repeat: false,
+            } => {
+                match key {
+                    Key::Escape => window.request_exit(),
+                    Key::F1 => close = true,
+                    Key::F2 => close = false,
+                    Key::F3 => {
+                        night = !night;
+                        albedo = false;
+                    }
+                    Key::F6 => albedo = !albedo,
+                    Key::Left => yaw -= 0.24,
+                    Key::Right => yaw += 0.24,
+                    _ => {}
+                }
+                window.request_redraw();
+            }
+            Event::RedrawRequested if !window.drawable_size().contains(&0) => {
+                let Some(gpu) = gpu.as_mut() else {
+                    return Ok(());
+                };
+                extent = gpu.extent();
+                if let Some(dir) = &opts.capture {
+                    let Some(shot) = SHOTS.get(captured) else {
                         return Ok(());
                     };
-                    extent = gpu.extent();
-                    if let Some(dir) = &opts.capture {
-                        let Some(shot) = SHOTS.get(captured) else {
-                            return Ok(());
-                        };
-                        gpu.set_daylight(light(shot.night, shot.albedo));
-                        gpu.set_material_view(if shot.albedo { ALBEDO_VIEW } else { 0 });
-                        let view = asset.bounds.view(shot.close, 0.26, extent);
-                        match gpu.capture_terrain_rgba(COLOR, view) {
-                            Ok(rgba) => {
-                                image::save_buffer(
-                                    dir.join(shot.name),
-                                    &rgba,
-                                    extent[0],
-                                    extent[1],
-                                    image::ColorType::Rgba8,
-                                )?;
-                                captured += 1;
-                                retries = 0;
-                                if captured == SHOTS.len() {
-                                    window.request_exit();
-                                } else {
+                    gpu.set_daylight(light(shot.night, shot.albedo));
+                    gpu.set_material_view(if shot.albedo { ALBEDO_VIEW } else { 0 });
+                    let view = asset.bounds.view(shot.close, 0.26, extent);
+                    match gpu.capture_terrain_rgba(COLOR, view) {
+                        Ok(rgba) => {
+                            image::save_buffer(
+                                dir.join(shot.name),
+                                &rgba,
+                                extent[0],
+                                extent[1],
+                                image::ColorType::Rgba8,
+                            )?;
+                            captured += 1;
+                            retries = 0;
+                            if captured == SHOTS.len() {
+                                window.request_exit();
+                            } else {
+                                window.request_redraw();
+                            }
+                        }
+                        Err(plusd_vulkan::Error::OutOfDate) if retries < 3 => {
+                            retries += 1;
+                            gpu.recover_out_of_date(window.drawable_size())?;
+                            window.request_redraw();
+                        }
+                        Err(e) => return Err(e.into()),
+                    }
+                } else {
+                    gpu.set_daylight(light(night && !albedo, albedo));
+                    gpu.set_material_view(if albedo { ALBEDO_VIEW } else { 0 });
+                    let view = asset.bounds.view(close, yaw, extent);
+                    match gpu.draw_terrain(COLOR, view) {
+                        Err(plusd_vulkan::Error::OutOfDate) => {
+                            gpu.recover_out_of_date(window.drawable_size())?;
+                            window.request_redraw();
+                        }
+                        Err(error) => return Err(error.into()),
+                        Ok(()) => {
+                            if opts.cycle {
+                                eprintln!("GLB cycle presented {}x{}", extent[0], extent[1]);
+                                // Exercise the real rebuild path once. This is an injected
+                                // invalidation, not a claim the driver returned OutOfDate.
+                                if !forced_rebuild && window.drawable_size() == extent {
+                                    gpu.recover_out_of_date(extent)?;
+                                    forced_rebuild = true;
+                                    eprintln!(
+                                        "GLB cycle injected rebuild {}x{}",
+                                        extent[0], extent[1]
+                                    );
                                     window.request_redraw();
                                 }
                             }
-                            Err(plusd_vulkan::Error::OutOfDate) if retries < 3 => {
-                                retries += 1;
-                                gpu.recover_out_of_date(window.drawable_size())?;
-                                window.request_redraw();
-                            }
-                            Err(e) => return Err(e.into()),
-                        }
-                    } else {
-                        gpu.set_daylight(light(night && !albedo, albedo));
-                        gpu.set_material_view(if albedo { ALBEDO_VIEW } else { 0 });
-                        let view = asset.bounds.view(close, yaw, extent);
-                        match gpu.draw_terrain(COLOR, view) {
-                            Err(plusd_vulkan::Error::OutOfDate) => {
-                                gpu.recover_out_of_date(window.drawable_size())?;
-                                window.request_redraw();
-                            }
-                            other => other?,
                         }
                     }
                 }
-                _ => {}
             }
-            Ok(())
-        },
-    );
+            Event::CloseRequested if opts.cycle => {
+                eprintln!("GLB cycle close");
+            }
+            _ => {}
+        }
+        Ok(())
+    };
+    let result = if opts.cycle {
+        plusd_window::run_inactive(config, callback)
+    } else {
+        plusd_window::run_with_capture_size(config, opts.capture.is_some(), callback)
+    };
     drop(gpu);
     result?;
     if let Some(dir) = &opts.capture {
@@ -371,6 +407,9 @@ mod tests {
         let opts = Options::parse(args(&["a b.GLB", "--capturas", "d e"])).unwrap();
         assert_eq!(opts.model, Path::new("a b.GLB"));
         assert_eq!(opts.capture.as_deref(), Some(Path::new("d e")));
+        let cycle = Options::parse(args(&["a.glb", "--ciclo-ventana"])).unwrap();
+        assert!(cycle.cycle && cycle.capture.is_none());
+        assert!(Options::parse(args(&["a.glb", "--ciclo-ventana", "--capturas", "d"])).is_err());
         for bad in [
             &[][..],
             &["a.gltf"],

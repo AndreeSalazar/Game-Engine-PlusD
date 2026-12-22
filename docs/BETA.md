@@ -33,11 +33,17 @@ La reorganización separó cocina/fractura, laboratorio, configuración CLI, est
 
 La única dependencia fundacional es la hoja de física documentada en ORGANIZACION.md. StructureOnly y la puerta ash pasan; 138 pruebas de Rust (13 backend, 80 aplicación, 39 destrucción, 2 física y 4 assets), sin omisiones. Las pruebas negativas de frontera se ejecutan con tools/validation/crate-boundaries.ps1.
 
-Nieves: captura de porche nocturno a 1600×900 con validación activa, dos cruces de sector, salida 0 sin mensajes de validación reportados. p95 entre cuadros de 19,99 ms en esa pasada de depuración con captura; no comparar con el presupuesto release. Falta probar resize/minimización y estabilidad temporal, no se declara beta.
+Nieves: captura de porche nocturno a 1600×900 con validación activa, dos cruces de sector, salida 0 sin mensajes de validación reportados. p95 entre cuadros de 19,99 ms en esa pasada de depuración con captura; no comparar con el presupuesto release. Captura independiente del ciclo de ventana; estabilidad temporal y sesión sostenida pendientes, no se declara beta.
+
+La puerta ash volvió a pasar con 140 pruebas, y WGPU pasó 144 como compatibilidad.
+El visor presentó tres tamaños reales, suspendió a 0×0, restauró y cerró con
+validación Vulkan activa sin mensajes reportados. No activó el visor en
+las comprobaciones; el driver no reportó OutOfDate espontáneamente.
+Consultar [VISOR-GLB.md](VISOR-GLB.md) para reproducir.
 
 ## Próximo orden de ejecución
 
-1. Cerrar P1: la puerta de estructura y las pruebas nativas ya pasan; queda el ciclo completo de ventana, invalidación real y sesión sostenida. No relajar los controles.
+1. Cerrar P1: la puerta de estructura y las pruebas nativas ya pasan; el ciclo automatizado del visor (incluido rebuild inyectado de tamaño idéntico) pasa en RTX 3060; quedan la invalidación espontánea del driver, sesión sostenida y otras escenas. No relajar los controles.
 2. Cerrar importación de una pieza articulada y material recortado; Blender es el taller, PlusD valida y presenta.
 3. Perfil y regresión gráfica (P0/P3/P4): no aumentar efectos hasta tener temporal y sombras comparables.
 4. Integrar una misión corta y empaquetar la beta de Windows. P6 se mide sólo a la escala de esa misión.

@@ -679,15 +679,8 @@ impl<W> Present<W> {
             .image_indices(&indices);
         // SAFETY: la swapchain y la cola pertenecen al dispositivo; el índice
         // salió de `acquire_next_image` en este mismo cuadro.
-        match unsafe { self.swapchain.loader().queue_present(self.queue, &present) } {
-            Ok(_) => {}
-            Err(vk::Result::ERROR_OUT_OF_DATE_KHR) => return Err(Error::OutOfDate),
-            Err(error) => return Err(Error::Vulkan(error)),
-        }
-        if suboptimal {
-            return Err(Error::OutOfDate);
-        }
-        Ok(())
+        let presented = unsafe { self.swapchain.loader().queue_present(self.queue, &present) };
+        classify_present(suboptimal, presented)
     }
 
     /// Recrea la swapchain para un tamaño nuevo. Un tamaño cero suspende el
@@ -934,13 +927,46 @@ impl<W> Drop for Present<W> {
     }
 }
 
+// Both acquire and present can independently report VK_SUBOPTIMAL_KHR.
+// Preserve fatal errors; rebuild only on surface invalidation.
+fn classify_present(
+    acquire_suboptimal: bool,
+    presented: Result<bool, vk::Result>,
+) -> Result<(), Error> {
+    match presented {
+        Err(vk::Result::ERROR_OUT_OF_DATE_KHR) => Err(Error::OutOfDate),
+        Err(error) => Err(Error::Vulkan(error)),
+        Ok(false) if !acquire_suboptimal => Ok(()),
+        Ok(_) => Err(Error::OutOfDate),
+    }
+}
+
 fn needs_rebuild(current: [u32; 2], requested: [u32; 2], invalidated: bool) -> bool {
     !requested.contains(&0) && (invalidated || current != requested)
 }
 
 #[cfg(test)]
 mod surface_tests {
-    use super::needs_rebuild;
+    use super::{Error, classify_present, needs_rebuild, vk};
+
+    #[test]
+    fn handles_suboptimal_from_acquire_or_present_and_preserves_errors() {
+        assert!(classify_present(false, Ok(false)).is_ok());
+        for (acquire, present) in [(true, false), (false, true), (true, true)] {
+            assert!(matches!(
+                classify_present(acquire, Ok(present)),
+                Err(Error::OutOfDate)
+            ));
+        }
+        assert!(matches!(
+            classify_present(false, Err(vk::Result::ERROR_OUT_OF_DATE_KHR)),
+            Err(Error::OutOfDate)
+        ));
+        assert!(matches!(
+            classify_present(true, Err(vk::Result::ERROR_DEVICE_LOST)),
+            Err(Error::Vulkan(vk::Result::ERROR_DEVICE_LOST))
+        ));
+    }
 
     #[test]
     fn same_size_invalidation_rebuilds_but_minimized_surface_waits() {
