@@ -27,3 +27,9 @@ dos planos de metal pulido/dieléctrico mate y una placa roja. Sin datos de
 terceros; Apache-2.0. El GLB temporal se genera en target, no se distribuye
 en el runtime. SHA-256 de la salida determinista:
 9d2b5a4aca165dd2491448eef597ddbaa817ed71d803f95d8488e1cd761177a8.
+
+Fixture original de PlusD: tests/fixtures/rigged-mixed-two-clips.glb.
+Generado por tools/validation/make_glb_mixed_rig_fixture.py, seis vértices,
+dos joints, textura tricolor generada y clips Bend and shift/Lift; sin
+assets externos. Apache-2.0; SHA-256:
+61498f18f4ef2a959f1d90b9d45a1f9549bdda828d583a248dce071ab890f562.

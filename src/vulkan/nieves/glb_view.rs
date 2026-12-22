@@ -25,6 +25,7 @@ const COLOR: [f32; 4] = [0.026, 0.040, 0.067, 1.0];
 
 struct Options {
     model: PathBuf,
+    clip: Option<String>,
     capture: Option<PathBuf>,
     cycle: bool,
     ssr: bool,
@@ -43,7 +44,19 @@ impl Options {
         let mut cycle = false;
         let mut ssr = false;
         let mut profile = None;
-        let capture = match args.next() {
+        let mut flag = args.next();
+        let clip = if flag.as_deref().is_some_and(|f| f == "--clip") {
+            let name = args
+                .next()
+                .and_then(|v| v.into_string().ok())
+                .filter(|n| !n.trim().is_empty())
+                .ok_or("--clip requiere un nombre exacto")?;
+            flag = args.next();
+            Some(name)
+        } else {
+            None
+        };
+        let capture = match flag {
             Some(flag) if flag == "--perfil" => {
                 let frames = args
                     .next()
@@ -84,7 +97,7 @@ impl Options {
                 ))
             }
             _ => {
-                return Err("Uso: --visor-glb <modelo.glb> [--capturas <directorio-nuevo> | --capturas-ssr <directorio-nuevo> | --ciclo-ventana | --perfil <cuadros> <informe.json> [--fps <límite>]]".into());
+                return Err("Uso: --visor-glb <modelo.glb> [--clip <nombre>] [--capturas <directorio-nuevo> | --capturas-ssr <directorio-nuevo> | --ciclo-ventana | --perfil <cuadros> <informe.json> [--fps <límite>]]".into());
             }
         };
         if args.next().is_some() {
@@ -92,6 +105,7 @@ impl Options {
         }
         Ok(Self {
             model,
+            clip,
             capture,
             cycle,
             ssr,
@@ -186,8 +200,11 @@ struct Asset {
 }
 
 impl Asset {
-    fn load(path: &Path) -> Result<Self, AnyError> {
+    fn load(path: &Path, clip: Option<&str>) -> Result<Self, AnyError> {
         let model = load_glb(path)?;
+        if clip.is_some() && model.skin.is_none() {
+            return Err("--clip requiere un GLB con skin".into());
+        }
         if model.skin.is_none() && !model.clips.is_empty() {
             return Err("El visor no admite animación de nodos sin skin".into());
         }
@@ -201,7 +218,7 @@ impl Asset {
             if masked_parts != 0 {
                 return Err("El visor rig todavía requiere materiales opacos".into());
             }
-            let (rig, mesh, bounds) = rig::Rig::bake(&model, &slots)?;
+            let (rig, mesh, bounds) = rig::Rig::bake(&model, &slots, clip)?;
             (Some(rig), mesh, bounds)
         } else {
             let mesh = flatten(&model, Some(&slots), false, false)?;
@@ -388,7 +405,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         0
     };
     let loading = Instant::now();
-    let asset = Asset::load(&opts.model)?;
+    let asset = Asset::load(&opts.model, opts.clip.as_deref())?;
     let asset_cpu_ms = loading.elapsed().as_secs_f64() * 1000.0;
     if asset.rig.is_some() && (opts.profile.is_some() || opts.cycle || opts.ssr) {
         return Err("Perfil, SSR y ciclo de ventana rig pendientes; usa visor o capturas".into());
@@ -661,6 +678,17 @@ mod tests {
         let opts = Options::parse(args(&["a b.GLB", "--capturas", "d e"])).unwrap();
         assert_eq!(opts.model, Path::new("a b.GLB"));
         assert_eq!(opts.capture.as_deref(), Some(Path::new("d e")));
+        let clip = Options::parse(args(&[
+            "a.glb",
+            "--clip",
+            "Bend and shift",
+            "--capturas",
+            "d e",
+        ]))
+        .unwrap();
+        assert_eq!(clip.clip.as_deref(), Some("Bend and shift"));
+        assert_eq!(clip.capture.as_deref(), Some(Path::new("d e")));
+        assert!(Options::parse(args(&["a.glb", "--clip"])).is_err());
         let ssr = Options::parse(args(&["a.glb", "--capturas-ssr", "new"])).unwrap();
         assert!(ssr.ssr && ssr.capture.as_deref() == Some(Path::new("new")));
         let cycle = Options::parse(args(&["a.glb", "--ciclo-ventana"])).unwrap();
@@ -701,6 +729,7 @@ mod tests {
             Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("projects/Test 3D World/Labs/PBR/Assets/Materials/Surface chart.glb")
                 .as_path(),
+            None,
         )
         .unwrap();
         assert_eq!(asset.textures, 8);

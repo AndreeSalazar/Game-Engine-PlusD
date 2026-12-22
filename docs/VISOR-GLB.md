@@ -122,7 +122,7 @@ otros equipos ni animación. El ciclo automatizado de ventana está documentado 
 
     .\tools\validation\glb_rig_test.ps1
 
-El visor admite un GLB con un nodo de malla skinned y exactamente un clip
+El visor admite un GLB con un nodo de malla skinned y un clip seleccionado
 LINEAR de traslación/rotación. Usa los vértices de bind y el atlas existente;
 Rust evalúa Animator, construye matrices pose * inverse_bind (12 floats por
 joint/pose), cuantiza los cuatro pesos a UNORM16 y valida con Skin CPU.
@@ -137,7 +137,7 @@ repite; con --capturas se fijan 0, mitad y vuelta al inicio, más mitad con luz.
 
 Límites deliberados: 1..2048 joints, 2..4096 poses, muestreo de al menos
 30 Hz (intervalos pares), 0.001..136 s, máximo 8 millones de vértices x poses
-y 16 millones de words. Se rechazan clips múltiples, STEP, skin sin clip,
+y 16 millones de words. Se rechazan clips múltiples sin selección explícita, STEP, skin sin clip,
 animación de nodos sin skin, MASK en rig y vértices compartidos entre
 materiales o sin material. BLEND sigue fuera del importador. La interpolación
 lineal de matrices y normales del actor es una aproximación, no una prueba
@@ -179,3 +179,29 @@ RTX 3060, validation: primera espera 2515 ms con demora 2500 ms, después
 PASS. Una variante descartada bloqueaba el hilo y detectó activación de
 ventana; no se conservó ni se ocultó el fallo. No reproduce espontáneamente
 OutOfDate ni prueba una sesión de juego prolongada.
+
+## Rig con pesos mezclados y selección de clip
+
+    target/debug/plusd-vulkan.exe --visor-glb tests/fixtures/rigged-mixed-two-clips.glb --clip 'Bend and shift' --capturas 'No incluye/rig-bend-nuevo'
+    target/debug/plusd-vulkan.exe --visor-glb tests/fixtures/rigged-mixed-two-clips.glb --clip Lift
+    .\tools\validation\glb_mixed_rig_test.ps1
+
+Se añade fixture original conectado (seis vértices, cuatro triángulos, dos
+joints), pesos 100/0, 50/50 y 0/100, textura tricolor de base y material PBR
+opaco, clips Bend and shift (rotación 60° y traslación de punta) y Lift
+(traslación de raíz 0.6 m), ambos de un segundo. Para GLB con varios clips,
+`--clip` es obligatorio antes de otras opciones; nombre exacto y único.
+Con un clip se mantiene el comportamiento previo. Sin selección o nombre
+inválido no se crea el directorio de capturas. No se admiten STEP, múltiples
+skins, MASK de rig ni cambios de clip en vivo en este carril.
+
+CPU: decodificación del paquete real UNORM16/matrices 3x4 coincide con
+las posiciones analíticas de ambos clips, incluidas las dos influencias
+50/50 (0x80008000, normalización en shader), inicio y regreso. GPU RTX 3060
+1280x720 validation: textura conserva bandas. Bend mueve el centro naranja
+-47.21/+93.20 px y azul +50.40/+4.72 px; Lift mueve todas las bandas hacia
+arriba 140..148 px sin desplazamiento horizontal relevante. PNG inicial y
+retorno idénticos en ambos clips. Cada clip usa sus propios bounds de
+encuadre; no comparar coordenadas absolutas entre clips. La lit capture
+permite inspección pero todavía no certifica las sombras animadas ni
+normal de piel, IK, transición o locomoción.

@@ -424,3 +424,13 @@ bloquear el event loop: esperó 2515 ms, resize/minimizar/restaurar/cierre PASS,
 y repetición normal PASS sin activación observada. Se conserva el timeout
 original de cierre y el fallo anterior en evidencia local. Todavía pendiente
 resize con mapa local de Nieves activo y sesión prolongada.
+### Personajes: pesos compartidos y selección de animación
+
+Fixture GLB original conectado y texturizado (6 vértices, 4 triángulos,
+2 joints con pesos 100/0, 50/50 y 0/100), dos clips LINEAR T/R; selección
+explícita `--clip` por nombre único. Prueba CPU de paquete GPU frente a
+posiciones analíticas, rechazo sin selección/clip inválido/ambiguo;
+RTX 3060 validation: Bend and shift y Lift, 31 poses cada uno, albedo
+tricolor con silueta deformada, PNG retorno idéntico por clip. 156 pruebas
+ash; falta material de piel real, transición, animación facial, locomoción,
+pruebas de sombras y escena jugable. No se modifica el archivo de Blender.

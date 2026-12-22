@@ -17,10 +17,37 @@ pub(super) struct Rig {
 }
 
 impl Rig {
-    pub(super) fn bake(model: &Model, slots: &[u16]) -> Result<(Self, Mesh, Bounds), AnyError> {
+    pub(super) fn bake(
+        model: &Model,
+        slots: &[u16],
+        selected: Option<&str>,
+    ) -> Result<(Self, Mesh, Bounds), AnyError> {
         let skin = model.skin.as_ref().ok_or("GLB animado requiere skin")?;
-        let [clip] = model.clips.as_slice() else {
-            return Err("El visor rig requiere exactamente un clip".into());
+        let names = || {
+            model
+                .clips
+                .iter()
+                .map(|c| c.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let clip = if let Some(name) = selected {
+            let mut matches = model.clips.iter().filter(|c| c.name == name);
+            let clip = matches.next().ok_or_else(|| {
+                format!("Clip GLB no encontrado: {name}; disponibles: {}", names())
+            })?;
+            if matches.next().is_some() {
+                return Err(format!("Nombre de clip GLB ambiguo: {name}").into());
+            }
+            clip
+        } else if let [clip] = model.clips.as_slice() {
+            clip
+        } else {
+            return Err(format!(
+                "Selecciona un clip GLB con --clip; disponibles: {}",
+                names()
+            )
+            .into());
         };
         if clip.channels.iter().any(|t| t.step) {
             return Err("El visor rig no admite canales STEP en la paleta interpolada".into());
@@ -199,10 +226,84 @@ mod tests {
         )
         .unwrap();
         model.clips[0].channels[0].step = true;
-        assert!(Rig::bake(&model, &[0, 1]).is_err());
+        assert!(Rig::bake(&model, &[0, 1], None).is_err());
         model.clips[0].channels[0].step = false;
         model.skin.as_mut().unwrap().influences[0].1 = [0.0; 4];
-        assert!(Rig::bake(&model, &[0, 1]).is_err());
+        assert!(Rig::bake(&model, &[0, 1], None).is_err());
+    }
+
+    fn gpu_position(words: &[u32], frame: usize, vertex: usize, p: [f32; 3]) -> [f32; 3] {
+        let base = 9 + 5 * words[1] as usize;
+        let row = &words[9 + 5 * vertex..9 + 5 * vertex + 5];
+        let unpack = |a: u32, b: u32| [a & 65535, a >> 16, b & 65535, b >> 16];
+        let ids = unpack(row[0], row[1]);
+        let weights = unpack(row[2], row[3]);
+        let total: u32 = weights.iter().sum();
+        std::array::from_fn(|r| {
+            ids.into_iter()
+                .zip(weights)
+                .map(|(j, w)| {
+                    let offset = base + 12 * (frame * words[2] as usize + j as usize) + r * 4;
+                    let point = (0..3)
+                        .map(|c| f32::from_bits(words[offset + c]) * p[c])
+                        .sum::<f32>()
+                        + f32::from_bits(words[offset + 3]);
+                    point * w as f32 / total as f32
+                })
+                .sum()
+        })
+    }
+
+    #[test]
+    fn mixed_weights_two_named_clips_match_analytic_poses() {
+        let mut model = plusd_assets::load_glb(
+            &Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/rigged-mixed-two-clips.glb"),
+        )
+        .unwrap();
+        assert_eq!(model.vertices.len(), 6);
+        assert_eq!(model.textures.len(), 1);
+        assert_eq!(model.clips.len(), 2);
+        assert!(Rig::bake(&model, &[0], None).is_err());
+        assert!(Rig::bake(&model, &[0], Some("Unknown")).is_err());
+        let (bend, mesh, _) = Rig::bake(&model, &[0], Some("Bend and shift")).unwrap();
+        let (lift, _, _) = Rig::bake(&model, &[0], Some("Lift")).unwrap();
+        assert_eq!(bend.name, "Bend and shift");
+        assert_eq!(lift.name, "Lift");
+        let near = |a: [f32; 3], b: [f32; 3]| {
+            assert!(
+                a.iter().zip(b).all(|(a, b)| (*a - b).abs() < 0.00002),
+                "{a:?} != {b:?}"
+            );
+        };
+        let s = 3.0_f32.sqrt() * 0.5;
+        for (i, v) in mesh.vertices.iter().enumerate() {
+            let p = [v[0], v[1], v[2]];
+            let expected = match i / 2 {
+                0 => p,
+                1 => [
+                    (p[0] + 0.5 * p[0] + 0.5) * 0.5,
+                    (p[1] + 1.0 + s * p[0]) * 0.5,
+                    0.0,
+                ],
+                _ => [
+                    0.5 * p[0] - s * (p[1] - 1.0) + 0.5,
+                    s * p[0] + 0.5 * (p[1] - 1.0) + 1.0,
+                    0.0,
+                ],
+            };
+            near(gpu_position(&bend.words, 15, i, p), expected);
+            near(
+                gpu_position(&lift.words, 15, i, p),
+                [p[0], p[1] + 0.6, p[2]],
+            );
+            near(gpu_position(&bend.words, 0, i, p), p);
+            near(gpu_position(&bend.words, 30, i, p), p);
+            near(gpu_position(&lift.words, 30, i, p), p);
+        }
+        assert_eq!(bend.words[9 + 5 * 2 + 2], 0x8000_8000);
+        model.clips[1].name = "Bend and shift".into();
+        assert!(Rig::bake(&model, &[0], Some("Bend and shift")).is_err());
     }
 
     #[test]
@@ -211,7 +312,7 @@ mod tests {
             &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/rigged-two-joint.glb"),
         )
         .unwrap();
-        let (rig, mesh, bounds) = Rig::bake(&model, &[0, 1]).unwrap();
+        let (rig, mesh, bounds) = Rig::bake(&model, &[0, 1], None).unwrap();
         let w = &rig.words;
         assert_eq!(&w[..4], &[4, model.vertices.len() as u32, 2, 31]);
         assert_eq!(rig.duration, 1.0);
