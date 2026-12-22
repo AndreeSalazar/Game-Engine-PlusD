@@ -447,3 +447,36 @@ sin sombras extra en las regiones medidas; conserva 52.8/50.1% de muestras
 coloreadas. Retorno PNG exacto (color/visibilidad, ambas variantes).
 156 pruebas ash, no se reclama soporte general de transparencias ni
 sombras de luces locales en personajes.
+
+## P1 — Ciclo de ventana con sombra local activa (Nieves)
+
+    .\tools\validation\vulkan_glb_window_cycle.ps1 -UseExistingBuild -Nieves
+
+Ruta dedicada `--nieves <proyecto> --ciclo-ventana <directorio-nuevo>`:
+porche 21.7 h, pronóstico 17, weather-at 86, silencio. Recorre el replay
+existente de dos cruces, vuelve al refugio y espera sus muestras; luego
+captura el framebuffer y deja de solicitar cuadros continuamente hasta
+una acción de ventana. Cada presentación de prueba exige que el target
+de foco local geométrico siga activo; un resize no descarga su recurso.
+Se inyecta rebuild del mismo tamaño una vez, después resize, minimizar,
+restaurar y cerrar. Se usa el tamaño físico real de ventana al recuperar
+OutOfDate. Se identifica el HWND por PID y título propio (no una ventana
+auxiliar). El diagnóstico inicializa Vulkan oculto y muestra inactivo
+tras Ready. Se aborta si la ventana obtiene foreground; no se altera el
+comportamiento de la ventana normal ni se fuerza el foco de otra app.
+
+RTX 3060, Vulkan 1.4.341, validation: una pasada completa 1600x900,
+rebuild 1600x900, 884x461, 1084x611, 0x0, 1084x611 restaurado y cierre.
+Cinco PNG reales con mapa local activo. Comparación de sombra de manija
+y región de control: 3096 muestras idénticas inicial/rebuild y 1444
+idénticas antes/después de minimizar (sin afirmar igualdad de toda la
+imagen, nieve dinámica). El verificador es utilizable offline:
+
+    .\tools\validation\nieves_cycle_pixels.ps1 -EvidenceDir <directorio-de-prueba>
+
+Varias otras pasadas se detuvieron por activación inesperada durante el
+replay, sin concluir resize. La variante de ventana al fondo no lo resolvió
+y fue retirada. Por tanto la ruta gráfica de resize quedó demostrada en
+una pasada, pero la no activación de Nieves sigue intermitente: no lanzar
+sesión larga mientras el usuario está en Blender. Faltan reproducción
+estable sin activación y prueba prolongada; no declarar beta.

@@ -1,23 +1,26 @@
 [CmdletBinding()]
-param([switch]$UseExistingBuild, [ValidateRange(0,5000)][int]$ReadyDelayMs = 0)
+param([switch]$UseExistingBuild, [ValidateRange(0,5000)][int]$ReadyDelayMs = 0, [switch]$Nieves)
 
-# Exercise the native GLB viewer only. Do not activate or interact with other windows.
+# Exercise the native GLB viewer or bounded Nieves porch cycle. Never activate other windows.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-$out = Join-Path $root 'target/vulkan-glb-window-cycle'
+$out = if($Nieves){Join-Path $root ('No incluye/Nieves-cycle-'+[Guid]::NewGuid().ToString('N'))}else{Join-Path $root 'target/vulkan-glb-window-cycle'}
+$prefix = if($Nieves){'Nieves'}else{'GLB'}
+if($Nieves -and $ReadyDelayMs -gt 0){throw 'ReadyDelayMs belongs to the GLB diagnostic.'}
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 $env:TEMP = $out
 $env:TMP = $out
 $env:PLUSD_VK_VALIDATION = '1'
 $exe = Join-Path $root 'target/debug/plusd-vulkan.exe'
-$model = Join-Path $root 'projects/Test 3D World/Labs/PBR/Assets/Materials/Surface chart.glb'
+$model = if($Nieves){Join-Path $root 'projects/Test 3D World/Labs/Nieves'}else{Join-Path $root 'projects/Test 3D World/Labs/PBR/Assets/Materials/Surface chart.glb'}
 
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
 using System.Diagnostics;
 using System.Collections.Generic;
+using System.Text;
 public static class PlusDNativeCycle {
     [DllImport("user32.dll", SetLastError=true)]
     public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int height, uint flags);
@@ -37,6 +40,22 @@ public static class PlusDNativeCycle {
     public struct Rect { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll", SetLastError=true)]
     public static extern bool GetClientRect(IntPtr h, out Rect rect);
+    private delegate bool EnumProc(IntPtr hwnd, IntPtr arg);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc callback, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int count);
+    public static IntPtr FindDiagnosticWindow(int processId) {
+        IntPtr result=IntPtr.Zero;
+        EnumWindows((hwnd,arg) => {
+            uint pid; GetWindowThreadProcessId(hwnd,out pid);
+            if(pid!=(uint)processId || !IsWindowVisible(hwnd)) return true;
+            var title=new StringBuilder(256); GetWindowText(hwnd,title,title.Capacity);
+            if(!title.ToString().StartsWith("PlusD", StringComparison.Ordinal)) return true;
+            result=hwnd; return false;
+        }, IntPtr.Zero);
+        return result;
+    }
 }
 public sealed class PlusDCycleLog {
     private readonly List<string> lines = new List<string>();
@@ -79,7 +98,11 @@ try {
     $start.RedirectStandardError = $true
     # Test-only delay in the child, never in the user's environment.
     $start.Environment['PLUSD_TEST_GLBCYCLE_READY_DELAY_MS'] = [string]$ReadyDelayMs
-    foreach ($arg in @('--visor-glb', $model, '--ciclo-ventana')) { $start.ArgumentList.Add($arg) }
+    if($Nieves){
+        foreach($key in @('PLUSD_NO_LOCAL_SPOT_SHADOW','PLUSD_SHADOW_STAGE','PLUSD_SHADOW_VISIBILITY','PLUSD_SHADOW_SWEEP','PLUSD_VK_FRAMES')){[void]$start.Environment.Remove($key)}
+        $args = @('--nieves',$model,'--ciclo-ventana',(Join-Path $out 'frames'))
+    }else{$args = @('--visor-glb',$model,'--ciclo-ventana')}
+    foreach($arg in $args){$start.ArgumentList.Add($arg)}
     $process = [Diagnostics.Process]::Start($start)
     $captureLog = [PlusDCycleLog]::new($process)
     $hwnd = [IntPtr]::Zero
@@ -87,7 +110,7 @@ try {
         Start-Sleep -Milliseconds 200
         $process.Refresh()
         if ($process.HasExited) { break }
-        $hwnd = $process.MainWindowHandle
+        $hwnd = [PlusDNativeCycle]::FindDiagnosticWindow($process.Id)
         if ($hwnd -ne [IntPtr]::Zero) { break }
     }
     if ($hwnd -eq [IntPtr]::Zero) { throw 'Native viewer did not open.' }
@@ -127,7 +150,8 @@ try {
     }
     # A created HWND is not evidence that Vulkan has presented. Await both
     # the injected same-size rebuild and a successful frame after it.
-    Wait-Stage 'ready after rebuild' 0 '(?s)GLB cycle injected rebuild (\d+x\d+).*GLB cycle presented \1' 30000
+    $readyWait = if($Nieves){90000}else{30000}
+    Wait-Stage 'ready after rebuild' 0 ("(?s)$prefix cycle injected rebuild (\d+x\d+).*$prefix cycle presented \1") $readyWait
     $previousSize = Client-Size
     foreach ($size in @(@(900, 500), @(1100, 650))) {
         $mark = $captureLog.Count
@@ -137,17 +161,17 @@ try {
         }
         $actualSize = Client-Size
         if ($actualSize -eq $previousSize -or $actualSize -match '(^0x|x0$)') { throw "Unexpected client resize $actualSize." }
-        Wait-Stage "resize $actualSize" $mark "(?s)GLB cycle size $actualSize.*GLB cycle presented $actualSize" 10000
+        Wait-Stage "resize $actualSize" $mark "(?s)$prefix cycle size $actualSize.*$prefix cycle presented $actualSize" 10000
         $previousSize = $actualSize
     }
     # SW_SHOWMINNOACTIVE, then SW_SHOWNOACTIVATE.
     $mark = $captureLog.Count
     if (![PlusDNativeCycle]::ShowWindowAsync($hwnd, 7)) { throw 'Minimize request failed.' }
-    Wait-Stage 'minimized' $mark 'GLB cycle size 0x0' 10000
+    Wait-Stage 'minimized' $mark "$prefix cycle size 0x0" 10000
     if (![PlusDNativeCycle]::IsIconic($hwnd)) { throw 'Minimize not observed.' }
     $mark = $captureLog.Count
     if (![PlusDNativeCycle]::ShowWindowAsync($hwnd, 4)) { throw 'Restore request failed.' }
-    Wait-Stage 'restored' $mark "(?s)GLB cycle size $previousSize.*GLB cycle presented $previousSize" 10000
+    Wait-Stage 'restored' $mark "(?s)$prefix cycle size $previousSize.*$prefix cycle presented $previousSize" 10000
     if ([PlusDNativeCycle]::IsIconic($hwnd)) { throw 'Restore not observed.' }
     if (![PlusDNativeCycle]::PostMessage($hwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)) {
         throw 'WM_CLOSE failed.'
@@ -161,18 +185,22 @@ try {
     $log
     if ($process.ExitCode -ne 0) { throw "Viewer exited $($process.ExitCode)" }
     if ($log -match '(?im)^Vulkan validation(?: error)?:|Validation Error|VUID-') { throw 'Vulkan validation reported a diagnostic.' }
-    $sizes = @([regex]::Matches($log,'GLB cycle presented (\d+x\d+)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+    $sizes = @([regex]::Matches($log,"$prefix cycle presented (\d+x\d+)") | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
     if ($sizes.Count -lt 3) { throw 'Fewer than three rendered physical sizes.' }
-    if ($log -notmatch 'GLB cycle injected rebuild') { throw 'Injected same-size rebuild not observed.' }
+    if ($log -notmatch "$prefix cycle injected rebuild") { throw 'Injected same-size rebuild not observed.' }
     if ($ReadyDelayMs -gt 0 -and $log -notmatch "GLB cycle injected delay $ReadyDelayMs ms") { throw 'Injected startup delay not observed.' }
-    if ($log -notmatch '(?s)GLB cycle size 0x0.*GLB cycle presented [1-9]') { throw 'Suspension followed by restored frame not observed.' }
-    if ($log -notmatch 'GLB cycle close') { throw 'Close not observed.' }
+    if ($log -notmatch "(?s)$prefix cycle size 0x0.*$prefix cycle presented [1-9]") { throw 'Suspension followed by restored frame not observed.' }
+    if ($log -notmatch "$prefix cycle close") { throw 'Close not observed.' }
+    if($Nieves){
+        & (Join-Path $PSScriptRoot 'nieves_cycle_pixels.ps1') -EvidenceDir $out
+    }
     "PASS: native cycle, sizes=$($sizes -join ', '); no activation observed; injected rebuild (not driver error)"
 } finally {
     if ($null -ne $process -and !$process.HasExited) {
         $process.Refresh()
-        if ($process.MainWindowHandle -ne [IntPtr]::Zero) {
-            [void][PlusDNativeCycle]::PostMessage($process.MainWindowHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+        $handle = [PlusDNativeCycle]::FindDiagnosticWindow($process.Id)
+        if ($handle -ne [IntPtr]::Zero) {
+            [void][PlusDNativeCycle]::PostMessage($handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
         }
         if (!$process.WaitForExit(3000)) {
             $process.Kill()

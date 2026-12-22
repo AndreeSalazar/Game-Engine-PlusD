@@ -24,7 +24,45 @@ impl AppState {
                 .shadow_sweep
                 .as_ref()
                 .is_none_or(|sweep| sweep.capture(self.frames));
-        match state.draw(capture_ready) {
+        let cycle_ready = self.options.window_cycle.is_some()
+            && self.index == 0
+            && self
+                .service_replay
+                .as_ref()
+                .is_some_and(service::Replay::ready);
+        match state.draw(capture_ready || cycle_ready) {
+            Ok(Some(rgba)) if cycle_ready => {
+                if !state.gpu.has_local_spot_shadow() {
+                    return Err("Nieves local shadow lost during window cycle".into());
+                }
+                let [w, h] = state.gpu.extent();
+                let dir = self.options.window_cycle.as_ref().expect("cycle directory");
+                let path = dir.join(format!("frame-{:06}-{w}x{h}.png", self.frames));
+                let file = std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(path)?;
+                use image::ImageEncoder;
+                let mut writer = std::io::BufWriter::new(file);
+                image::codecs::png::PngEncoder::new(&mut writer).write_image(
+                    &rgba,
+                    w,
+                    h,
+                    image::ExtendedColorType::Rgba8,
+                )?;
+                std::io::Write::flush(&mut writer)?;
+                self.frames = self.frames.saturating_add(1);
+                eprintln!("Nieves cycle presented {w}x{h} spot=active");
+                if !self.cycle_rebuilt {
+                    state.gpu.recover_out_of_date([w, h])?;
+                    self.cycle_rebuilt = true;
+                    eprintln!("Nieves cycle injected rebuild {w}x{h}");
+                    window.request_redraw();
+                }
+                // Stop the continuous redraw once the porch is ready. The
+                // next size event requests a real frame; Blender keeps GPU time.
+                return Ok(());
+            }
             Ok(Some(rgba))
                 if self
                     .shadow_sweep
@@ -137,7 +175,7 @@ impl AppState {
             }
             Ok(None) => {}
             Err(plusd_vulkan::Error::OutOfDate) => {
-                state.gpu.recreate()?;
+                state.gpu.recover_out_of_date(window.drawable_size())?;
                 window.request_redraw();
                 return Ok(());
             }

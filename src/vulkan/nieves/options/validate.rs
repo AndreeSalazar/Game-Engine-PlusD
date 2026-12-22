@@ -479,6 +479,7 @@ impl RawOptions {
         }
         Ok(Options {
             directory,
+            window_cycle: None,
             eyes_off,
             eyes_stats,
             torch,

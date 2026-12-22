@@ -383,7 +383,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
     let service_clock = Instant::now();
     let service_link = service::Link::default();
     if options.night_shot
-        && (options.capture.is_none()
+        && ((options.capture.is_none() && options.window_cycle.is_none())
             || scene.service.is_none()
             || !manual
             || options.service_shot.is_some())
@@ -732,6 +732,10 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         logical_size: scene.size,
     };
     let fixed_capture = options.practical_shot.is_some();
+    let window_cycle = options.window_cycle.is_some();
+    if let Some(dir) = &options.window_cycle {
+        std::fs::create_dir(dir)?;
+    }
     let shadow_sweep = app::ShadowSweep::from_env(&options)?;
     let mut app = app::AppState {
         options,
@@ -771,6 +775,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         arrival,
         index,
         ready_size,
+        cycle_rebuilt: false,
         frames,
         capture_written,
         limit,
@@ -817,9 +822,12 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         requests,
         ready,
     };
-    plusd_window::run_with_capture_size(config, fixed_capture, |window, event| {
-        app.event(&mut runtime, window, event)
-    })
+    let callback = |window: &Window, event| app.event(&mut runtime, window, event);
+    if window_cycle {
+        plusd_window::run_inactive(config, callback)
+    } else {
+        plusd_window::run_with_capture_size(config, fixed_capture, callback)
+    }
 }
 
 #[cfg(test)]

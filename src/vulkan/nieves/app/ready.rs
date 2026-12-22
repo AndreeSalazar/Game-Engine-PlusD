@@ -32,6 +32,9 @@ impl AppState {
         } else {
             None
         };
+        if self.options.window_cycle.is_some() && spot.is_none() {
+            return Err("Nieves window cycle requires geometric local shadow".into());
+        }
         gpu.set_winter_scene_with_spot_shadow(
             &ground.mesh.vertices,
             &ground.mesh.indices,

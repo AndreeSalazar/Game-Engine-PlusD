@@ -46,6 +46,7 @@ pub(super) struct AppState {
     pub(super) arrival: Option<Arrival>,
     pub(super) index: usize,
     pub(super) ready_size: Option<[u32; 2]>,
+    pub(super) cycle_rebuilt: bool,
     pub(super) frames: u32,
     pub(super) capture_written: bool,
     pub(super) limit: u32,
@@ -108,6 +109,7 @@ impl AppState {
                 pressed,
                 repeat,
             } if self.manual
+                && self.options.window_cycle.is_none()
                 && !self.options.walk_check
                 && !self.options.fracture_check
                 && !self.options.fracture_restore_check
@@ -116,7 +118,10 @@ impl AppState {
                 self.on_key(window, runtime, key, pressed, repeat)?
             }
             Event::PrimaryClick
-                if self.manual && !self.options.walk_check && self.options.capture.is_none() =>
+                if self.manual
+                    && self.options.window_cycle.is_none()
+                    && !self.options.walk_check
+                    && self.options.capture.is_none() =>
             {
                 if let Err(err) = window.capture_cursor() {
                     eprintln!("Nieves ash cursor: {err}");
@@ -124,6 +129,7 @@ impl AppState {
             }
             Event::MouseMotion { delta }
                 if self.manual
+                    && self.options.window_cycle.is_none()
                     && !self.options.walk_check
                     && self.options.capture.is_none()
                     && window.cursor_captured()
@@ -143,11 +149,18 @@ impl AppState {
             }
             Event::Resized | Event::ScaleFactorChanged => {
                 if let Some(state) = runtime.as_mut() {
-                    state.gpu.resize(window.drawable_size())?;
+                    let size = window.drawable_size();
+                    state.gpu.resize(size)?;
+                    if self.options.window_cycle.is_some() {
+                        eprintln!("Nieves cycle size {}x{}", size[0], size[1]);
+                    }
                 }
                 window.request_redraw();
             }
             Event::CloseRequested => {
+                if self.options.window_cycle.is_some() {
+                    eprintln!("Nieves cycle close");
+                }
                 if !self.manual && !self.finished {
                     return Err("Nieves benchmark closed before completion".into());
                 }

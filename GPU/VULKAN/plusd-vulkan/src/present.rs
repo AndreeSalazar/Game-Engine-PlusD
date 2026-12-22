@@ -376,6 +376,14 @@ impl<W> Present<W> {
         self.material_view = view.min(20);
     }
 
+    /// Whether the scene owns its geometric local spotlight shadow target.
+    #[cfg(feature = "preview")]
+    pub fn has_local_spot_shadow(&self) -> bool {
+        self.terrain
+            .as_ref()
+            .is_some_and(|terrain| terrain.local_shadow.is_some())
+    }
+
     #[cfg(feature = "preview")]
     pub fn set_actor_walk(&mut self, transform: [f32; 4], seconds: f32) {
         self.set_actor_locomotion(transform, seconds, 1.0, 0.0);

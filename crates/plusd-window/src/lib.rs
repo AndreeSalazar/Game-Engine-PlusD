@@ -193,7 +193,7 @@ pub fn run_with_capture_size(
     fixed_capture: bool,
     callback: impl FnMut(&Window, Event) -> CallbackResult,
 ) -> CallbackResult {
-    run_configured(config, fixed_capture, !fixed_capture, callback)
+    run_configured(config, fixed_capture, !fixed_capture, false, callback)
 }
 
 /// A resizable diagnostic window that must not request desktop activation.
@@ -201,13 +201,14 @@ pub fn run_inactive(
     config: WindowConfig<'_>,
     callback: impl FnMut(&Window, Event) -> CallbackResult,
 ) -> CallbackResult {
-    run_configured(config, false, false, callback)
+    run_configured(config, false, false, true, callback)
 }
 
 fn run_configured(
     config: WindowConfig<'_>,
     fixed_capture: bool,
     active: bool,
+    defer_visibility: bool,
     callback: impl FnMut(&Window, Event) -> CallbackResult,
 ) -> CallbackResult {
     let event_loop = EventLoop::new()?;
@@ -216,6 +217,7 @@ fn run_configured(
         config,
         fixed_capture,
         active,
+        defer_visibility,
         callback,
         window: None,
         error: None,
@@ -228,6 +230,7 @@ struct App<'a, F> {
     config: WindowConfig<'a>,
     fixed_capture: bool,
     active: bool,
+    defer_visibility: bool,
     callback: F,
     window: Option<Window>,
     error: Option<Box<dyn Error>>,
@@ -242,7 +245,9 @@ impl<F: FnMut(&Window, Event) -> CallbackResult> ApplicationHandler for App<'_, 
         let [width, height] = self.config.logical_size;
         let attributes = winit::window::Window::default_attributes()
             .with_title(self.config.title)
-            .with_active(self.active);
+            .with_active(self.active)
+            .with_visible(!self.defer_visibility);
+
         let attributes = if self.fixed_capture {
             attributes
                 .with_inner_size(PhysicalSize::new(width, height))
@@ -268,6 +273,12 @@ impl<F: FnMut(&Window, Event) -> CallbackResult> ApplicationHandler for App<'_, 
             self.error = Some(error);
             event_loop.exit();
             return;
+        }
+        // A diagnostic can initialize Vulkan while its HWND stays hidden.
+        // First show uses winit's inactive marker, after the Ready callback
+        // has finished expensive GPU setup and before actual presentation.
+        if self.defer_visibility {
+            window.0.window.set_visible(true);
         }
         window.request_redraw();
         self.window = Some(window);

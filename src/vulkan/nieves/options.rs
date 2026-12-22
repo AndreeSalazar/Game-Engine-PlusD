@@ -6,6 +6,7 @@ mod validate;
 
 pub(super) struct Options {
     pub(super) directory: PathBuf,
+    pub(super) window_cycle: Option<PathBuf>,
     pub(super) cycles: Option<u16>,
     pub(super) per_pixel: bool,
     pub(super) pbr_props: bool,
@@ -469,8 +470,43 @@ impl Options {
             .ok_or("--nieves requires a project directory")?
             .into();
         let mut raw = RawOptions::default();
-        raw.read(args)?;
-        raw.finish(directory)
+        let first = args.next();
+        if first
+            .as_deref()
+            .is_some_and(|flag| flag == "--ciclo-ventana")
+        {
+            // One bounded, reproducible real-scene diagnostic; do not mix
+            // arbitrary manual/capture/fracture modes with the window test.
+            let output = PathBuf::from(
+                args.next()
+                    .ok_or("--ciclo-ventana requiere un directorio nuevo")?,
+            );
+            if args.next().is_some() || output.exists() {
+                return Err("--ciclo-ventana requiere solo un directorio nuevo".into());
+            }
+            raw.read(
+                [
+                    "--practical-shot",
+                    "porch",
+                    "--solar-hour",
+                    "21.7",
+                    "--forecast",
+                    "17",
+                    "--weather-dynamic",
+                    "--weather-at",
+                    "86",
+                    "--mute",
+                ]
+                .into_iter()
+                .map(OsString::from),
+            )?;
+            let mut result = raw.finish(directory)?;
+            result.window_cycle = Some(output);
+            Ok(result)
+        } else {
+            raw.read(first.into_iter().chain(args))?;
+            raw.finish(directory)
+        }
     }
 }
 
@@ -508,6 +544,16 @@ mod tests {
         assert!(!options.resident);
         assert_eq!(options.capture, Some(PathBuf::from("new folder/chart.png")));
         assert_eq!(options.capture_yaw, Some(-45.0));
+    }
+
+    #[test]
+    fn window_cycle_has_bounded_porch_configuration() {
+        let result = parse(&["project", "--ciclo-ventana", "new-nieves-cycle-test-dir"]).unwrap();
+        assert!(result.window_cycle.is_some() && result.mute && result.capture.is_none());
+        assert!(result.practical_shot == Some(refuge_room::PracticalView::Porch));
+        assert_eq!(result.weather_at, Some(86));
+        assert!(parse(&["project", "--ciclo-ventana"]).is_err());
+        assert!(parse(&["project", "--ciclo-ventana", "output", "--mute"]).is_err());
     }
 
     #[test]
