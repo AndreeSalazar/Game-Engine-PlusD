@@ -3,15 +3,15 @@ use super::{
     scene::{AnyError, Mesh, Scene},
     walk::Walk,
 };
+pub(super) use crate::scene_service::ServiceLinkData as Authored;
 use plusd_game::{SignalLink, SignalStage, aimed_use};
-use serde::Deserialize;
 use std::time::Instant;
 
 const LENS: f32 = 425.0;
 const CONSOLE: f32 = 426.0;
 const RADIO: f32 = 427.0;
 const HOUSING: f32 = 428.0;
-pub(super) const GUIDES: usize = 4;
+pub(super) const GUIDES: usize = crate::scene_service::MAX_GUIDES;
 
 pub(super) struct LightLook {
     pub bloom: bool,
@@ -32,13 +32,6 @@ impl LightLook {
     }
 }
 
-#[derive(Deserialize)]
-pub(super) struct Authored {
-    console: [f32; 3],
-    receiver: [f32; 3],
-    guides: [Vec<[f32; 2]>; 2],
-}
-
 pub(super) struct Layout {
     console: [f32; 3],
     receiver: [f32; 3],
@@ -57,18 +50,7 @@ pub(super) enum Cue {
 
 impl Layout {
     pub(super) fn load(scene: &Scene, config: Authored) -> Result<Self, AnyError> {
-        if config
-            .guides
-            .iter()
-            .any(|g| g.is_empty() || g.len() > GUIDES)
-            || config
-                .console
-                .iter()
-                .chain(&config.receiver)
-                .any(|n| !n.is_finite() || n.abs() > 6.0)
-        {
-            return Err("invalid Nieves service link layout".into());
-        }
+        config.validate()?;
         let anchor = |[x, z]: [f32; 2], p: [f32; 3]| -> Result<[f32; 3], AnyError> {
             Ok([
                 x + p[0],
@@ -79,9 +61,6 @@ impl Layout {
         let mut guides: [Vec<[f32; 3]>; 2] = Default::default();
         for (i, sector) in config.guides.into_iter().enumerate() {
             for [x, z] in sector {
-                if !x.is_finite() || !z.is_finite() || x.hypot(z) > 85.0 {
-                    return Err("service beacon is outside the loaded sector".into());
-                }
                 let [cx, cz] = scene.origins[i];
                 guides[i].push(anchor([x + cx, z + cz], [0.0, 1.08, 0.0])?);
             }

@@ -38,6 +38,7 @@ struct Settings {
 struct Scene {
     atlas_origin_m: Option<[i64; 2]>,
     atlas_portal: Option<AtlasPortal>,
+    service_link: Option<crate::scene_service::ServiceLinkData>,
     level_name: Option<String>,
     seed: u32,
     spawn: [f32; 2],
@@ -392,6 +393,12 @@ impl Project {
         }
         let scene_path = asset_path(&root, &settings.start_scene)?;
         let scene: Scene = read_json(&scene_path)?;
+        if let Some(link) = &scene.service_link {
+            link.validate()?;
+            // The WGPU benchmark reads this metadata, but the interactive service
+            // is implemented only by the native Nieves app.
+            eprintln!("PlusD WGPU: service_link valid; interaction requires Vulkan native Nieves");
+        }
         if scene.level_name.as_ref().is_some_and(|name| {
             name.trim().is_empty() || name.len() > 96 || name.chars().any(char::is_control)
         }) {

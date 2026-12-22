@@ -31,6 +31,9 @@ mod nieves_fixture;
 #[cfg(feature = "vulkan-preview")]
 #[path = "../atlas/paged_terrain.rs"]
 mod paged_terrain;
+#[cfg(feature = "vulkan-preview")]
+#[path = "../scene_service.rs"]
+mod scene_service;
 
 use std::{error::Error, process::ExitCode};
 

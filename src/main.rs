@@ -23,6 +23,7 @@ mod play;
 #[path = "atlas/portal_stream.rs"]
 mod portal_stream;
 mod project;
+mod scene_service;
 mod shadows;
 mod terrain_view;
 mod tree;

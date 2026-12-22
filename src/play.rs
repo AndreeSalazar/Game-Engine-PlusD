@@ -242,7 +242,10 @@ impl Play {
                 }
                 return None;
             }
-            Key::F1
+            Key::F
+            | Key::F1
+            | Key::F2
+            | Key::F3
             | Key::F6
             | Key::F7
             | Key::F8
@@ -446,6 +449,26 @@ impl Play {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn viewer_only_keys_do_not_change_wgpu_game_input() {
+        let layout = TrialLayout {
+            spawn: [0.0, 0.0],
+            food: [0.0, -1.6],
+            pup: [0.0, 1.6],
+        };
+        let mut play = Play::new(8941, layout, None, None).unwrap();
+        play.key(Key::W, true, false);
+        let held = play.keys;
+        let progress = play.game.progress();
+        for key in [Key::F, Key::F2, Key::F3] {
+            assert_eq!(play.key(key, true, false), None);
+            assert_eq!(play.key(key, false, false), None);
+            assert_eq!(play.keys, held);
+            assert_eq!(play.game.progress(), progress);
+            assert!(!play.is_orbital());
+        }
+    }
 
     #[test]
     fn footsteps_follow_distance_and_pause_when_looking_or_blocked() {
