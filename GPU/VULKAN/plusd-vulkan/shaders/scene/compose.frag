@@ -3,16 +3,18 @@ layout(binding=0) uniform sampler2D sceneHDR;
 layout(binding=1) uniform sampler2D geometry;
 layout(binding=3) uniform sampler2D shadowNear;
 layout(binding=4) uniform sampler2D shadowFar;
+layout(binding=5) uniform sampler2D shadowMid;
 layout(binding=2) uniform sampler2D historyHDR;
-layout(binding=5) uniform sampler2D previousGeometry;
-layout(binding=6) uniform sampler2D sceneMotion;
-layout(binding=7) uniform sampler2D sceneLight;
-layout(binding=8) uniform sampler2D planarColor;
+layout(binding=6) uniform sampler2D previousGeometry;
+layout(binding=7) uniform sampler2D sceneMotion;
+layout(binding=8) uniform sampler2D sceneLight;
+layout(binding=9) uniform sampler2D planarColor;
 layout(push_constant) uniform OutputSettings {vec4 oldX; vec4 oldY; vec4 oldZ; vec4 oldLens; layout(offset=64) float focal; float historyValid; float sunX; float sunY; float sunZ; float materialView; float rightX; float rightY; float rightZ; float planarEnabled; uint fogUp; layout(offset=108) uint lightDir; uint keyCloud; uint skyAmbient; float strength; float exposure;} settings;
 layout(location=0) out vec4 result;
 const vec2 ring[8]=vec2[](vec2(1,0),vec2(0.707,0.707),vec2(0,1),vec2(-0.707,0.707),vec2(-1,0),vec2(-0.707,-0.707),vec2(0,-1),vec2(0.707,-0.707));
 #include "../shadow/cascades.glsl"
 #include "../water/reflejo-pantalla.glsl"
+#include "../post/ssr.frag"
 #include "../post/curva-filmica.glsl"
 
 bool traceSurface(vec3 origin,vec3 direction,float scale,ivec2 size,float stepSize,out ivec2 hit) {
@@ -163,6 +165,11 @@ vec3 resolveHistory(ivec2 pixel, ivec2 size, vec4 scene, vec4 surface, vec3 posi
     bool thin = thinSurface(scene.a);
     if (previous.a < (thin?0.15:0.25)) return resolved;
 
+    // Rechazo por fantasma: si el color histórico difiere mucho del actual,
+    // el píxel probablemente se movió o cambió de material; reducir peso temporal.
+    float colorDiff = length(previous.rgb - scene.rgb) / max(length(scene.rgb), 0.001);
+    float ghostReject = 1.0 - smoothstep(0.08, 0.35, colorDiff);
+
     vec3 lower = min(scene.rgb, resolved);
     vec3 upper = max(scene.rgb, resolved);
     const ivec2 neighbours[4] = ivec2[](ivec2(-1, 0), ivec2(1, 0), ivec2(0, -1), ivec2(0, 1));
@@ -184,11 +191,11 @@ vec3 resolveHistory(ivec2 pixel, ivec2 size, vec4 scene, vec4 surface, vec3 posi
         float deform = 1.0-smoothstep(0.65,4.0,motionPixels);
         float edge = smoothstep(0.04,0.35,thinEdge);
         float continuity = smoothstep(0.15,0.85,previous.a);
-        // Prior colour is the unfiltered scene sample. At an edge, keep its
-        // influence below the current partial coverage instead of restoring an opaque texel.
         bounded=mix(bounded,resolved,thinEdge);
         temporal = mix(0.24,0.55,edge)*continuity*deform;
     }
+    // Aplicar rechazo por fantasma sobre el peso temporal.
+    temporal *= ghostReject;
     return mix(resolved,bounded,temporal);
 }
 
@@ -314,8 +321,17 @@ void main(){
     vec3 reflectionRay=reflect(direction,center.xyz);
     reflectionConfidence=waterReflectionHit(position+center.xyz*0.04,reflectionRay,scale,size,
                                             reflectionPixel,reflectionPoint);
- }
- if(settings.materialView==7.0){
+            }
+    // SSR general para metal, vidrio y suelo mojado.
+    if (opaque && effects && staticSurface(scene.a) && scene.a != 10.0) {
+        vec3 viewDir = -direction;
+        vec3 normal = center.xyz;
+        vec3 ssrColor = ssrReflect(position, viewDir, normal, 0.35, 0.65, size, scale, 36.0);
+        if (dot(ssrColor, ssrColor) > 0.0) {
+            color = mix(color, ssrColor, 0.7);
+        }
+    }
+    if(settings.materialView==7.0){
     result=vec4(vec3(reflectionConfidence),1.0);
     return;
  }

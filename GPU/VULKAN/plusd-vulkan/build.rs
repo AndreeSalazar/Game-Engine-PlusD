@@ -95,6 +95,21 @@ fn main() {
             .args(["--target-env", &target])
             .arg(&output));
     }
+    // Shaders dedicados del caster de sombra (plantilla reutilizable: un modelo nuevo no crea shader nuevo).
+    for shader in ["shadow_caster.vert", "shadow_caster.frag"] {
+        let source = format!("shaders/shadow/{shader}");
+        let output = Path::new(&out).join(format!("{shader}.spv"));
+        println!("cargo:rerun-if-changed={source}");
+        run(Command::new(tool(&format!("glslc{suffix}")))
+            .args([&glsl_target, &source, "-o"])
+            .arg(&output));
+        run(Command::new(tool(&format!("spirv-val{suffix}")))
+            .args(["--target-env", &target])
+            .arg(&output));
+    }
+    // SSR general para superficies reflectivas opacas (metal, vidrio, suelo mojado).
+    // Módulo de inclusión: se compila indirectamente desde scene/compose.frag.
+    println!("cargo:rerun-if-changed=shaders/post/ssr.frag");
     let reflection = Path::new(&out).join("planar.frag.spv");
     run(Command::new(tool(&format!("glslc{suffix}")))
         .args([

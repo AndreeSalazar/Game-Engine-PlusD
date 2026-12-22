@@ -17,6 +17,9 @@ const VERTEX: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/preview.vert.spv
 const FRAGMENT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/preview.frag.spv"));
 const TERRAIN_VERTEX: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/terrain.vert.spv"));
 const TERRAIN_FRAGMENT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/terrain.frag.spv"));
+// Caster dedicado de sombra (plantilla: un modelo nuevo no crea shader nuevo).
+const CASTER_VERTEX: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shadow_caster.vert.spv"));
+const CASTER_FRAGMENT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shadow_caster.frag.spv"));
 
 pub(crate) struct Pipeline {
     palette: Option<PaletteSet>,
@@ -138,6 +141,9 @@ impl Pipeline {
                 include_bytes!(concat!(env!("OUT_DIR"), "/external.vert.spv"))
             } else if post {
                 include_bytes!(concat!(env!("OUT_DIR"), "/compose.vert.spv"))
+            } else if shadows {
+                // Pase de sombra: usa el caster dedicado (plantilla reutilizable).
+                CASTER_VERTEX
             } else if terrain {
                 TERRAIN_VERTEX
             } else {
@@ -156,6 +162,9 @@ impl Pipeline {
                 include_bytes!(concat!(env!("OUT_DIR"), "/compose.frag.spv"))
             } else if planar {
                 include_bytes!(concat!(env!("OUT_DIR"), "/planar.frag.spv"))
+            } else if shadows {
+                // Pase de sombra: caster dedicado con fragment alpha test.
+                CASTER_FRAGMENT
             } else if terrain {
                 TERRAIN_FRAGMENT
             } else {

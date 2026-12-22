@@ -1,39 +1,40 @@
-# shadow · mapa de sombras en cascada
+# shadow · plantilla de caster en cascada (CSM)
 
-Esta categoría **solo escribe** el mapa. El muestreo de recepción vive en
-`common/sun.h` (set 2) porque lo compilan `scene` y `water`; aquí no se declara
-ese set.
+Esta categoría contiene los shaders de **caster de sombra** para el mapa de sombras en cascada. El muestreo de recepción vive en `cascades.glsl` (usado por `scene/` y `water/`).
 
 ## Archivos
 
 | Archivo | Etapas | Qué hace |
-| --- | --- | --- |
-| `caster.vert` / `caster.frag` | vertex + fragment | Proyecta el caster con la matriz de una cascada y descarta por alfa. |
+|---|---|---|
+| `caster.vert` | vertex | Proyecta el caster con la matriz luz-space de una cascada. Emite `vColor` para el fragment. |
+| `caster.frag` | fragment | Profundidad-only con alpha test opcional (`vColor.a < 0.05` descarta). Umbral listo para conectar desde Rust. |
+| `cascades.glsl` | fragment | Funciones de filtrado y muestreo de sombras (PCF, penumbra aproximada). Usado por escena/agua, no por el pase de caster. |
+| `README.md` | — | Esta plantilla. |
 
-## Sets
+## Push constants (contrato con Rust)
 
-| Set | Binding | Recurso | Tipo Vulkan | Etapas |
-| --- | --- | --- | --- | --- |
-| 0 | — | `Sun` | *push constant* (80 B) | `VERTEX \| FRAGMENT` |
-| 1 | 0 | `albedo` | `COMBINED_IMAGE_SAMPLER` · `RGBA8_SRGB` | `FRAGMENT` |
+| Offset | Tamaño | Campo | Uso | Etapas |
+|---|---|---|---|---|
+| 0 | 64 B | `lightSpace` (mat4) | Vista×proyección de la luz para la cascada actual | VERTEX |
+| 64 | 16 B | `params` (vec4) | x = alpha threshold, y = bias, z = depth span, w = padding | VERTEX + FRAGMENT |
 
-`Sun` = `projection` (mat4, 64 B) + `params` (vec4, 16 B): fase del viento en `x`
-y el resto de parámetros del sol. Cabe en el mínimo garantizado de 128 B de push
-constants, así que no se necesita un uniform buffer por cascada ni por cuadro.
-El pase se graba tres veces, una por capa, cambiando solo el push constant.
+## Cómo añadir un nuevo caster (sin crear shaders nuevos)
 
-## Salida
+1. **No crees `caster_<modelo>.vert` ni `.frag`.** Usa el mismo pipeline de sombra (`caster.vert` + `caster.frag`).
+2. Lo que cambia entre modelos es la malla, la textura (si hay alpha) y el umbral de alfa (`params.x`), no el shader.
+3. El pase en Rust decide la cascada (matriz luz, splits, rango) y graba el mismo pipeline para cada capa, cambiando solo el push constant `lightSpace`.
 
-- Attachment de profundidad `D32_SFLOAT` en `texture2DArray` de 3 capas.
-- Sin color, sin cull (un caster de una cara debe proyectar igual), profundidad
-  `LESS_OR_EQUAL`, escritura activa.
-- El corte alfa usa el mismo `tint.a` que `scene/`; el umbral es un parámetro del
-  pipeline, no un binding nuevo.
+## Integración en Rust
 
-## Reglas
+- `Pipeline::new_shadow()` (o flavor `Shadow`) crea el pipeline dedicado con `shaders/shadow/caster.vert` y `caster.frag`.
+- El pase de sombra graba una vez por cascada, cambiando solo `lightSpace` en push constant.
+- La transición del mapa de profundidad de `DEPTH_ATTACHMENT` a `SHADER_READ_ONLY` pertenece a `command/`; ocurre antes del pase de escena.
 
-- Un caster nuevo usa este mismo pipeline: no se crea un `caster_*.frag` por
-  modelo. Lo que cambia entre modelos es la textura y el umbral, no el shader.
-- La cascada y el rango (`splits`) los decide el pase, no el shader.
-- La transición del mapa de `DEPTH_ATTACHMENT` a `SHADER_READ_ONLY` pertenece a
-  `command/`; aquí solo se documenta que ocurre antes del pase de escena.
+## Compilación
+
+Los shaders se compilan con `glslc` y validan con `spirv-val` en `build.rs`. Añadir un archivo `.glsl` aquí requiere agregar su entrada a `build.rs` para que se recompile al cambiarlo.
+
+## Salida esperada
+
+- Attachment de profundidad `D32_SFLOAT` en `texture2DArray` de N capas (una por cascada).
+- Sin color, sin cull, profundidad `LESS_OR_EQUAL`, escritura activa.

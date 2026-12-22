@@ -57,6 +57,7 @@ struct Terrain {
     refuge_draft: bool,
     winter_deep_relief: bool,
     winter_sole_polish: bool,
+    frame_index: u32,
     winter_night: Option<[[f32; 4]; 2]>,
     fracture_poses: Option<[[f32; 4]; crate::pipeline::FRACTURE_PIECES]>,
     fracture_rolls: Option<[[f32; 4]; crate::pipeline::FRACTURE_PIECES]>,
@@ -157,7 +158,7 @@ struct SceneFrame {
     planar: Option<PlanarTarget>,
     history: FrameImage,
     previous_geometry: FrameImage,
-    shadow: [FrameImage; 2],
+    shadow: [FrameImage; 3],
     previous: std::cell::Cell<Option<passes::FrameHistory>>,
 }
 #[cfg(feature = "preview")]
@@ -187,6 +188,7 @@ impl SceneFrame {
         let shadow = [
             FrameImage::new(device, memory, shadow_extent, DEPTH_FORMAT)?,
             FrameImage::new(device, memory, shadow_extent, DEPTH_FORMAT)?,
+            FrameImage::new(device, memory, shadow_extent, DEPTH_FORMAT)?,
         ];
         let compose = Pipeline::new_composition(
             device,
@@ -197,6 +199,7 @@ impl SceneFrame {
                 history.view,
                 shadow[0].view,
                 shadow[1].view,
+                shadow[2].view,
                 previous_geometry.view,
                 motion.view,
                 light.view,
@@ -759,7 +762,7 @@ impl<W> Present<W> {
     }
 
     fn record(
-        &self,
+        &mut self,
         command: vk::CommandBuffer,
         image: u32,
         color: [f32; 4],

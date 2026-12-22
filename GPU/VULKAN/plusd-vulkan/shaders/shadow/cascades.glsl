@@ -54,9 +54,9 @@ float shadowVisibility(vec3 position, vec3 normal, vec3 sun, vec3 right) {
     vec2 slope = vec2(dot(normal,right), -dot(normal,up))
                / (shadowDepthSpan*(ndl<0.0?-1.0:1.0)*max(abs(ndl),0.05));
     float bias = (0.008+0.0009*length(position))/shadowDepthSpan;
-    if (edge<=20.0) return filterShadow(shadowNear,lightXY,48.0,depth,slope,bias,true);
+    if (edge<=24.0) return filterShadow(shadowNear,lightXY,48.0,depth,slope,bias,true);
     float farValue = filterShadow(shadowFar,lightXY,256.0,depth,slope,bias*2.0,false);
-    if (edge>=23.8) return mix(farValue,1.0,smoothstep(122.0,127.5,edge));
-    float nearValue = filterShadow(shadowNear,lightXY,48.0,depth,slope,bias,true);
-    return mix(nearValue,farValue,smoothstep(20.0,23.8,edge));
+    if (edge>=64.0) return mix(farValue,1.0,smoothstep(122.0,127.5,edge));
+    float midValue = filterShadow(shadowMid,lightXY,128.0,depth,slope,bias*1.5,false);
+    return mix(midValue,farValue,smoothstep(24.0,64.0,edge));
 }

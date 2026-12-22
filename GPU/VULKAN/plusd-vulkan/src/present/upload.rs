@@ -415,6 +415,7 @@ impl<W> Present<W> {
             refuge_draft: false,
             winter_deep_relief: false,
             winter_sole_polish: false,
+            frame_index: 0,
             winter_night: None,
             fracture_poses: None,
             fracture_rolls: None,

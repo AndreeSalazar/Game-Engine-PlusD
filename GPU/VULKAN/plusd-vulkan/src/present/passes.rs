@@ -12,14 +12,23 @@ pub(super) struct FrameHistory {
 
 impl<W> Present<W> {
     pub(super) fn record_preview_passes(
-        &self,
+        &mut self,
         command: vk::CommandBuffer,
         camera: Option<&CameraData>,
         attachment: vk::RenderingAttachmentInfo<'_>,
         info: vk::RenderingInfo<'_>,
     ) {
         let mut compose_params = [0.0; 27];
-        if let (Some(t), Some(cam)) = (self.terrain.as_ref(), camera) {
+        if let (Some(t), Some(cam)) = (self.terrain.as_mut(), camera) {
+            let mut cam = *cam;
+            // Jitter de cámara para TAA: offset sub-pixel en el plano de
+            // proyección basado en secuencia Halton. Se aplica a la copia
+            // local; previous.camera del frame anterior ya tendrá su propio
+            // jitter, así que resolveHistory se compensa automáticamente.
+            t.frame_index = t.frame_index.wrapping_add(1);
+            let jitter = halton_jitter(t.frame_index);
+            cam[1][0] += jitter[0] * 0.0005;
+            cam[1][1] += jitter[1] * 0.0005;
             if let Some(timer) = &self.timer {
                 timer.mark(command, 0);
             }
@@ -30,7 +39,7 @@ impl<W> Present<W> {
                 self.pipeline.elapsed_seconds()
             };
             let signature = FrameHistory {
-                camera: *cam,
+                camera: cam,
                 daylight: self.daylight,
                 material_view: self.material_view,
                 seconds,
@@ -78,7 +87,7 @@ impl<W> Present<W> {
                 compose_params[1] = f32::from(
                     previous.daylight == self.daylight
                         && previous.material_view == self.material_view
-                        && continuous_view(cam, &old),
+                        && continuous_view(&cam, &old),
                 );
                 let interval = seconds - previous.seconds;
                 let continuous_clock = (0.0..=0.1).contains(&interval);
@@ -365,7 +374,7 @@ impl<W> Present<W> {
                 }
             }
             if let Some((_, eyes)) = &t.eyes {
-                eyes.select(command, cam);
+                eyes.select(command, &cam);
             }
             // Reconstruct up from right and sun in the composite.
             let eye = std::array::from_fn::<_, 3, _>(|i| cam[0][i] + sun[i] * 400.0);
@@ -374,7 +383,7 @@ impl<W> Present<W> {
                 width: 1024,
                 height: 1024,
             };
-            for (shadow, radius) in t.frame.shadow.iter().zip([24.0, 128.0]) {
+            for (shadow, radius) in t.frame.shadow.iter().zip([24.0, 128.0, 512.0]) {
                 let light_cam = [
                     [eye[0], eye[1], eye[2], 1.0],
                     [right[0], right[1], right[2], radius],
@@ -418,7 +427,7 @@ impl<W> Present<W> {
                 && cam[0][1] > level + 0.02
                 && self.daylight[0] & 0x0400_0000 == 0
             {
-                let mut reflected = *cam;
+                let mut reflected = cam;
                 reflected[0][1] = 2.0 * level - reflected[0][1];
                 for basis in &mut reflected[1..] {
                     basis[1] = -basis[1];
@@ -491,7 +500,7 @@ impl<W> Present<W> {
                 &self.daylight,
                 Some((
                     &t.mesh,
-                    cam,
+                    &cam,
                     &t.layers,
                     level,
                     t.eyes.as_ref().map(|(id, _)| *id),
@@ -663,6 +672,25 @@ fn continuous_view(current: &CameraData, previous: &CameraData) -> bool {
         .sum();
     let zoom_change = (current[1][3] - previous[1][3]).abs();
     travel_sq <= 4.0 && alignment >= 0.866 && zoom_change <= 0.1 * previous[1][3]
+}
+
+// Secuencia Halton 2D para jitter de cámara en TAA.
+// Distribuye sub-pixels uniformemente a lo largo de los frames para reducir el
+// aliasing temporal sin patrones repetitivos visibles.
+fn radical_inverse(mut n: u32, base: u32) -> f32 {
+    let mut inv_base = 1.0 / base as f32;
+    let mut result = 0.0;
+    while n > 0 {
+        result += (n % base) as f32 * inv_base;
+        n /= base;
+        inv_base /= base as f32;
+    }
+    result
+}
+
+/// Devuelve un offset sub-pixel en [0,1)^2 basado en el índice de frame.
+fn halton_jitter(frame_index: u32) -> [f32; 2] {
+    [radical_inverse(frame_index, 2), radical_inverse(frame_index, 3)]
 }
 
 #[cfg(test)]
