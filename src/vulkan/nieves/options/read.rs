@@ -219,17 +219,18 @@ impl RawOptions {
                 continue;
             }
             if flag == "--refuge-wet-shot" {
-                self.refuge_wet_shot = Some(
-                    match args.next().as_deref().and_then(|v| v.to_str()) {
+                self.refuge_wet_shot =
+                    Some(match args.next().as_deref().and_then(|v| v.to_str()) {
                         Some("dry") => (true, 0),
                         Some("fresh") => (false, 0),
                         Some("thaw") => (false, 7),
                         Some("gone") => (false, 34),
                         _ => {
-                            return Err("--refuge-wet-shot requires dry, fresh, thaw or gone".into());
+                            return Err(
+                                "--refuge-wet-shot requires dry, fresh, thaw or gone".into()
+                            );
                         }
-                    },
-                );
+                    });
                 self.refuge_interior = true;
                 continue;
             }

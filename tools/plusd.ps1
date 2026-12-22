@@ -121,17 +121,28 @@ function Assert-CrateBoundaries([string[]]$Mode) {
         }
         [pscustomobject]@{ Paquete = $package.name; Carpeta = $relative }
     }
+    # Physics primitives are an intentional, dependency-free foundation for
+    # destruction (commit 3fb1714). No other internal edge is exempt.
+    $physics = @($packages | Where-Object { $_.name -ceq 'plusd-physics' })
+    $physicsPath = if ($physics.Count -eq 1 -and @($physics[0].dependencies).Count -eq 0) {
+        Split-Path -Parent $physics[0].manifest_path
+    } else { $null }
     $violations = @(foreach ($package in $packages) {
         if ($package.manifest_path -eq $mainManifest) { continue }
         foreach ($dependency in $package.dependencies) {
             $path = $dependency.PSObject.Properties['path']
             if ($null -ne $path -and $workspacePaths -contains $path.Value) {
+                if ($package.name -ceq 'plusd-destruction' -and
+                    $dependency.name -ceq 'plusd-physics' -and
+                    $null -ne $physicsPath -and $path.Value -eq $physicsPath) {
+                    continue
+                }
                 "$($package.name) -> $($dependency.name)"
             }
         }
     })
     if ($violations.Count -gt 0) {
-        throw "Solo el ejecutable puede conectar los crates del workspace:`n$($violations -join "`n")"
+        throw "Dependencias internas fuera de las fronteras documentadas:`n$($violations -join "`n")"
     }
     if ($StructureOnly) { $layout | Sort-Object Carpeta }
 }
@@ -159,6 +170,8 @@ try {
         $native = @('--bin', 'plusd-vulkan') + $features
         Invoke-Cargo (@('clippy') + $native + $mode + @('--', '-D', 'warnings'))
         Invoke-Cargo (@('test', '-p', 'plusd-vulkan', '--features', 'preview') + $mode)
+        Invoke-Cargo (@('test') + $native + $mode)
+        Invoke-Cargo (@('test', '-p', 'plusd-physics', '-p', 'plusd-destruction', '-p', 'plusd-assets') + $mode)
         if (!$Run) { return }
         if ($modelPath) {
             $viewer = @('--visor-glb', $modelPath)

@@ -27,9 +27,17 @@
 
 Los objetivos de rendimiento son criterios propuestos, no resultados ya alcanzados. El backend WGPU conserva sus pruebas separadas; DX12 nativo, ray tracing completo, multijugador y editor propio no son requisitos para esta beta.
 
+## Avance del 22 de diciembre
+
+La reorganización separó cocina/fractura, laboratorio, configuración CLI, estado de aplicación, arranque, entrada, simulación, presentación y pruebas. Todos los archivos bajo el límite; se conservó la extracción de pruebas físicas y el conversor GLB previamente preparados. Se rechazó omitir la regresión de guardado si no podía escribir; el PDB generado se apartó a target.
+
+La única dependencia fundacional es la hoja de física documentada en ORGANIZACION.md. StructureOnly y la puerta ash pasan; 138 pruebas de Rust (13 backend, 80 aplicación, 39 destrucción, 2 física y 4 assets), sin omisiones. Las pruebas negativas de frontera se ejecutan con tools/validation/crate-boundaries.ps1.
+
+Nieves: captura de porche nocturno a 1600×900 con validación activa, dos cruces de sector, salida 0 sin mensajes de validación reportados. p95 entre cuadros de 19,99 ms en esa pasada de depuración con captura; no comparar con el presupuesto release. Falta probar resize/minimización y estabilidad temporal, no se declara beta.
+
 ## Próximo orden de ejecución
 
-1. Cerrar P1: tres módulos todavía sobre límite en el árbol de trabajo observado (fracture_asset, fracture_lab, nieves/mod); se conservan los cambios previos del árbol de trabajo. Repetir herramientas y pruebas de ciclo de ventana.
+1. Cerrar P1: la puerta de estructura y las pruebas nativas ya pasan; queda el ciclo completo de ventana, invalidación real y sesión sostenida. No relajar los controles.
 2. Cerrar importación de una pieza articulada y material recortado; Blender es el taller, PlusD valida y presenta.
 3. Perfil y regresión gráfica (P0/P3/P4): no aumentar efectos hasta tener temporal y sombras comparables.
 4. Integrar una misión corta y empaquetar la beta de Windows. P6 se mide sólo a la escala de esa misión.

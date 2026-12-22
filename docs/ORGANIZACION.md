@@ -26,13 +26,19 @@ El [mapa de ejecutables](../src/README.md), las [reglas de GPU](../GPU/README.md
 
 1. **Mismo dueño y ciclo de vida.** Amplía el módulo actual. Usa nombres de archivo en `snake_case` que indiquen la tarea, por ejemplo `probe_bake.rs`.
 2. **Responsabilidad separable.** Declara un hijo privado con `mod`. En un módulo `foo.rs`, añade `foo/bar.rs`. Si ya existe `foo/mod.rs`, conserva esa entrada. Rust admite ambas convenciones por separado. Limita la visibilidad a `pub(super)` o `pub(crate)` cuando haga falta compartir datos internos.
-3. **Contrato independiente.** Antes de extraer un paquete, registra el consumidor real, entradas, salidas, necesidad de `std` y prueba aislada. Añádelo a `Cargo.toml`, hereda los lints del workspace y verifica `Cargo.lock`. Solo el paquete raíz conecta los paquetes del motor. Un nuevo backend debe declarar su ubicación en `Get-ExpectedPackageFolder` del lanzador.
+3. **Contrato independiente.** Antes de extraer un paquete, registra el consumidor real, entradas, salidas, necesidad de `std` y prueba aislada. Añádelo a `Cargo.toml`, hereda los lints del workspace y verifica `Cargo.lock`. Solo el paquete raíz conecta los paquetes del motor, salvo la dependencia fundacional documentada a continuación. Un nuevo backend debe declarar su ubicación en `Get-ExpectedPackageFolder` del lanzador.
 
 **Ejemplo aplicado.** [present.rs](../GPU/VULKAN/plusd-vulkan/src/present.rs) controla el ciclo del cuadro. [present/upload.rs](../GPU/VULKAN/plusd-vulkan/src/present/upload.rs) implementa los métodos de carga de la misma estructura `Present`. [present/passes.rs](../GPU/VULKAN/plusd-vulkan/src/present/passes.rs) graba los pases. El módulo de carga conserva la feature `preview`, la API pública y el propietario de los recursos. El coste del traslado fue ajustar cuatro rutas relativas de mapas de material.
 
 **Targets WGPU.** `raster.rs` compone los pases del valle. `raster/depth.rs` es dueño de `Depth32Float` para el tamaño actual y del binding de agua que lo consume. `raster/reflection.rs` es dueño del color/profundidad de reflexión a media resolución y de la transformación de cámara reflejada. `Raster` entrega tamaño, formato, agua y layouts; recibe un target privado que conserva los recursos juntos. Ningún tipo WGPU sale de `plusd-render`. Resize y restauración comprueban que ambos targets se regeneren con dimensiones actuales.
 
 **Posprocesado temporal WGPU.** `post.rs` conserva la composición del pase, los targets HDR, el historial doble y el tono ACES. `post/temporal.rs` es dueño del jitter Halton y de la detección de cortes de cámara. `shaders/post/post.wgsl` hace la reproyección por cámara y profundidad, valida profundidad y limita el historial al vecindario actual antes de combinarlo. El pase consume la profundidad conservada por `raster/depth.rs`; `valley.wgsl` marca con alpha las superficies reactivas (animación, instancias que cambian, viento y marcadores), y el alpha de agua activa el mismo descarte. El historial solo se mezcla con `Rgba16Float`; con `Rgba8Unorm` continúa el tono ACES sin TAA. El renderer invalida el historial al cambiar tamaño, minimizar o detectar un corte.
+
+## Contrato fundacional de física
+
+La separación en 3fb1714 creó `plusd-physics` como dueño de `Bounds`, `Impulse` y consultas de contacto. `plusd-destruction` usa y reexporta estos tipos y consume las funciones de barrido/soporte. Son una base matemática compartida, no un acoplamiento entre render, ventana y juego.
+
+La puerta estructural admite exclusivamente `plusd-destruction → plusd-physics`, siempre que el paquete destino sea una hoja sin dependencias. El ejecutable sigue componiendo el resto. Evita duplicar las matemáticas, no cambia el límite de 1000 líneas y no admite ciclos ni nuevas dependencias internas implícitas.
 
 ## Revisión de un traslado
 
@@ -43,7 +49,7 @@ El [mapa de ejecutables](../src/README.md), las [reglas de GPU](../GPU/README.md
 | Comando | Qué comprueba |
 | --- | --- |
 | `.\tools\plusd.ps1 -Offline -StructureOnly` | Límite de 1000 líneas físicas, directorios de los paquetes que Cargo reconoce y dependencias entre miembros. Imprime el inventario ordenado sin compilar. |
-| `.\tools\plusd.ps1 -Offline` | Controles anteriores, formato, Clippy de la app ash y pruebas de `plusd-vulkan` con `preview`. |
+| `.\tools\plusd.ps1 -Offline` | Controles anteriores, formato, Clippy de la app ash, pruebas de `plusd-vulkan` con `preview`, del binario y de física/destrucción/assets. |
 | `.\tools\plusd.ps1 -Offline -Backend wgpu` | Controles previos, formato, Clippy de todos los targets y pruebas del workspace con sus features predeterminadas. |
 | `cargo test --locked --offline --no-default-features --features vulkan-preview --bin plusd-vulkan` | Prueba adicional de CPU que carga el Paseo de Costa y comprueba la caminata hasta el muelle. Detecta rutas rotas sin abrir una ventana. |
 | `.\tools\plusd.ps1 -Offline -Run -Backend ash -Sector 'projects/Costa PlusD/Assets/Paseo.scene.json'` | Arranque real de Costa tras los controles ash. Para una prueba corta fija `$env:PLUSD_VK_FRAMES = '12'` en una sesión de prueba. |
