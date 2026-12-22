@@ -1,4 +1,5 @@
 use ash::vk;
+mod shadow_batches;
 
 use crate::{
     Error,
@@ -12,6 +13,7 @@ pub(crate) struct Mesh {
     pub(crate) index_window: Option<(u32, u32)>,
     pub(crate) visible: bool,
     pub(crate) vertex_count: usize,
+    shadow_batches: Vec<shadow_batches::Batch>,
 }
 
 impl Mesh {
@@ -59,6 +61,11 @@ impl Mesh {
         if ribbons.1 != 0 {
             crate::ribbons::prepare(&mut packed, ribbons.0, ribbons.1);
         }
+        let shadow_batches = if std::env::var_os("PLUSD_SHADOW_UNCULLED").is_none() {
+            shadow_batches::build(vertices, indices)
+        } else {
+            Vec::new()
+        };
         Ok(Self {
             vertices: Buffer::upload(
                 device,
@@ -76,6 +83,7 @@ impl Mesh {
             index_window: None,
             visible: true,
             vertex_count: vertices.len(),
+            shadow_batches,
         })
     }
 }

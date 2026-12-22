@@ -211,3 +211,32 @@ recorte conservador de indices de terreno en sombras antes de subir
 resolucion o agregar mas luces. 148 pruebas ash y puerta completa.
 
 Compatibilidad: visor GLB release con validacion y cap60, 120 muestras, API agregada previa sigue funcionando (GPU p95 3.57 ms, gap p95 17.45 ms), sin diagnosticos reportados.
+
+### Recorte conservador de casters de terreno
+
+La malla de terreno rigido 15/16 construye AABB por rangos contiguos
+de hasta 6144 indices al cargar. En los pases de profundidad se
+comprueba la interseccion conservadora con el volumen ortografico
+o perspectiva de luz, se juntan rangos consecutivos y se conservan
+orden, vertices e indices. Los materiales sin contrato rigido y
+las mallas con ventanas de indices siguen sin recorte. No cambia
+el pase de color. PLUSD_SHADOW_UNCULLED=1 restaura el dibujo completo.
+
+    .\tools\validation\nieves_shadow_culling_test.ps1
+
+RTX3060, 1600x900, sombra local de noche y direccional de dia:
+52.334 muestras de fachada y primer plano identicas por modo entre
+el dibujo completo y recortado. El cielo/arboles animados fuera
+de esas regiones no se declaran identicos. 151 pruebas ash;
+sin mensajes de validacion reportados. Release, 100 muestras GPU:
+
+| Casters terreno | Total GPU p95 | Setup+cascadas p95 | Mapa local p95 |
+| --- | ---: | ---: | ---: |
+| Completos | 24.33 ms | 11.37 ms | 4.19 ms |
+| Recortados | 23.75 ms | 11.29 ms | 3.69 ms |
+| Recortados, repeticion | 23.95 ms | 11.34 ms | 3.79 ms |
+
+Mejora pequena (0.38-0.58 ms del total observado), no cierre del
+objetivo. Limite: falta reducir los casters de las decoraciones
+con contratos de deformacion conservadores; los objetos dinamicos
+sin limite verificable deben mantenerse.

@@ -1,0 +1,76 @@
+[CmdletBinding()]
+param([switch]$UseExistingBuild, [string]$EvidenceDir)
+$ErrorActionPreference='Stop'
+Set-StrictMode -Version Latest
+$root=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+$exe=Join-Path $root 'target/debug/plusd-vulkan.exe'
+$keys=@('PLUSD_VK_VALIDATION','PLUSD_SHADOW_VISIBILITY','PLUSD_SHADOW_STAGE','PLUSD_SHADOW_SWEEP','PLUSD_NO_LOCAL_SPOT_SHADOW','PLUSD_SHADOW_UNCULLED','PLUSD_GPU_TIMINGS','TEMP','TMP')
+$old=@{}
+foreach($key in $keys){$old[$key]=[Environment]::GetEnvironmentVariable($key,'Process')}
+Push-Location -LiteralPath $root
+try{
+    if($EvidenceDir){
+        $captures=(Resolve-Path -LiteralPath $EvidenceDir).Path
+    }else{
+        $captures=Join-Path $root "No incluye/Sombras culling/regression-$([Guid]::NewGuid().ToString('N'))"
+        if(!$UseExistingBuild){
+            $env:TEMP=Join-Path $root 'target/beta-test-temp'
+            New-Item -ItemType Directory -Force -Path $env:TEMP|Out-Null
+            $env:TMP=$env:TEMP
+            .\tools\plusd.ps1 -Offline
+            if($LASTEXITCODE -ne 0){throw 'Native quality gate failed'}
+            cargo build --locked --offline --no-default-features --features vulkan-preview --bin plusd-vulkan
+            if($LASTEXITCODE -ne 0){throw 'Native build failed'}
+        }
+        New-Item -ItemType Directory -Path $captures|Out-Null
+        $env:PLUSD_VK_VALIDATION='1'
+        $env:PLUSD_SHADOW_VISIBILITY=$null
+        $env:PLUSD_SHADOW_SWEEP=$null
+        $env:PLUSD_NO_LOCAL_SPOT_SHADOW=$null
+        $env:PLUSD_GPU_TIMINGS=$null
+        foreach($mode in @('local-shadow','directional')){
+            $env:PLUSD_SHADOW_STAGE=$mode
+            $hour=if($mode -eq 'local-shadow'){'21.7'}else{'12'}
+            foreach($variant in @('full','culled')){
+                $env:PLUSD_SHADOW_UNCULLED=if($variant -eq 'full'){'1'}else{$null}
+                & $exe --nieves 'projects/Test 3D World/Labs/Nieves' --practical-shot porch --solar-hour $hour --forecast 17 --weather-dynamic --weather-at 86 --mute --capture (Join-Path $captures "$mode-$variant.png") *> (Join-Path $captures "$mode-$variant.log")
+                if($LASTEXITCODE -ne 0){throw "$mode-$variant capture failed"}
+            }
+        }
+    }
+    Add-Type -AssemblyName System.Drawing
+    $result=@{}
+    foreach($mode in @('local-shadow','directional')){
+        foreach($variant in @('full','culled')){
+            $log=Get-Content -LiteralPath (Join-Path $captures "$mode-$variant.log") -Raw
+            if($log -match 'Vulkan validation|VUID-|Validation Error|Validation Warning'){throw "$mode-$variant validation diagnostic"}
+        }
+        $full=[Drawing.Bitmap]::new((Join-Path $captures "$mode-full.png"))
+        $culled=[Drawing.Bitmap]::new((Join-Path $captures "$mode-culled.png"))
+        try {
+            foreach($im in @($full,$culled)){
+                if($im.Width -ne 1600 -or $im.Height -ne 900){throw 'Unexpected fixed framebuffer size'}
+            }
+            # Entire facade and foreground contact shadows. Animated trees and
+            # sky outside these regions are deliberately not asserted identical.
+            $regions=@(@(250,300,1320,750),@(50,650,1450,899))
+            $samples=0; $different=0
+            foreach($region in $regions){
+                for($y=$region[1];$y -lt $region[3];$y+=4){
+                    for($x=$region[0];$x -lt $region[2];$x+=4){
+                        $samples++
+                        if($full.GetPixel($x,$y).ToArgb() -ne $culled.GetPixel($x,$y).ToArgb()){$different++}
+                    }
+                }
+            }
+            $result[$mode]=@{samples=$samples;different=$different}
+            if($different -ne 0){throw "$mode ground culling changed $different of $samples samples"}
+            "PASS: $mode, $samples facade/foreground samples identical A/B"
+        }finally{$full.Dispose();$culled.Dispose()}
+    }
+    $result|ConvertTo-Json -Depth 3|Set-Content -LiteralPath (Join-Path $captures 'culling-regression.json') -Encoding utf8
+    "Captures: $captures"
+}finally{
+    foreach($key in $keys){[Environment]::SetEnvironmentVariable($key,$old[$key],'Process')}
+    Pop-Location
+}

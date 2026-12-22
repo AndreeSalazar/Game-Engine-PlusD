@@ -452,8 +452,16 @@ impl Pipeline {
                         0,
                         vk::IndexType::UINT32,
                     );
-                    let (first, count) = mesh.index_window.unwrap_or((0, mesh.count));
-                    self.device.cmd_draw_indexed(command, count, 1, first, 0, 0);
+                    if self.format == DEPTH_FORMAT
+                        && let Some(ranges) = mesh.shadow_ranges(camera)
+                    {
+                        for (first, count) in ranges {
+                            self.device.cmd_draw_indexed(command, count, 1, first, 0, 0);
+                        }
+                    } else {
+                        let (first, count) = mesh.index_window.unwrap_or((0, mesh.count));
+                        self.device.cmd_draw_indexed(command, count, 1, first, 0, 0);
+                    }
                 }
             } else {
                 if let Some(set) = &self.palette {
