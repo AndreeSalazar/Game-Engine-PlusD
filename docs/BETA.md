@@ -41,6 +41,12 @@ validación Vulkan activa sin mensajes reportados. No activó el visor en
 las comprobaciones; el driver no reportó OutOfDate espontáneamente.
 Consultar [VISOR-GLB.md](VISOR-GLB.md) para reproducir.
 
+Perfil Vulkan del visor: muestras individuales de CPU y GPU disponibles;
+1200 cuadros sin límite y 1800 a 60 FPS, con 141 pruebas de la puerta ash.
+La segunda sesión duró 33 segundos, con memoria privada estable en el tramo
+medido (aproximadamente 259–260 MiB), no una garantía de ausencia de fugas.
+Pendiente repetir en release, escena jugable y sesión prolongada.
+
 ## Próximo orden de ejecución
 
 1. Cerrar P1: la puerta de estructura y las pruebas nativas ya pasan; el ciclo automatizado del visor (incluido rebuild inyectado de tamaño idéntico) pasa en RTX 3060; quedan la invalidación espontánea del driver, sesión sostenida y otras escenas. No relajar los controles.

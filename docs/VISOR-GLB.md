@@ -50,6 +50,39 @@ Prueba verificada en RTX 3060 / Vulkan 1.4.341: tamaños renderizados
 No se observó activación del visor en las comprobaciones. La prueba CPU
 también verifica SUBOPTIMAL tanto de adquisición como de presentación.
 
+## Perfil sin capturas
+
+    .\tools\validation\vulkan_glb_profile.ps1 -Frames 1800 -LimitFps 60
+
+El perfil usa el mismo GLB público, iluminación nocturna a 1280×720 y ventana
+fija inactiva. Calienta 60 cuadros, mide los siguientes N y drena la última
+consulta con un cuadro adicional. No escribe PNG ni cambia el modelo. La
+opción `-Unpaced` mide sin límite; con límite, los intervalos incluyen la
+espera voluntaria. `-Release -WithoutValidation` es el modo para comparar
+rendimiento, separado de las pasadas de seguridad. Para sesiones largas,
+selecciona hasta 120000 cuadros y un timeout apropiado.
+
+`profile.json` separa carga CPU del asset, subida, intervalos de cuadros,
+tiempo de pared de la llamada de dibujo y timestamps GPU por pase, con
+p50/p95/p99 y trazas individuales. El timestamp leído en un cuadro pertenece
+al anterior. `resources.json` registra memoria residente y privada del
+proceso, más VRAM **global** del adaptador si existe nvidia-smi. No se
+atribuye la memoria global a PlusD ni se interpreta como latencia de pantalla.
+
+Primeras mediciones de depuración con validación activa en RTX 3060 (carta
+PBR, 11140 triángulos, 8 texturas):
+
+| Pasada | Cuadros | P95 entre cuadros | P95 de suma GPU | Tiempo total |
+| --- | ---: | ---: | ---: | ---: |
+| Sin límite | 1200 | 3,44 ms | 2,89 ms | 3,89 s |
+| Límite 60 FPS | 1800 | 17,55 ms | 6,09 ms | 33,31 s |
+
+En la segunda, después del arranque y antes del cierre, la memoria privada
+del proceso estuvo entre 259,04 y 260,04 MiB (46 muestras).
+La VRAM global fluctuó con las demás aplicaciones; no permite afirmar
+ausencia de fugas de GPU. Ninguna pasada equivale a un benchmark de
+juego completo ni a la prueba de 30 minutos todavía pendiente.
+
 ## Contrato y prueba de salida
 
 Usa plusd-assets y el atlas de props existente: color base, normal y

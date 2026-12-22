@@ -12,7 +12,10 @@ use std::{
     ffi::OsString,
     fs,
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
+
+mod profile;
 
 const SIZE: [u32; 2] = [1280, 720];
 const COLOR: [f32; 4] = [0.026, 0.040, 0.067, 1.0];
@@ -21,6 +24,7 @@ struct Options {
     model: PathBuf,
     capture: Option<PathBuf>,
     cycle: bool,
+    profile: Option<profile::Options>,
 }
 
 impl Options {
@@ -33,7 +37,35 @@ impl Options {
             return Err("--visor-glb requiere extensión .glb".into());
         }
         let mut cycle = false;
+        let mut profile = None;
         let capture = match args.next() {
+            Some(flag) if flag == "--perfil" => {
+                let frames = args
+                    .next()
+                    .and_then(|v| v.to_str()?.parse::<u32>().ok())
+                    .filter(|n| (60..=120_000).contains(n))
+                    .ok_or("--perfil requiere 60..=120000 cuadros")?;
+                let output = PathBuf::from(
+                    args.next()
+                        .ok_or("--perfil requiere un nuevo informe JSON")?,
+                );
+                let limit_fps = match args.next() {
+                    None => None,
+                    Some(flag) if flag == "--fps" => Some(
+                        args.next()
+                            .and_then(|v| v.to_str()?.parse::<u32>().ok())
+                            .filter(|n| (15..=240).contains(n))
+                            .ok_or("--fps requiere 15..=240")?,
+                    ),
+                    _ => return Err("Opción de perfil GLB desconocida".into()),
+                };
+                profile = Some(profile::Options {
+                    frames,
+                    output,
+                    limit_fps,
+                });
+                None
+            }
             None => None,
             Some(flag) if flag == "--ciclo-ventana" => {
                 cycle = true;
@@ -44,7 +76,7 @@ impl Options {
                     .ok_or("--capturas requiere un directorio nuevo")?,
             )),
             _ => {
-                return Err("Uso: --visor-glb <modelo.glb> [--capturas <directorio-nuevo> | --ciclo-ventana]".into());
+                return Err("Uso: --visor-glb <modelo.glb> [--capturas <directorio-nuevo> | --ciclo-ventana | --perfil <cuadros> <informe.json> [--fps <límite>]]".into());
             }
         };
         if args.next().is_some() {
@@ -54,6 +86,7 @@ impl Options {
             model,
             capture,
             cycle,
+            profile,
         })
     }
 }
@@ -239,13 +272,23 @@ const SHOTS: [Shot; 5] = [
 
 pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> {
     let opts = Options::parse(args)?;
+    if opts.profile.as_ref().is_some_and(|p| p.output.exists()) {
+        return Err("El informe de perfil debe ser un archivo nuevo".into());
+    }
+    let loading = Instant::now();
     let asset = Asset::load(&opts.model)?;
+    let asset_cpu_ms = loading.elapsed().as_secs_f64() * 1000.0;
+    let mut profile = opts
+        .profile
+        .as_ref()
+        .map(|p| profile::Profile::new(p.frames));
+    let mut upload_ms = 0.0;
     // No output or window until decoding and static-material validation succeed.
     if let Some(dir) = &opts.capture {
         fs::create_dir(dir)?;
     }
     let mut gpu: Option<Present<Window>> = None;
-    let (mut yaw, mut close, mut night, mut albedo) = (0.26, true, false, false);
+    let (mut yaw, mut close, mut night, mut albedo) = (0.26, true, opts.profile.is_some(), false);
     let mut captured = 0;
     let mut retries = 0;
     let mut adapter = String::new();
@@ -263,7 +306,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                 let ctx = Context::new(config)?;
                 adapter = ctx.summary();
                 let mut present = Present::new(ctx, window.clone(), window.drawable_size())?;
+                let upload = Instant::now();
                 asset.upload(&mut present)?;
+                upload_ms = upload.elapsed().as_secs_f64() * 1000.0;
                 eprintln!(
                     "Visor GLB: {adapter} · {} partes · {} texturas",
                     asset.parts, asset.textures
@@ -274,6 +319,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
             Event::Resized | Event::ScaleFactorChanged => {
                 if let Some(gpu) = gpu.as_mut() {
                     let size = window.drawable_size();
+                    if opts.profile.is_some() && size != SIZE {
+                        return Err("Perfil GLB interrumpido por cambio de tamaño".into());
+                    }
                     gpu.resize(size)?;
                     if opts.cycle {
                         eprintln!("GLB cycle size {}x{}", size[0], size[1]);
@@ -286,6 +334,12 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                 pressed: true,
                 repeat: false,
             } => {
+                if opts.profile.is_some() {
+                    if matches!(key, Key::Escape) {
+                        window.request_exit();
+                    }
+                    return Ok(());
+                }
                 match key {
                     Key::Escape => window.request_exit(),
                     Key::F1 => close = true,
@@ -306,7 +360,30 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     return Ok(());
                 };
                 extent = gpu.extent();
-                if let Some(dir) = &opts.capture {
+                if let Some(p) = &mut profile {
+                    if extent != SIZE {
+                        return Err("Perfil GLB requiere 1280x720".into());
+                    }
+                    gpu.set_daylight(light(true, false));
+                    gpu.set_material_view(0);
+                    let view = asset.bounds.view(true, 0.26, extent);
+                    let start = Instant::now();
+                    gpu.draw_terrain(COLOR, view)?;
+                    let now = Instant::now();
+                    if p.presented(
+                        now,
+                        now.duration_since(start).as_secs_f64() * 1000.0,
+                        gpu.take_gpu_timing_sample(),
+                    ) {
+                        window.request_exit();
+                    } else {
+                        if let Some(fps) = opts.profile.as_ref().and_then(|o| o.limit_fps) {
+                            let deadline = start + Duration::from_secs_f64(1.0 / f64::from(fps));
+                            std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
+                        }
+                        window.request_redraw();
+                    }
+                } else if let Some(dir) = &opts.capture {
                     let Some(shot) = SHOTS.get(captured) else {
                         return Ok(());
                     };
@@ -376,10 +453,21 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
     let result = if opts.cycle {
         plusd_window::run_inactive(config, callback)
     } else {
-        plusd_window::run_with_capture_size(config, opts.capture.is_some(), callback)
+        plusd_window::run_with_capture_size(
+            config,
+            opts.capture.is_some() || opts.profile.is_some(),
+            callback,
+        )
     };
     drop(gpu);
     result?;
+    if let (Some(p), Some(profile_opts)) = (profile, &opts.profile) {
+        p.write(profile_opts, serde_json::json!({
+            "hardware":adapter, "resolucion":extent, "triangulos":asset.mesh.indices.len()/3,
+            "partes":asset.parts, "texturas":asset.textures, "lighting":"night", "asset_cpu_ms":asset_cpu_ms,
+            "upload_wall_ms":upload_ms
+        }))?;
+    }
     if let Some(dir) = &opts.capture {
         if captured != SHOTS.len() {
             return Err("Captura incompleta: no se escribió informe".into());
@@ -409,6 +497,9 @@ mod tests {
         assert_eq!(opts.capture.as_deref(), Some(Path::new("d e")));
         let cycle = Options::parse(args(&["a.glb", "--ciclo-ventana"])).unwrap();
         assert!(cycle.cycle && cycle.capture.is_none());
+        let prof = Options::parse(args(&["a.glb", "--perfil", "120", "sample.json"])).unwrap();
+        assert_eq!(prof.profile.unwrap().frames, 120);
+        assert!(Options::parse(args(&["a.glb", "--perfil", "5", "sample.json"])).is_err());
         assert!(Options::parse(args(&["a.glb", "--ciclo-ventana", "--capturas", "d"])).is_err());
         for bad in [
             &[][..],

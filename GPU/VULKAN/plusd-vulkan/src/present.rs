@@ -16,6 +16,10 @@ pub use eyes::EyeStats;
 #[cfg(feature = "preview")]
 mod passes;
 #[cfg(feature = "preview")]
+mod timer;
+#[cfg(feature = "preview")]
+use timer::GpuTimer;
+#[cfg(feature = "preview")]
 mod static_sectors;
 #[cfg(feature = "preview")]
 mod upload;
@@ -226,99 +230,6 @@ impl SceneFrame {
     }
 }
 
-#[cfg(feature = "preview")]
-struct GpuTimer {
-    device: ash::Device,
-    pool: vk::QueryPool,
-    mask: u64,
-    milliseconds: f64,
-    frames: u32,
-    totals: [f64; 3],
-}
-
-#[cfg(feature = "preview")]
-impl GpuTimer {
-    fn new(
-        device: &ash::Device,
-        instance: &ash::Instance,
-        physical: vk::PhysicalDevice,
-        family: u32,
-    ) -> Result<Option<Self>, Error> {
-        if std::env::var_os("PLUSD_GPU_TIMINGS").is_none() {
-            return Ok(None);
-        }
-        let bits = unsafe { instance.get_physical_device_queue_family_properties(physical) }
-            [family as usize]
-            .timestamp_valid_bits;
-        if bits == 0 {
-            return Ok(None);
-        }
-        let props = unsafe { instance.get_physical_device_properties(physical) };
-        let pool = unsafe {
-            device.create_query_pool(
-                &vk::QueryPoolCreateInfo::default()
-                    .query_type(vk::QueryType::TIMESTAMP)
-                    .query_count(4),
-                None,
-            )
-        }
-        .map_err(Error::Vulkan)?;
-        Ok(Some(Self {
-            device: device.clone(),
-            pool,
-            mask: u64::MAX >> (64 - bits),
-            milliseconds: f64::from(props.limits.timestamp_period) * 1e-6,
-            frames: 0,
-            totals: [0.0; 3],
-        }))
-    }
-    fn mark(&self, cmd: vk::CommandBuffer, i: u32) {
-        unsafe {
-            if i == 0 {
-                self.device.cmd_reset_query_pool(cmd, self.pool, 0, 4);
-            }
-            self.device.cmd_write_timestamp(
-                cmd,
-                vk::PipelineStageFlags::BOTTOM_OF_PIPE,
-                self.pool,
-                i,
-            );
-        }
-    }
-    fn read(&mut self) -> Result<(), Error> {
-        let mut values = [0u64; 4];
-        unsafe {
-            self.device.get_query_pool_results(
-                self.pool,
-                0,
-                &mut values,
-                vk::QueryResultFlags::TYPE_64,
-            )
-        }
-        .map_err(Error::Vulkan)?;
-        self.frames += 1;
-        for (sum, pair) in self.totals.iter_mut().zip(values.windows(2)) {
-            *sum += ((pair[1].wrapping_sub(pair[0])) & self.mask) as f64 * self.milliseconds;
-        }
-        if self.frames == 60 {
-            let [shadow, scene, compose] = self.totals.map(|x| x / 60.0);
-            eprintln!(
-                "GPU · media de 60 cuadros · sombras {shadow:.2} ms · escena {scene:.2} ms · composición e historial {compose:.2} ms"
-            );
-            self.frames = 0;
-            self.totals = [0.0; 3];
-        }
-        Ok(())
-    }
-}
-#[cfg(feature = "preview")]
-impl Drop for GpuTimer {
-    fn drop(&mut self) {
-        unsafe {
-            self.device.destroy_query_pool(self.pool, None);
-        }
-    }
-}
 type CameraData = [[f32; 4]; 4];
 
 /// Ventana lista para presentar el cuadro de diagnóstico de Vulkan.
@@ -493,6 +404,13 @@ impl<W> Present<W> {
     }
 
     /// Presenta el terreno desde una cámara con el aspecto de la swapchain actual.
+    /// Takes the previous submitted frame's three GPU pass times (milliseconds),
+    /// available after the next draw reads its completed timestamp queries.
+    #[cfg(feature = "preview")]
+    pub fn take_gpu_timing_sample(&mut self) -> Option<[f64; 3]> {
+        self.timer.as_mut().and_then(GpuTimer::take_sample)
+    }
+
     #[cfg(feature = "preview")]
     pub fn draw_terrain(&mut self, color: [f32; 4], view: TerrainView) -> Result<(), Error> {
         self.draw_frame(color, Some(view.pack(self.swapchain.extent())?), false)
