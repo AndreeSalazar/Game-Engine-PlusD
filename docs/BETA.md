@@ -152,3 +152,34 @@ limite portable; una ampliacion posterior debe dividir el UBO.
   del modelo y luz de relleno/volumen de aire aun experimentales.
 
 Regresion de compatibilidad ash: visor GLB sin mapa local paso el ciclo real de ventana (1280x720, 884x461, 1084x611, 0x0 y restore), rebuild inyectado, cierre y sin activacion observada.
+
+### Barrido de sombra y coste release
+
+PLUSD_SHADOW_SWEEP=1 con --practical-shot porch y --capture <png>
+activa un barrido cinematografico de 60 cuadros a partir del replay
+estable, no una simulacion de desplazamiento del personaje. La camara
+oscila +/-0.6 m y retorna exactamente a su origen: 0/15/30/45/60.
+Se escriben cuatro imagenes intermedias con sufijo -sweep-NNN.png
+y la ultima en la ruta de captura solicitada. Archivos siempre nuevos.
+El carril no altera la entrada normal, la fisica ni el encuadre sin
+la variable de depuracion.
+
+    .\tools\validation\nieves_shadow_sweep_test.ps1
+
+Prueba visual automatizada con RTX3060, 1600x900, clima fijo 86 s:
+local-shadow nocturno a 21.7 h, directional diurno a 12 h. Dos cruces
+y 160 muestras del replay en cada modo. 30.284 muestras de pixeles
+de fachada (cada cuarto pixel) identicas en los retornos 30 y 60,
+para ambas sombras. Las posiciones desplazadas difieren claramente
+(local 33.04 y 21.92 niveles medios RGB; direccional 33.48 y 24.86).
+No demuestra ausencia de parpadeo en cada cuadro intermedio ni
+estabilidad de color/TAA; la prueba aisla visibilidad. 147 pruebas
+ash, formato, Clippy y estructura, sin diagnosticos Vulkan reportados.
+
+Build release de d85f6d9, sin validacion, tres capturas independientes
+en el mismo encuadre de porche 1600x900 y clima fijo, 100 muestras y
+dos cruces: noche proxy gap p95 21.39 ms, noche mapa 25.85 ms, dia
+mapa 24.64 ms. No es benchmark sostenido ni prueba de 60 FPS; incluye
+ritmo de presentacion y otras cargas del PC. Siguiente: instrumentar
+GPU por pase en Nieves para atribuir el coste antes de optimizar;
+mantener compare A/B y no interferir con Blender.

@@ -173,6 +173,21 @@ impl AppState {
                 }
             }
         }
+        if let Some(sweep) = &mut self.shadow_sweep
+            && self
+                .service_replay
+                .as_ref()
+                .is_some_and(service::Replay::ready)
+            && self.index == 0
+        {
+            let offset = sweep.advance(self.frames);
+            let room = self.room.as_mut().ok_or("porch sweep requires room")?;
+            state.walk = Some(room.practical_camera_offset(
+                &self.scene,
+                refuge_room::PracticalView::Porch,
+                offset,
+            )?);
+        }
         if self.options.weather_demo || self.options.weather_at.is_some() {
             let seconds = if let Some(t) = self.options.weather_at {
                 f64::from(t)

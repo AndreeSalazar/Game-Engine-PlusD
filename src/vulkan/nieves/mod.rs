@@ -732,6 +732,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         logical_size: scene.size,
     };
     let fixed_capture = options.practical_shot.is_some();
+    let shadow_sweep = app::ShadowSweep::from_env(&options)?;
     let mut app = app::AppState {
         options,
         manual,
@@ -741,6 +742,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         service_clock,
         service_link,
         service_replay,
+        shadow_sweep,
         night_active,
         studio_detail,
         studio_focus,

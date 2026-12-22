@@ -5,6 +5,8 @@ mod input;
 mod present;
 mod ready;
 mod redraw;
+mod shadow_sweep;
+pub(super) use shadow_sweep::ShadowSweep;
 
 pub(super) struct AppState {
     pub(super) options: Options,
@@ -15,6 +17,7 @@ pub(super) struct AppState {
     pub(super) service_clock: Instant,
     pub(super) service_link: service::Link,
     pub(super) service_replay: Option<service::Replay>,
+    pub(super) shadow_sweep: Option<ShadowSweep>,
     pub(super) night_active: bool,
     pub(super) studio_detail: bool,
     pub(super) studio_focus: bool,

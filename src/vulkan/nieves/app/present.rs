@@ -19,9 +19,25 @@ impl AppState {
             && (!self.options.refuge_interior_check
                 || self
                     .room_ready_frame
-                    .is_some_and(|ready_frame| self.frames >= ready_frame));
+                    .is_some_and(|ready_frame| self.frames >= ready_frame))
+            && self
+                .shadow_sweep
+                .as_ref()
+                .is_none_or(|sweep| sweep.capture(self.frames));
         match state.draw(capture_ready) {
+            Ok(Some(rgba))
+                if self
+                    .shadow_sweep
+                    .as_ref()
+                    .is_some_and(|sweep| !sweep.finished(self.frames)) =>
+            {
+                let sweep = self.shadow_sweep.as_ref().expect("sweep capture");
+                sweep.write(self.frames, state.gpu.extent(), &rgba)?;
+            }
             Ok(Some(rgba)) => {
+                if let Some(sweep) = &self.shadow_sweep {
+                    println!("{}", sweep.report(self.frames));
+                }
                 if let Some(replay) = &self.service_replay {
                     println!(
                         "{}",

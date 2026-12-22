@@ -487,7 +487,17 @@ impl Room {
         scene: &Scene,
         view: PracticalView,
     ) -> Result<Walk, AnyError> {
-        let (p, target, height) = match view {
+        self.practical_camera_offset(scene, view, 0.0)
+    }
+
+    /// Diagnostic camera travel around the fixed porch pose, not player movement.
+    pub(super) fn practical_camera_offset(
+        &mut self,
+        scene: &Scene,
+        view: PracticalView,
+        offset: f32,
+    ) -> Result<Walk, AnyError> {
+        let (mut p, target, height) = match view {
             PracticalView::Approach => ([4.08, 11.72], [1.20, 1.38, 2.73], 1.66),
             PracticalView::Porch => ([2.99, 6.14], [1.63, 2.04, 2.74], 1.57),
             PracticalView::Beacon => ([6.35, 5.30], [2.48, 0.89, 3.76], 1.57),
@@ -501,6 +511,12 @@ impl Room {
         ) {
             self.lamp_on = false;
             self.lamp = 0.0;
+        }
+        if offset != 0.0 {
+            if view != PracticalView::Porch || !offset.is_finite() || offset.abs() > 0.60 {
+                return Err("invalid porch camera sweep offset".into());
+            }
+            p[0] += offset;
         }
         let p = self.world_xz(p);
         let mut camera = Walk::new(
