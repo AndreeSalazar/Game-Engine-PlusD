@@ -27,6 +27,7 @@ pub(crate) struct Pipeline {
     layout: vk::PipelineLayout,
     pipeline: vk::Pipeline,
     pub(crate) format: vk::Format,
+    cull_ranges: bool,
 }
 
 type SceneDraw<'a> = (
@@ -117,6 +118,13 @@ impl Pipeline {
         let snow = flavor == Flavor::Snow;
         let terrain = buffer.is_some();
         let shadows = format == DEPTH_FORMAT && terrain;
+        let cull_ranges = terrain
+            && std::env::var_os(if shadows {
+                "PLUSD_SHADOW_UNCULLED"
+            } else {
+                "PLUSD_SCENE_UNCULLED"
+            })
+            .is_none();
         let masked_shadows = shadows && !images.is_empty();
         if masked_shadows && images.len() != 6 {
             return Err(Error::Unsupported("atlas de sombras recortadas"));
@@ -335,6 +343,7 @@ impl Pipeline {
             layout,
             pipeline,
             format,
+            cull_ranges,
         })
     }
 
@@ -454,8 +463,8 @@ impl Pipeline {
                         0,
                         vk::IndexType::UINT32,
                     );
-                    if self.format == DEPTH_FORMAT
-                        && let Some(ranges) = mesh.shadow_ranges(camera)
+                    if self.cull_ranges
+                        && let Some(ranges) = mesh.visible_ranges(camera)
                     {
                         for (first, count) in ranges {
                             self.device.cmd_draw_indexed(command, count, 1, first, 0, 0);

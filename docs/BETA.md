@@ -293,3 +293,34 @@ la ruta por defecto ni presentar la reduccion de bytes como rendimiento.
 Queda opt-in experimental para comparar adaptadores. Se corrige tambien
 el seguimiento de dependencias de local-spot.glsl en build.rs.
 151 pruebas ash, capturas reales y validacion.
+
+### Recorte conservador de geometria fuera de la camara
+
+Los mismos lotes acotados de casters se reutilizan en la proyeccion
+perspectiva de la escena principal y del reflejo planar (su propia
+camara). Los lotes desconocidos o con ventanas de indices conservan
+dibujo completo; no se alteran indices, materiales, orden ni poses.
+PLUSD_SCENE_UNCULLED=1 desactiva solamente este recorte de camara;
+PLUSD_SHADOW_UNCULLED=1 desactiva solamente el de luz.
+
+    .\tools\validation\nieves_shadow_culling_test.ps1 -SceneCull
+
+RTX3060 en debug/validacion, porche 1600x900 dia/noche: 52.334
+muestras RGB de fachada y primer plano; de dia cero diferencias,
+de noche 15 muestras difieren con media absoluta RGB 0.00023/255.
+Se admite una variacion pequena por nieve/temporal, no cambios de
+geometria. 151 pruebas ash, y pruebas GLB MASK/ciclo de ventana pasan.
+
+Release A/B/A, recorte de sombras activo en ambos, clima fijo,
+100 muestras GPU durante replay de porche noche:
+
+| Rangos de escena | GPU total p95 | Escena p95 | Gap p95 |
+| --- | ---: | ---: | ---: |
+| Completos | 20.22 ms | 8.45 ms | 20.43 ms |
+| Recortados | 18.39 ms | 6.80 ms | 18.72 ms |
+| Recortados, repeticion | 18.49 ms | 6.92 ms | 18.97 ms |
+
+Reduccion total observada 1.73-1.82 ms, escena 1.53-1.65 ms.
+Todavia no se certifican los 60 FPS (objetivo 16.67 ms), menos aun
+1080p o estabilidad de 30 minutos. No aumentar resolucion ni carga
+de mapas sin medir primero los siguientes pasos.

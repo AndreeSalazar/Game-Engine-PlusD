@@ -61,11 +61,8 @@ impl Mesh {
         if ribbons.1 != 0 {
             crate::ribbons::prepare(&mut packed, ribbons.0, ribbons.1);
         }
-        let shadow_batches = if std::env::var_os("PLUSD_SHADOW_UNCULLED").is_none() {
-            shadow_batches::build(vertices, indices)
-        } else {
-            Vec::new()
-        };
+        // The immutable ranges serve both camera and light-space draws.
+        let shadow_batches = shadow_batches::build(vertices, indices);
         Ok(Self {
             vertices: Buffer::upload(
                 device,

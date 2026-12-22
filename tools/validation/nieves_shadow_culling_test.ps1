@@ -1,13 +1,15 @@
 [CmdletBinding()]
-param([switch]$UseExistingBuild, [string]$EvidenceDir, [switch]$DepthVertex)
+param([switch]$UseExistingBuild, [string]$EvidenceDir, [switch]$DepthVertex, [switch]$SceneCull)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 $root=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $exe=Join-Path $root 'target/debug/plusd-vulkan.exe'
-$keys=@('PLUSD_VK_VALIDATION','PLUSD_SHADOW_VISIBILITY','PLUSD_SHADOW_STAGE','PLUSD_SHADOW_SWEEP','PLUSD_NO_LOCAL_SPOT_SHADOW','PLUSD_SHADOW_UNCULLED','PLUSD_SHADOW_DEPTH_VERTEX','PLUSD_GPU_TIMINGS','TEMP','TMP')
+$keys=@('PLUSD_VK_VALIDATION','PLUSD_SHADOW_VISIBILITY','PLUSD_SHADOW_STAGE','PLUSD_SHADOW_SWEEP','PLUSD_NO_LOCAL_SPOT_SHADOW','PLUSD_SHADOW_UNCULLED','PLUSD_SHADOW_DEPTH_VERTEX','PLUSD_SCENE_UNCULLED','PLUSD_GPU_TIMINGS','TEMP','TMP')
 $old=@{}
 foreach($key in $keys){$old[$key]=[Environment]::GetEnvironmentVariable($key,'Process')}
 $afterVariant=if($DepthVertex){'depth'}else{'culled'}
+if($DepthVertex -and $SceneCull){throw 'Choose one A/B variant.'}
+$modes=if($SceneCull){@('night-color','day-color')}else{@('local-shadow','directional')}
 Push-Location -LiteralPath $root
 try{
     if($EvidenceDir){
@@ -29,12 +31,13 @@ try{
         $env:PLUSD_SHADOW_SWEEP=$null
         $env:PLUSD_NO_LOCAL_SPOT_SHADOW=$null
         $env:PLUSD_GPU_TIMINGS=$null
-        foreach($mode in @('local-shadow','directional')){
-            $env:PLUSD_SHADOW_STAGE=$mode
-            $hour=if($mode -eq 'local-shadow'){'21.7'}else{'12'}
+        foreach($mode in $modes){
+            $env:PLUSD_SHADOW_STAGE=if($SceneCull){$null}else{$mode}
+            $hour=if($mode -in @('local-shadow','night-color')){'21.7'}else{'12'}
             foreach($variant in @('full',$afterVariant)){
-                $env:PLUSD_SHADOW_UNCULLED=if(!$DepthVertex -and $variant -eq 'full'){'1'}else{$null}
+                $env:PLUSD_SHADOW_UNCULLED=if(!$DepthVertex -and !$SceneCull -and $variant -eq 'full'){'1'}else{$null}
                 $env:PLUSD_SHADOW_DEPTH_VERTEX=if($DepthVertex -and $variant -eq 'depth'){'1'}else{$null}
+                $env:PLUSD_SCENE_UNCULLED=if($SceneCull -and $variant -eq 'full'){'1'}else{$null}
                 & $exe --nieves 'projects/Test 3D World/Labs/Nieves' --practical-shot porch --solar-hour $hour --forecast 17 --weather-dynamic --weather-at 86 --mute --capture (Join-Path $captures "$mode-$variant.png") *> (Join-Path $captures "$mode-$variant.log")
                 if($LASTEXITCODE -ne 0){throw "$mode-$variant capture failed"}
             }
@@ -42,7 +45,7 @@ try{
     }
     Add-Type -AssemblyName System.Drawing
     $result=@{}
-    foreach($mode in @('local-shadow','directional')){
+    foreach($mode in $modes){
         foreach($variant in @('full',$afterVariant)){
             $log=Get-Content -LiteralPath (Join-Path $captures "$mode-$variant.log") -Raw
             if($log -match 'Vulkan validation|VUID-|Validation Error|Validation Warning'){throw "$mode-$variant validation diagnostic"}
@@ -56,21 +59,31 @@ try{
             # Entire facade and foreground contact shadows. Animated trees and
             # sky outside these regions are deliberately not asserted identical.
             $regions=@(@(250,300,1320,750),@(50,650,1450,899))
-            $samples=0; $different=0
+            $samples=0; $different=0; $differenceSum=0.0
             foreach($region in $regions){
                 for($y=$region[1];$y -lt $region[3];$y+=4){
                     for($x=$region[0];$x -lt $region[2];$x+=4){
                         $samples++
-                        if($full.GetPixel($x,$y).ToArgb() -ne $culled.GetPixel($x,$y).ToArgb()){$different++}
+                        $a=$full.GetPixel($x,$y);$b=$culled.GetPixel($x,$y)
+                        if($a.ToArgb() -ne $b.ToArgb()){$different++}
+                        $differenceSum+=([Math]::Abs([int]$a.R-[int]$b.R)+[Math]::Abs([int]$a.G-[int]$b.G)+[Math]::Abs([int]$a.B-[int]$b.B))/3.0
                     }
                 }
             }
-            $result[$mode]=@{samples=$samples;different=$different}
-            if($different -ne 0){throw "$mode caster variant changed $different of $samples samples"}
-            "PASS: $mode, $samples facade/foreground samples identical A/B"
+            $mean=$differenceSum/$samples
+            $result[$mode]=@{samples=$samples;different=$different;mean_absolute_rgb=$mean}
+            if($SceneCull){
+                # Composed color includes animated snow and temporal history.
+                # Allow sparse subpixel variations, not an altered silhouette.
+                if($different/$samples -gt 0.002 -or $mean -gt 0.05){throw "$mode scene culling exceeded tolerance: different=$different mean=$mean"}
+                "PASS: $mode, $different of $samples samples differ, mean absolute RGB $mean"
+            }else{
+                if($different -ne 0){throw "$mode caster variant changed $different of $samples samples"}
+                "PASS: $mode, $samples facade/foreground samples identical A/B"
+            }
         }finally{$full.Dispose();$culled.Dispose()}
     }
-    $report=if($DepthVertex){'vertex-regression.json'}else{'culling-regression.json'}
+    $report=if($DepthVertex){'vertex-regression.json'}elseif($SceneCull){'scene-regression.json'}else{'culling-regression.json'}
     $result|ConvertTo-Json -Depth 3|Set-Content -LiteralPath (Join-Path $captures $report) -Encoding utf8
     "Captures: $captures"
 }finally{

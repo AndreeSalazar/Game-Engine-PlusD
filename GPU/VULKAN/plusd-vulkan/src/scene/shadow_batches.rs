@@ -132,7 +132,7 @@ fn ranges(batches: &[Batch], camera: &ShadowCameraData) -> Vec<(u32, u32)> {
 }
 
 impl Mesh {
-    pub(crate) fn shadow_ranges(&self, camera: &ShadowCameraData) -> Option<Vec<(u32, u32)>> {
+    pub(crate) fn visible_ranges(&self, camera: &ShadowCameraData) -> Option<Vec<(u32, u32)>> {
         if self.shadow_batches.is_empty() || self.index_window.is_some() {
             None
         } else {
