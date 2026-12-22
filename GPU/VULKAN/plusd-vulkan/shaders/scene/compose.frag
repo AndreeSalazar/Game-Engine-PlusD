@@ -207,7 +207,7 @@ float winterSkyNoise(vec2 p){
     return mix(mix(h.x,h.y,blend.x),mix(h.z,h.w,blend.x),blend.y);
 }
 
-#define SCENE_PROBE_BINDING 9
+#define SCENE_PROBE_BINDING 10
 #include "scene-probe-data.glsl"
 #include "refuge-room.glsl"
 #include "refuge-map.glsl"

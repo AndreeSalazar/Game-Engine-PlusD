@@ -383,7 +383,7 @@ impl<W> Present<W> {
                 width: 1024,
                 height: 1024,
             };
-            for (shadow, radius) in t.frame.shadow.iter().zip([24.0, 128.0, 512.0]) {
+            for (shadow, radius) in t.frame.shadow.iter().zip([24.0, 64.0, 128.0]) {
                 let light_cam = [
                     [eye[0], eye[1], eye[2], 1.0],
                     [right[0], right[1], right[2], radius],
@@ -690,7 +690,10 @@ fn radical_inverse(mut n: u32, base: u32) -> f32 {
 
 /// Devuelve un offset sub-pixel en [0,1)^2 basado en el índice de frame.
 fn halton_jitter(frame_index: u32) -> [f32; 2] {
-    [radical_inverse(frame_index, 2), radical_inverse(frame_index, 3)]
+    [
+        radical_inverse(frame_index, 2),
+        radical_inverse(frame_index, 3),
+    ]
 }
 
 #[cfg(test)]

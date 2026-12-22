@@ -86,6 +86,7 @@ impl PaletteSet {
                 descriptor_count: images.len() as u32,
             });
         }
+        validate_unique_bindings(&binding)?;
         // SAFETY: layout and pool descriptions reference local arrays during creation.
         let layout = unsafe {
             device.create_descriptor_set_layout(
@@ -188,5 +189,41 @@ impl Drop for PaletteSet {
             self.device.destroy_descriptor_pool(self.pool, None);
             self.device.destroy_descriptor_set_layout(self.layout, None);
         }
+    }
+}
+
+fn validate_unique_bindings(bindings: &[vk::DescriptorSetLayoutBinding<'_>]) -> Result<(), Error> {
+    for (i, current) in bindings.iter().enumerate() {
+        if bindings[..i]
+            .iter()
+            .any(|other| other.binding == current.binding)
+        {
+            return Err(Error::Unsupported("binding Vulkan duplicado"));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn composition_rejects_probe_collision_before_driver() {
+        let mut bindings: Vec<_> = (0..super::super::COMPOSITION_IMAGES as u32)
+            .map(|slot| {
+                vk::DescriptorSetLayoutBinding::default()
+                    .binding(slot)
+                    .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
+            })
+            .collect();
+        bindings.push(
+            vk::DescriptorSetLayoutBinding::default()
+                .binding(9)
+                .descriptor_type(vk::DescriptorType::UNIFORM_BUFFER),
+        );
+        assert!(validate_unique_bindings(&bindings).is_err());
+        bindings.last_mut().unwrap().binding = super::super::COMPOSITION_PROBE_BINDING;
+        assert!(validate_unique_bindings(&bindings).is_ok());
     }
 }

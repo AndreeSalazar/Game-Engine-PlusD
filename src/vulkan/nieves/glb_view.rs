@@ -318,7 +318,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             }
                             Err(plusd_vulkan::Error::OutOfDate) if retries < 3 => {
                                 retries += 1;
-                                gpu.resize(window.drawable_size())?;
+                                gpu.recover_out_of_date(window.drawable_size())?;
                                 window.request_redraw();
                             }
                             Err(e) => return Err(e.into()),
@@ -329,7 +329,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         let view = asset.bounds.view(close, yaw, extent);
                         match gpu.draw_terrain(COLOR, view) {
                             Err(plusd_vulkan::Error::OutOfDate) => {
-                                gpu.resize(window.drawable_size())?;
+                                gpu.recover_out_of_date(window.drawable_size())?;
                                 window.request_redraw();
                             }
                             other => other?,

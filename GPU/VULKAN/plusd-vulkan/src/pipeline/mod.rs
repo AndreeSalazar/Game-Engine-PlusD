@@ -1,5 +1,7 @@
 mod palette;
 use palette::PaletteSet;
+const COMPOSITION_IMAGES: usize = 10;
+const COMPOSITION_PROBE_BINDING: u32 = COMPOSITION_IMAGES as u32;
 pub(crate) use palette::{
     FOOT_WORD, FRACTURE_PIECES, FRACTURE_WORD, LOCAL_LIGHT_WORD, MAX_LOCAL_LIGHTS,
     MAX_PROBE_BLOCKERS, MAX_PROBES, PROBE_BLOCKER_WORD, REFUGE_ROUTE_WORD, REFUGE_WORD,
@@ -17,9 +19,6 @@ const VERTEX: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/preview.vert.spv
 const FRAGMENT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/preview.frag.spv"));
 const TERRAIN_VERTEX: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/terrain.vert.spv"));
 const TERRAIN_FRAGMENT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/terrain.frag.spv"));
-// Caster dedicado de sombra (plantilla: un modelo nuevo no crea shader nuevo).
-const CASTER_VERTEX: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shadow_caster.vert.spv"));
-const CASTER_FRAGMENT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shadow_caster.frag.spv"));
 
 pub(crate) struct Pipeline {
     palette: Option<PaletteSet>,
@@ -121,8 +120,16 @@ impl Pipeline {
         let post = !terrain && !images.is_empty();
         let external_image = post && matches!(images.len(), 1 | 2);
         let palette = if terrain || post {
-            // Compose uses bindings 0..8 for frame images. Scene and flakes use probe binding 7.
-            let probe_binding = if flavor == Flavor::Composition { 9 } else { 7 };
+            // Composition uses 0..9 for frame images and 10 for its probe.
+            let probe_binding = if flavor == Flavor::Composition {
+                if images.len() != COMPOSITION_IMAGES || buffer.is_some() || previous_pose.is_none()
+                {
+                    return Err(Error::Unsupported("contrato de composición Vulkan"));
+                }
+                COMPOSITION_PROBE_BINDING
+            } else {
+                7
+            };
             Some(PaletteSet::new(
                 device,
                 buffer,
@@ -141,10 +148,9 @@ impl Pipeline {
                 include_bytes!(concat!(env!("OUT_DIR"), "/external.vert.spv"))
             } else if post {
                 include_bytes!(concat!(env!("OUT_DIR"), "/compose.vert.spv"))
-            } else if shadows {
-                // Pase de sombra: usa el caster dedicado (plantilla reutilizable).
-                CASTER_VERTEX
             } else if terrain {
+                // The shared vertex shader handles the light-camera packet as well
+                // as deformation. The experimental matrix caster requires a different ABI.
                 TERRAIN_VERTEX
             } else {
                 VERTEX
@@ -162,9 +168,6 @@ impl Pipeline {
                 include_bytes!(concat!(env!("OUT_DIR"), "/compose.frag.spv"))
             } else if planar {
                 include_bytes!(concat!(env!("OUT_DIR"), "/planar.frag.spv"))
-            } else if shadows {
-                // Pase de sombra: caster dedicado con fragment alpha test.
-                CASTER_FRAGMENT
             } else if terrain {
                 TERRAIN_FRAGMENT
             } else {

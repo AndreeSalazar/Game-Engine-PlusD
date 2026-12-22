@@ -197,9 +197,9 @@ impl SceneFrame {
                 hdr.view,
                 geometry.view,
                 history.view,
-                shadow[0].view,
-                shadow[1].view,
-                shadow[2].view,
+                shadow[0].view, // near: radius 24
+                shadow[2].view, // far: radius 128
+                shadow[1].view, // mid: radius 64
                 previous_geometry.view,
                 motion.view,
                 light.view,
@@ -447,7 +447,7 @@ impl<W> Present<W> {
     /// Graba y presenta un cuadro de diagnóstico.
     ///
     /// `Err(Error::OutOfDate)` significa que la swapchain debe recrearse; el
-    /// llamador puede hacerlo con `resize` y volver a intentar. Un tamaño cero
+    /// llamador debe usar `recover_out_of_date` y volver a intentar. Un tamaño cero
     /// (ventana minimizada) no dibuja y devuelve `Ok`.
     pub fn draw(&mut self, color: [f32; 4]) -> Result<(), Error> {
         self.draw_frame(color, None, false)
@@ -693,14 +693,19 @@ impl<W> Present<W> {
     /// Recrea la swapchain para un tamaño nuevo. Un tamaño cero suspende el
     /// dibujo sin destruir nada, para que restaurar la ventana sea barato.
     pub fn resize(&mut self, size: [u32; 2]) -> Result<(), Error> {
-        if size == self.size {
-            return Ok(());
-        }
+        self.reconfigure(size, false)
+    }
+
+    /// Recupera una surface invalidada incluso si su tamaño no cambió.
+    /// Un tamaño cero suspende el dibujo hasta la próxima restauración.
+    pub fn recover_out_of_date(&mut self, size: [u32; 2]) -> Result<(), Error> {
+        self.reconfigure(size, true)
+    }
+
+    fn reconfigure(&mut self, size: [u32; 2], invalidated: bool) -> Result<(), Error> {
+        let rebuild = needs_rebuild(self.size, size, invalidated);
         self.size = size;
-        if size.contains(&0) {
-            return Ok(());
-        }
-        self.recreate()
+        if rebuild { self.recreate() } else { Ok(()) }
     }
 
     /// Fuerza la recreación conservando el tamaño actual (por `OutOfDate`).
@@ -926,5 +931,25 @@ impl<W> Drop for Present<W> {
         // SAFETY: se espera a que el dispositivo termine antes de destruir
         // semáforos, pool, vistas y swapchain, en ese orden de campos.
         unsafe { self.device.device_wait_idle() }.ok();
+    }
+}
+
+fn needs_rebuild(current: [u32; 2], requested: [u32; 2], invalidated: bool) -> bool {
+    !requested.contains(&0) && (invalidated || current != requested)
+}
+
+#[cfg(test)]
+mod surface_tests {
+    use super::needs_rebuild;
+
+    #[test]
+    fn same_size_invalidation_rebuilds_but_minimized_surface_waits() {
+        let size = [1280, 720];
+        assert!(!needs_rebuild(size, size, false));
+        assert!(needs_rebuild(size, size, true));
+        assert!(needs_rebuild(size, [800, 600], false));
+        assert!(needs_rebuild(size, [800, 600], true));
+        assert!(!needs_rebuild(size, [0, 0], true));
+        assert!(needs_rebuild([0, 0], size, false));
     }
 }
