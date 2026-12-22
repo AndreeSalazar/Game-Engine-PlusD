@@ -84,3 +84,32 @@ GLB MASK conserva sus medidas verificadas (100%, 64.17%, 29.89%).
 El contorno de sombras mejora; quedan bordes y franjas de luces
 locales y materiales, estabilidad temporal, prueba dia/noche y perfil
 release. Estas capturas no certifican calidad visual final.
+
+### Aislar luz local y material
+
+La variable opcional PLUSD_SHADOW_STAGE selecciona una vista nueva para
+el mismo lanzamiento Nieves. Valores: directional (cascadas),
+ambient (visibilidad AO), no-ambient (composicion sin multiplicar por
+AO, conserva otras operaciones), local-direct (termino localDirect
+explicito, comprimido para visualizar; no incluye emisivos/retorno
+analitico ni todos los materiales), precompose (HDR de escena con
+exposicion, sin composicion). El cielo y los sprites de nieve no son
+comparables entre todos los modos de depuracion. Quitar la variable
+para color normal.
+
+En RTX 3060, el tramado de la madera ya aparece en local-direct y
+precompose, y se conserva al desactivar AO. No procede bajar el sesgo
+de sombra para eliminarlo. El material ahora usa un plano de
+proyeccion no degenerado para caras horizontales, atenúa fibras y
+poros por huella de pixel, filtra juntas por cobertura sin ensancharlas
+artificialmente y no oscurece tres veces la misma junta. Las lineas de
+la geometria del revestimiento y parte del entramado del alero
+permanecen visibles; el cambio es moderado, no una solucion para
+sombras locales verdaderas. Las luces de punto todavia recurren
+a un proxy AABB y no a mapas por emisor, pendiente de un carril
+con prueba de caster/receiver y coste.
+
+143 pruebas ash, gate completo, dos cruces de sector por captura
+y sin mensajes de validacion reportados. Capturas reales 1600x900:
+ambient, local-direct, precompose, no-ambient, local-direct-after,
+color-after. Los datos de prueba son diagnosticos, no benchmark.

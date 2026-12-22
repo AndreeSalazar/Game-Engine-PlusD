@@ -368,7 +368,7 @@ impl<W> Present<W> {
 
     #[cfg(feature = "preview")]
     pub fn set_material_view(&mut self, view: u32) {
-        self.material_view = view.min(13);
+        self.material_view = view.min(16);
     }
 
     #[cfg(feature = "preview")]

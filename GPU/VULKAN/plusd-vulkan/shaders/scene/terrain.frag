@@ -125,7 +125,8 @@ void main() {
                          clock_data.lightDir,skyLight(),keyLight(),lightDirection());
         target=vec4(skyColor,2.0);
 #ifndef PLUSD_PLANAR
-        if(clock_data.material_view==11.0) target=vec4(0.0,0.0,0.0,-1.0);
+        if(clock_data.material_view==11.0 || clock_data.material_view==15.0)
+            target=vec4(0.0,0.0,0.0,-1.0);
 #endif
         return;
     }
@@ -538,6 +539,12 @@ void main() {
         sceneLight.rgb+=probeLight;
     }
 #ifndef PLUSD_PLANAR
+    // Isolate the material's explicitly evaluated local-direct term.
+    // Analytic emission or fill folded into the indirect channel is not included.
+    if(clock_data.material_view==15.0){
+        target=vec4(1.0-exp(-max(localDirect,vec3(0.0))*2.0),-1.0);
+        return;
+    }
     if(clock_data.material_view==11.0){
         target=vec4(1.0-exp(-9.0*probeLight),-1.0);
         return;

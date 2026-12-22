@@ -295,6 +295,11 @@ void main(){
     return;
  }
  // Isolate the directional shadow map from lighting, bloom, SSR, AO and history.
+ // Linear scene attachment before the composition effects (fixed exposure).
+ if(settings.materialView==16.0){
+    result=vec4(max(scene.rgb*exp2(settings.exposure),vec3(0.0)),1.0);
+    return;
+ }
  if(settings.materialView==13.0){
     vec3 lightRight=vec3(settings.rightX,settings.rightY,settings.rightZ);
     float visibility=center.w>0.0?shadowVisibility(position,center.xyz,sun,lightRight,probeData.shadowCascade):1.0;
@@ -404,7 +409,8 @@ void main(){
     vec3 airlight=min(color,coastalAirlight(skyTint,solar,dot(direction,sun),dot(worldUp,sun),sea)*haze);
     vec3 indirect=min(light.rgb,color-airlight);
     vec3 direct=max(color-airlight-indirect,vec3(0.0));
-    float visibility=materialAmbientVisibility(pixel,size,position,center.xyz,scale,scene.a,room,worldPracticals);
+    float visibility=settings.materialView==14.0?1.0:
+        materialAmbientVisibility(pixel,size,position,center.xyz,scale,scene.a,room,worldPracticals);
     color=airlight+indirect*visibility+direct*sunVisibility;
     if(scene.a==4.0 && settings.materialView!=5.0){
         vec3 specularColor=skinSpecularColor();

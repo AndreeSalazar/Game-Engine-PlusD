@@ -26,10 +26,28 @@ vec2 slushOnBoards(vec3 p){
     return clamp(mask,vec2(0),vec2(1));
 }
 
+// Filter procedural grain using its actual pixel footprint in noise-cell units.
+// Below Nyquist, preserve detail; unresolved cells converge towards their mean.
+float filteredWoodNoise(vec2 coordinate){
+    float footprint=max(length(dFdx(coordinate)),length(dFdy(coordinate)));
+    return mix(groundNoise(coordinate),0.5,smoothstep(0.45,1.7,footprint));
+}
+
+// Approximate a finite-width joint by box-filtering its coverage, rather than
+// widening a black stripe as the board moves away or turns towards grazing.
+float woodJoint(float phase,float pitch,float halfWidth,float footprint){
+    float center=(fract(phase+0.5)-0.5)*pitch;
+    float width=max(footprint,0.00001);
+    float coverage=(clamp(center+0.5*width,-halfWidth,halfWidth)-
+                    clamp(center-0.5*width,-halfWidth,halfWidth))/width;
+    return mix(coverage,2.0*halfWidth/pitch,smoothstep(0.5*pitch,pitch,width));
+}
+
 vec3 shadeRefugeWood(vec3 p,vec3 n,vec3 local,vec3 view,vec3 sun,float direct,
                      out vec3 indirect,out vec3 localDirect) {
     bool floorBoard=n.y>0.94 && abs(local.y-0.5005)<0.016
                  && abs(local.x)<3.84 && abs(local.z)<2.44;
+    bool horizontal=abs(n.y)>max(abs(n.x),abs(n.z));
     bool side=abs(n.x)>abs(n.z);
     float face=side?(n.x>0.0?0.0:3.0):(n.z>0.0?6.0:9.0);
     float along=side?local.z:local.x;
@@ -37,10 +55,11 @@ vec3 shadeRefugeWood(vec3 p,vec3 n,vec3 local,vec3 view,vec3 sun,float direct,
     // Jambs are cut along the grain; horizontal cladding and rails are not.
     float windowDistance=min(abs(local.x+2.48),abs(local.x-2.93));
     float postDistance=min(windowDistance,abs(windowDistance-0.79));
-    bool jamb=local.z>2.60 && local.y>1.49 && local.y<2.37 && postDistance<0.065;
-    bool rail=local.z>2.60 && windowDistance<0.84 && abs(abs(local.y-1.94)-0.49)<0.055;
+    bool jamb=!horizontal && local.z>2.60 && local.y>1.49 && local.y<2.37 && postDistance<0.065;
+    bool rail=!horizontal && local.z>2.60 && windowDistance<0.84 && abs(abs(local.y-1.94)-0.49)<0.055;
     bool trim=jamb || rail;
-    if(floorBoard){along=local.x;across=local.z;face=25.0;}
+    // Undersides, treads and roof faces need a non-degenerate cut plane as well.
+    if(horizontal){along=local.x;across=local.z;face=n.y>0.0?25.0:28.0;}
     if(jamb){along=local.y;across=local.x;face+=12.0;}
     else if(rail){face+=17.0;}
 
@@ -72,17 +91,14 @@ vec3 shadeRefugeWood(vec3 p,vec3 n,vec3 local,vec3 view,vec3 sun,float direct,
                 +0.009*sin(along*4.3+choice*14.0);
     float bentCross=across+weave+0.029*hasKnot*delta.y/(0.022+length(delta))
                              *(1.0-smoothstep(0.012,0.17,length(delta)));
-    float broad=groundNoise(vec2(along*1.25+10.0*choice,bentCross*32.0+seasoning*19.0));
-    float fibre=groundNoise(vec2(along*7.1+seasoning*6.0,bentCross*143.0+choice*27.0));
-    float pores=groundNoise(vec2(along*15.7+0.35*face,bentCross*226.0+seasoning*33.0));
+    float broad=filteredWoodNoise(vec2(along*1.25+10.0*choice,bentCross*32.0+seasoning*19.0));
+    float fibre=filteredWoodNoise(vec2(along*7.1+seasoning*6.0,bentCross*143.0+choice*27.0));
+    float pores=filteredWoodNoise(vec2(along*15.7+0.35*face,bentCross*226.0+seasoning*33.0));
     float wear=groundNoise(vec2(along*0.83+face*2.9,local.y*1.28+3.4));
 
     float dRow=min(fract(rowCoord),1.0-fract(rowCoord))*rowPitch;
-    float dEnd=min(fract(shifted/span),1.0-fract(shifted/span))*span;
-    float rowJoint=(1.0-smoothstep(0.0015,0.007+fwidth(across),dRow))
-                   * (1.0-smoothstep(0.004,0.040,footprint));
-    float endJoint=(1.0-smoothstep(0.001,0.004+fwidth(along),dEnd))
-                   *(1.0-smoothstep(0.005,0.036,footprint));
+    float rowJoint=woodJoint(rowCoord,rowPitch,0.0035,fwidth(across));
+    float endJoint=woodJoint(shifted/span,span,0.0025,fwidth(along));
     float joint=max(endJoint,rowJoint)*float(!trim);
 
     // Low boards are darkened by splash. Upper exposed boards keep a muted
@@ -120,7 +136,7 @@ vec3 shadeRefugeWood(vec3 p,vec3 n,vec3 local,vec3 view,vec3 sun,float direct,
     if(nievesPracticals() && local.z>2.615 && !floorBoard){
         // Selected board ends retain a warmer core. Cold grey fibres, damp streaks
         // and a thin worn shoulder make the seam read as a joint, not black ink.
-        float streak=groundNoise(vec2(local.x*37.0+face,local.y*1.75+choice*6.2));
+        float streak=filteredWoodNoise(vec2(local.x*37.0+face,local.y*1.75+choice*6.2));
         float streakMask=smoothstep(0.61,0.84,streak)*(0.35+0.65*bottom)*resolved;
         float shoulder=(1.0-smoothstep(0.004,0.014,dRow))*smoothstep(0.001,0.005,dRow);
         shoulder*=resolved*float(!trim);
@@ -131,7 +147,7 @@ vec3 shadeRefugeWood(vec3 p,vec3 n,vec3 local,vec3 view,vec3 sun,float direct,
         moisture=max(moisture,0.63*streakMask);
     }
     vec3 skyTint=mix(vec3(0.26,0.30,0.37),vec3(0.46,0.51,0.59),0.5+0.5*n.y);
-    indirect=albedo*skyTint*skyLight()*(1.0-0.18*joint)*mix(1.0,0.50,refugeInterior(p));
+    indirect=albedo*skyTint*skyLight()*mix(1.0,0.50,refugeInterior(p));
     if(mod(probeData.winterMoonClock.w,8.0)>=4.0){
         vec3 q=p-probeData.refugeOriginLamp.xyz;
         float front=1.0-smoothstep(0.05,0.52,abs(q.z-2.66));
@@ -139,7 +155,7 @@ vec3 shadeRefugeWood(vec3 p,vec3 n,vec3 local,vec3 view,vec3 sun,float direct,
         float pool=1.0-smoothstep(0.70,3.05,abs(q.x-0.98));
         // Diffuse return from the amber pool. Anchored, shaded by board seams.
         indirect+=albedo*vec3(0.32,0.13,0.043)*front*below*pool
-                  *max(n.z,0.0)*(1.0-0.65*joint)*(0.28+0.72*probeData.winterNight.x);
+                  *max(n.z,0.0)*(0.28+0.72*probeData.winterNight.x);
     }
     localDirect=sampleLocalLightsWithSpec(p,normalize(mix(n,shade,0.38)),view,albedo,rough,false,
                                         mix(0.085,0.26,moisture));
