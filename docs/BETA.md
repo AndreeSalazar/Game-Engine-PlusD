@@ -324,3 +324,38 @@ Reduccion total observada 1.73-1.82 ms, escena 1.53-1.65 ms.
 Todavia no se certifican los 60 FPS (objetivo 16.67 ms), menos aun
 1080p o estabilidad de 30 minutos. No aumentar resolucion ni carga
 de mapas sin medir primero los siguientes pasos.
+
+### Granularidad de visibilidad: 128 triangulos por lote
+
+La variable PLUSD_VISIBILITY_BATCH_TRIANGLES acepta 64, 128, 256,
+512, 1024, 2048 o 4096; mantiene triangulos enteros, limites y orden.
+Se elige 128 por defecto en base al experimento RTX3060 de Nieves,
+sin afirmar que sea optimo para todos los adaptadores/escenas.
+
+Mismo build release, 1600x900 porche noche, 100 muestras GPU por
+pasada, dos cruces, clima congelado, ambos recortes activos;
+sin validacion durante el perfil:
+
+| Triangulos/lote | GPU total p95 ms | Gap p95 ms |
+| ---: | ---: | ---: |
+| 4096 | 18.86 | 19.25 |
+| 2048 | 18.44 / 18.32 | 18.78 / 18.56 |
+| 1024 | 17.91 | 18.17 |
+| 512 | 17.49 | 17.78 |
+| 256 | 16.73 / 16.92 | 17.04 / 17.37 |
+| 128 | 16.23 / 16.81 | 16.74 / 17.29 |
+| 64 | 16.67 | 17.22 |
+
+El centro de fachada release (1070x450) resulta identico para
+las primeras capturas 128/2048; repeticion de 128 difiere menos
+de 0.001 nivel RGB medio. Con nuevo default, la regresion de
+52334 muestras por modo de sombra, GLB MASK y resize/minimizar/
+restaurar del visor pasan con Vulkan validation. 152 pruebas
+ash, fmt, Clippy, build y estructura.
+
+Cercano al objetivo GPU de 16.67 ms a 1600x900 en este caso
+(una pasada lo cumple, la repeticion queda ligeramente por encima);
+no certifica 60 FPS sostenidos ni 1080p. No prolongar tuning de
+una escena en perjuicio de contenido. Siguiente: estabilidad
+prolongada cuando el PC este libre, prueba de resize Nieves
+con mapa activo, GLB rig y animacion con fixture reproducible.

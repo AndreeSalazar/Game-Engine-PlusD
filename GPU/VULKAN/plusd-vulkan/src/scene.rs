@@ -62,7 +62,8 @@ impl Mesh {
             crate::ribbons::prepare(&mut packed, ribbons.0, ribbons.1);
         }
         // The immutable ranges serve both camera and light-space draws.
-        let shadow_batches = shadow_batches::build(vertices, indices);
+        let shadow_batches =
+            shadow_batches::build(vertices, indices, shadow_batches::configured_size()?);
         Ok(Self {
             vertices: Buffer::upload(
                 device,

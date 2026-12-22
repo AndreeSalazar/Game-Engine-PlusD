@@ -2,7 +2,29 @@
 use super::Mesh;
 type ShadowCameraData = [[f32; 4]; 4];
 
-const INDICES_PER_BATCH: usize = 6144; // multiple of three; order is preserved.
+// Chosen from the repeatable RTX 3060 Nieves A/B sweep; override for other scenes.
+const DEFAULT_TRIANGLES: usize = 128;
+
+fn parse_size(value: Option<&str>) -> Result<usize, crate::Error> {
+    let triangles = match value {
+        None => DEFAULT_TRIANGLES,
+        Some(v) => v
+            .parse::<usize>()
+            .map_err(|_| crate::Error::Unsupported("visibility batch triangle count"))?,
+    };
+    if !matches!(triangles, 64 | 128 | 256 | 512 | 1024 | 2048 | 4096) {
+        return Err(crate::Error::Unsupported("visibility batch triangle count"));
+    }
+    Ok(triangles * 3)
+}
+
+pub(super) fn configured_size() -> Result<usize, crate::Error> {
+    match std::env::var("PLUSD_VISIBILITY_BATCH_TRIANGLES") {
+        Ok(value) => parse_size(Some(&value)),
+        Err(std::env::VarError::NotPresent) => parse_size(None),
+        Err(_) => Err(crate::Error::Unsupported("visibility batch triangle count")),
+    }
+}
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Batch {
@@ -29,12 +51,17 @@ fn displacement(material: f32) -> Option<[f32; 3]> {
     }
 }
 
-pub(super) fn build(vertices: &[[f32; 10]], indices: &[u32]) -> Vec<Batch> {
-    if indices.len() <= INDICES_PER_BATCH {
+pub(super) fn build(
+    vertices: &[[f32; 10]],
+    indices: &[u32],
+    indices_per_batch: usize,
+) -> Vec<Batch> {
+    debug_assert!(indices_per_batch > 0 && indices_per_batch.is_multiple_of(3));
+    if indices.len() <= indices_per_batch {
         return Vec::new();
     }
     let batches: Vec<_> = indices
-        .chunks(INDICES_PER_BATCH)
+        .chunks(indices_per_batch)
         .enumerate()
         .map(|(i, chunk)| {
             let mut lo = [f32::INFINITY; 3];
@@ -55,7 +82,7 @@ pub(super) fn build(vertices: &[[f32; 10]], indices: &[u32]) -> Vec<Batch> {
                 }
             }
             Batch {
-                first: (i * INDICES_PER_BATCH) as u32,
+                first: (i * indices_per_batch) as u32,
                 count: chunk.len() as u32,
                 lo,
                 hi,
@@ -199,23 +226,34 @@ mod tests {
     }
 
     #[test]
+    fn batch_size_is_bounded_and_preserves_triangles() {
+        assert_eq!(parse_size(None).unwrap(), DEFAULT_TRIANGLES * 3);
+        for n in ["64", "128", "256", "512", "1024", "2048", "4096"] {
+            let size = parse_size(Some(n)).unwrap();
+            assert!(size.is_multiple_of(3));
+        }
+        for n in ["0", "-256", "100", "99999999", "bad"] {
+            assert!(parse_size(Some(n)).is_err());
+        }
+    }
+
+    #[test]
     fn known_geometry_and_wind_are_bounded_unknown_keeps_full_range() {
         let mut vertices = vec![[0.; 10]; 3];
         for vertex in &mut vertices {
             vertex[6] = 16.;
         }
-        let indices = (0..INDICES_PER_BATCH + 3)
-            .map(|i| (i % 3) as u32)
-            .collect::<Vec<_>>();
-        let batches = build(&vertices, &indices);
+        let size = DEFAULT_TRIANGLES * 3;
+        let indices = (0..size + 3).map(|i| (i % 3) as u32).collect::<Vec<_>>();
+        let batches = build(&vertices, &indices, size);
         assert_eq!(batches.len(), 2);
         assert_eq!(batches[1].count, 3);
         vertices[1][6] = 17.;
-        let wind = build(&vertices, &indices);
+        let wind = build(&vertices, &indices, size);
         assert!(wind.iter().all(|b| b.bounded));
         assert!(wind[0].lo[0] <= -1.2 && wind[0].hi[2] >= 1.2);
         vertices[1][6] = 33.; // hinged door: keep any batch that contains it
-        assert!(build(&vertices, &indices).is_empty());
+        assert!(build(&vertices, &indices, size).is_empty());
         let unknown = Batch {
             first: 0,
             count: 3,
