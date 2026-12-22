@@ -1,7 +1,8 @@
 //! Native, static GLB inspection. Shares the production prop raster path.
 use super::{
+    mesh_build::flatten,
     props_pbr,
-    scene::{AnyError, Mesh, flatten},
+    scene::{AnyError, Mesh},
 };
 use plusd_assets::load_glb;
 use plusd_scene::View;

@@ -14,6 +14,7 @@ mod fracture_lab;
 mod glb_view;
 mod look;
 mod materials;
+mod mesh_build;
 mod night;
 mod props_pbr;
 pub(crate) use glb_view::run as view_glb;
