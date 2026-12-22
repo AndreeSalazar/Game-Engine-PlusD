@@ -359,3 +359,15 @@ no certifica 60 FPS sostenidos ni 1080p. No prolongar tuning de
 una escena en perjuicio de contenido. Siguiente: estabilidad
 prolongada cuando el PC este libre, prueba de resize Nieves
 con mapa activo, GLB rig y animacion con fixture reproducible.
+
+### Personajes: primer fixture rigged y oraculo CPU
+
+GLB versionado original tests/fixtures/rigged-two-joint.glb, dos
+placas articuladas, dos joints y clip Bend de 1 s. Se genera con
+tools/validation/make_glb_skin_fixture.py, sin Blender ni assets de
+terceros. El importador plusd-assets y Animator+Skin de Rust se
+ejecutan de verdad: la raiz permanece fija, la punta rota 90 grados
+a 0.5 s y retorna exactamente a los vertices iniciales a 1 s.
+Esta prueba es referencia CPU para contrastar skinning GPU, no un
+resultado de personaje animado en el visor. Proximo: empaquetar la
+paleta de GPU y verificar siluetas renderizadas por Vulkan.

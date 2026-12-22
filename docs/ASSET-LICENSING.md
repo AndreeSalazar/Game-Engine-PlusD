@@ -16,3 +16,9 @@ Para cada recurso externo que se quiera incluir, registrar antes de integrarlo:
 Mantener el recurso y su aviso en una ubicación con propietario claro; no asumir que una conversión a GLB, una captura de referencia o su almacenamiento local cambia los derechos del original. Si el permiso solo cubre uso privado o inspección, no distribuirlo con PlusD ni con un juego creado con PlusD.
 
 La inspiración en técnicas públicas de RAGE, Unreal u otros motores no traslada sus implementaciones, assets ni marcas a este repositorio. Los assets de demostración deben ser originales, de dominio público confirmado o tener una licencia compatible y documentada.
+
+Fixture original de PlusD: tests/fixtures/rigged-two-joint.glb.
+Generado por tools/validation/make_glb_skin_fixture.py, sin datos de
+terceros, dos placas de color, dos joints y clip Bend. Licencia Apache-2.0.
+SHA-256: 6f4738eb83472be383410202df9aa8a4d687ca473219c214386e089337365827.
+El fixture es una prueba tecnica de deformacion, no un personaje artistico.

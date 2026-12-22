@@ -16,6 +16,8 @@ use std::{
 };
 
 mod profile;
+#[cfg(test)]
+mod rig_fixture;
 
 const SIZE: [u32; 2] = [1280, 720];
 const COLOR: [f32; 4] = [0.026, 0.040, 0.067, 1.0];
