@@ -413,6 +413,14 @@ impl<W> Present<W> {
         self.timer.as_mut().and_then(GpuTimer::take_sample)
     }
 
+    /// Detailed previous-frame timestamps: setup/cascades, local shadow,
+    /// scene (including planar reflection), and composition/history, in ms.
+    /// Consumes the same sample as the aggregate three-pass API.
+    #[cfg(feature = "preview")]
+    pub fn take_gpu_detailed_timing_sample(&mut self) -> Option<[f64; 4]> {
+        self.timer.as_mut().and_then(GpuTimer::take_detailed_sample)
+    }
+
     #[cfg(feature = "preview")]
     pub fn draw_terrain(&mut self, color: [f32; 4], view: TerrainView) -> Result<(), Error> {
         self.draw_frame(color, Some(view.pack(self.swapchain.extent())?), false)

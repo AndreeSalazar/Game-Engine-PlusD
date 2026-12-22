@@ -183,3 +183,31 @@ mapa 24.64 ms. No es benchmark sostenido ni prueba de 60 FPS; incluye
 ritmo de presentacion y otras cargas del PC. Siguiente: instrumentar
 GPU por pase en Nieves para atribuir el coste antes de optimizar;
 mantener compare A/B y no interferir con Blender.
+
+### Perfil de GPU separado por pase de sombras
+
+Cinco timestamps por cuadro, separados en preparacion+cascadas,
+mapa local, escena (incluye planar si existe) y composicion/historial.
+La API original de tres tiempos del visor conserva sombras como suma
+de los dos primeros; ambos getters consumen la misma muestra anterior.
+Nieves registra 100 muestras de replay estable si PLUSD_GPU_TIMINGS=1;
+los percentiles del total se calculan por suma de cada cuadro, no
+sumando percentiles de distintos cuadros.
+
+RTX 3060, release, 1600x900 noche 21.7 h, clima fijo 86 s,
+sin validacion, tres capturas independientes A/B/A:
+
+| Configuracion | GPU total p95 | Setup+cascadas p95 | Local p95 | Escena p95 | Composicion p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Proxy | 20.84 ms | 11.47 ms | 0.00 ms | 7.73 ms | 2.61 ms |
+| Mapa | 24.09 ms | 11.35 ms | 4.17 ms | 7.85 ms | 2.03 ms |
+| Proxy repetido | 20.29 ms | 11.27 ms | 0.00 ms | 7.18 ms | 2.02 ms |
+
+100 muestras GPU por pasada. Los timestamps incluyen sus limites
+de pase y sincronizacion; no son cronometros de shaders aislados.
+No se cumple todavia el presupuesto p95 de 16.67 ms. El coste mayor
+esta en la preparacion/cascadas y el nuevo mapa local; priorizar
+recorte conservador de indices de terreno en sombras antes de subir
+resolucion o agregar mas luces. 148 pruebas ash y puerta completa.
+
+Compatibilidad: visor GLB release con validacion y cap60, 120 muestras, API agregada previa sigue funcionando (GPU p95 3.57 ms, gap p95 17.45 ms), sin diagnosticos reportados.

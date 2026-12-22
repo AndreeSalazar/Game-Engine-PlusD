@@ -399,7 +399,13 @@ impl<W> Present<W> {
                 .local_shadow
                 .as_ref()
                 .map(|target| (&target.image, super::local_shadow::EXTENT, target.camera));
-            for (shadow, shadow_size, light_cam) in directional.chain(spot) {
+            let has_spot = spot.is_some();
+            for (index, (shadow, shadow_size, light_cam)) in directional.chain(spot).enumerate() {
+                if index == 3
+                    && let Some(timer) = &self.timer
+                {
+                    timer.mark(command, 1);
+                }
                 let attachment = shadow.attachment(command);
                 let shadow_info = vk::RenderingInfo::default()
                     .layer_count(1)
@@ -425,7 +431,10 @@ impl<W> Present<W> {
                 shadow.sample_shadow(command);
             }
             if let Some(timer) = &self.timer {
-                timer.mark(command, 1);
+                if !has_spot {
+                    timer.mark(command, 1);
+                }
+                timer.mark(command, 2);
             }
             // Positive infinity is a winter atmosphere tag, not a water plane.
             let level = t.water_level.unwrap_or(if t.winter_footprints.is_some() {
@@ -529,7 +538,7 @@ impl<W> Present<W> {
             f.motion.color_transition(command, true);
             f.light.color_transition(command, true);
             if let Some(timer) = &self.timer {
-                timer.mark(command, 2);
+                timer.mark(command, 3);
             }
             // Slots 23 and 24 provided the scene clocks. Composition reads eye height
             // and the reference plane at these same push-constant offsets.
@@ -657,7 +666,7 @@ impl<W> Present<W> {
         if self.terrain.is_some()
             && let Some(timer) = &self.timer
         {
-            timer.mark(command, 3);
+            timer.mark(command, 4);
         }
     }
 }

@@ -144,7 +144,11 @@ impl AppState {
             Err(err) => return Err(err.into()),
         }
         if let Some(replay) = &mut self.service_replay {
-            replay.sample(frame_start, Instant::now());
+            replay.sample(
+                frame_start,
+                Instant::now(),
+                state.gpu.take_gpu_detailed_timing_sample(),
+            );
         }
         self.frames = self.frames.saturating_add(1);
         if self.options.deep_snow && self.options.walk_check {

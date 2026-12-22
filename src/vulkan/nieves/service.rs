@@ -420,6 +420,7 @@ pub(super) struct Replay {
     crossings: u8,
     gaps: Vec<f64>,
     cpu: Vec<f64>,
+    gpu: Vec<[f64; 4]>,
     last: Option<Instant>,
 }
 
@@ -433,6 +434,7 @@ impl Replay {
             crossings: 0,
             gaps: Vec::with_capacity(180),
             cpu: Vec::with_capacity(180),
+            gpu: Vec::with_capacity(180),
             last: None,
         }
     }
@@ -527,13 +529,16 @@ impl Replay {
         Ok(event)
     }
 
-    pub(super) fn sample(&mut self, start: Instant, now: Instant) {
+    pub(super) fn sample(&mut self, start: Instant, now: Instant, gpu: Option<[f64; 4]>) {
         if !self.settled {
             return;
         }
         if let Some(last) = self.last.replace(start) {
             self.gaps.push((start - last).as_secs_f64() * 1000.0);
             self.cpu.push((now - start).as_secs_f64() * 1000.0);
+            if let Some(sample) = gpu.filter(|v| v.iter().all(|t| t.is_finite() && *t >= 0.0)) {
+                self.gpu.push(sample);
+            }
         }
     }
 
@@ -553,11 +558,25 @@ impl Replay {
                 .get((values.len() * 95).div_ceil(100).saturating_sub(1))
                 .copied()
         };
+        let stage = |index: usize| {
+            pct(&self
+                .gpu
+                .iter()
+                .map(|sample| sample[index])
+                .collect::<Vec<_>>())
+        };
+        let total = pct(&self
+            .gpu
+            .iter()
+            .map(|sample| sample.iter().sum())
+            .collect::<Vec<_>>());
         Ok(
             serde_json::json!({"type":"nieves_service","crossings":self.crossings,
             "online":link.stage(f64::from(frame)/60.0)==SignalStage::Online,
             "radio_clear":link.heard_return,"sector":sector,"samples":self.gaps.len(),
-            "frame_gap_p95_ms":pct(&self.gaps),"cpu_wall_p95_ms":pct(&self.cpu)}),
+            "frame_gap_p95_ms":pct(&self.gaps),"cpu_wall_p95_ms":pct(&self.cpu),
+            "gpu_samples":self.gpu.len(),"gpu_setup_cascades_p95_ms":stage(0),"gpu_local_shadow_p95_ms":stage(1),
+            "gpu_scene_p95_ms":stage(2),"gpu_compose_p95_ms":stage(3),"gpu_total_p95_ms":total}),
         )
     }
 }
@@ -567,6 +586,26 @@ mod tests {
     use super::super::refuge_room::{Room, Use};
     use super::*;
     use std::path::Path;
+
+    #[test]
+    fn replay_gpu_report_uses_individual_completed_samples() {
+        let mut replay = Replay::new(Shot::Dark);
+        replay.settled = true;
+        let now = Instant::now();
+        let tick = std::time::Duration::from_millis(16);
+        // First completed sample may precede the settled interval.
+        replay.sample(now, now, Some([99.0; 4]));
+        replay.sample(now + tick, now + tick, Some([1., 2., 3., 4.]));
+        replay.sample(now + tick * 2, now + tick * 2, Some([4., 3., 2., 1.]));
+        replay.sample(now + tick * 3, now + tick * 3, Some([f64::NAN; 4]));
+        let report = replay.report(&Link::default(), 4, 0).unwrap();
+        assert_eq!(report["samples"], 3);
+        assert_eq!(report["gpu_samples"], 2);
+        assert_eq!(report["gpu_setup_cascades_p95_ms"], 4.0);
+        assert_eq!(report["gpu_local_shadow_p95_ms"], 3.0);
+        // Total percentile comes from frame sums, not sum of pass percentiles.
+        assert_eq!(report["gpu_total_p95_ms"], 10.0);
+    }
 
     #[test]
     fn beacon_cap_bevels_are_bounded_and_face_outward() {

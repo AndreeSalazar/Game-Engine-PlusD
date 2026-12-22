@@ -8,8 +8,8 @@ pub(super) struct GpuTimer {
     mask: u64,
     milliseconds: f64,
     frames: u32,
-    totals: [f64; 3],
-    sample: Option<[f64; 3]>,
+    totals: [f64; 4],
+    sample: Option<[f64; 4]>,
 }
 
 impl GpuTimer {
@@ -33,7 +33,7 @@ impl GpuTimer {
             device.create_query_pool(
                 &vk::QueryPoolCreateInfo::default()
                     .query_type(vk::QueryType::TIMESTAMP)
-                    .query_count(4),
+                    .query_count(5),
                 None,
             )
         }
@@ -44,14 +44,14 @@ impl GpuTimer {
             mask: u64::MAX >> (64 - bits),
             milliseconds: f64::from(props.limits.timestamp_period) * 1e-6,
             frames: 0,
-            totals: [0.0; 3],
+            totals: [0.0; 4],
             sample: None,
         }))
     }
     pub(super) fn mark(&self, cmd: vk::CommandBuffer, i: u32) {
         unsafe {
             if i == 0 {
-                self.device.cmd_reset_query_pool(cmd, self.pool, 0, 4);
+                self.device.cmd_reset_query_pool(cmd, self.pool, 0, 5);
             }
             self.device.cmd_write_timestamp(
                 cmd,
@@ -62,11 +62,16 @@ impl GpuTimer {
         }
     }
     pub(super) fn take_sample(&mut self) -> Option<[f64; 3]> {
+        self.take_detailed_sample()
+            .map(|[directional, local, scene, compose]| [directional + local, scene, compose])
+    }
+
+    pub(super) fn take_detailed_sample(&mut self) -> Option<[f64; 4]> {
         self.sample.take()
     }
 
     pub(super) fn read(&mut self) -> Result<(), Error> {
-        let mut values = [0u64; 4];
+        let mut values = [0u64; 5];
         unsafe {
             self.device.get_query_pool_results(
                 self.pool,
@@ -85,12 +90,13 @@ impl GpuTimer {
             *sum += elapsed;
         }
         if self.frames == 60 {
-            let [shadow, scene, compose] = self.totals.map(|x| x / 60.0);
+            let [directional, local, scene, compose] = self.totals.map(|x| x / 60.0);
+            let shadow = directional + local;
             eprintln!(
-                "GPU · media de 60 cuadros · sombras {shadow:.2} ms · escena {scene:.2} ms · composición e historial {compose:.2} ms"
+                "GPU · media de 60 cuadros · sombras {shadow:.2} ms · escena {scene:.2} ms · composición e historial {compose:.2} ms · mapa local {local:.2} ms"
             );
             self.frames = 0;
-            self.totals = [0.0; 3];
+            self.totals = [0.0; 4];
         }
         Ok(())
     }
