@@ -371,3 +371,16 @@ a 0.5 s y retorna exactamente a los vertices iniciales a 1 s.
 Esta prueba es referencia CPU para contrastar skinning GPU, no un
 resultado de personaje animado en el visor. Proximo: empaquetar la
 paleta de GPU y verificar siluetas renderizadas por Vulkan.
+
+### Personajes: skinning GPU en visor GLB (fixture)
+
+El visor ash conecta el importador y Animator existentes a la paleta de
+actor en Vulkan: malla bind inmutable, matrices 3x4 y pesos UNORM16;
+el vertex shader hace la deformación, no se reenvían vértices por cuadro.
+RTX 3060 / Vulkan 1.4.341: GLB de dos joints Bend 1s, 31 poses; 1426 muestras
+de raíz fijas, centro del extremo -139.97/+132.82 px y PNG inicial/retorno
+idénticos. Capturas reales con validation; regresión GLB MASK estático,
+resize/minimizar/restaurar y puerta ash de 155 pruebas. Limitado a un clip
+LINEAR T/R, un skin, materiales opacos; pendiente piel de pesos mezclados,
+texturas reales, selección de clips, locomoción y prueba visual prolongada.
+No equivale a un personaje comercial ni declara beta.

@@ -1,4 +1,4 @@
-//! Native, static GLB inspection. Shares the production prop raster path.
+//! Native GLB inspection. Shares the production prop raster and actor skinning paths.
 use super::{
     mesh_build::flatten,
     props_pbr,
@@ -16,6 +16,7 @@ use std::{
 };
 
 mod profile;
+mod rig;
 #[cfg(test)]
 mod rig_fixture;
 
@@ -172,13 +173,14 @@ struct Asset {
     parts: usize,
     textures: usize,
     masked_parts: usize,
+    rig: Option<rig::Rig>,
 }
 
 impl Asset {
     fn load(path: &Path) -> Result<Self, AnyError> {
         let model = load_glb(path)?;
-        if model.skin.is_some() || !model.clips.is_empty() {
-            return Err(format!("{}: el visor admite GLB estático; usa la pose de evaluación exportada sin rig ni clips", path.display()).into());
+        if model.skin.is_none() && !model.clips.is_empty() {
+            return Err("El visor no admite animación de nodos sin skin".into());
         }
         let masked_parts = model
             .parts
@@ -186,8 +188,17 @@ impl Asset {
             .filter(|p| p.alpha_mask.is_some())
             .count();
         let (atlas, slots) = props_pbr::single(&model)?;
-        let mesh = flatten(&model, Some(&slots), false, false)?;
-        let bounds = Bounds::from_vertices(&mesh.vertices)?;
+        let (rig, mesh, bounds) = if model.skin.is_some() {
+            if masked_parts != 0 {
+                return Err("El visor rig todavía requiere materiales opacos".into());
+            }
+            let (rig, mesh, bounds) = rig::Rig::bake(&model, &slots)?;
+            (Some(rig), mesh, bounds)
+        } else {
+            let mesh = flatten(&model, Some(&slots), false, false)?;
+            let bounds = Bounds::from_vertices(&mesh.vertices)?;
+            (None, mesh, bounds)
+        };
         Ok(Self {
             mesh,
             atlas,
@@ -195,6 +206,7 @@ impl Asset {
             parts: model.parts.len(),
             textures: model.textures.len(),
             masked_parts,
+            rig,
         })
     }
 
@@ -209,6 +221,26 @@ impl Asset {
             [x + r, y, z + r, 0.0, 1.0, 0.0, 9.0, 0.10, 0.12, 0.15],
             [x + r, y, z - r, 0.0, 1.0, 0.0, 9.0, 0.10, 0.12, 0.15],
         ];
+        if let Some(rig) = &self.rig {
+            let mut vertices = ground.to_vec();
+            vertices.extend_from_slice(&self.mesh.vertices);
+            let mut indices = vec![0, 1, 2, 0, 2, 3];
+            indices.extend(self.mesh.indices.iter().map(|i| i + 4));
+            let mut uvs = vec![[-1.0, -1.0, 0.0]; 4];
+            uvs.extend_from_slice(&self.mesh.uvs);
+            gpu.set_surface_with_actor_materials(
+                &vertices,
+                &indices,
+                &rig.words,
+                &[],
+                &[],
+                &[],
+                Some(&uvs),
+                Some(&self.atlas[0]),
+                Some(&self.atlas[1]),
+            )?;
+            return Ok(());
+        }
         gpu.set_winter_scene(
             &ground,
             &[0, 1, 2, 0, 2, 3],
@@ -274,6 +306,33 @@ const SHOTS: [Shot; 5] = [
     },
 ];
 
+const RIG_SHOTS: [Shot; 4] = [
+    Shot {
+        close: true,
+        night: false,
+        name: "rig-inicio.png",
+        albedo: true,
+    },
+    Shot {
+        close: true,
+        night: false,
+        name: "rig-mitad.png",
+        albedo: true,
+    },
+    Shot {
+        close: true,
+        night: false,
+        name: "rig-retorno.png",
+        albedo: true,
+    },
+    Shot {
+        close: true,
+        night: false,
+        name: "rig-mitad-luz.png",
+        albedo: false,
+    },
+];
+
 pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> {
     let opts = Options::parse(args)?;
     if opts.profile.as_ref().is_some_and(|p| p.output.exists()) {
@@ -282,6 +341,15 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
     let loading = Instant::now();
     let asset = Asset::load(&opts.model)?;
     let asset_cpu_ms = loading.elapsed().as_secs_f64() * 1000.0;
+    if asset.rig.is_some() && (opts.profile.is_some() || opts.cycle) {
+        return Err("Perfil y ciclo de ventana rig pendientes; usa visor o capturas".into());
+    }
+    let shots: &[Shot] = if asset.rig.is_some() {
+        &RIG_SHOTS
+    } else {
+        &SHOTS
+    };
+    let mut animation_start = Instant::now();
     let mut profile = opts
         .profile
         .as_ref()
@@ -317,6 +385,13 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     "Visor GLB: {adapter} · {} partes · {} texturas",
                     asset.parts, asset.textures
                 );
+                if let Some(rig) = &asset.rig {
+                    eprintln!(
+                        "Rig GPU: {} · {}s · {} huesos · {} poses",
+                        rig.name, rig.duration, rig.words[2], rig.words[3]
+                    );
+                    animation_start = Instant::now();
+                }
                 gpu = Some(present);
                 window.request_redraw();
             }
@@ -388,9 +463,13 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         window.request_redraw();
                     }
                 } else if let Some(dir) = &opts.capture {
-                    let Some(shot) = SHOTS.get(captured) else {
+                    let Some(shot) = shots.get(captured) else {
                         return Ok(());
                     };
+                    if let Some(rig) = &asset.rig {
+                        let phase = [0.0, 0.5, 1.0, 0.5][captured];
+                        gpu.set_actor_walk([0.0; 4], rig.duration * phase);
+                    }
                     gpu.set_daylight(light(shot.night, shot.albedo));
                     gpu.set_material_view(if shot.albedo { ALBEDO_VIEW } else { 0 });
                     let view = asset.bounds.view(shot.close, 0.26, extent);
@@ -405,7 +484,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                             )?;
                             captured += 1;
                             retries = 0;
-                            if captured == SHOTS.len() {
+                            if captured == shots.len() {
                                 window.request_exit();
                             } else {
                                 window.request_redraw();
@@ -419,6 +498,12 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         Err(e) => return Err(e.into()),
                     }
                 } else {
+                    if let Some(rig) = &asset.rig {
+                        gpu.set_actor_walk(
+                            [0.0; 4],
+                            animation_start.elapsed().as_secs_f32() % rig.duration,
+                        );
+                    }
                     gpu.set_daylight(light(night && !albedo, albedo));
                     gpu.set_material_view(if albedo { ALBEDO_VIEW } else { 0 });
                     let view = asset.bounds.view(close, yaw, extent);
@@ -429,6 +514,10 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         }
                         Err(error) => return Err(error.into()),
                         Ok(()) => {
+                            if asset.rig.is_some() {
+                                std::thread::sleep(Duration::from_millis(16));
+                                window.request_redraw();
+                            }
                             if opts.cycle {
                                 eprintln!("GLB cycle presented {}x{}", extent[0], extent[1]);
                                 // Exercise the real rebuild path once. This is an injected
@@ -473,13 +562,14 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         }))?;
     }
     if let Some(dir) = &opts.capture {
-        if captured != SHOTS.len() {
+        if captured != shots.len() {
             return Err("Captura incompleta: no se escribió informe".into());
         }
         let report = serde_json::json!({
             "hardware": adapter, "resolucion": extent, "triangulos": asset.mesh.indices.len()/3,
             "partes": asset.parts, "texturas":asset.textures, "partes_recortadas":asset.masked_parts, "radio_m":asset.bounds.radius,
-            "capturas": SHOTS.map(|s| s.name),
+            "capturas": shots.iter().map(|s| s.name).collect::<Vec<_>>(),
+            "rig": asset.rig.as_ref().map(|r| serde_json::json!({"clip":r.name,"duracion_s":r.duration,"joints":r.words[2],"samples":r.words[3],"backend":"gpu-skinning"})),
         });
         fs::write(
             dir.join("informe.json"),

@@ -117,3 +117,37 @@ validación solicitada. Cinco PNG a 1280×720; 62 819 triángulos, 17 partes y
 3 texturas. Pruebas nativas con Cargo offline; una prueba de Nieves necesita
 TEMP/TMP escribible en el entorno de ejecución. No se afirma validación de
 otros equipos ni animación. El ciclo automatizado de ventana está documentado arriba.
+
+## Inspección de rig (primer carril GPU)
+
+    .\tools\validation\glb_rig_test.ps1
+
+El visor admite un GLB con un nodo de malla skinned y exactamente un clip
+LINEAR de traslación/rotación. Usa los vértices de bind y el atlas existente;
+Rust evalúa Animator, construye matrices pose * inverse_bind (12 floats por
+joint/pose), cuantiza los cuatro pesos a UNORM16 y valida con Skin CPU.
+La malla y paleta se suben una vez; el vertex shader interpola la paleta
+por tiempo y deforma la geometría tanto en color como en profundidad.
+El encuadre contiene todos los extremos de las poses muestreadas. No hay
+re-upload de vértices por cuadro. Para inspección interactiva, el clip se
+repite; con --capturas se fijan 0, mitad y vuelta al inicio, más mitad con luz.
+
+    target/debug/plusd-vulkan.exe --visor-glb tests/fixtures/rigged-two-joint.glb
+    target/debug/plusd-vulkan.exe --visor-glb tests/fixtures/rigged-two-joint.glb --capturas 'No incluye/rig-nuevo'
+
+Límites deliberados: 1..2048 joints, 2..4096 poses, muestreo de al menos
+30 Hz (intervalos pares), 0.001..136 s, máximo 8 millones de vértices x poses
+y 16 millones de words. Se rechazan clips múltiples, STEP, skin sin clip,
+animación de nodos sin skin, MASK en rig y vértices compartidos entre
+materiales o sin material. BLEND sigue fuera del importador. La interpolación
+lineal de matrices y normales del actor es una aproximación, no una prueba
+de todos los rigs, pesos, escalas, tangentes ni animaciones de Blender.
+Perfil y ciclo de ventana automatizados siguen limitados al visor estático.
+
+RTX 3060 / Vulkan 1.4.341 con validation, 1280x720, GLB original de dos huesos,
+clip Bend 1 s, 31 poses: 1426 muestras de raíz inferior permanecen idénticas;
+centro de la placa superior se mueve -139.97 px horizontal, +132.82 px vertical;
+PNG inicial y retorno idénticos por SHA-256. La pequeña superposición de
+placas coplanares a mitad del clip es del fixture, no un modelo de personaje.
+La prueba también comprueba el contrato de paleta CPU y rechaza STEP y pesos
+nulos. No mide calidad de sombras animadas, locomoción, ni skinning general.
