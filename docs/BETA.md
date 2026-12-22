@@ -417,3 +417,10 @@ inyectado. Repetición con el mismo binario pasó tres tamaños, suspensión,
 restauración y cierre sin mensajes de validation. No atribuir causa sin
 instrumentar arranque; próximo P1 espera explícita del primer cuadro y
 rebuild antes del resize. MASK, rig y las 155 pruebas pasaron.
+
+P1: el harness de ventana ahora espera los eventos de presentación y no
+un sleep fijo. Prueba real con demora de 2500 ms del primer cuadro sin
+bloquear el event loop: esperó 2515 ms, resize/minimizar/restaurar/cierre PASS,
+y repetición normal PASS sin activación observada. Se conserva el timeout
+original de cierre y el fallo anterior en evidencia local. Todavía pendiente
+resize con mapa local de Nieves activo y sesión prolongada.

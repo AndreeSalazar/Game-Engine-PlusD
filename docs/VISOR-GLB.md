@@ -163,3 +163,19 @@ El fixture es original, con metal pulido, mate y una placa roja. El preview
 no cambia la configuración normal. La prueba RTX 3060 verifica 646 muestras
 reflectivas, +135.85 R promedio, y 592 miss/589 mate idénticas al render base.
 Los números describen una prueba controlada, no calidad de producción.
+
+### Ciclo de ventana sincronizado con presentación real
+
+    .\tools\validation\vulkan_glb_window_cycle.ps1 -UseExistingBuild -ReadyDelayMs 2500
+
+La prueba espera la presentación posterior al rebuild inyectado, cada tamaño
+físico realmente presentado, 0x0 y la presentación restaurada antes de enviar
+la siguiente acción. Lee stdout/stderr de forma asíncrona, conserva el log,
+comprueba no activación mientras espera y mantiene el timeout de cierre.
+El retraso de prueba afecta solo al primer cuadro del visor de diagnóstico
+(0..5000 ms); no bloquea el event loop ni afecta al juego normal.
+RTX 3060, validation: primera espera 2515 ms con demora 2500 ms, después
+884x461, 1084x611, 0x0, restauración y cierre PASS; repetición sin demora
+PASS. Una variante descartada bloqueaba el hilo y detectó activación de
+ventana; no se conservó ni se ocultó el fallo. No reproduce espontáneamente
+OutOfDate ni prueba una sesión de juego prolongada.

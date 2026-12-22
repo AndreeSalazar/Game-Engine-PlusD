@@ -374,6 +374,19 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
     if opts.profile.as_ref().is_some_and(|p| p.output.exists()) {
         return Err("El informe de perfil debe ser un archivo nuevo".into());
     }
+    let ready_delay = if opts.cycle {
+        match std::env::var("PLUSD_TEST_GLBCYCLE_READY_DELAY_MS") {
+            Ok(raw) => raw
+                .parse::<u64>()
+                .ok()
+                .filter(|ms| *ms <= 5000)
+                .ok_or("Demora de prueba GLB requiere 0..5000 ms")?,
+            Err(std::env::VarError::NotPresent) => 0,
+            Err(error) => return Err(error.into()),
+        }
+    } else {
+        0
+    };
     let loading = Instant::now();
     let asset = Asset::load(&opts.model)?;
     let asset_cpu_ms = loading.elapsed().as_secs_f64() * 1000.0;
@@ -404,6 +417,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
     let mut adapter = String::new();
     let mut extent = [0, 0];
     let mut forced_rebuild = false;
+    let mut first_frame_at: Option<Instant> = None;
     let config = WindowConfig {
         title: "PlusD · Visor GLB · F1/F2 vistas · F3 luz · F6 textura · ←/→ giro",
         logical_size: SIZE,
@@ -431,6 +445,18 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     animation_start = Instant::now();
                 }
                 gpu = Some(present);
+                if ready_delay > 0 {
+                    // Delay only the diagnostic's first presentation, not the
+                    // event loop: Windows remains responsive during the wait.
+                    eprintln!("GLB cycle injected delay {ready_delay} ms");
+                    let delay = Duration::from_millis(ready_delay);
+                    first_frame_at = Some(Instant::now() + delay);
+                    let wake = window.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(delay);
+                        wake.request_redraw();
+                    });
+                }
                 window.request_redraw();
             }
             Event::Resized | Event::ScaleFactorChanged => {
@@ -473,6 +499,9 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                 window.request_redraw();
             }
             Event::RedrawRequested if !window.drawable_size().contains(&0) => {
+                if first_frame_at.is_some_and(|deadline| Instant::now() < deadline) {
+                    return Ok(());
+                }
                 let Some(gpu) = gpu.as_mut() else {
                     return Ok(());
                 };
