@@ -434,3 +434,16 @@ RTX 3060 validation: Bend and shift y Lift, 31 poses cada uno, albedo
 tricolor con silueta deformada, PNG retorno idéntico por clip. 156 pruebas
 ash; falta material de piel real, transición, animación facial, locomoción,
 pruebas de sombras y escena jugable. No se modifica el archivo de Blender.
+
+### Personajes: sombra de rig y MASK dinámico
+
+El visor tiene `--capturas-sombra-rig`, receptor ampliado y captura de
+visibilidad direccional más iluminación a 0/mitad/retorno. El rig MASK
+activa el caster de recorte existente, compartiendo skinning y UV con color.
+RTX 3060, validation: 1703 muestras de sombra cambiadas en receptor;
+963 vuelven a luz +54.74 luminancia y 255 se oscurecen -53.94, control
+sin cambios. Variante alfa recorta 781/447 muestras de sombra en dos poses
+sin sombras extra en las regiones medidas; conserva 52.8/50.1% de muestras
+coloreadas. Retorno PNG exacto (color/visibilidad, ambas variantes).
+156 pruebas ash, no se reclama soporte general de transparencias ni
+sombras de luces locales en personajes.

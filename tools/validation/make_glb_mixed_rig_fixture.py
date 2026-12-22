@@ -7,7 +7,7 @@ import struct
 import zlib
 
 
-def texture_png():
+def texture_png(masked=False):
     def chunk(tag, payload):
         return (struct.pack(">I", len(payload)) + tag + payload
                 + struct.pack(">I", zlib.crc32(tag + payload) & 0xffffffff))
@@ -17,14 +17,15 @@ def texture_png():
         # Texture-space top to bottom: tip orange, mixed joint blue, root green.
         rgb = (250, 125, 20) if y < 32 else (40, 90, 240) if y < 64 else (35, 230, 70)
         rows.append(0)
-        rows.extend(bytes((*rgb, 255)) * width)
+        alpha = 0 if masked and (y // 12) % 2 == 1 else 255
+        rows.extend(bytes((*rgb, alpha)) * width)
     return (b"\x89PNG\r\n\x1a\n"
             + chunk(b"IHDR", struct.pack(">2I5B", width, height, 8, 6, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(rows))
             + chunk(b"IEND", b""))
 
 
-def make(path):
+def make(path, masked=False):
     data = bytearray()
     views, accessors = [], []
 
@@ -72,7 +73,7 @@ def make(path):
         return {"name":name,
                 "samplers":[{"input":times,"output":output,"interpolation":"LINEAR"} for _,_,output in channels],
                 "channels":[{"sampler":i,"target":{"node":node,"path":prop}} for i,(node,prop,_) in enumerate(channels)]}
-    image = view(texture_png())
+    image = view(texture_png(masked))
     data.extend(b"\0"*((-len(data))%4))
     doc = {"asset":{"version":"2.0","generator":"PlusD original mixed-weight fixture"},
            "scene":0,"scenes":[{"nodes":[0,1]}],
@@ -88,6 +89,8 @@ def make(path):
            "textures":[{"sampler":0,"source":0}],"images":[{"bufferView":image,"mimeType":"image/png"}],
            "samplers":[{"magFilter":9729,"minFilter":9987,"wrapS":33071,"wrapT":33071}],
            "buffers":[{"byteLength":len(data)}],"bufferViews":views,"accessors":accessors}
+    if masked:
+        doc["materials"][0].update(alphaMode="MASK", alphaCutoff=.5)
     j=json.dumps(doc,separators=(",",":")).encode()
     j+=b" "*((-len(j))%4)
     with path.open("xb") as out:
@@ -98,4 +101,6 @@ def make(path):
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("output",type=Path)
-    make(parser.parse_args().output)
+    parser.add_argument("--masked",action="store_true")
+    args=parser.parse_args()
+    make(args.output,args.masked)

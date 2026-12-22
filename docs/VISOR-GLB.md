@@ -138,7 +138,7 @@ repite; con --capturas se fijan 0, mitad y vuelta al inicio, más mitad con luz.
 Límites deliberados: 1..2048 joints, 2..4096 poses, muestreo de al menos
 30 Hz (intervalos pares), 0.001..136 s, máximo 8 millones de vértices x poses
 y 16 millones de words. Se rechazan clips múltiples sin selección explícita, STEP, skin sin clip,
-animación de nodos sin skin, MASK en rig y vértices compartidos entre
+animación de nodos sin skin y vértices compartidos entre
 materiales o sin material. BLEND sigue fuera del importador. La interpolación
 lineal de matrices y normales del actor es una aproximación, no una prueba
 de todos los rigs, pesos, escalas, tangentes ni animaciones de Blender.
@@ -193,7 +193,7 @@ opaco, clips Bend and shift (rotación 60° y traslación de punta) y Lift
 `--clip` es obligatorio antes de otras opciones; nombre exacto y único.
 Con un clip se mantiene el comportamiento previo. Sin selección o nombre
 inválido no se crea el directorio de capturas. No se admiten STEP, múltiples
-skins, MASK de rig ni cambios de clip en vivo en este carril.
+skins ni cambios de clip en vivo en este carril. MASK dispone de la prueba posterior.
 
 CPU: decodificación del paquete real UNORM16/matrices 3x4 coincide con
 las posiciones analíticas de ambos clips, incluidas las dos influencias
@@ -205,3 +205,29 @@ retorno idénticos en ambos clips. Cada clip usa sus propios bounds de
 encuadre; no comparar coordenadas absolutas entre clips. La lit capture
 permite inspección pero todavía no certifica las sombras animadas ni
 normal de piel, IK, transición o locomoción.
+
+## Sombra direccional de rig y recorte MASK animado
+
+    .\tools\validation\glb_rig_shadow_test.ps1
+    target/debug/plusd-vulkan.exe --visor-glb tests/fixtures/rigged-mixed-two-clips.glb --clip 'Bend and shift' --capturas-sombra-rig 'No incluye/rig-sombra-nueva'
+
+Modo diagnóstico exclusivo de rig. Amplía el receptor del visor y fija cámara
+oblicua elevada, luz y tiempos 0/mitad/retorno. Tres PNG de visibilidad de
+sombra (vista 13) y tres de color con composición/sombras habilitadas;
+el visor normal conserva su iluminación. Se observan solo píxeles del suelo
+debajo de ambas siluetas, no sombras confundidas con el color de la malla.
+
+MASK de rig ahora admitido: el atlas conserva el umbral glTF y el caster
+prop-mask usa exactamente los mismos vértices skinned, material y UV que
+el color. La prueba genera una variante de la tira original (bandas con
+alfa 0/255); no altera el fixture opaco versionado. En RTX 3060 / Vulkan
+1.4.341, 1280x720 con validation: 1703 muestras de sombra en movimiento;
+963 pasan a luz (+54.74 niveles de luminancia promedio), 255 pasan a sombra
+(-53.94), control de suelo sin cambio. Recorte produce 781 huecos iluminados
+al inicio y 447 a mitad, sin sombras nuevas fuera de la cobertura opaca
+en las regiones medidas; conserva 37.2/39.0% de muestras fuertemente oscuras
+por el filtro de penumbra, y 52.8/50.1% de color de la tira. Los PNG iniciales
+y retorno coinciden exactamente en ambas variantes y ambos pases.
+
+No certifica sombras locales de personaje, transparencias BLEND, todos los
+umbrales de alpha, piel ni estabilidad durante una sesión prolongada.

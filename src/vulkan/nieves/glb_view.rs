@@ -29,6 +29,7 @@ struct Options {
     capture: Option<PathBuf>,
     cycle: bool,
     ssr: bool,
+    rig_shadow: bool,
     profile: Option<profile::Options>,
 }
 
@@ -43,6 +44,7 @@ impl Options {
         }
         let mut cycle = false;
         let mut ssr = false;
+        let mut rig_shadow = false;
         let mut profile = None;
         let mut flag = args.next();
         let clip = if flag.as_deref().is_some_and(|f| f == "--clip") {
@@ -89,15 +91,20 @@ impl Options {
                 cycle = true;
                 None
             }
-            Some(flag) if flag == "--capturas" || flag == "--capturas-ssr" => {
+            Some(flag)
+                if flag == "--capturas"
+                    || flag == "--capturas-ssr"
+                    || flag == "--capturas-sombra-rig" =>
+            {
                 ssr = flag == "--capturas-ssr";
+                rig_shadow = flag == "--capturas-sombra-rig";
                 Some(PathBuf::from(
                     args.next()
                         .ok_or("Capturas requieren un directorio nuevo")?,
                 ))
             }
             _ => {
-                return Err("Uso: --visor-glb <modelo.glb> [--clip <nombre>] [--capturas <directorio-nuevo> | --capturas-ssr <directorio-nuevo> | --ciclo-ventana | --perfil <cuadros> <informe.json> [--fps <límite>]]".into());
+                return Err("Uso: --visor-glb <modelo.glb> [--clip <nombre>] [--capturas <directorio-nuevo> | --capturas-ssr <directorio-nuevo> | --capturas-sombra-rig <directorio-nuevo> | --ciclo-ventana | --perfil <cuadros> <informe.json> [--fps <límite>]]".into());
             }
         };
         if args.next().is_some() {
@@ -109,6 +116,7 @@ impl Options {
             capture,
             cycle,
             ssr,
+            rig_shadow,
             profile,
         })
     }
@@ -215,9 +223,6 @@ impl Asset {
             .count();
         let (atlas, slots) = props_pbr::single(&model)?;
         let (rig, mesh, bounds) = if model.skin.is_some() {
-            if masked_parts != 0 {
-                return Err("El visor rig todavía requiere materiales opacos".into());
-            }
             let (rig, mesh, bounds) = rig::Rig::bake(&model, &slots, clip)?;
             (Some(rig), mesh, bounds)
         } else {
@@ -236,10 +241,10 @@ impl Asset {
         })
     }
 
-    fn upload(&self, gpu: &mut Present<Window>) -> Result<(), AnyError> {
+    fn upload(&self, gpu: &mut Present<Window>, shadow_receiver: bool) -> Result<(), AnyError> {
         let [x, _, z] = self.bounds.center;
         let y = self.bounds.bottom - self.bounds.radius * 0.008;
-        let r = self.bounds.radius;
+        let r = self.bounds.radius * if shadow_receiver { 2.5 } else { 1.0 };
         // The ground only initializes the terrain pass; it sits under the model.
         let ground = [
             [x - r, y, z - r, 0.0, 1.0, 0.0, 9.0, 0.10, 0.12, 0.15],
@@ -265,6 +270,9 @@ impl Asset {
                 Some(&self.atlas[0]),
                 Some(&self.atlas[1]),
             )?;
+            if self.masked_parts != 0 {
+                gpu.enable_masked_prop_shadows()?;
+            }
             return Ok(());
         }
         gpu.set_winter_scene(
@@ -386,6 +394,45 @@ const SSR_SHOTS: [Shot; 4] = [
     },
 ];
 
+const RIG_SHADOW_SHOTS: [Shot; 6] = [
+    Shot {
+        close: true,
+        night: false,
+        name: "sombra-inicio.png",
+        albedo: false,
+    },
+    Shot {
+        close: true,
+        night: false,
+        name: "sombra-mitad.png",
+        albedo: false,
+    },
+    Shot {
+        close: true,
+        night: false,
+        name: "sombra-retorno.png",
+        albedo: false,
+    },
+    Shot {
+        close: true,
+        night: false,
+        name: "luz-inicio.png",
+        albedo: false,
+    },
+    Shot {
+        close: true,
+        night: false,
+        name: "luz-mitad.png",
+        albedo: false,
+    },
+    Shot {
+        close: true,
+        night: false,
+        name: "luz-retorno.png",
+        albedo: false,
+    },
+];
+
 pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> {
     let opts = Options::parse(args)?;
     if opts.profile.as_ref().is_some_and(|p| p.output.exists()) {
@@ -410,7 +457,12 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
     if asset.rig.is_some() && (opts.profile.is_some() || opts.cycle || opts.ssr) {
         return Err("Perfil, SSR y ciclo de ventana rig pendientes; usa visor o capturas".into());
     }
-    let shots: &[Shot] = if opts.ssr {
+    if opts.rig_shadow && asset.rig.is_none() {
+        return Err("--capturas-sombra-rig requiere GLB animado con skin".into());
+    }
+    let shots: &[Shot] = if opts.rig_shadow {
+        &RIG_SHADOW_SHOTS
+    } else if opts.ssr {
         &SSR_SHOTS
     } else if asset.rig.is_some() {
         &RIG_SHOTS
@@ -448,7 +500,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                 adapter = ctx.summary();
                 let mut present = Present::new(ctx, window.clone(), window.drawable_size())?;
                 let upload = Instant::now();
-                asset.upload(&mut present)?;
+                asset.upload(&mut present, opts.rig_shadow)?;
                 upload_ms = upload.elapsed().as_secs_f64() * 1000.0;
                 eprintln!(
                     "Visor GLB: {adapter} · {} partes · {} texturas",
@@ -551,11 +603,24 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         return Ok(());
                     };
                     if let Some(rig) = &asset.rig {
-                        let phase = [0.0, 0.5, 1.0, 0.5][captured];
+                        let phase = if opts.rig_shadow {
+                            [0.0, 0.5, 1.0][captured % 3]
+                        } else {
+                            [0.0, 0.5, 1.0, 0.5][captured]
+                        };
                         gpu.set_actor_walk([0.0; 4], rig.duration * phase);
                     }
-                    gpu.set_daylight(light(shot.night, shot.albedo));
-                    let view = if opts.ssr {
+                    let mut daylight = light(shot.night, shot.albedo);
+                    if opts.rig_shadow {
+                        // Neutral viewer disables post effects by default; this
+                        // fixture explicitly enables composition and shadows.
+                        daylight[0] &= !0x0400_0000;
+                    }
+                    gpu.set_daylight(daylight);
+                    let view = if opts.rig_shadow {
+                        gpu.set_material_view(if captured < 3 { 13 } else { 0 });
+                        asset.bounds.view_with_pitch(false, -2.3, 0.68, extent)
+                    } else if opts.ssr {
                         gpu.set_material_view([0, 18, 19, 20][captured]);
                         asset.bounds.view_with_pitch(true, 0.0, 0.42, extent)
                     } else {
@@ -691,6 +756,8 @@ mod tests {
         assert!(Options::parse(args(&["a.glb", "--clip"])).is_err());
         let ssr = Options::parse(args(&["a.glb", "--capturas-ssr", "new"])).unwrap();
         assert!(ssr.ssr && ssr.capture.as_deref() == Some(Path::new("new")));
+        let shadow = Options::parse(args(&["a.glb", "--capturas-sombra-rig", "shadow"])).unwrap();
+        assert!(shadow.rig_shadow && shadow.capture.as_deref() == Some(Path::new("shadow")));
         let cycle = Options::parse(args(&["a.glb", "--ciclo-ventana"])).unwrap();
         assert!(cycle.cycle && cycle.capture.is_none());
         let prof = Options::parse(args(&["a.glb", "--perfil", "120", "sample.json"])).unwrap();
