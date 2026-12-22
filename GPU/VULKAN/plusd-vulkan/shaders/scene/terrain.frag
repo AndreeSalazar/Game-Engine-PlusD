@@ -118,6 +118,13 @@ void main() {
     motion=surfaceMotion;
     sceneLight=vec4(0.0);
     vec3 direction = normalize(ray);
+    // Compute before material-dependent branches so quad derivatives remain defined.
+    localShadowGeometryNormal=normalize(surface_normal);
+    if(probeData.localShadow[0].w>0.0){
+        vec3 face=cross(dFdx(ray),dFdy(ray));
+        if(dot(face,face)>1e-14)
+            localShadowGeometryNormal=normalize(face)*(dot(face,surface_normal)<0.0?-1.0:1.0);
+    }
     if (surface_type == 2.0) {
         geometry=vec4(0);
         vec3 skyColor=sky(clock_data.eye.xyz,direction,14);
@@ -125,7 +132,7 @@ void main() {
                          clock_data.lightDir,skyLight(),keyLight(),lightDirection());
         target=vec4(skyColor,2.0);
 #ifndef PLUSD_PLANAR
-        if(clock_data.material_view==11.0 || clock_data.material_view==15.0)
+        if(clock_data.material_view==11.0 || clock_data.material_view==15.0 || clock_data.material_view==17.0)
             target=vec4(0.0,0.0,0.0,-1.0);
 #endif
         return;
@@ -541,6 +548,18 @@ void main() {
 #ifndef PLUSD_PLANAR
     // Isolate the material's explicitly evaluated local-direct term.
     // Analytic emission or fill folded into the indirect channel is not included.
+    if(clock_data.material_view==17.0){
+        int selected=int(probeData.localShadow[0].w)-1;
+        float visibility=1.0;
+        if(selected>=0){
+            vec3 point=vec3(local_xz.x,altitude,local_xz.y);
+            vec3 normal=normalize(surface_normal);
+            float proxy=probeVisible(probeData.pointLights[selected].positionRadius.xyz,point+normal*0.045)?1.0:0.0;
+            visibility=spotVisibility(selected,point,normal,proxy);
+        }
+        target=vec4(vec3(visibility),-1.0);
+        return;
+    }
     if(clock_data.material_view==15.0){
         target=vec4(1.0-exp(-max(localDirect,vec3(0.0))*2.0),-1.0);
         return;

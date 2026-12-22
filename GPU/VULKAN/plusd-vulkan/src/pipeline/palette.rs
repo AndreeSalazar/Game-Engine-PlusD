@@ -24,7 +24,8 @@ pub(crate) const SERVICE_LIGHT_WORD: usize = REFUGE_ROUTE_WORD + 8;
 pub(crate) const SERVICE_LIGHTS: usize = 4;
 pub(crate) const WINTER_NIGHT_WORD: usize = SERVICE_LIGHT_WORD + (SERVICE_LIGHTS + 1) * 4;
 pub(crate) const SHADOW_OFFSET_WORD: usize = WINTER_NIGHT_WORD + 8;
-pub(crate) const SCENE_UNIFORM_BYTES: usize = (SHADOW_OFFSET_WORD + 12) * 4;
+pub(crate) const LOCAL_SHADOW_WORD: usize = SHADOW_OFFSET_WORD + 12;
+pub(crate) const SCENE_UNIFORM_BYTES: usize = (LOCAL_SHADOW_WORD + 8) * 4;
 const _: () = assert!(SCENE_UNIFORM_BYTES <= 16_384);
 
 pub(super) struct PaletteSet {
@@ -72,10 +73,12 @@ impl PaletteSet {
                 descriptor_count: 1,
             });
         }
+        let image_binding =
+            |slot| image_slot(first_image, slot, previous_pose.map(|_| probe_binding));
         for i in 0..images.len() as u32 {
             binding.push(
                 vk::DescriptorSetLayoutBinding::default()
-                    .binding(first_image + i)
+                    .binding(image_binding(i))
                     .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
                     .descriptor_count(1)
                     .stage_flags(vk::ShaderStageFlags::FRAGMENT),
@@ -170,7 +173,7 @@ impl PaletteSet {
                     device.update_descriptor_sets(
                         &[vk::WriteDescriptorSet::default()
                             .dst_set(result.set)
-                            .dst_binding(first_image + slot as u32)
+                            .dst_binding(image_binding(slot as u32))
                             .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
                             .image_info(&info)],
                         &[],
@@ -193,6 +196,12 @@ impl Drop for PaletteSet {
     }
 }
 
+/// Images after the uniform binding skip its reserved slot.
+fn image_slot(first: u32, slot: u32, uniform: Option<u32>) -> u32 {
+    let index = first + slot;
+    index + u32::from(uniform.is_some_and(|binding| index >= binding))
+}
+
 fn validate_unique_bindings(bindings: &[vk::DescriptorSetLayoutBinding<'_>]) -> Result<(), Error> {
     for (i, current) in bindings.iter().enumerate() {
         if bindings[..i]
@@ -208,6 +217,22 @@ fn validate_unique_bindings(bindings: &[vk::DescriptorSetLayoutBinding<'_>]) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terrain_shadow_image_skips_scene_uniform() {
+        assert_eq!(
+            (0..7)
+                .map(|slot| image_slot(1, slot, Some(7)))
+                .collect::<Vec<_>>(),
+            vec![1, 2, 3, 4, 5, 6, 8]
+        );
+        assert_eq!(
+            (0..10)
+                .map(|slot| image_slot(0, slot, Some(10)))
+                .collect::<Vec<_>>(),
+            (0..10).collect::<Vec<_>>()
+        );
+    }
 
     #[test]
     fn composition_rejects_probe_collision_before_driver() {

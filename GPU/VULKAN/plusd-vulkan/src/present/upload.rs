@@ -117,6 +117,34 @@ impl<W> Present<W> {
         prop_atlases: Option<[&[u8]; 2]>,
         look: Option<super::WinterLook<'_>>,
     ) -> Result<(), Error> {
+        self.set_winter_scene_with_spot_shadow(
+            vertices,
+            indices,
+            local_lights,
+            lamp_blockers,
+            maps,
+            prop_atlases,
+            look,
+            None,
+        )
+    }
+
+    /// Optional geometry shadow for one authored directional local emitter.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Same winter scene contract, one optional shadow"
+    )]
+    pub fn set_winter_scene_with_spot_shadow(
+        &mut self,
+        vertices: &[[f32; 10]],
+        indices: &[u32],
+        local_lights: &[[[f32; 4]; 2]],
+        lamp_blockers: &[[[f32; 4]; 2]],
+        maps: Option<[&[u8]; 4]>,
+        prop_atlases: Option<[&[u8]; 2]>,
+        look: Option<super::WinterLook<'_>>,
+        spot_shadow: Option<super::LocalSpotShadow>,
+    ) -> Result<(), Error> {
         self.install_material_surface(
             vertices,
             indices,
@@ -130,6 +158,7 @@ impl<W> Present<W> {
             maps,
             !lamp_blockers.is_empty(),
             look,
+            spot_shadow,
         )
     }
 
@@ -189,6 +218,7 @@ impl<W> Present<W> {
             None,
             false,
             None,
+            None,
         )
     }
 
@@ -210,8 +240,16 @@ impl<W> Present<W> {
         terrain_maps: Option<[&[u8]; 4]>,
         shadow_local_lights: bool,
         winter: Option<super::WinterLook<'_>>,
+        spot_shadow: Option<super::LocalSpotShadow>,
     ) -> Result<(), Error> {
         let mut scene_uniform = irradiance::pack(probes, blockers, local_lights)?;
+        let shadow_projection = spot_shadow
+            .map(|settings| super::local_shadow::projection(settings, local_lights))
+            .transpose()?;
+        if let Some((_, packet)) = shadow_projection {
+            let start = crate::pipeline::LOCAL_SHADOW_WORD;
+            scene_uniform[start..start + 8].copy_from_slice(packet.as_flattened());
+        }
         scene_uniform[15] = f32::from(shadow_local_lights);
         let polished = winter.is_some();
         if let Some(look) = winter {
@@ -386,7 +424,17 @@ impl<W> Present<W> {
             vk::Format::R8G8B8A8_UNORM,
             surface_bytes,
         )?);
-        let views = maps.iter().map(|image| image.view).collect::<Vec<_>>();
+        let local_shadow = shadow_projection
+            .map(|(camera, _)| super::local_shadow::Target::new(&self.device, memory, camera))
+            .transpose()?;
+        let mut views = maps.iter().map(|image| image.view).collect::<Vec<_>>();
+        // Bind a live fallback when no spotlight is selected. The uniform
+        // disables sampling, while all ordinary scene layouts stay compatible.
+        views.push(
+            local_shadow
+                .as_ref()
+                .map_or(views[0], |target| target.image.view),
+        );
         let previous_pose = crate::memory::Buffer::upload(
             &self.device,
             memory,
@@ -430,6 +478,7 @@ impl<W> Present<W> {
             static_props: Default::default(),
             active_static_props: None,
             shadow_pipeline,
+            local_shadow,
             planar_pipeline,
             water_level,
             winter_footprints: polished.then_some([[[0.0; 4]; 2]; super::winter::FOOT_COUNT]),

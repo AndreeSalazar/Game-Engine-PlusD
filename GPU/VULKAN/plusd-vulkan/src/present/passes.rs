@@ -387,10 +387,19 @@ impl<W> Present<W> {
                     &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
                 );
             }
-            // Each cascade uses the same layout for allocation and drawing.
-            for (i, shadow) in t.frame.shadow.iter().enumerate() {
-                let shadow_size = super::shadow::extent(i);
-                let light_cam = cascades[i].0;
+            // All casters use the same geometry/deformation path. The optional
+            // perspective target is owned by terrain, independent of resize.
+            let directional = t
+                .frame
+                .shadow
+                .iter()
+                .enumerate()
+                .map(|(i, shadow)| (shadow, super::shadow::extent(i), cascades[i].0));
+            let spot = t
+                .local_shadow
+                .as_ref()
+                .map(|target| (&target.image, super::local_shadow::EXTENT, target.camera));
+            for (shadow, shadow_size, light_cam) in directional.chain(spot) {
                 let attachment = shadow.attachment(command);
                 let shadow_info = vk::RenderingInfo::default()
                     .layer_count(1)

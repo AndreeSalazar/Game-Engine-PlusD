@@ -14,9 +14,13 @@ mod irradiance;
 #[cfg(feature = "preview")]
 pub use eyes::EyeStats;
 #[cfg(feature = "preview")]
+mod local_shadow;
+#[cfg(feature = "preview")]
 mod passes;
 #[cfg(feature = "preview")]
 mod shadow;
+#[cfg(feature = "preview")]
+pub use local_shadow::LocalSpotShadow;
 #[cfg(feature = "preview")]
 mod timer;
 #[cfg(feature = "preview")]
@@ -53,6 +57,7 @@ struct Terrain {
     static_props: [Option<Mesh>; 2],
     active_static_props: Option<usize>,
     shadow_pipeline: Pipeline,
+    local_shadow: Option<local_shadow::Target>,
     planar_pipeline: Option<Pipeline>,
     water_level: Option<f32>,
     winter_footprints: Option<[[[f32; 4]; 2]; winter::FOOT_COUNT]>,
@@ -368,7 +373,7 @@ impl<W> Present<W> {
 
     #[cfg(feature = "preview")]
     pub fn set_material_view(&mut self, view: u32) {
-        self.material_view = view.min(16);
+        self.material_view = view.min(17);
     }
 
     #[cfg(feature = "preview")]

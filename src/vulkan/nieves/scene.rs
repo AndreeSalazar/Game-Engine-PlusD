@@ -95,6 +95,7 @@ pub(super) struct Scene {
     pub(super) midpoint: [f64; 2],
     pub(super) counts: [usize; 2],
     pub(super) lights: Vec<[[f32; 4]; 2]>,
+    pub(super) porch_light: Option<usize>,
     pub(super) light_blockers: Vec<[[f32; 4]; 2]>,
     pub(super) obstacles: Vec<super::walk::Obstacle>,
     pub(super) origins: [[f32; 2]; 2],
@@ -313,6 +314,7 @@ impl Scene {
         let mut refuge_position = [-10.2, 2.6];
         let mut relay_position = ends[1];
         let mut lights = Vec::new();
+        let mut porch_light = None;
         let mut light_blockers = Vec::new();
         let mut obstacles = Vec::new();
         let mut contacts: [Vec<_>; 2] = Default::default();
@@ -394,6 +396,9 @@ impl Scene {
             }
             for lamp in &item.lamps {
                 let porch = finish >= 2 && super::refuge_art::is_refuge(&item.model);
+                if porch && porch_light.is_none() {
+                    porch_light = Some(lights.len());
+                }
                 let [r, g, b] = lamp.color;
                 let [dx, dy, dz] = lamp.offset;
                 lights.push([
@@ -508,6 +513,7 @@ impl Scene {
             midpoint: fixture::midpoint(ends).map(f64::from),
             counts,
             lights,
+            porch_light,
             light_blockers,
             obstacles,
             spawn: a.spawn,

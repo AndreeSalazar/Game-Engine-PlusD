@@ -113,3 +113,42 @@ con prueba de caster/receiver y coste.
 y sin mensajes de validacion reportados. Capturas reales 1600x900:
 ambient, local-direct, precompose, no-ambient, local-direct-after,
 color-after. Los datos de prueba son diagnosticos, no benchmark.
+
+### Sombra geometrica de un emisor local dirigido
+
+El farol del porche tiene ahora un mapa de profundidad D32 de 1024x1024
+(4 MiB nominales), seleccionado explicitamente por el adaptador Nieves
+desde el indice de su luz. Se graba con la misma malla y shader de
+deformacion que las cascadas, en perspectiva con semiangulo de 72 grados.
+El receptor compara cada muestra PCF contra su interseccion con el plano
+geometrico (no contra la micronormal del material). Fuera de la proyeccion
+hay una transicion al proxy AABB existente; las otras luces lo conservan.
+
+El mapa pertenece a Terrain y no se recrea con el tamano de ventana.
+Se reserva el binding 8 para el mapa y se conserva el UBO 7 y los seis
+atlas. Sin emisor seleccionado se liga una vista valida y no se muestrea
+como sombra. La proyeccion comparte indice/direccion/escalas con el
+caster; origin y radio se recuperan del registro de luces existente.
+El contrato std140 queda exactamente en 16384 bytes: no se relaja su
+limite portable; una ampliacion posterior debe dividir el UBO.
+
+- PLUSD_SHADOW_STAGE=local-shadow: mapa de visibilidad del emisor
+  seleccionado; puede incluir la aproximacion fuera de su proyeccion.
+- PLUSD_NO_LOCAL_SPOT_SHADOW=1: volver al proxy para comparar.
+- tools/validation/nieves_local_shadow_test.ps1: dos capturas reales
+  de local-direct A/B, RTX3060, mismo encuadre 1600x900, hora/clima.
+  Comprueba indicador del mapa, tamanos, validacion, region de la
+  sombra proyectada por el tirador y region control en la puerta.
+  PASS: disminucion media de 24.21 niveles de luminancia de pantalla
+  (0..255) en la sombra, 0.0 en control; 80.7% de los pixeles de la
+  region sombra caen mas de 15 niveles. No es una metrica general
+  de calidad visual ni una estimacion de radiancia fisica.
+- Puerta ash: 146 pruebas; regresion de GLB MASK conserva cobertura.
+  Con mapa, p95 entre cuadros 23.23 ms en captura local-direct frente
+  a 19.92 ms sin mapa en la misma sesion debug; color 25.08 ms.
+  Falta perfil release, prueba de resize en Nieves con mapa activo,
+  secuencias temporales y cubemap para luces omnidireccionales.
+  No se promete calidad final: penumbra limitada, franjas residuales
+  del modelo y luz de relleno/volumen de aire aun experimentales.
+
+Regresion de compatibilidad ash: visor GLB sin mapa local paso el ciclo real de ventana (1280x720, 884x461, 1084x611, 0x0 y restore), rebuild inyectado, cierre y sin activacion observada.

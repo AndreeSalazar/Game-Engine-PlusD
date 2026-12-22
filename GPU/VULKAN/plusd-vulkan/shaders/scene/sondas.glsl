@@ -1,4 +1,5 @@
 #include "scene-probe-data.glsl"
+#include "../shadow/local-spot.glsl"
 
 bool probeVisible(vec3 origin, vec3 receiver) {
     vec3 delta=receiver-origin;
@@ -82,9 +83,12 @@ vec3 sampleLocalLightsWithSpec(vec3 point, vec3 normal, vec3 view, vec3 albedo,
         if (twoSided && facing < 0.0) shadingNormal = -normal;
         float ndl = twoSided ? abs(facing) : max(facing, 0.0);
         if (ndl <= 0.0) continue;
-        // Opt in for authored outdoor blockers; keep Costa and calibration profiles unchanged.
-        if (probeData.header.w > 0.5 &&
-            !probeVisible(light.positionRadius.xyz, point + shadingNormal * 0.045)) continue;
+        // The selected spotlight uses actual geometry where its projection is
+        // valid. Other emitters and out-of-frustum receivers keep the proxy.
+        float proxy=(probeData.header.w>0.5 &&
+            !probeVisible(light.positionRadius.xyz,point+shadingNormal*0.045))?0.0:1.0;
+        float visibility=spotVisibility(i,point,shadingNormal,proxy);
+        if(visibility<=0.0) continue;
         float edge = 1.0 - distanceSquared / radiusSquared;
         float irradiance = light.colorLumens.w * edge * edge
                          / (12.566371 * max(distanceSquared, 0.25));
@@ -108,7 +112,7 @@ vec3 sampleLocalLightsWithSpec(vec3 point, vec3 normal, vec3 view, vec3 albedo,
         float specular = clamp(dielectricSpec(shadingNormal, view, direction, roughness), 0.0, 1.5);
         vec3 chroma=porch?light.colorLumens.rgb*mix(vec3(1),vec3(1.14,0.96,0.78),stormArt):light.colorLumens.rgb;
         sum += (albedo * 0.318309886 + vec3(specular * specWeight))
-             * chroma * (irradiance * ndl);
+             * chroma * (irradiance * ndl * visibility);
     }
     // This practical is confined to its room; the exterior proxy keeps its existing blockers.
     float indoors=refugeInterior(point);

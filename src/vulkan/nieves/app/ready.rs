@@ -21,7 +21,18 @@ impl AppState {
             .ok_or("missing Nieves start terrain")?;
         let terrain_atlas = self.surface_maps.take();
         let prop_atlas = self.prop_maps.take();
-        gpu.set_winter_scene(
+        let spot = if self.manual && std::env::var_os("PLUSD_NO_LOCAL_SPOT_SHADOW").is_none() {
+            self.scene
+                .porch_light
+                .map(|light_index| plusd_vulkan::LocalSpotShadow {
+                    light_index,
+                    direction: [0.0, -1.0, 0.28],
+                    half_angle_degrees: 72.0,
+                })
+        } else {
+            None
+        };
+        gpu.set_winter_scene_with_spot_shadow(
             &ground.mesh.vertices,
             &ground.mesh.indices,
             &self.scene.lights,
@@ -40,7 +51,14 @@ impl AppState {
                 origins: self.scene.origins,
                 contacts: self.scene.contacts.each_ref().map(Vec::as_slice),
             }),
+            spot,
         )?;
+        if let Some(settings) = spot {
+            println!(
+                "Nieves ash local shadow: light {} | 1024x1024 perspective | half angle {} deg",
+                settings.light_index, settings.half_angle_degrees
+            );
+        }
         if std::env::var_os("PLUSD_SHADOW_VISIBILITY").is_some() {
             gpu.set_material_view(13);
         }
@@ -51,6 +69,7 @@ impl AppState {
                 "no-ambient" => 14,
                 "local-direct" => 15,
                 "precompose" => 16,
+                "local-shadow" => 17,
                 _ => return Err(format!("unknown shadow diagnostic stage: {stage}").into()),
             });
         }

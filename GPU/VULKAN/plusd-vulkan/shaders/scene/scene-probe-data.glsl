@@ -52,4 +52,5 @@ layout(set=0,binding=SCENE_PROBE_BINDING,std140) uniform SceneProbeData {
     vec4 winterNight; // night factor, valley floor, storm, advected travel
     vec4 winterMoonClock; // moon direction and flags: fog, pools, color script, material debug
     vec4 shadowCascade[3]; // receiver offset XY, span metres, reserved
+    vec4 localShadow[2]; // forward/index+1, focal/near/far/reserved; source origin in pointLights
 } probeData;

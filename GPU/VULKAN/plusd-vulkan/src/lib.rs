@@ -34,6 +34,8 @@ pub use core::{Error, REQUIRED_INSTANCE_EXTENSIONS, api_text, missing_extensions
 pub use device::Info;
 pub use present::Present;
 #[cfg(feature = "preview")]
-pub use present::{EyeStats, FractureBurst, WinterContact, WinterLook, storm_slots};
+pub use present::{
+    EyeStats, FractureBurst, LocalSpotShadow, WinterContact, WinterLook, storm_slots,
+};
 #[cfg(feature = "preview")]
 pub use scene::TerrainView;
