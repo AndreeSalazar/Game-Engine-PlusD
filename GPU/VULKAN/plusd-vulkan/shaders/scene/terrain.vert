@@ -1,7 +1,7 @@
 #version 450
-// The masked depth-only variant uses the same deformation/projection but
-// exposes only the two varyings consumed by its fragment shader.
-#ifdef PLUSD_MASK_SHADOW
+// Both depth variants keep the exact deformation/projection path. MASK
+// exposes its two required varyings; opaque depth exports position only.
+#if defined(PLUSD_MASK_SHADOW) || defined(PLUSD_DEPTH_SHADOW)
 #define SCENE_OUT(loc)
 #define SCENE_FLAT_OUT(loc)
 #else
@@ -11,7 +11,11 @@
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 normal;
 layout(location=2) in float material;
+#ifdef PLUSD_DEPTH_SHADOW
+float surface_type;
+#else
 layout(location=2) flat out float surface_type;
+#endif
 SCENE_OUT(3) vec2 local_xz;
 SCENE_OUT(4) vec3 ray;
 SCENE_OUT(0) vec3 surface_normal;
@@ -33,7 +37,11 @@ layout(location=3) in vec3 base_color;
 layout(location=4) in vec4 strandFrame;
 SCENE_OUT(5) vec3 tint;
 layout(location=5) in vec3 atlas_uv;
+#ifdef PLUSD_DEPTH_SHADOW
+vec3 material_uv;
+#else
 layout(location=12) out vec3 material_uv;
+#endif
 layout(set=0,binding=0,std430) readonly buffer Motion { uint data[]; } motion;
 #include "scene-probe-data.glsl"
 #include "materials/winter-wind.glsl"

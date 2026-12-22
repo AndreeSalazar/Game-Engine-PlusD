@@ -270,3 +270,26 @@ fue identica en la primera comparacion, y la repeticion difiere
 en menos de 0.001 nivel medio por canal. 151 pruebas ash.
 Medir tambien escenas moviles y resize en Nieves; futuro nuevo
 material/deformacion debe mantener fallback o documentar su limite.
+
+### Variante experimental de vertex shader de profundidad
+
+PLUSD_SHADOW_DEPTH_VERTEX=1 selecciona el mismo terrain.vert sin
+salidas de color/normal/movimiento, con glslc -O y spirv-val; la
+ruta MASK no cambia. SPIR-V 55.188 bytes vs 77.568 de la variante
+completa. La regresion
+tools/validation/nieves_shadow_culling_test.ps1 -DepthVertex confirma
+52.334 muestras iguales de fachada y primer plano por modo
+en RTX3060, sin diagnosticos Vulkan. Build release, 100 muestras
+GPU p95 con recorte de casters activo en ambas variantes:
+
+| Shader | GPU total | Setup+cascadas | Local |
+| --- | ---: | ---: | ---: |
+| Completo | 19.89 ms | 9.47 ms | 1.33 ms |
+| Profundidad | 20.64 ms | 9.80 ms | 0.90 ms |
+| Profundidad repetida | 20.54 ms | 9.62 ms | 0.87 ms |
+
+El mapa local mejora aislado, pero el total no mejora. No sustituir
+la ruta por defecto ni presentar la reduccion de bytes como rendimiento.
+Queda opt-in experimental para comparar adaptadores. Se corrige tambien
+el seguimiento de dependencias de local-spot.glsl en build.rs.
+151 pruebas ash, capturas reales y validacion.

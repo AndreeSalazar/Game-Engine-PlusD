@@ -1,12 +1,13 @@
 [CmdletBinding()]
-param([switch]$UseExistingBuild, [string]$EvidenceDir)
+param([switch]$UseExistingBuild, [string]$EvidenceDir, [switch]$DepthVertex)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 $root=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $exe=Join-Path $root 'target/debug/plusd-vulkan.exe'
-$keys=@('PLUSD_VK_VALIDATION','PLUSD_SHADOW_VISIBILITY','PLUSD_SHADOW_STAGE','PLUSD_SHADOW_SWEEP','PLUSD_NO_LOCAL_SPOT_SHADOW','PLUSD_SHADOW_UNCULLED','PLUSD_GPU_TIMINGS','TEMP','TMP')
+$keys=@('PLUSD_VK_VALIDATION','PLUSD_SHADOW_VISIBILITY','PLUSD_SHADOW_STAGE','PLUSD_SHADOW_SWEEP','PLUSD_NO_LOCAL_SPOT_SHADOW','PLUSD_SHADOW_UNCULLED','PLUSD_SHADOW_DEPTH_VERTEX','PLUSD_GPU_TIMINGS','TEMP','TMP')
 $old=@{}
 foreach($key in $keys){$old[$key]=[Environment]::GetEnvironmentVariable($key,'Process')}
+$afterVariant=if($DepthVertex){'depth'}else{'culled'}
 Push-Location -LiteralPath $root
 try{
     if($EvidenceDir){
@@ -31,8 +32,9 @@ try{
         foreach($mode in @('local-shadow','directional')){
             $env:PLUSD_SHADOW_STAGE=$mode
             $hour=if($mode -eq 'local-shadow'){'21.7'}else{'12'}
-            foreach($variant in @('full','culled')){
-                $env:PLUSD_SHADOW_UNCULLED=if($variant -eq 'full'){'1'}else{$null}
+            foreach($variant in @('full',$afterVariant)){
+                $env:PLUSD_SHADOW_UNCULLED=if(!$DepthVertex -and $variant -eq 'full'){'1'}else{$null}
+                $env:PLUSD_SHADOW_DEPTH_VERTEX=if($DepthVertex -and $variant -eq 'depth'){'1'}else{$null}
                 & $exe --nieves 'projects/Test 3D World/Labs/Nieves' --practical-shot porch --solar-hour $hour --forecast 17 --weather-dynamic --weather-at 86 --mute --capture (Join-Path $captures "$mode-$variant.png") *> (Join-Path $captures "$mode-$variant.log")
                 if($LASTEXITCODE -ne 0){throw "$mode-$variant capture failed"}
             }
@@ -41,12 +43,12 @@ try{
     Add-Type -AssemblyName System.Drawing
     $result=@{}
     foreach($mode in @('local-shadow','directional')){
-        foreach($variant in @('full','culled')){
+        foreach($variant in @('full',$afterVariant)){
             $log=Get-Content -LiteralPath (Join-Path $captures "$mode-$variant.log") -Raw
             if($log -match 'Vulkan validation|VUID-|Validation Error|Validation Warning'){throw "$mode-$variant validation diagnostic"}
         }
         $full=[Drawing.Bitmap]::new((Join-Path $captures "$mode-full.png"))
-        $culled=[Drawing.Bitmap]::new((Join-Path $captures "$mode-culled.png"))
+        $culled=[Drawing.Bitmap]::new((Join-Path $captures "$mode-$afterVariant.png"))
         try {
             foreach($im in @($full,$culled)){
                 if($im.Width -ne 1600 -or $im.Height -ne 900){throw 'Unexpected fixed framebuffer size'}
@@ -64,11 +66,12 @@ try{
                 }
             }
             $result[$mode]=@{samples=$samples;different=$different}
-            if($different -ne 0){throw "$mode ground culling changed $different of $samples samples"}
+            if($different -ne 0){throw "$mode caster variant changed $different of $samples samples"}
             "PASS: $mode, $samples facade/foreground samples identical A/B"
         }finally{$full.Dispose();$culled.Dispose()}
     }
-    $result|ConvertTo-Json -Depth 3|Set-Content -LiteralPath (Join-Path $captures 'culling-regression.json') -Encoding utf8
+    $report=if($DepthVertex){'vertex-regression.json'}else{'culling-regression.json'}
+    $result|ConvertTo-Json -Depth 3|Set-Content -LiteralPath (Join-Path $captures $report) -Encoding utf8
     "Captures: $captures"
 }finally{
     foreach($key in $keys){[Environment]::SetEnvironmentVariable($key,$old[$key],'Process')}

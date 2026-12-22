@@ -154,6 +154,8 @@ impl Pipeline {
                 include_bytes!(concat!(env!("OUT_DIR"), "/compose.vert.spv"))
             } else if masked_shadows {
                 include_bytes!(concat!(env!("OUT_DIR"), "/terrain-mask-shadow.vert.spv"))
+            } else if shadows && std::env::var_os("PLUSD_SHADOW_DEPTH_VERTEX").is_some() {
+                include_bytes!(concat!(env!("OUT_DIR"), "/terrain-depth-shadow.vert.spv"))
             } else if terrain {
                 // The shared vertex shader handles the light-camera packet as well
                 // as deformation. The experimental matrix caster requires a different ABI.

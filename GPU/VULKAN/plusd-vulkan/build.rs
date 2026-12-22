@@ -36,6 +36,7 @@ fn main() {
     println!("cargo:rerun-if-changed=shaders/scene/materials/props-nieves.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/materials/refugio-madera.glsl");
     println!("cargo:rerun-if-changed=shaders/shadow/cascades.glsl");
+    println!("cargo:rerun-if-changed=shaders/shadow/local-spot.glsl");
     println!("cargo:rerun-if-changed=shaders/water/costa.glsl");
     println!("cargo:rerun-if-changed=shaders/water/reflejo-pantalla.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/materials/piel-difusion.glsl");
@@ -120,6 +121,21 @@ fn main() {
     run(Command::new(tool(&format!("spirv-val{suffix}")))
         .args(["--target-env", &target])
         .arg(&shadow_vertex));
+    // Reuse the same deformation source but allow dead normal/lighting outputs
+    // in the opaque shadow caster to be eliminated from SPIR-V.
+    let depth_vertex = Path::new(&out).join("terrain-depth-shadow.vert.spv");
+    run(Command::new(tool(&format!("glslc{suffix}")))
+        .args([
+            &glsl_target,
+            "-O",
+            "-DPLUSD_DEPTH_SHADOW=1",
+            "shaders/scene/terrain.vert",
+            "-o",
+        ])
+        .arg(&depth_vertex));
+    run(Command::new(tool(&format!("spirv-val{suffix}")))
+        .args(["--target-env", &target])
+        .arg(&depth_vertex));
     // SSR general para superficies reflectivas opacas (metal, vidrio, suelo mojado).
     // Módulo de inclusión: se compila indirectamente desde scene/compose.frag.
     println!("cargo:rerun-if-changed=shaders/post/ssr.frag");
