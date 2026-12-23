@@ -500,3 +500,10 @@ dos pasadas p95 GPU 0,79/0,80 → 2,26/2,26 ms. No declara beta ni path
 tracing general; siguiente BVH separado de pose, sectores/dinámica,
 materiales y presupuesto en Nieves. No requerir extensiones de RT ni
 RT Cores (elección de Eddi).
+
+### P4D.1 - BVH separado de pose
+Binding 9 SSBO fragment-only exclusivo SWRT; binding 0 paleta vertex-only.
+Gate 158 pruebas ash, SPIR-V sin instrucciones RT dedicadas, regresión
+real 1248 hits ocultos, 1066 matte idénticas, 750 sombras, raster
+retorno idéntico; rig mixto conserva los dos clips. Evidencia y límites en
+SOFTWARE-RT.md. P4D.2 (rig receptor + props estáticos) pendiente.

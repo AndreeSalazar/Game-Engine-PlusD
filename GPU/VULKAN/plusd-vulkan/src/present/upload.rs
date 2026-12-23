@@ -281,7 +281,7 @@ impl<W> Present<W> {
         } else {
             None
         };
-        let words = packet.as_deref().unwrap_or(words);
+
         let mut scene_uniform = irradiance::pack(probes, blockers, local_lights)?;
         let shadow_projection = spot_shadow
             .map(|settings| super::local_shadow::projection(settings, local_lights))
@@ -300,7 +300,7 @@ impl<W> Present<W> {
         }
         let [base, count, joints, frames] =
             [words[0], words[1], words[2], words[3]].map(|v| v as usize);
-        if !software_ray && count == 0 && words[2] == super::software_rt::MAGIC {
+        if count == 0 && words[2] == super::software_rt::MAGIC {
             return Err(Error::Unsupported("paquete BVH reservado"));
         }
         if count != 0 {
@@ -396,6 +396,17 @@ impl<W> Present<W> {
             bytemuck::cast_slice(words),
             vk::BufferUsageFlags::STORAGE_BUFFER,
         )?;
+        let ray_geometry = packet
+            .as_deref()
+            .map(|data| {
+                crate::memory::Buffer::upload(
+                    &self.device,
+                    memory,
+                    bytemuck::cast_slice(data),
+                    vk::BufferUsageFlags::STORAGE_BUFFER,
+                )
+            })
+            .transpose()?;
         // SAFETY: Present conserva el dispositivo y tiene acceso exclusivo a la cola de carga.
         unsafe { self.device.device_wait_idle() }.map_err(Error::Vulkan)?;
         let upload = |format, data: &[u8]| {
@@ -493,8 +504,15 @@ impl<W> Present<W> {
             polished,
             &previous_pose,
         )?;
-        let pipeline = if software_ray {
-            Pipeline::new_software_ray(&self.device, HDR, &palette, &views, &previous_pose)?
+        let pipeline = if let Some(ray_geometry) = &ray_geometry {
+            Pipeline::new_software_ray(
+                &self.device,
+                HDR,
+                &palette,
+                ray_geometry,
+                &views,
+                &previous_pose,
+            )?
         } else {
             Pipeline::new(
                 &self.device,
@@ -565,6 +583,7 @@ impl<W> Present<W> {
                 None
             },
             _palette: palette,
+            _ray_geometry: ray_geometry,
             previous_pose,
             _material_maps: maps,
             mesh,

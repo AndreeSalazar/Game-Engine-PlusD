@@ -1,6 +1,6 @@
 //! Static triangle BVH for shader-only ray tracing. No Vulkan RT extensions.
-//! A tagged alternative to the actor packet; animation and static RT cannot
-//! share this slot yet. Preorder escape links avoid a per-pixel stack.
+//! Dedicated scene SSBO, independent of actor pose. Preorder escape links
+//! avoid a per-pixel stack; opaque static geometry only for now.
 use crate::Error;
 
 pub(super) const MAGIC: u32 = 0x5254_5357;

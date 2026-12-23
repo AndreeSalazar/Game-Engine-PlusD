@@ -43,7 +43,7 @@ impl PaletteSet {
         images: &[vk::ImageView],
         previous_pose: Option<&Buffer>,
         probe_binding: u32,
-        software_ray: bool,
+        ray_geometry: Option<&Buffer>,
     ) -> Result<Self, Error> {
         let first_image = u32::from(buffer.is_some());
         let mut binding = Vec::new();
@@ -54,16 +54,24 @@ impl PaletteSet {
                     .binding(0)
                     .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
                     .descriptor_count(1)
-                    .stage_flags(if software_ray {
-                        vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT
-                    } else {
-                        vk::ShaderStageFlags::VERTEX
-                    }),
+                    .stage_flags(vk::ShaderStageFlags::VERTEX),
             );
             sizes.push(vk::DescriptorPoolSize {
                 ty: vk::DescriptorType::STORAGE_BUFFER,
-                descriptor_count: 1,
+                descriptor_count: 1 + u32::from(ray_geometry.is_some()),
             });
+        }
+        if ray_geometry.is_some() {
+            if buffer.is_none() {
+                return Err(Error::Unsupported("BVH sin paleta de terreno"));
+            }
+            binding.push(
+                vk::DescriptorSetLayoutBinding::default()
+                    .binding(9)
+                    .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+                    .descriptor_count(1)
+                    .stage_flags(vk::ShaderStageFlags::FRAGMENT),
+            );
         }
         if previous_pose.is_some() {
             binding.push(
@@ -137,6 +145,19 @@ impl PaletteSet {
                     &[vk::WriteDescriptorSet::default()
                         .dst_set(result.set)
                         .dst_binding(0)
+                        .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+                        .buffer_info(&info)],
+                    &[],
+                );
+            }
+            if let Some(ray_geometry) = ray_geometry {
+                let info = [vk::DescriptorBufferInfo::default()
+                    .buffer(ray_geometry.raw)
+                    .range(vk::WHOLE_SIZE)];
+                device.update_descriptor_sets(
+                    &[vk::WriteDescriptorSet::default()
+                        .dst_set(result.set)
+                        .dst_binding(9)
                         .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
                         .buffer_info(&info)],
                     &[],

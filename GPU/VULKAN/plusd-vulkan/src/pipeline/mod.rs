@@ -61,6 +61,7 @@ impl Pipeline {
             buffer,
             images,
             previous_pose,
+            None,
             Flavor::Standard,
         )
     }
@@ -69,6 +70,7 @@ impl Pipeline {
         device: &ash::Device,
         format: vk::Format,
         buffer: &crate::memory::Buffer,
+        ray_geometry: &crate::memory::Buffer,
         images: &[vk::ImageView],
         previous_pose: &crate::memory::Buffer,
     ) -> Result<Self, Error> {
@@ -78,6 +80,7 @@ impl Pipeline {
             Some(buffer),
             images,
             Some(previous_pose),
+            Some(ray_geometry),
             Flavor::SoftwareRay,
         )
     }
@@ -95,6 +98,7 @@ impl Pipeline {
             Some(buffer),
             images,
             Some(previous_pose),
+            None,
             Flavor::Planar,
         )
     }
@@ -111,6 +115,7 @@ impl Pipeline {
             None,
             images,
             Some(probe),
+            None,
             Flavor::Composition,
         )
     }
@@ -121,7 +126,15 @@ impl Pipeline {
         geometry: vk::ImageView,
         probe: &crate::memory::Buffer,
     ) -> Result<Self, Error> {
-        Self::create(device, format, None, &[geometry], Some(probe), Flavor::Snow)
+        Self::create(
+            device,
+            format,
+            None,
+            &[geometry],
+            Some(probe),
+            None,
+            Flavor::Snow,
+        )
     }
 
     fn create(
@@ -130,8 +143,12 @@ impl Pipeline {
         buffer: Option<&crate::memory::Buffer>,
         images: &[vk::ImageView],
         previous_pose: Option<&crate::memory::Buffer>,
+        ray_geometry: Option<&crate::memory::Buffer>,
         flavor: Flavor,
     ) -> Result<Self, Error> {
+        if (flavor == Flavor::SoftwareRay) != ray_geometry.is_some() {
+            return Err(Error::Unsupported("contrato de BVH Vulkan"));
+        }
         let planar = flavor == Flavor::Planar;
         let snow = flavor == Flavor::Snow;
         let terrain = buffer.is_some();
@@ -166,7 +183,7 @@ impl Pipeline {
                 images,
                 previous_pose,
                 probe_binding,
-                flavor == Flavor::SoftwareRay,
+                ray_geometry,
             )?)
         } else {
             None

@@ -1,6 +1,6 @@
 // Ordinary GLSL storage loads and arithmetic, no ray-query/ray-tracing extension.
-// Binding 0 is the scene packet: this variant has actor count zero.
-layout(std430,binding=0) readonly buffer StaticRayPacket {uint words[];} swrt;
+// Binding 9 holds the independent static BVH, not the actor pose.
+layout(std430,binding=9) readonly buffer StaticRayPacket {uint words[];} swrt;
 const uint SWRT_MAGIC=0x52545357u;
 bool swrtEnabled(){return swrt.words.length()>=9 && swrt.words[1]==0u && swrt.words[2]==SWRT_MAGIC;}
 vec3 swrtVec(uint offset){

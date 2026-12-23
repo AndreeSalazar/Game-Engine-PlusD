@@ -38,8 +38,9 @@ Rust construye una jerarquía binaria por mediana del eje mayor, hojas de
 hasta cuatro triángulos; rango acotado de 65.536 triángulos, 100 m por rayo.
 Se almacena en preorden con enlaces de escape, sin pila por píxel: 9 palabras
 de cabecera, 10 por nodo y 20 por triángulo. La cabecera tag SWRT tiene cero
-vértices animados. Se trata de una variante mutuamente excluyente del
-buffer de poses en este corte estático; no se aumenta el UBO de escena.
+vértices animados en la cabecera histórica. Desde P4D el BVH se conserva en
+un SSBO independiente, binding 9 fragment-only; binding 0 conserva la
+paleta de poses vertex-only. No se aumenta el UBO de escena.
 
 El modo posee su propio SPIR-V y visibilidad de descriptor; la variante
 normal no compila los bucles de trazado. La prueba de desensamblado SPIR-V
@@ -94,3 +95,25 @@ Para repetir el perfil (cada archivo debe ser nuevo):
     $model = 'projects/Test 3D World/Labs/PBR/Assets/Materials/Surface chart.glb'
     .\target\release\plusd-vulkan.exe --visor-glb $model --perfil-raster-rt 600 target/swrt-raster.json
     .\target\release\plusd-vulkan.exe --visor-glb $model --perfil-rt 600 target/swrt-hibrido.json
+
+## P4D.1 - Separación del BVH y paleta (23/12, 13:58 Lima)
+
+El paquete BVH se carga como segundo STORAGE_BUFFER exclusivo del pipeline
+RT. Binding 0 permanece VERTEX, binding 9 FRAGMENT, pool agrega ambos
+descriptores; los pipelines raster/sombra/composición no reciben el segundo
+buffer. Terrain conserva su vida útil, sin alterar UBO. El constructor
+rechaza BVH sin paleta y presencia del BVH fuera del flavor SoftwareRay.
+Todavía no admite un rig y props opacos juntos en el BVH; ese es P4D.2.
+
+- Gate tools/plusd.cmd -Offline -Backend ash: 158 tests, formato/Clippy PASS.
+- SPIR-V release: OpDecorate %swrt Binding 9, capacidades Shader,
+  ImageQuery, DemoteToHelperInvocation, sin RayQuery/TraceRay/AS.
+- RTX3060 Vulkan 1.4.341 con validación, release 1280x720: 1.248
+  rojo oculto, 1.248 azul nearest, 1.066 mate idénticas, 750 sombras,
+  rojo +178,21 / sombra -87, raster retorno y control SSR PNG idénticos.
+  No incluye/swrt-8ab6ea6d77e745bd8c8cb51d2f6576f5 y
+  No incluye/swrt-control-8ab6ea6d77e745bd8c8cb51d2f6576f5.
+- Debug RTX3060 validación, rig mixed 2 clips al nombrarlos; pesos
+  mezclados y bandas texturadas correctos, retorno idéntico en ambos.
+  No incluye/mixed-rig-regression-11b7009aef444e7d81e7c06eab6ae815.
+No se midió otra vez perfil P4C ni se certifica coexistencia estática+rig.
