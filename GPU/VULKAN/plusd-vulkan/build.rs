@@ -50,6 +50,7 @@ fn main() {
     ] {
         println!("cargo:rerun-if-changed=shaders/scene/materials/{material}");
     }
+    println!("cargo:rerun-if-changed=shaders/scene/software-ray.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/oclusion.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/atmosfera.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/niebla.glsl");
@@ -139,6 +140,18 @@ fn main() {
     // SSR general para superficies reflectivas opacas (metal, vidrio, suelo mojado).
     // Módulo de inclusión: se compila indirectamente desde scene/compose.frag.
     println!("cargo:rerun-if-changed=shaders/post/ssr.frag");
+    let software_ray = Path::new(&out).join("terrain-software-ray.frag.spv");
+    run(Command::new(tool(&format!("glslc{suffix}")))
+        .args([
+            &glsl_target,
+            "-DPLUSD_SOFTWARE_RT=1",
+            "shaders/scene/terrain.frag",
+            "-o",
+        ])
+        .arg(&software_ray));
+    run(Command::new(tool(&format!("spirv-val{suffix}")))
+        .args(["--target-env", &target])
+        .arg(&software_ray));
     let reflection = Path::new(&out).join("planar.frag.spv");
     run(Command::new(tool(&format!("glslc{suffix}")))
         .args([

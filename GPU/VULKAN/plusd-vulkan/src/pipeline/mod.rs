@@ -41,6 +41,7 @@ type SceneDraw<'a> = (
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Flavor {
     Standard,
+    SoftwareRay,
     Planar,
     Snow,
     Composition,
@@ -61,6 +62,23 @@ impl Pipeline {
             images,
             previous_pose,
             Flavor::Standard,
+        )
+    }
+
+    pub(crate) fn new_software_ray(
+        device: &ash::Device,
+        format: vk::Format,
+        buffer: &crate::memory::Buffer,
+        images: &[vk::ImageView],
+        previous_pose: &crate::memory::Buffer,
+    ) -> Result<Self, Error> {
+        Self::create(
+            device,
+            format,
+            Some(buffer),
+            images,
+            Some(previous_pose),
+            Flavor::SoftwareRay,
         )
     }
 
@@ -148,6 +166,7 @@ impl Pipeline {
                 images,
                 previous_pose,
                 probe_binding,
+                flavor == Flavor::SoftwareRay,
             )?)
         } else {
             None
@@ -186,6 +205,8 @@ impl Pipeline {
                 include_bytes!(concat!(env!("OUT_DIR"), "/planar.frag.spv"))
             } else if masked_shadows {
                 include_bytes!(concat!(env!("OUT_DIR"), "/prop-mask.frag.spv"))
+            } else if flavor == Flavor::SoftwareRay {
+                include_bytes!(concat!(env!("OUT_DIR"), "/terrain-software-ray.frag.spv"))
             } else if terrain {
                 TERRAIN_FRAGMENT
             } else {

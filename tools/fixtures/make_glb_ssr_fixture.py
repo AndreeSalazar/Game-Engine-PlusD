@@ -5,7 +5,7 @@ from pathlib import Path
 import struct
 
 
-def make(path):
+def make(path, occluded=False):
     data = bytearray()
     views, accessors, primitives = [], [], []
 
@@ -39,6 +39,9 @@ def make(path):
     floor(0., 2., 1)
     plate([(-1.75,0.10,-1.),(1.75,0.10,-1.),(1.75,1.35,-1.),(-1.75,1.35,-1.)], (0.,0.,1.), 2)
 
+    if occluded:
+        plate([(-1.85,.70,0.),(1.85,.70,0.),(1.85,1.7,0.),(-1.85,1.7,0.)], (0.,0.,1.), 3)
+
     def material(name, rgb, metal, rough):
         return {"name": name, "doubleSided": True,
                 "pbrMetallicRoughness": {"baseColorFactor": [*rgb,1.], "metallicFactor": metal,
@@ -46,6 +49,8 @@ def make(path):
     materials = [material("Polished metal", [.55,.55,.55], 1., .14),
                  material("Matte control", [.55,.55,.55], 0., .9),
                  material("Red source", [.9,.025,.025], 0., .85)]
+    if occluded:
+        materials.append(material("Blue occluder", [.025,.08,.9], 0., .9))
     data.extend(b"\0"*((-len(data))%4))
     doc = {"asset": {"version": "2.0", "generator": "PlusD original SSR test fixture"},
            "scene": 0, "scenes": [{"nodes":[0]}], "nodes": [{"mesh":0}],
@@ -61,4 +66,6 @@ def make(path):
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("output",type=Path)
-    make(parser.parse_args().output)
+    parser.add_argument("--occluded", action="store_true")
+    args = parser.parse_args()
+    make(args.output, args.occluded)

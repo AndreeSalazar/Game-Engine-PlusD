@@ -1,0 +1,193 @@
+//! Static triangle BVH for shader-only ray tracing. No Vulkan RT extensions.
+//! A tagged alternative to the actor packet; animation and static RT cannot
+//! share this slot yet. Preorder escape links avoid a per-pixel stack.
+use crate::Error;
+
+pub(super) const MAGIC: u32 = 0x5254_5357;
+const HEADER: usize = 9;
+const NODE: usize = 10;
+const TRI: usize = 20;
+const MAX_TRIANGLES: usize = 65_536;
+const LEAF: usize = 4;
+
+#[derive(Clone, Copy)]
+struct Triangle {
+    xyz: [[f32; 3]; 3],
+    uv: [[f32; 2]; 3],
+    slot: f32,
+    tint: [f32; 3],
+}
+impl Triangle {
+    fn center(&self, axis: usize) -> f32 {
+        self.xyz.iter().map(|p| p[axis]).sum::<f32>() / 3.0
+    }
+    fn write(self, out: &mut Vec<u32>) {
+        out.extend(self.xyz.into_iter().flatten().map(f32::to_bits));
+        out.extend(self.uv.into_iter().flatten().map(f32::to_bits));
+        out.push(self.slot.to_bits());
+        out.extend(self.tint.map(f32::to_bits));
+        out.push(0);
+    }
+}
+
+fn node(tris: &mut [Triangle], first: usize, nodes: &mut Vec<[u32; NODE]>) {
+    let index = nodes.len();
+    nodes.push([0; NODE]);
+    let mut low = [f32::INFINITY; 3];
+    let mut high = [f32::NEG_INFINITY; 3];
+    for t in tris.iter() {
+        for p in t.xyz {
+            for i in 0..3 {
+                low[i] = low[i].min(p[i]);
+                high[i] = high[i].max(p[i]);
+            }
+        }
+    }
+    let count = if tris.len() <= LEAF {
+        tris.len()
+    } else {
+        let span: [f32; 3] = std::array::from_fn(|i| high[i] - low[i]);
+        let axis = (0..3).max_by(|&a, &b| span[a].total_cmp(&span[b])).unwrap();
+        let mid = tris.len() / 2;
+        tris.select_nth_unstable_by(mid, |a, b| a.center(axis).total_cmp(&b.center(axis)));
+        let (left, right) = tris.split_at_mut(mid);
+        node(left, first, nodes);
+        node(right, first + mid, nodes);
+        0
+    };
+    nodes[index] = [
+        (low[0] - 0.0001).to_bits(),
+        (low[1] - 0.0001).to_bits(),
+        (low[2] - 0.0001).to_bits(),
+        (high[0] + 0.0001).to_bits(),
+        (high[1] + 0.0001).to_bits(),
+        (high[2] + 0.0001).to_bits(),
+        nodes.len() as u32,
+        first as u32,
+        count as u32,
+        0,
+    ];
+}
+
+/// The static viewer passes the actual indexed draw mesh. The diagnostic ground
+/// is not part of the BVH; only opaque atlas props are admitted.
+pub(super) fn build(
+    vertices: &[[f32; 10]],
+    indices: &[u32],
+    uv: &[[f32; 3]],
+) -> Result<Vec<u32>, Error> {
+    if uv.len() != vertices.len()
+        || !indices.len().is_multiple_of(3)
+        || indices.len() / 3 > MAX_TRIANGLES + 2
+    {
+        return Err(Error::Unsupported("presupuesto de BVH estático"));
+    }
+    let mut tris = Vec::new();
+    for ids in indices.as_chunks::<3>().0 {
+        let mut v = [[0.0; 10]; 3];
+        let mut tex = [[0.0; 3]; 3];
+        for i in 0..3 {
+            let id = ids[i] as usize;
+            v[i] = *vertices.get(id).ok_or(Error::Unsupported("índice BVH"))?;
+            tex[i] = uv[id];
+        }
+        if v.iter().all(|p| p[6] == 9.0) {
+            continue;
+        }
+        if v.iter()
+            .any(|p| p[6] != 17.0 || p.iter().any(|x| !x.is_finite() || x.abs() > 1e5))
+            || tex.iter().any(|p| {
+                p.iter().any(|x| !x.is_finite() || x.abs() > 1e5)
+                    || p[2] != tex[0][2]
+                    || !(0.0..1152.0).contains(&p[2])
+            })
+        {
+            return Err(Error::Unsupported(
+                "BVH requiere props opacos estáticos y UV válidas",
+            ));
+        }
+        tris.push(Triangle {
+            xyz: v.map(|p| [p[0], p[1], p[2]]),
+            uv: tex.map(|p| [p[0], p[1]]),
+            slot: tex[0][2],
+            tint: std::array::from_fn(|i| (v[0][7 + i] + v[1][7 + i] + v[2][7 + i]) / 3.0),
+        });
+    }
+    if tris.is_empty() || tris.len() > MAX_TRIANGLES {
+        return Err(Error::Unsupported("BVH vacío o demasiado grande"));
+    }
+    let mut nodes = Vec::new();
+    node(&mut tris, 0, &mut nodes);
+    let mut packet = vec![
+        0,
+        0,
+        MAGIC,
+        nodes.len() as u32,
+        tris.len() as u32,
+        0,
+        0,
+        0,
+        0,
+    ];
+    packet.reserve(nodes.len() * NODE + tris.len() * TRI);
+    packet.extend(nodes.into_iter().flatten());
+    for tri in tris {
+        tri.write(&mut packet);
+    }
+    debug_assert_eq!(
+        packet.len(),
+        HEADER + packet[3] as usize * NODE + packet[4] as usize * TRI
+    );
+    Ok(packet)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preorder_escape_and_leaf_ranges_cover_all_triangles() {
+        let mut vertices = Vec::new();
+        let mut uvs = Vec::new();
+        for k in 0..17 {
+            let x = k as f32 * 2.0;
+            for (dx, y) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)] {
+                vertices.push([x + dx, y, 0.0, 0.0, 0.0, 1.0, 17.0, 1.0, 0.0, 0.0]);
+                uvs.push([dx, y, 0.0]);
+            }
+        }
+        let indices: Vec<u32> = (0..vertices.len() as u32).collect();
+        let p = build(&vertices, &indices, &uvs).unwrap();
+        assert_eq!(&p[..3], &[0, 0, MAGIC]);
+        assert_eq!(p[4], 17);
+        let n = p[3] as usize;
+        let base = HEADER + n * NODE;
+        assert_eq!(p.len(), base + 17 * TRI);
+        let mut coverage = [0; 17];
+        for (i, row) in p[HEADER..base].chunks_exact(NODE).enumerate() {
+            let escape = row[6] as usize;
+            assert!(escape > i && escape <= n);
+            let start = row[7] as usize;
+            let count = row[8] as usize;
+            if count != 0 {
+                assert!(count <= LEAF);
+                assert_eq!(escape, i + 1);
+                for k in start..start + count {
+                    coverage[k] += 1;
+                    let tri = &p[base + k * TRI..base + (k + 1) * TRI];
+                    for xyz in tri[..9].chunks_exact(3) {
+                        for j in 0..3 {
+                            let x = f32::from_bits(xyz[j]);
+                            assert!(x >= f32::from_bits(row[j]) && x <= f32::from_bits(row[3 + j]));
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(coverage, [1; 17]);
+        assert_eq!(p[HEADER + 6], n as u32);
+        assert!(build(&vertices, &[u32::MAX, 1, 2], &uvs).is_err());
+        uvs[0][2] = 1152.0;
+        assert!(build(&vertices, &indices, &uvs).is_err());
+    }
+}

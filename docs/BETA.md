@@ -490,3 +490,13 @@ escribe, verifica, reemplaza, comprueba que no queda temporal, limpia
 y rechaza JSON parcial. El test de proyecto WGPU usa la misma política
 de scratch de build. No se cambian permisos del sistema, no se omite
 la prueba y el escritor de partidas de producción no cambia.
+## P4C — Software RT (sin RT Cores)
+
+Corte estático y optativo en [SOFTWARE-RT.md](SOFTWARE-RT.md). BVH real
+sobre la geometría del visor GLB, reflejos más allá de SSR, sombra
+direccional y raster de retorno idéntico. RTX3060 720p: 1248 muestras
+ocultas, 1066 mate sin cambios y 750 de sombra; carta PBR 11.140 triángulos,
+dos pasadas p95 GPU 0,79/0,80 → 2,26/2,26 ms. No declara beta ni path
+tracing general; siguiente BVH separado de pose, sectores/dinámica,
+materiales y presupuesto en Nieves. No requerir extensiones de RT ni
+RT Cores (elección de Eddi).

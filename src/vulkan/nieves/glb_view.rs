@@ -30,6 +30,8 @@ struct Options {
     cycle: bool,
     ssr: bool,
     rig_shadow: bool,
+    software_rt: bool,
+    rt_profile_active: bool,
     profile: Option<profile::Options>,
 }
 
@@ -45,6 +47,8 @@ impl Options {
         let mut cycle = false;
         let mut ssr = false;
         let mut rig_shadow = false;
+        let mut software_rt = false;
+        let mut rt_profile_active = false;
         let mut profile = None;
         let mut flag = args.next();
         let clip = if flag.as_deref().is_some_and(|f| f == "--clip") {
@@ -59,7 +63,11 @@ impl Options {
             None
         };
         let capture = match flag {
-            Some(flag) if flag == "--perfil" => {
+            Some(flag)
+                if flag == "--perfil" || flag == "--perfil-rt" || flag == "--perfil-raster-rt" =>
+            {
+                software_rt = flag != "--perfil";
+                rt_profile_active = flag == "--perfil-rt";
                 let frames = args
                     .next()
                     .and_then(|v| v.to_str()?.parse::<u32>().ok())
@@ -87,6 +95,10 @@ impl Options {
                 None
             }
             None => None,
+            Some(flag) if flag == "--software-rt" => {
+                software_rt = true;
+                None
+            }
             Some(flag) if flag == "--ciclo-ventana" => {
                 cycle = true;
                 None
@@ -94,17 +106,19 @@ impl Options {
             Some(flag)
                 if flag == "--capturas"
                     || flag == "--capturas-ssr"
-                    || flag == "--capturas-sombra-rig" =>
+                    || flag == "--capturas-sombra-rig"
+                    || flag == "--capturas-rt" =>
             {
                 ssr = flag == "--capturas-ssr";
                 rig_shadow = flag == "--capturas-sombra-rig";
+                software_rt = flag == "--capturas-rt";
                 Some(PathBuf::from(
                     args.next()
                         .ok_or("Capturas requieren un directorio nuevo")?,
                 ))
             }
             _ => {
-                return Err("Uso: --visor-glb <modelo.glb> [--clip <nombre>] [--capturas <directorio-nuevo> | --capturas-ssr <directorio-nuevo> | --capturas-sombra-rig <directorio-nuevo> | --ciclo-ventana | --perfil <cuadros> <informe.json> [--fps <límite>]]".into());
+                return Err("Uso: --visor-glb <modelo.glb> [--clip <nombre>] [--capturas <directorio-nuevo> | --capturas-ssr <directorio-nuevo> | --capturas-sombra-rig <directorio-nuevo> | --software-rt | --capturas-rt <directorio-nuevo> | --ciclo-ventana | --perfil | --perfil-rt | --perfil-raster-rt <cuadros> <informe.json> [--fps <límite>]]".into());
             }
         };
         if args.next().is_some() {
@@ -117,6 +131,8 @@ impl Options {
             cycle,
             ssr,
             rig_shadow,
+            software_rt,
+            rt_profile_active,
             profile,
         })
     }
@@ -241,7 +257,12 @@ impl Asset {
         })
     }
 
-    fn upload(&self, gpu: &mut Present<Window>, shadow_receiver: bool) -> Result<(), AnyError> {
+    fn upload(
+        &self,
+        gpu: &mut Present<Window>,
+        shadow_receiver: bool,
+        software_rt: bool,
+    ) -> Result<(), AnyError> {
         let [x, _, z] = self.bounds.center;
         let y = self.bounds.bottom - self.bounds.radius * 0.008;
         let r = self.bounds.radius * if shadow_receiver { 2.5 } else { 1.0 };
@@ -252,6 +273,16 @@ impl Asset {
             [x + r, y, z + r, 0.0, 1.0, 0.0, 9.0, 0.10, 0.12, 0.15],
             [x + r, y, z - r, 0.0, 1.0, 0.0, 9.0, 0.10, 0.12, 0.15],
         ];
+        if software_rt {
+            let mut vertices = ground.to_vec();
+            vertices.extend_from_slice(&self.mesh.vertices);
+            let mut indices = vec![0, 1, 2, 0, 2, 3];
+            indices.extend(self.mesh.indices.iter().map(|i| i + 4));
+            let mut uvs = vec![[-1.0, -1.0, 0.0]; 4];
+            uvs.extend_from_slice(&self.mesh.uvs);
+            gpu.set_static_ray_scene(&vertices, &indices, &uvs, [&self.atlas[0], &self.atlas[1]])?;
+            return Ok(());
+        }
         if let Some(rig) = &self.rig {
             let mut vertices = ground.to_vec();
             vertices.extend_from_slice(&self.mesh.vertices);
@@ -433,6 +464,45 @@ const RIG_SHADOW_SHOTS: [Shot; 6] = [
     },
 ];
 
+const RT_SHOTS: [Shot; 6] = [
+    Shot {
+        close: true,
+        night: false,
+        name: "rt-raster.png",
+        albedo: false,
+    },
+    Shot {
+        close: true,
+        night: false,
+        name: "rt-sombra.png",
+        albedo: false,
+    },
+    Shot {
+        close: true,
+        night: false,
+        name: "rt-reflejo.png",
+        albedo: false,
+    },
+    Shot {
+        close: true,
+        night: false,
+        name: "rt-hits.png",
+        albedo: false,
+    },
+    Shot {
+        close: true,
+        night: false,
+        name: "rt-hibrido.png",
+        albedo: false,
+    },
+    Shot {
+        close: true,
+        night: false,
+        name: "rt-retorno.png",
+        albedo: false,
+    },
+];
+
 pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> {
     let opts = Options::parse(args)?;
     if opts.profile.as_ref().is_some_and(|p| p.output.exists()) {
@@ -460,7 +530,16 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
     if opts.rig_shadow && asset.rig.is_none() {
         return Err("--capturas-sombra-rig requiere GLB animado con skin".into());
     }
-    let shots: &[Shot] = if opts.rig_shadow {
+    if opts.software_rt
+        && (asset.rig.is_some() || asset.masked_parts != 0 || asset.mesh.indices.len() / 3 > 65_536)
+    {
+        return Err(
+            "Software RT inicial requiere malla opaca estática de hasta 65536 triángulos".into(),
+        );
+    }
+    let shots: &[Shot] = if opts.software_rt {
+        &RT_SHOTS
+    } else if opts.rig_shadow {
         &RIG_SHADOW_SHOTS
     } else if opts.ssr {
         &SSR_SHOTS
@@ -480,7 +559,13 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
         fs::create_dir(dir)?;
     }
     let mut gpu: Option<Present<Window>> = None;
-    let (mut yaw, mut close, mut night, mut albedo) = (0.26, true, opts.profile.is_some(), false);
+    let (mut yaw, mut close, mut night, mut albedo) = (
+        if opts.software_rt { 0.0 } else { 0.26 },
+        true,
+        opts.profile.is_some(),
+        false,
+    );
+    let mut rt_enabled = opts.software_rt;
     let mut captured = 0;
     let mut retries = 0;
     let mut adapter = String::new();
@@ -488,7 +573,11 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
     let mut forced_rebuild = false;
     let mut first_frame_at: Option<Instant> = None;
     let config = WindowConfig {
-        title: "PlusD · Visor GLB · F1/F2 vistas · F3 luz · F6 textura · ←/→ giro",
+        title: if opts.software_rt {
+            "PlusD · Software RT · F7 activar/desactivar · F1/F2 vistas · F3 luz · F6 textura · ←/→ giro"
+        } else {
+            "PlusD · Visor GLB · F1/F2 vistas · F3 luz · F6 textura · ←/→ giro"
+        },
         logical_size: SIZE,
     };
     let callback = |window: &Window, event| -> Result<(), AnyError> {
@@ -500,7 +589,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                 adapter = ctx.summary();
                 let mut present = Present::new(ctx, window.clone(), window.drawable_size())?;
                 let upload = Instant::now();
-                asset.upload(&mut present, opts.rig_shadow)?;
+                asset.upload(&mut present, opts.rig_shadow, opts.software_rt)?;
                 upload_ms = upload.elapsed().as_secs_f64() * 1000.0;
                 eprintln!(
                     "Visor GLB: {adapter} · {} partes · {} texturas",
@@ -561,6 +650,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         albedo = false;
                     }
                     Key::F6 => albedo = !albedo,
+                    Key::F7 if opts.software_rt => rt_enabled = !rt_enabled,
                     Key::Left => yaw -= 0.24,
                     Key::Right => yaw += 0.24,
                     _ => {}
@@ -579,9 +669,13 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                     if extent != SIZE {
                         return Err("Perfil GLB requiere 1280x720".into());
                     }
-                    gpu.set_daylight(light(true, false));
-                    gpu.set_material_view(0);
-                    let view = asset.bounds.view(true, 0.26, extent);
+                    gpu.set_daylight(light(!opts.software_rt, false));
+                    gpu.set_material_view(if opts.rt_profile_active { 23 } else { 0 });
+                    let view = if opts.software_rt {
+                        asset.bounds.view_with_pitch(true, 0.0, 0.42, extent)
+                    } else {
+                        asset.bounds.view(true, 0.26, extent)
+                    };
                     let start = Instant::now();
                     gpu.draw_terrain(COLOR, view)?;
                     let now = Instant::now();
@@ -617,7 +711,10 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         daylight[0] &= !0x0400_0000;
                     }
                     gpu.set_daylight(daylight);
-                    let view = if opts.rig_shadow {
+                    let view = if opts.software_rt {
+                        gpu.set_material_view([0, 21, 22, 24, 23, 0][captured]);
+                        asset.bounds.view_with_pitch(true, 0.0, 0.42, extent)
+                    } else if opts.rig_shadow {
                         gpu.set_material_view(if captured < 3 { 13 } else { 0 });
                         asset.bounds.view_with_pitch(false, -2.3, 0.68, extent)
                     } else if opts.ssr {
@@ -659,8 +756,18 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
                         );
                     }
                     gpu.set_daylight(light(night && !albedo, albedo));
-                    gpu.set_material_view(if albedo { ALBEDO_VIEW } else { 0 });
-                    let view = asset.bounds.view(close, yaw, extent);
+                    gpu.set_material_view(if albedo {
+                        ALBEDO_VIEW
+                    } else if rt_enabled {
+                        23
+                    } else {
+                        0
+                    });
+                    let view = if opts.software_rt {
+                        asset.bounds.view_with_pitch(close, yaw, 0.42, extent)
+                    } else {
+                        asset.bounds.view(close, yaw, extent)
+                    };
                     match gpu.draw_terrain(COLOR, view) {
                         Err(plusd_vulkan::Error::OutOfDate) => {
                             gpu.recover_out_of_date(window.drawable_size())?;
@@ -711,7 +818,8 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
     if let (Some(p), Some(profile_opts)) = (profile, &opts.profile) {
         p.write(profile_opts, serde_json::json!({
             "hardware":adapter, "resolucion":extent, "triangulos":asset.mesh.indices.len()/3,
-            "partes":asset.parts, "texturas":asset.textures, "lighting":"night", "asset_cpu_ms":asset_cpu_ms,
+            "partes":asset.parts, "texturas":asset.textures, "lighting":if opts.software_rt {"neutral"}else{"night"}, "asset_cpu_ms":asset_cpu_ms,
+            "software_rt": opts.software_rt, "rt_active": opts.rt_profile_active,
             "upload_wall_ms":upload_ms
         }))?;
     }
@@ -723,6 +831,7 @@ pub(crate) fn run(args: impl Iterator<Item = OsString>) -> Result<(), AnyError> 
             "hardware": adapter, "resolucion": extent, "triangulos": asset.mesh.indices.len()/3,
             "partes": asset.parts, "texturas":asset.textures, "partes_recortadas":asset.masked_parts, "radio_m":asset.bounds.radius,
             "capturas": shots.iter().map(|s| s.name).collect::<Vec<_>>(),
+            "software_rt": opts.software_rt,
             "rig": asset.rig.as_ref().map(|r| serde_json::json!({"clip":r.name,"duracion_s":r.duration,"joints":r.words[2],"samples":r.words[3],"backend":"gpu-skinning"})),
         });
         fs::write(
@@ -758,10 +867,19 @@ mod tests {
         assert!(ssr.ssr && ssr.capture.as_deref() == Some(Path::new("new")));
         let shadow = Options::parse(args(&["a.glb", "--capturas-sombra-rig", "shadow"])).unwrap();
         assert!(shadow.rig_shadow && shadow.capture.as_deref() == Some(Path::new("shadow")));
+        let rt = Options::parse(args(&["a.glb", "--capturas-rt", "rt"])).unwrap();
+        assert!(rt.software_rt && rt.capture.as_deref() == Some(Path::new("rt")));
+        assert!(
+            Options::parse(args(&["a.glb", "--software-rt"]))
+                .unwrap()
+                .software_rt
+        );
         let cycle = Options::parse(args(&["a.glb", "--ciclo-ventana"])).unwrap();
         assert!(cycle.cycle && cycle.capture.is_none());
         let prof = Options::parse(args(&["a.glb", "--perfil", "120", "sample.json"])).unwrap();
         assert_eq!(prof.profile.unwrap().frames, 120);
+        let prt = Options::parse(args(&["a.glb", "--perfil-rt", "120", "rt.json"])).unwrap();
+        assert!(prt.software_rt && prt.rt_profile_active);
         assert!(Options::parse(args(&["a.glb", "--perfil", "5", "sample.json"])).is_err());
         assert!(Options::parse(args(&["a.glb", "--ciclo-ventana", "--capturas", "d"])).is_err());
         for bad in [

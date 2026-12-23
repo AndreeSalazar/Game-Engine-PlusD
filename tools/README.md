@@ -12,6 +12,7 @@ la configuración del sistema. Ejecuta solo código de confianza.
 | --- | --- |
 | [launchers/costa](launchers/costa/) | Lanzadores de Costa, Leonida y Mandy. |
 | [launchers/nieves](launchers/nieves/) | Lanzadores de Nieves, clima, refugio y destrucción. |
+| [launchers/diagnostics](launchers/diagnostics/) | Laboratorios gráficos, Software RT. |
 | [profiling](profiling/) | Perfiles de rendimiento de Costa, Nieves y visor GLB. |
 | [capture](capture/) | Exportación de impacto y capturas por cuadro. |
 | [content](content/) | Generadores y conversores JS de contenido, incluyendo sus auxiliares. |
@@ -26,6 +27,7 @@ comando anteriormente documentado.
 Ejemplos:
 
     .\tools\launchers\nieves\NievesVulkan.cmd
+    .\tools\launchers\diagnostics\SoftwareRT.cmd
     pwsh -NoProfile -ExecutionPolicy Bypass -File tools/validation/assets/glb_mixed_rig_test.ps1
     pwsh -NoProfile -ExecutionPolicy Bypass -File tools/validation/window/vulkan_glb_window_cycle.ps1 -Nieves
 

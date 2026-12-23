@@ -43,6 +43,7 @@ impl PaletteSet {
         images: &[vk::ImageView],
         previous_pose: Option<&Buffer>,
         probe_binding: u32,
+        software_ray: bool,
     ) -> Result<Self, Error> {
         let first_image = u32::from(buffer.is_some());
         let mut binding = Vec::new();
@@ -53,7 +54,11 @@ impl PaletteSet {
                     .binding(0)
                     .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
                     .descriptor_count(1)
-                    .stage_flags(vk::ShaderStageFlags::VERTEX),
+                    .stage_flags(if software_ray {
+                        vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT
+                    } else {
+                        vk::ShaderStageFlags::VERTEX
+                    }),
             );
             sizes.push(vk::DescriptorPoolSize {
                 ty: vk::DescriptorType::STORAGE_BUFFER,

@@ -26,6 +26,8 @@ mod timer;
 #[cfg(feature = "preview")]
 use timer::GpuTimer;
 #[cfg(feature = "preview")]
+mod software_rt;
+#[cfg(feature = "preview")]
 mod static_sectors;
 #[cfg(feature = "preview")]
 mod upload;
@@ -373,7 +375,7 @@ impl<W> Present<W> {
 
     #[cfg(feature = "preview")]
     pub fn set_material_view(&mut self, view: u32) {
-        self.material_view = view.min(20);
+        self.material_view = view.min(24);
     }
 
     /// Whether the scene owns its geometric local spotlight shadow target.

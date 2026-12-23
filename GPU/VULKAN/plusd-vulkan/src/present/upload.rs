@@ -159,6 +159,7 @@ impl<W> Present<W> {
             !lamp_blockers.is_empty(),
             look,
             spot_shadow,
+            false,
         )
     }
 
@@ -219,6 +220,34 @@ impl<W> Present<W> {
             false,
             None,
             None,
+            false,
+        )
+    }
+
+    /// Opt-in static shader-ray scene. Its BVH is generated from the same
+    /// triangles given to rasterization; it does not request any RT feature.
+    pub fn set_static_ray_scene(
+        &mut self,
+        vertices: &[[f32; 10]],
+        indices: &[u32],
+        uv: &[[f32; 3]],
+        atlases: [&[u8]; 2],
+    ) -> Result<(), Error> {
+        self.install_material_surface(
+            vertices,
+            indices,
+            &[0; 9],
+            &[],
+            &[],
+            &[],
+            Some(uv),
+            Some(atlases[0]),
+            Some(atlases[1]),
+            None,
+            false,
+            None,
+            None,
+            true,
         )
     }
 
@@ -241,7 +270,18 @@ impl<W> Present<W> {
         shadow_local_lights: bool,
         winter: Option<super::WinterLook<'_>>,
         spot_shadow: Option<super::LocalSpotShadow>,
+        software_ray: bool,
     ) -> Result<(), Error> {
+        let packet = if software_ray {
+            Some(super::software_rt::build(
+                vertices,
+                indices,
+                material_uv.ok_or(Error::Unsupported("UV BVH"))?,
+            )?)
+        } else {
+            None
+        };
+        let words = packet.as_deref().unwrap_or(words);
         let mut scene_uniform = irradiance::pack(probes, blockers, local_lights)?;
         let shadow_projection = spot_shadow
             .map(|settings| super::local_shadow::projection(settings, local_lights))
@@ -260,6 +300,9 @@ impl<W> Present<W> {
         }
         let [base, count, joints, frames] =
             [words[0], words[1], words[2], words[3]].map(|v| v as usize);
+        if !software_ray && count == 0 && words[2] == super::software_rt::MAGIC {
+            return Err(Error::Unsupported("paquete BVH reservado"));
+        }
         if count != 0 {
             if base > vertices.len()
                 || count > vertices.len() - base
@@ -450,13 +493,17 @@ impl<W> Present<W> {
             polished,
             &previous_pose,
         )?;
-        let pipeline = Pipeline::new(
-            &self.device,
-            HDR,
-            Some(&palette),
-            &views,
-            Some(&previous_pose),
-        )?;
+        let pipeline = if software_ray {
+            Pipeline::new_software_ray(&self.device, HDR, &palette, &views, &previous_pose)?
+        } else {
+            Pipeline::new(
+                &self.device,
+                HDR,
+                Some(&palette),
+                &views,
+                Some(&previous_pose),
+            )?
+        };
         let shadow_pipeline = Pipeline::new(
             &self.device,
             DEPTH_FORMAT,

@@ -95,6 +95,41 @@ vec3 shadeWinterProp(vec3 p,vec3 n,vec3 uv,vec3 view,vec3 sun,float direct,bool 
     // Five bits each fit exactly as an integer in the existing RGBA16F alpha.
     if(surface_type==17.0 && clock_data.material_view>=18.0 && clock_data.material_view<=20.0)
         reflectionMaterial=1.0+round(31.0*rough)+32.0*round(31.0*metal);
+#ifdef PLUSD_SOFTWARE_RT
+    int rtMode=int(clock_data.material_view);
+    bool rayMode=surface_type==17.0 && rtMode>=21 && rtMode<=24 && swrtEnabled();
+    uint hitTriangle;vec2 hitBary;
+    if(rayMode && (rtMode==21 || rtMode==23) && dot(geo,sun)>0.0){
+        if(swrtTrace(p+geo*0.001,sun,true,hitTriangle,hitBary)) direct=0.0;
+    }
+    vec3 reflected=vec3(0.0);
+    float reflective=metal*(1.0-smoothstep(0.20,0.58,rough));
+    if(rayMode && rtMode>=22 && reflective>0.01){
+        vec3 r=reflect(-view,n);
+        if(dot(r,geo)>0.0 && swrtTrace(p+geo*0.001,r,false,hitTriangle,hitBary)){
+            uint t=hitTriangle;
+            vec2 uv0=swrtUv(t+9u),uv1=swrtUv(t+11u),uv2=swrtUv(t+13u);
+            vec2 hitUv=uv0*(1.0-hitBary.x-hitBary.y)+uv1*hitBary.x+uv2*hitBary.y;
+            float hitScale;int hitWrap;
+            vec2 atlasUV=propAtlasUV(vec3(hitUv,uintBitsToFloat(swrt.words[t+15u])),hitScale,hitWrap);
+            vec3 hitColor=textureLod(characterColor,atlasUV,1.0).rgb*swrtVec(t+16u);
+            vec3 hNormal=cross(swrtVec(t+3u)-swrtVec(t),swrtVec(t+6u)-swrtVec(t));
+            hNormal=normalize(hNormal)*(-sign(dot(hNormal,r)));
+            reflected=hitColor*(0.35*skyLight()+0.65*keyLight()*max(dot(hNormal,sun),0.0))*reflective;
+            if(rtMode==24){
+                indirect=vec3(0.0);localDirect=vec3(0.0);
+                return hitColor;
+            }
+        } else if(rtMode==24){
+            indirect=vec3(0.0);localDirect=vec3(0.0);
+            return vec3(0.0);
+        }
+    }
+    if(rayMode && rtMode==24){
+        indirect=vec3(0.0);localDirect=vec3(0.0);
+        return vec3(0.0);
+    }
+#endif
     vec3 diffuse=albedo*(1.0-metal);
     vec3 f0=mix(vec3(0.04),albedo,metal);
     vec3 h=normalize(sun+view+vec3(1e-5));
@@ -104,5 +139,8 @@ vec3 shadeWinterProp(vec3 p,vec3 n,vec3 uv,vec3 view,vec3 sun,float direct,bool 
     vec3 skyTint=mix(vec3(0.19,0.20,0.25),vec3(0.45,0.51,0.60),0.5+0.5*n.y);
     indirect=(diffuse*skyTint+f0*metal*0.08)*skyLight()*mix(1.0,0.43,refugeInterior(p))*absorption;
     localDirect=sampleLocalLightsWithSpec(p,n,view,diffuse,rough,false,deskPaper?0.0:1.0);
+#ifdef PLUSD_SOFTWARE_RT
+    indirect+=reflected;
+#endif
     return indirect+(diffuse+fresnel*lobe*(deskPaper?0.0:1.0))*max(dot(n,sun),0.0)*direct*keyLight()+localDirect;
 }

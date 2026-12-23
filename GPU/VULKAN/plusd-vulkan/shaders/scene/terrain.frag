@@ -101,6 +101,9 @@ float dielectricSpec(vec3 n, vec3 view, vec3 sun, float roughness) {
 #include "materials/winter-wind.glsl"
 #include "materials/winter-look.glsl"
 #include "materials/nieve.glsl"
+#ifdef PLUSD_SOFTWARE_RT
+#include "software-ray.glsl"
+#endif
 #include "materials/props-nieves.glsl"
 #include "materials/refugio-madera.glsl"
 #include "materials/refugio-intemperie.glsl"
@@ -306,6 +309,9 @@ void main() {
         color=shadeWinterProp(vec3(local_xz.x,altitude,local_xz.y),
             normalize(surface_normal),material_uv,-direction,sun,direct,surface_type==36.0,sceneLight.rgb,localDirect,sceneLight.a);
         sceneLight.rgb+=localDirect;
+#ifdef PLUSD_SOFTWARE_RT
+        if(clock_data.material_view==24.0 && swrtEnabled()){target=vec4(color,-1.0);return;}
+#endif
         if(surface_type==434.0 && refugeStudioFocus() && refugeStudioReady()){
             // Roll off the brightest response of the aged paper smoothly,
             // preserving the ink and hue. Do not compress unrelated pixels.

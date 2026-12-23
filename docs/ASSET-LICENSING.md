@@ -33,3 +33,8 @@ Generado por tools/fixtures/make_glb_mixed_rig_fixture.py, seis vértices,
 dos joints, textura tricolor generada y clips Bend and shift/Lift; sin
 assets externos. Apache-2.0; SHA-256:
 61498f18f4ef2a959f1d90b9d45a1f9549bdda828d583a248dce071ab890f562.
+
+Fixture original PlusD tests/fixtures/static-rt-occluded.glb, variante
+--occluded de tools/fixtures/make_glb_ssr_fixture.py: dos receptores y
+dos placas de colores, sin datos externos; Apache-2.0. SHA-256:
+674cb32d2e16ed9800985fad098efe02d13eced1dd94d346af0a9f6da96c7e4a.
