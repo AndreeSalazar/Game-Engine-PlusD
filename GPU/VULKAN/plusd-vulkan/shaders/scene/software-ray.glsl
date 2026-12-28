@@ -9,18 +9,13 @@ vec3 swrtVec(uint offset){
 vec2 swrtUv(uint offset){
     return uintBitsToFloat(uvec2(swrt.words[offset],swrt.words[offset+1u]));
 }
-bool swrtBox(vec3 origin,vec3 dir,vec3 lo,vec3 hi,float limit){
-    float nearT=0.0,farT=limit;
-    for(int j=0;j<3;j++){
-        if(abs(dir[j])<1e-9){
-            if(origin[j]<lo[j] || origin[j]>hi[j]) return false;
-        }else{
-            float a=(lo[j]-origin[j])/dir[j],b=(hi[j]-origin[j])/dir[j];
-            nearT=max(nearT,min(a,b));farT=min(farT,max(a,b));
-            if(nearT>farT) return false;
-        }
-    }
-    return true;
+bool swrtBox(vec3 origin,vec3 inverse,bvec3 parallel,vec3 lo,vec3 hi,float limit){
+    vec3 a=(lo-origin)*inverse, b=(hi-origin)*inverse;
+    // Parallel axes impose no interval while inside the slab. Outside,
+    // a strictly negative exit rejects the box even at a zero entry.
+    vec3 enter=mix(min(a,b),vec3(0.),parallel);
+    vec3 leave=mix(max(a,b),mix(vec3(-1.),vec3(limit),lessThanEqual(max(lo-origin,origin-hi),vec3(0.))),parallel);
+    return max(max(enter.x,enter.y),max(enter.z,0.))<=min(min(leave.x,leave.y),min(leave.z,limit));
 }
 bool swrtTriangle(vec3 origin,vec3 dir,uint t,inout float closest,out vec2 bary){
     vec3 a=swrtVec(t),e=swrtVec(t+3u)-a,f=swrtVec(t+6u)-a;
@@ -42,10 +37,12 @@ bool swrtFinite(vec3 origin,vec3 dir,bool anyHit,float limit,int budget,out uint
     if(!swrtEnabled()) return false;
     uint count=swrt.words[3], base=9u+count*10u, i=0u;
     float closest=limit;
+    bvec3 parallel=lessThan(abs(dir),vec3(1e-9));
+    vec3 inverse=1./mix(dir,vec3(1.),parallel);
     bool found=false;
     for(int visit=0;visit<budget && i<count;visit++){
         uint at=9u+i*10u;
-        if(!swrtBox(origin,dir,swrtVec(at),swrtVec(at+3u),closest)){
+        if(!swrtBox(origin,inverse,parallel,swrtVec(at),swrtVec(at+3u),closest)){
             i=swrt.words[at+6u];continue;
         }
         uint first=swrt.words[at+7u], n=swrt.words[at+8u];

@@ -1,5 +1,7 @@
 # Software RT · Vulkan sin aceleradores dedicados
 
+El contrato siguiente corresponde al visor GLB. La [ruta para mundos voxel](LUZ-DE-MUNDO.md) comparte su BVH y añade una variante para una capa estática en proyectos ash.
+
 **Hace:** añade sombras direccionales y reflejos de un rebote en props
 opacos estáticos; no usa hardware de ray tracing ni una dependencia de RTX.
 **Consume:** exactamente los triángulos, UV y atlas que usa el raster del

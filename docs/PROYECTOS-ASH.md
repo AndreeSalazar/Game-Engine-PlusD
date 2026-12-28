@@ -1,5 +1,7 @@
 # Proyectos de juego en Vulkan nativo
 
+Para iluminar una capa voxel PBR consulta [Luz de mundo](LUZ-DE-MUNDO.md). Permite elegir iluminación clásica, raster con reflejos temporales o rayos por software.
+
 Para preparar todas las capas sin ventana usa `tools/plusd.ps1 -Offline -Backend ash -InspectProject -Project 'projects/Zona Cero'`. La [ley de ingeniería de PlusD](LEY-DE-INGENIERIA-PLUSD.md) explica el informe HOST, el presupuesto opcional y las capturas de sombras.
 
 Una carpeta con un manifiesto y un sector puede vivir fuera del repositorio. El proyecto decide el nombre, la ventana, el sector inicial y los ajustes de juego. El ejecutable conserva la ventana, los eventos y la presentación. La sesión mantiene la cámara y conecta la simulación con el renderer.

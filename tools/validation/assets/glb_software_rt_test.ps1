@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$UseExistingBuild)
+param([switch]$UseExistingBuild, [switch]$DebugBinary)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
@@ -7,7 +7,10 @@ $id = [Guid]::NewGuid().ToString('N')
 $fixture = Join-Path $root "target/swrt-$id.glb"
 $rt = Join-Path $root "No incluye/swrt-$id"
 $ssr = Join-Path $root "No incluye/swrt-control-$id"
-$exe = Join-Path $root 'target/release/plusd-vulkan.exe'
+if ($DebugBinary -and !$UseExistingBuild) { throw 'DebugBinary requires -UseExistingBuild after tools/plusd.ps1 -Run.' }
+$profile = if ($DebugBinary) { 'debug' } else { 'release' }
+$exe = Join-Path $root "target/$profile/plusd-vulkan.exe"
+if ($UseExistingBuild) { Write-Output "Testing $exe · $((Get-FileHash -LiteralPath $exe).Hash)" }
 $oldValidation = $env:PLUSD_VK_VALIDATION
 Push-Location -LiteralPath $root
 try {
