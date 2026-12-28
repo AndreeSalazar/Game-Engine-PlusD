@@ -16,6 +16,21 @@ pub use device::{Output, OutputStats};
 use alloc::vec::Vec;
 
 const MAX_VOICES: usize = 16;
+/// Per-source stereo position and air/obstruction filter.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spatial {
+    pub pan: f32,
+    pub tone: f32,
+}
+impl Spatial {
+    pub fn valid(self) -> bool {
+        (-1.0..=1.0).contains(&self.pan) && (0.0..=1.0).contains(&self.tone)
+    }
+    fn gains(self) -> [f32; 2] {
+        // Linear balance, centered at equal gain; no expensive callback math.
+        [1.0 - self.pan.max(0.0), 1.0 + self.pan.min(0.0)]
+    }
+}
 
 pub struct Mixer {
     clips: Vec<Clip>,
@@ -36,6 +51,8 @@ struct Voice {
     phase: u64,
     gain: f32,
     looped: bool,
+    spatial: Option<Spatial>,
+    low: f32,
 }
 
 impl Mixer {
@@ -58,14 +75,31 @@ impl Mixer {
     }
 
     pub fn play(&mut self, clip: usize, gain: f32) -> Result<(), &'static str> {
-        self.start(clip, gain, false)
+        self.start(clip, gain, false, None)
     }
 
     pub fn play_looped(&mut self, clip: usize, gain: f32) -> Result<(), &'static str> {
-        self.start(clip, gain, true)
+        self.start(clip, gain, true, None)
     }
 
-    fn start(&mut self, clip: usize, gain: f32, looped: bool) -> Result<(), &'static str> {
+    pub fn play_spatial(
+        &mut self,
+        clip: usize,
+        gain: f32,
+        spatial: Spatial,
+    ) -> Result<(), &'static str> {
+        if !spatial.valid() {
+            return Err("invalid spatial voice");
+        }
+        self.start(clip, gain, false, Some(spatial))
+    }
+    fn start(
+        &mut self,
+        clip: usize,
+        gain: f32,
+        looped: bool,
+        spatial: Option<Spatial>,
+    ) -> Result<(), &'static str> {
         validate_play(clip, self.clips.len(), gain)?;
         let slot = self
             .voices
@@ -77,6 +111,8 @@ impl Mixer {
             phase: 0,
             gain,
             looped,
+            spatial,
+            low: 0.0,
         });
         Ok(())
     }
@@ -122,8 +158,18 @@ impl Mixer {
             } else {
                 &mut result
             };
-            for (channel, sample) in bus.iter_mut().enumerate() {
-                *sample += (a[channel] + (b[channel] - a[channel]) * fraction) * voice.gain;
+            let stereo: [f32; 2] = core::array::from_fn(|i| a[i] + (b[i] - a[i]) * fraction);
+            if let Some(spatial) = voice.spatial {
+                let mono = (stereo[0] + stereo[1]) * 0.5;
+                voice.low += (mono - voice.low) * (2600. / self.output_rate as f32).min(1.);
+                let filtered = voice.low + (mono - voice.low) * spatial.tone;
+                for (sample, pan_gain) in bus.iter_mut().zip(spatial.gains()) {
+                    *sample += filtered * voice.gain * pan_gain;
+                }
+            } else {
+                for (sample, v) in bus.iter_mut().zip(stereo) {
+                    *sample += v * voice.gain;
+                }
             }
             voice.phase += u64::from(clip.sample_rate);
             let end = clip.frames.len() as u64 * rate;
@@ -166,6 +212,25 @@ mod tests {
     use super::*;
     use alloc::vec;
 
+    #[test]
+    fn spatial_oneshots_have_independent_pan_and_filter() {
+        let make = || Clip::from_stereo_pcm(48000, vec![[0.5; 2]; 64]).unwrap();
+        let mut mixer = Mixer::new(vec![make(), make()], 48000, 1.).unwrap();
+        mixer
+            .play_spatial(0, 0.5, Spatial { pan: -1., tone: 1. })
+            .unwrap();
+        mixer
+            .play_spatial(1, 0.5, Spatial { pan: 1., tone: 0. })
+            .unwrap();
+        let [left, right] = mixer.next_frame();
+        assert_eq!(left, 0.25);
+        assert!(right > 0.0 && right < 0.05);
+        assert!(
+            mixer
+                .play_spatial(0, 0.5, Spatial { pan: 2., tone: 1. })
+                .is_err()
+        );
+    }
     #[test]
     fn resamples_and_finishes_a_voice() {
         let clip = Clip {

@@ -35,9 +35,12 @@ void fractureBurst() {
     int id=gl_InstanceIndex;
     uint eventSeed=uint(int(snow.shelterMin.x*111.0))^uint(int(snow.shelterMin.z*457.0));
     uint seed=uint(id+1)*0x9e3779b9u^eventSeed;
+    bool world=snow.cover.w<0.0;
+    int flavor=world?int(snow.cover.z+0.5):0;
+    float worldScale=world?clamp(snow.cover.x,0.25,32.0):1.0;
     bool boot=snow.cover.w>1.5;
-    bool grit=!boot && id<64;
-    bool settle=!boot && id>=176;
+    bool grit=!boot && (world?(flavor==0?id<64:(flavor==1?id<112:false)):id<64);
+    bool settle=!boot && id>=176 && (!world||flavor==0);
     float hardness=boot?snow.shelterMax.w:0.0;
     float fibres=boot?0.0:snow.shelterMax.w;
     float power=-snow.upStorm.w;
@@ -60,7 +63,28 @@ void fractureBurst() {
     vec2 shape;
     float spin=randSnow(seed+29u)*6.2831853;
     vec3 p;
-    if(boot) {
+    if(world && flavor!=0){
+        // Deliberately separate motion profiles: droplets fall, wind curls,
+        // pressure expands in a soft radial front. Scale is authored in metres.
+        float jitter=randSnow(seed+17u);
+        if(flavor==1){
+            float reach=worldScale*(0.18+jitter*0.8+t*(0.4+jitter*1.8))*power;
+            p=origin+vec3(axis.x*reach,worldScale*(t*(0.6+jitter)-0.62*t*t),axis.y*reach);
+            p.y=max(ground+0.03,p.y);
+            scale=worldScale*mix(0.035,0.13,randSnow(seed+51u));
+            shape=grit?vec2(0.6,1.5):vec2(1.24,0.8);
+        }else if(flavor==2){
+            float spiral=angle+t*(1.1+jitter);float radius=worldScale*(0.15+t*(0.6+jitter))*power;
+            p=origin+vec3(cos(spiral)*radius,worldScale*(t*0.46+(jitter-.5)*.38),sin(spiral)*radius);
+            scale=worldScale*mix(0.05,0.18,randSnow(seed+51u))*(1.+t);
+            shape=vec2(1.6,0.58);spin=spiral;
+        }else{
+            float radius=worldScale*(0.3+t*1.65)*power;
+            p=origin+vec3(axis.x*radius,worldScale*((jitter-.5)*0.45+t*.1),axis.y*radius);
+            scale=worldScale*mix(0.065,0.25,randSnow(seed+51u))*(1.+t);
+            shape=vec2(1.5,0.75);spin=angle;
+        }
+    }else if(boot) {
         float loose=mix(1.0,0.42,hardness);
         vec2 shift=axis*(0.025+t*mix(0.18,0.74,randSnow(seed+11u))*loose);
         p=vec3(origin.x+shift.x,origin.y+t*mix(0.16,0.56,randSnow(seed+13u))*loose,origin.z+shift.y);
@@ -95,10 +119,15 @@ void fractureBurst() {
         scale=mix(0.028,0.146,pow(randSnow(seed+51u),0.77))*(1.0+0.75*t);
         shape=mix(vec2(1.42,0.83),vec2(0.52,1.20),fibres);
     }
+    if(world && flavor==0){
+        p=origin+(p-origin)*worldScale;
+        p.y=max(ground+0.02,p.y);
+        scale*=worldScale;
+    }
     vec3 delta=p-snow.eyeAspect.xyz;
     float depth=dot(delta,snow.forwardTime.xyz);
-    if(depth<0.28 || depth>42.0) return;
-    float detail=1.0-smoothstep(grit?12.0:22.0,42.0,depth);
+    if(depth<0.28 || depth>(world?1000.0:42.0)) return;
+    float detail=world?1.0-smoothstep(650.0,1000.0,depth):1.0-smoothstep(grit?12.0:22.0,42.0,depth);
     vec2 pos=vec2(dot(delta,snow.rightFocal.xyz),-dot(delta,snow.upStorm.xyz));
     uv=corners[gl_VertexIndex];
     vec2 local=uv*shape*scale;

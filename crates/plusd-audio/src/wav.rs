@@ -2,6 +2,7 @@ use alloc::vec::Vec;
 
 pub const MAX_WAV_BYTES: usize = 32 * 1024 * 1024;
 
+#[derive(Clone)]
 pub struct Clip {
     pub(crate) sample_rate: u32,
     pub(crate) frames: Vec<[f32; 2]>,

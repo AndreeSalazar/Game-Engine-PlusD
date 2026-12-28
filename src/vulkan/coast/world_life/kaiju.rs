@@ -55,6 +55,9 @@ pub(super) struct Kaiju {
     total_contacts: u64,
     impacts: u64,
     peak_weight: f64,
+    current_load: f64,
+    contact_point: Option<V>,
+    cycle_ticks: u64,
     combined: Bounds,
     last_upload: Option<u64>,
     resident: bool,
@@ -196,6 +199,12 @@ impl Spec {
             .iter()
             .find(|c| c.name == self.clip)
             .ok_or("world_life: kaiju clip not found")?;
+        let duration = clip
+            .channels
+            .iter()
+            .flat_map(|c| c.times.iter().copied())
+            .fold(0.0_f32, f32::max);
+        let cycle_ticks = (duration * super::STEP_HZ as f32).ceil().max(1.) as u64;
         let tracks = clip
             .channels
             .iter()
@@ -248,6 +257,9 @@ impl Spec {
             total_contacts: 0,
             impacts: 0,
             peak_weight: 0.,
+            current_load: 0.,
+            contact_point: None,
+            cycle_ticks,
             combined: empty(),
             last_upload: None,
             resident: false,
@@ -261,6 +273,28 @@ impl Spec {
     }
 }
 impl Kaiju {
+    pub(super) fn cycle_ticks(&self) -> u64 {
+        self.cycle_ticks
+    }
+    pub(super) fn contact_load(&self) -> f64 {
+        self.current_load
+    }
+    pub(super) fn contact_origin(&self) -> Option<V> {
+        self.contact_point
+    }
+    pub(super) fn bone_position(&self, label: &str) -> Option<V> {
+        self.proxies
+            .iter()
+            .find(|p| p.label == label)
+            .map(|p| p.now.center())
+    }
+    pub(super) fn bone_surface(&self, label: &str, offset: V) -> Option<V> {
+        self.proxies.iter().find(|p| p.label == label).map(|p| {
+            std::array::from_fn(|i| {
+                p.now.center()[i] + offset[i] * (p.now.max[i] - p.now.min[i]) * 0.5
+            })
+        })
+    }
     pub(super) fn occupied(&self, player: Bounds) -> bool {
         self.proxies.iter().any(|p| p.now.overlaps(player))
     }
@@ -401,6 +435,8 @@ impl Kaiju {
         self.apply_weight(w);
     }
     fn apply_weight(&mut self, w: &mut World) {
+        self.current_load = 0.;
+        self.contact_point = None;
         let total_force = force(self.spec.mass_tonnes, self.spec.support_fraction);
         self.max_force = self.max_force.max(total_force);
         if total_force <= 0.0 {
@@ -459,6 +495,14 @@ impl Kaiju {
             }
         }
         self.peak_weight = self.peak_weight.max(applied);
+        self.current_load = applied;
+        if applied > 0. {
+            self.contact_point = contacts
+                .iter()
+                .max_by(|a, b| a.2.total_cmp(&b.2))
+                .and_then(|(bi, id, _)| w.buildings[*bi].body.collider_bounds(*id))
+                .map(|b| [b.center()[0], b.max[1], b.center()[2]]);
+        }
     }
     pub(super) fn validate_pose(&mut self) -> Result<serde_json::Value, Box<dyn Error>> {
         let vertices = self.skin.deform(self.animator.pose())?;

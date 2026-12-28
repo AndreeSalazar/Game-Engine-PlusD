@@ -34,6 +34,8 @@ mod upload;
 #[cfg(feature = "preview")]
 mod winter;
 #[cfg(feature = "preview")]
+mod world_effects;
+#[cfg(feature = "preview")]
 mod world_light;
 #[cfg(feature = "preview")]
 pub use winter::{WinterContact, WinterLook};
@@ -88,6 +90,7 @@ struct Terrain {
     eyes: Option<(usize, eyes::Eyes)>,
     eye_torch: [f32; 4],
     fracture_burst: Option<FractureBurst>,
+    world_bursts: [Option<WorldBurst>; 8],
     snow_load: u32,
     winter_air: [f32; 2],
     winter_clouds: [f32; 4],
@@ -120,6 +123,14 @@ pub struct FractureBurst {
     pub fibres: bool,
 }
 
+/// Scaled world-space particles; separate from local fracture and snow.
+#[cfg(feature = "preview")]
+#[derive(Clone, Copy)]
+pub struct WorldBurst {
+    pub burst: FractureBurst,
+    pub scale: f32,
+    pub flavor: u8, // 0 dust/grit, 1 spray, 2 wind, 3 pressure ring
+}
 #[cfg(feature = "preview")]
 impl FractureBurst {
     pub const CANDIDATES: u32 = 224;
@@ -668,7 +679,7 @@ impl<W> Present<W> {
                 next.extent(),
                 next.format(),
                 terrain.planar_pipeline.is_some(),
-                terrain.winter_footprints.is_some(),
+                terrain.winter_footprints.is_some() || terrain.frame.snow.is_some(),
                 &terrain.previous_pose,
             )?;
             terrain.depth = depth;

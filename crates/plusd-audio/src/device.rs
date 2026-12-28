@@ -10,7 +10,7 @@ use cpal::{
 };
 use rtrb::{Consumer, Producer, RingBuffer};
 
-use crate::{Clip, Mixer, validate_play};
+use crate::{Clip, Mixer, Spatial, validate_play};
 
 const COMMAND_CAPACITY: usize = 32;
 
@@ -37,6 +37,7 @@ struct Play {
     clip: usize,
     gain: f32,
     looped: bool,
+    spatial: Option<Spatial>,
 }
 
 pub struct Output {
@@ -131,20 +132,42 @@ impl Output {
     }
 
     pub fn play(&mut self, clip: usize, gain: f32) -> Result<(), &'static str> {
-        self.enqueue(clip, gain, false)
+        self.enqueue(clip, gain, false, None)
     }
 
     pub fn play_looped(&mut self, clip: usize, gain: f32) -> Result<(), &'static str> {
-        self.enqueue(clip, gain, true)
+        self.enqueue(clip, gain, true, None)
     }
 
-    fn enqueue(&mut self, clip: usize, gain: f32, looped: bool) -> Result<(), &'static str> {
+    pub fn play_spatial(
+        &mut self,
+        clip: usize,
+        gain: f32,
+        spatial: Spatial,
+    ) -> Result<(), &'static str> {
+        if !spatial.valid() {
+            return Err("invalid spatial voice");
+        }
+        self.enqueue(clip, gain, false, Some(spatial))
+    }
+    fn enqueue(
+        &mut self,
+        clip: usize,
+        gain: f32,
+        looped: bool,
+        spatial: Option<Spatial>,
+    ) -> Result<(), &'static str> {
         validate_play(clip, self.clip_count, gain)?;
         if self.counters.stopped.load(Relaxed) {
             return Err("audio stream stopped");
         }
         self.commands
-            .push(Play { clip, gain, looped })
+            .push(Play {
+                clip,
+                gain,
+                looped,
+                spatial,
+            })
             .map_err(|_| "audio command queue is full")
     }
 
@@ -185,7 +208,9 @@ fn stream<T: SizedSample + FromSample<f32>>(
                 let Ok(command) = commands.pop() else {
                     break;
                 };
-                let result = if command.looped {
+                let result = if let Some(spatial) = command.spatial {
+                    mixer.play_spatial(command.clip, command.gain, spatial)
+                } else if command.looped {
                     mixer.play_looped(command.clip, command.gain)
                 } else {
                     mixer.play(command.clip, command.gain)

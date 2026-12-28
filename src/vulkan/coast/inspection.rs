@@ -66,11 +66,21 @@ impl Coast {
             .as_ref()
             .map(|recipe| -> Result<Value, Box<dyn Error>> {
                 let mut world = recipe.build()?;
+                world.start_offline()?;
+                let eye = [
+                    self.actor_position[0],
+                    self.actor_position[1] + 1.7,
+                    self.actor_position[2],
+                ];
                 let start = Instant::now();
                 for _ in 0..240 {
                     world.advance(1.0 / 60.0, |p| Some(self.ground(p)));
+                    world.offline_frame(eye, [1., 0., 0.]);
                 }
                 let elapsed = start.elapsed().as_micros();
+                if let Some(path) = std::env::var_os("PLUSD_WORLD_AUDIO_WAV") {
+                    world.save_offline(std::path::Path::new(&path))?;
+                }
                 let skin = world.validate_model()?;
                 Ok(json!({"elapsed_us":elapsed,"fixture_4s":world.report(),"skin_pose":skin}))
             })

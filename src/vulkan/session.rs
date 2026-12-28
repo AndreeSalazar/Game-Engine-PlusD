@@ -179,6 +179,7 @@ impl Session {
             self.view()
         };
         if let Some(c) = &mut self.coast {
+            c.listen_world_life(view.basis[0], view.basis[1], replay.is_some());
             c.stream([view.basis[0][0], view.basis[0][2]], present)?;
             if let Some(mission) = &mut c.outbreak {
                 mission.hud(window);

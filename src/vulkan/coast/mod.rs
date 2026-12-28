@@ -213,6 +213,11 @@ fn read_mesh(path: &Path, with_atlas: bool) -> Result<Props, Box<dyn Error>> {
 }
 
 impl Coast {
+    pub fn listen_world_life(&mut self, eye: [f32; 3], right: [f32; 3], replay: bool) {
+        if let Some(life) = &mut self.life {
+            life.listen(eye, right, replay);
+        }
+    }
     pub fn advance_world_life(&mut self, dt: f32) {
         if let Some(mut life) = self.life.take() {
             life.advance(dt, |p| Some(self.ground(p)));

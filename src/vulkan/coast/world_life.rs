@@ -9,6 +9,7 @@ use std::{
     error::Error,
 };
 
+mod effects;
 mod kaiju;
 mod rigid;
 type V = [f32; 3];
@@ -28,6 +29,8 @@ pub(super) struct Recipe {
     actors: Vec<Actor>,
     #[serde(default)]
     kaiju: Option<kaiju::Spec>,
+    #[serde(default)]
+    effects: Option<effects::Spec>,
     #[serde(skip)]
     root: Option<std::path::PathBuf>,
 }
@@ -103,6 +106,7 @@ struct Event {
 pub(super) struct World {
     version: u8,
     kaiju: Option<kaiju::Kaiju>,
+    effects: Option<effects::Effects>,
     buildings: Vec<Building>,
     actors: Vec<Actor>,
     contacts: HashSet<(u32, u32)>,
@@ -135,17 +139,18 @@ impl Recipe {
         self.root = Some(path.to_path_buf());
     }
     pub(super) fn build(&self) -> Result<World, Box<dyn Error>> {
-        if !(1..=3).contains(&self.version)
+        if !(1..=4).contains(&self.version)
             || self.structures.is_empty()
             || self.structures.len() > 16
             || self.actors.len() > 16
         {
             return Err("world_life: budget exceeded".into());
         }
-        if (self.version == 3) != self.kaiju.is_some()
-            || (self.version == 3 && !self.actors.is_empty())
+        if (self.version >= 3) != self.kaiju.is_some()
+            || (self.version >= 3 && !self.actors.is_empty())
+            || (self.version == 4) != self.effects.is_some()
         {
-            return Err("world_life: V3 requires one individual kaiju and no proxy actors".into());
+            return Err("world_life: V3/V4 requires one kaiju; V4 also requires effects".into());
         }
         let mut ids = HashSet::new();
         let mut world = World {
@@ -230,6 +235,16 @@ impl Recipe {
                 return Err("world_life: duplicated kaiju id".into());
             }
             world.kaiju = Some(k);
+        }
+        if let Some(spec) = &self.effects {
+            world.effects = Some(
+                spec.open(
+                    self.root
+                        .as_deref()
+                        .ok_or("world_life: effects root missing")?,
+                    &world,
+                )?,
+            );
         }
         Ok(world)
     }
@@ -406,6 +421,34 @@ impl World {
                 });
             }
         }
+        if let Some(mut fx) = self.effects.take() {
+            fx.tick(self);
+            self.effects = Some(fx);
+        }
+    }
+    pub(super) fn listen(&mut self, eye: V, right: V, replay: bool) {
+        if let Some(mut fx) = self.effects.take() {
+            fx.runtime(self, eye, right, replay);
+            self.effects = Some(fx);
+        }
+    }
+    pub(super) fn start_offline(&mut self) -> Result<(), Box<dyn Error>> {
+        if let Some(fx) = &mut self.effects {
+            fx.start_offline()?;
+        }
+        Ok(())
+    }
+    pub(super) fn offline_frame(&mut self, eye: V, right: V) {
+        if let Some(mut fx) = self.effects.take() {
+            fx.offline_frame(self, eye, right);
+            self.effects = Some(fx);
+        }
+    }
+    pub(super) fn save_offline(&self, path: &std::path::Path) -> Result<(), Box<dyn Error>> {
+        if let Some(fx) = &self.effects {
+            fx.save_offline(path)?;
+        }
+        Ok(())
     }
     pub(super) fn walk_surface(&self, pos: [f32; 2], base: f32) -> f32 {
         self.buildings
@@ -454,7 +497,7 @@ impl World {
             .transpose()
     }
     pub(super) fn report(&self) -> serde_json::Value {
-        serde_json::json!({"version":self.version,"kaiju":self.kaiju.as_ref().map(kaiju::Kaiju::report),"tick":self.tick,"debris_pushes":self.debris_pushes,"contacts":self.total_contacts,"fractures":self.total_fractures,
+        serde_json::json!({"version":self.version,"effects":self.effects.as_ref().map(effects::Effects::report),"kaiju":self.kaiju.as_ref().map(kaiju::Kaiju::report),"tick":self.tick,"debris_pushes":self.debris_pushes,"contacts":self.total_contacts,"fractures":self.total_fractures,
             "structures":self.buildings.iter().map(|b|serde_json::json!({"id":b.id,"pieces":b.body.pieces().len(),
                 "detached":b.body.pieces().filter(|p|p.dynamic).count(),"intact_bonds":b.body.intact_bonds(),
                 "sleeping":b.body.sleeping(),"rotated":b.rotated.iter().filter(|x|**x).count(),"angular_contacts":b.angular_contacts,
@@ -560,7 +603,17 @@ impl World {
                     fibres,
                 }
             });
-        present.set_fracture_burst(burst);
+        if let Some(fx) = &self.effects {
+            present.set_fracture_burst(None);
+            present.set_world_bursts(&fx.visuals(
+                self.tick,
+                [observer[0], 0., observer[1]],
+                &ground,
+            ))?;
+        } else {
+            present.set_fracture_burst(burst);
+            present.set_world_bursts(&[])?;
+        }
         if self.upload_tick.is_some_and(|t| self.tick - t < 4) {
             return Ok(());
         }
@@ -626,6 +679,7 @@ mod tests {
         Recipe {
             version: 1,
             kaiju: None,
+            effects: None,
             root: None,
             structures: vec![Asset {
                 id: 1,

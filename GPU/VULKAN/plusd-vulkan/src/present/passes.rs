@@ -634,18 +634,28 @@ impl<W> Present<W> {
             && let Some(particles) = &t.frame.snow
             && self.material_view == 0
         {
-            for (burst, boot) in [
-                (t.fracture_burst, false),
-                (t.rubble_snow_burst, false),
-                (t.step_snow_burst, true),
-            ] {
+            for (burst, boot, world) in [
+                (t.fracture_burst, false, None),
+                (t.rubble_snow_burst, false, None),
+                (t.step_snow_burst, true, None),
+            ]
+            .into_iter()
+            .chain(
+                t.world_bursts
+                    .iter()
+                    .flatten()
+                    .map(|b| (Some(b.burst), false, Some((b.scale, b.flavor)))),
+            ) {
                 let Some(burst) = burst else { continue };
-                let cover = burst.snow_cover.map_or(
+                let mut cover = burst.snow_cover.map_or(
                     [0.0, 0.0, 0.0, if boot { 2.0 } else { 0.0 }],
                     |[packed, feather, depth]| {
                         [packed, feather, depth, if boot { 2.0 } else { 1.0 }]
                     },
                 );
+                if let Some((scale, flavor)) = world {
+                    cover = [scale, 0., f32::from(flavor), -1.];
+                }
                 let mut up = camera[2];
                 up[3] = -burst.strength;
                 let mut forward = camera[3];
