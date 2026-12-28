@@ -61,8 +61,20 @@ impl Coast {
                 + p.surface_atlas.as_ref().map_or(0, Vec::len)
         });
         let front = self.outbreak.as_mut().and_then(|m| m.inspect_front());
+        let life = self
+            .world_life
+            .as_ref()
+            .map(|recipe| -> Result<Value, Box<dyn Error>> {
+                let mut world = recipe.build()?;
+                let start = Instant::now();
+                for _ in 0..240 {
+                    world.advance(1.0 / 60.0, |p| Some(self.ground(p)));
+                }
+                Ok(json!({"elapsed_us":start.elapsed().as_micros(),"fixture_4s":world.report()}))
+            })
+            .transpose()?;
         Ok(
-            json!({"layers":layers,"layer_geometry_bytes":total,"atlas_bytes":atlas,
+            json!({"world_life":life,"layers":layers,"layer_geometry_bytes":total,"atlas_bytes":atlas,
               "lights":self.local_lights.len(),"probes":self.irradiance_probes.len(),"front":front}),
         )
     }

@@ -335,6 +335,9 @@ impl Session {
         self.yaw = (self.yaw + axis(4, 5) * dt * self.controller.turn_speed)
             .rem_euclid(std::f32::consts::TAU);
         self.pitch = (self.pitch + axis(7, 6) * dt * self.controller.turn_speed).clamp(-1.52, 1.52);
+        if let Some(c) = &mut self.coast {
+            c.advance_world_life(dt);
+        }
         if let Some(c) = &mut self.coast
             && c.world_walk
         {

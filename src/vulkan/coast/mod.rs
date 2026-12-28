@@ -6,6 +6,7 @@ mod palms;
 mod probe_bake;
 mod surfaces;
 mod voxels;
+mod world_life;
 use plusd_vulkan::Present;
 use plusd_window::Window;
 use serde::Deserialize;
@@ -59,6 +60,10 @@ pub struct Coast {
     irradiance_occluders: Vec<[[f32; 3]; 2]>,
     #[serde(skip, default)]
     local_lights: Vec<ScenePointLight>,
+    #[serde(default)]
+    world_life: Option<world_life::Recipe>,
+    #[serde(skip)]
+    life: Option<world_life::World>,
 }
 #[derive(Clone, Deserialize)]
 struct SceneProbe {
@@ -208,6 +213,13 @@ fn read_mesh(path: &Path, with_atlas: bool) -> Result<Props, Box<dyn Error>> {
 }
 
 impl Coast {
+    pub fn advance_world_life(&mut self, dt: f32) {
+        if let Some(mut life) = self.life.take() {
+            life.advance(dt, |p| Some(self.ground(p)));
+            self.life = Some(life);
+        }
+    }
+
     pub fn fight(&mut self, dt: f32, player: [f32; 2], yaw: f32) {
         if let Some(mission) = &mut self.outbreak {
             mission.advance(dt, player, yaw, &self.obstacles);
@@ -372,6 +384,9 @@ impl Coast {
             mission.initialize(path, &coast)?;
             coast.outbreak = Some(mission);
         }
+        if let Some(recipe) = &coast.world_life {
+            coast.life = Some(recipe.build()?);
+        }
         Ok(coast)
     }
 
@@ -437,10 +452,14 @@ impl Coast {
     }
 
     pub fn walk_height(&self, pos: [f32; 2]) -> f32 {
-        self.decks
+        let base = self
+            .decks
             .iter()
             .filter(|d| pos[0] >= d[0] && pos[0] <= d[2] && pos[1] >= d[1] && pos[1] <= d[3])
-            .fold(self.ground(pos), |h, d| h.max(d[4]))
+            .fold(self.ground(pos), |h, d| h.max(d[4]));
+        self.life
+            .as_ref()
+            .map_or(base, |life| life.walk_surface(pos, base))
     }
     pub fn can_step(&self, from: [f32; 2], to: [f32; 2]) -> bool {
         if self.occupied(to, 0.18) {
@@ -455,12 +474,15 @@ impl Coast {
         !deep && (height - self.walk_height(from)).abs() <= 0.32
     }
     pub fn occupied(&self, pos: [f32; 2], radius: f32) -> bool {
-        self.obstacles.iter().any(|r| {
-            pos[0] > r[0] - radius
-                && pos[0] < r[2] + radius
-                && pos[1] > r[1] - radius
-                && pos[1] < r[3] + radius
-        })
+        self.life
+            .as_ref()
+            .is_some_and(|life| life.occupied(pos, self.walk_height(pos), radius))
+            || self.obstacles.iter().any(|r| {
+                pos[0] > r[0] - radius
+                    && pos[0] < r[2] + radius
+                    && pos[1] > r[1] - radius
+                    && pos[1] < r[3] + radius
+            })
     }
     pub fn eye_height(&self, xz: [f32; 2]) -> f32 {
         let [x, z, xx, zz, level] = self.water;
@@ -523,6 +545,11 @@ impl Coast {
         }
         if let Some(mission) = &mut self.outbreak {
             mission.upload(present)?;
+        }
+        if let Some(mut life) = self.life.take() {
+            let result = life.upload(pos, present, |p| self.ground(p));
+            self.life = Some(life);
+            result?;
         }
         Ok(())
     }
