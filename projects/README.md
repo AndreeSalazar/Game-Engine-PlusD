@@ -3,6 +3,7 @@
 | Carpeta | Categoría | Contenido |
 | --- | --- | --- |
 | [Costa PlusD](Costa%20PlusD/) | Escenas del juego y ruta Vulkan nativa | Costa, Paseo y el material de referencia de render. |
+| [World Life 02 Lab](World%20Life%2002%20Lab/) | Laboratorio Vulkan | Solver rígido 3D, reparto de carga y colapso progresivo. |
 | [World Life Lab](World%20Life%20Lab/) | Laboratorio Vulkan | Contactos, fractura, suelo y eventos independientes de la cámara. |
 | [Zona Cero](Zona%20Cero/) | Shooter en tercera persona | Muelle 07, tres oleadas y extracción en WebGL 2 y Vulkan nativo. |
 | [Embarcadero PlusD](Embarcadero%20PlusD/) | Escena de prueba | Embarcadero y su propio manifiesto. |

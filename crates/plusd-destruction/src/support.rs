@@ -15,6 +15,7 @@ pub struct SupportProbe {
     pub input_breaks: usize,
     pub withdrawn_support: Option<usize>,
     pub overload_breaks: usize,
+    pub contact_breaks: usize,
     pub released_bodies: usize,
     pub released_links: usize,
     pub last_overload_tick: Option<u64>,
@@ -38,6 +39,7 @@ pub struct SupportFailure {
     pub ids: [usize; 2],
     pub ratio: f64,
     pub released: usize,
+    pub impact_assisted: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -47,6 +49,7 @@ struct Link {
     stiffness: f64,
     capacity: f64,
     damage: f64,
+    impact_damage: f64,
     ratio: f64,
 }
 
@@ -120,6 +123,7 @@ impl Structure {
                 stiffness: 5.0e6 * f64::from(bond.strength) * area / length * direction,
                 capacity: strength_pa * f64::from(bond.strength) * area * direction,
                 damage: 0.0,
+                impact_damage: 0.0,
                 ratio: 0.0,
             });
         }
@@ -177,7 +181,7 @@ impl Structure {
                 area_m2: l.area,
                 force_n: l.force,
                 capacity_n: l.capacity,
-                damage: l.damage,
+                damage: (l.damage + l.impact_damage).min(1.0),
                 alive: b.intact,
             })
     }
@@ -201,6 +205,28 @@ impl Structure {
             s.dirty = true;
         }
         true
+    }
+
+    /// Game-only localized contact fatigue. Never releases a part instantly:
+    /// the next support tick redistributes load before another joint can fail.
+    pub fn support_contact(&mut self, id: usize, energy: f32) -> bool {
+        if !(0.05..=8.0).contains(&energy) || !self.bodies.get(id).is_some_and(|b| !b.piece.dynamic)
+        {
+            return false;
+        }
+        let Some(s) = &mut self.support else {
+            return false;
+        };
+        let mut changed = false;
+        for (bond, link) in self.bonds.iter().zip(&mut s.links) {
+            if bond.intact && (bond.a == id || bond.b == id) {
+                // Dimensionless authored game response, not a material-strength calculation.
+                link.impact_damage =
+                    (link.impact_damage + f64::from(energy / (6.0 * bond.strength))).min(1.0);
+                changed = true;
+            }
+        }
+        changed
     }
 
     pub fn support_failures(&self) -> &[SupportFailure] {
@@ -276,9 +302,15 @@ impl Structure {
 
     /// True while overload damage or a topology change still needs a tick.
     pub fn support_active(&self) -> bool {
-        self.support
-            .as_ref()
-            .is_some_and(|s| s.dirty || !s.pending.is_empty())
+        self.support.as_ref().is_some_and(|s| {
+            s.dirty
+                || !s.pending.is_empty()
+                || self
+                    .bonds
+                    .iter()
+                    .zip(&s.links)
+                    .any(|(b, l)| b.intact && l.damage + l.impact_damage >= 1.0)
+        })
     }
 
     pub(super) fn step_support(&mut self) -> usize {
@@ -292,28 +324,40 @@ impl Structure {
         }
         // Bounded one failure per tick, with deterministic tie-breaking and
         // load redistribution before any subsequent edge is allowed to fail.
-        let mut failure = None::<usize>;
         for &i in &s.pending {
             let l = &mut s.links[i];
             l.damage += f64::from(DT) * ((l.ratio - 1.0) * 7.0).min(f64::from(STEP_HZ));
-            let ratio = l.ratio;
-            if l.damage >= 1.0 && failure.is_none_or(|j| ratio > s.links[j].ratio) {
-                failure = Some(i);
-            }
         }
+        let failure = self
+            .bonds
+            .iter()
+            .zip(&s.links)
+            .enumerate()
+            .filter(|(_, (b, l))| b.intact && l.damage + l.impact_damage >= 1.0)
+            .max_by(|(i, (_, a)), (j, (_, b))| a.ratio.total_cmp(&b.ratio).then_with(|| j.cmp(i)))
+            .map(|(i, _)| i);
         if let Some(i) = failure {
             let b = &mut self.bonds[i];
-            s.probe.overload_breaks += 1;
-            s.probe.last_overload_tick = Some(s.probe.tick);
-            s.probe.last_overload_bond = Some(ends(b));
-            s.probe.last_overload_ratio = s.links[i].ratio;
+            let ids = ends(b);
+            let ratio = s.links[i].ratio;
+            let impact_assisted = s.links[i].impact_damage > 0.0;
+            if impact_assisted {
+                s.probe.contact_breaks += 1;
+            }
+            if ratio > 1.0 {
+                s.probe.overload_breaks += 1;
+                s.probe.last_overload_tick = Some(s.probe.tick);
+                s.probe.last_overload_bond = Some(ids);
+                s.probe.last_overload_ratio = ratio;
+            }
             b.intact = false;
             let detached = s.refresh(self);
             s.failures.push(SupportFailure {
                 tick: s.probe.tick,
-                ids: s.probe.last_overload_bond.expect("just assigned"),
-                ratio: s.probe.last_overload_ratio,
+                ids,
+                ratio,
                 released: detached,
+                impact_assisted,
             });
             released += detached;
         }

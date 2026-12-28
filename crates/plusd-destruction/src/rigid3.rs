@@ -590,6 +590,57 @@ impl Structure {
         true
     }
 
+    /// Exact convex-vs-box overlap after broad phase, using the same SAT as the
+    /// rigid solver. Legacy structures keep their conservative bounds query.
+    pub fn overlaps_box(&self, id: usize, query: Bounds) -> bool {
+        let Some(bounds) = self.collider_bounds(id) else {
+            return false;
+        };
+        if !bounds.overlaps(query) {
+            return false;
+        }
+        let Some(state) = &self.rigid3 else {
+            return true;
+        };
+        let b = &self.bodies[id];
+        let mut a = Shape::default();
+        let mut other = Shape::default();
+        a.refresh(&state.hulls[id], pivot(b), b.orientation);
+        other.refresh(&RigidHull::cuboid(query), query.center(), IDENTITY);
+        sat(&a, &other).is_some_and(|(_, depth)| depth > 0.0004)
+    }
+
+    /// Apply a bounded off-centre impulse to an existing movable rigid fragment.
+    /// Uses actual mass and inertia, never changes the fracture graph.
+    pub fn push_rigid_at(&mut self, id: usize, point: V, impulse: super::Impulse) -> bool {
+        let Some(state) = self.rigid3.as_ref() else {
+            return false;
+        };
+        let Some(b) = self.bodies.get_mut(id) else {
+            return false;
+        };
+        if !b.piece.dynamic || b.retired.is_some() || !point.iter().all(|v| v.is_finite()) {
+            return false;
+        }
+        let mass = b.volume * self.profiles.for_material(b.piece.material).density;
+        let Some(dv) = impulse.delta_velocity(mass) else {
+            return false;
+        };
+        let hull = &state.hulls[id];
+        let arm = cap(sub(point, com(b, hull)), hull.radius);
+        let torque = cross(arm, scale(dv, mass));
+        b.velocity = cap(add(b.velocity, dv), 18.0);
+        b.angular = cap(
+            add(
+                b.angular,
+                hull.inertia_world(b.orientation, mass.recip(), torque),
+            ),
+            14.0,
+        );
+        b.wake();
+        true
+    }
+
     pub fn orientation_3d(&self, id: usize) -> Option<[f32; 4]> {
         self.rigid3.as_ref()?;
         Some(self.bodies.get(id)?.orientation)

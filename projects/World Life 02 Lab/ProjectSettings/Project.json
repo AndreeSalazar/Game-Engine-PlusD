@@ -1,0 +1,9 @@
+{
+  "format_version": 1,
+  "name": "World Life 02 Lab",
+  "start_scene": "Assets/World.scene.json",
+  "window_size": [
+    1280,
+    720
+  ]
+}
