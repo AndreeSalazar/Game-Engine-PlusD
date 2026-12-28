@@ -368,7 +368,7 @@ impl World {
         self.contacts = touching;
         self.debris_contacts = debris_touching;
         if let Some(mut k) = self.kaiju.take() {
-            k.step(self);
+            k.step(self, &ground);
             self.kaiju = Some(k);
         }
         let blockers = if self.version >= 2 {

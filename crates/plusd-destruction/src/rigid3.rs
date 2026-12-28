@@ -641,6 +641,18 @@ impl Structure {
         true
     }
 
+    /// Surface triangle vs the actual rotated convex body, not its AABB.
+    pub fn triangle_contact_rigid(&self, id: usize, triangle: [V; 3]) -> Option<V> {
+        let b = self.bodies.get(id)?;
+        if b.retired == Some(RetiredRole::Visual) {
+            return None;
+        }
+        let state = self.rigid3.as_ref()?;
+        state
+            .hulls
+            .get(id)?
+            .clip_triangle(pivot(b), b.orientation, triangle)
+    }
     pub fn orientation_3d(&self, id: usize) -> Option<[f32; 4]> {
         self.rigid3.as_ref()?;
         Some(self.bodies.get(id)?.orientation)

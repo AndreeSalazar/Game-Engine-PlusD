@@ -14,6 +14,7 @@ use std::{
     error::Error,
     path::{Path, PathBuf},
 };
+mod surface;
 const SLOT: usize = 38;
 const GAME_FORCE_SCALE: f64 = 0.001;
 #[derive(Clone, Deserialize)]
@@ -27,6 +28,8 @@ pub(super) struct Spec {
     period: f32,
     mass_tonnes: f64,
     support_fraction: f64,
+    #[serde(default)]
+    skin_contact: Option<surface::Config>,
 }
 struct Proxy {
     joint: usize,
@@ -39,6 +42,7 @@ pub(super) struct Kaiju {
     spec: Spec,
     animator: Animator,
     skin: Skin,
+    surface: Option<surface::Surface>,
     joints: Vec<usize>,
     inverse: Vec<Matrix>,
     proxies: Vec<Proxy>,
@@ -237,10 +241,16 @@ impl Spec {
                 colors[id as usize] = [c[0], c[1], c[2], if emissive { 436. } else { 9. }];
             }
         }
+        let surface = self
+            .skin_contact
+            .as_ref()
+            .map(|cfg| surface::Surface::new(cfg, &model, &rest))
+            .transpose()?;
         let mut k = Kaiju {
             spec: self.clone(),
             animator,
             skin,
+            surface,
             joints: sk.joints.clone(),
             inverse: sk.inverse_bind.clone(),
             proxies,
@@ -266,6 +276,9 @@ impl Spec {
             has_motion: false,
         };
         k.update_boxes(0);
+        if let Some(surface) = &mut k.surface {
+            surface.prepare(k.animator.pose(), k.offset);
+        }
         for proxy in &mut k.proxies {
             proxy.prev = proxy.now;
         }
@@ -296,6 +309,12 @@ impl Kaiju {
         })
     }
     pub(super) fn occupied(&self, player: Bounds) -> bool {
+        if let Some(surface) = &self.surface {
+            if !self.combined.overlaps(player) {
+                return false;
+            }
+            return !matches!(surface.hit(player), surface::Hit::Miss);
+        }
         self.proxies.iter().any(|p| p.now.overlaps(player))
     }
     pub(super) fn id(&self) -> u32 {
@@ -317,10 +336,14 @@ impl Kaiju {
             union(&mut self.combined, proxy.now);
         }
     }
-    pub(super) fn step(&mut self, w: &mut World) {
+    pub(super) fn step(&mut self, w: &mut World, ground: impl Fn([f32; 2]) -> Option<f32>) {
         self.animator.advance(DT as f32);
         self.frames += 1;
         self.update_boxes(w.tick);
+        if self.surface.is_some() {
+            self.step_surface(w, ground);
+            return;
+        }
         // Select the strongest new contact per structure, not one full creature
         // impact for every overlapping bone. An actor's load is never duplicated.
         let mut next = HashSet::new();
@@ -525,11 +548,11 @@ impl Kaiju {
             return Err("world_life: posed skin exceeds combined collider envelope".into());
         }
         Ok(
-            serde_json::json!({"vertices":vertices.len(),"bounds":[actual.min,actual.max],"inside_combined_envelope":contained}),
+            serde_json::json!({"vertices":vertices.len(),"bounds":[actual.min,actual.max],"inside_combined_envelope":contained,"skin_contact_audit":self.surface.as_ref().map(|s|s.audit(vertices))}),
         )
     }
     pub(super) fn report(&self) -> serde_json::Value {
-        serde_json::json!({"id":self.spec.id,"clip":self.spec.clip,"mass_tonnes_authored":self.spec.mass_tonnes,
+        serde_json::json!({"id":self.spec.id,"clip":self.spec.clip,"skin_contact":self.surface.as_ref().map(surface::Surface::report),"mass_tonnes_authored":self.spec.mass_tonnes,
             "raw_weight_n":self.spec.mass_tonnes*1000.*9.81,"support_fraction":self.spec.support_fraction,
             "scene_force_n":self.max_force,"peak_applied_n":self.peak_weight,"bone_proxies":self.proxies.len(),
             "proxy_labels":self.proxies.iter().map(|p|&p.label).collect::<Vec<_>>(), "lowest_proxies":({let mut proxies:Vec<_>=self.proxies.iter().collect();proxies.sort_by(|a,b|a.now.min[1].total_cmp(&b.now.min[1]));proxies.iter().take(5).map(|p|serde_json::json!({"bone":p.label,"min":p.now.min,"max":p.now.max})).collect::<Vec<_>>() }),"vertices":self.colors.len(),"triangles":self.indices.len()/3,

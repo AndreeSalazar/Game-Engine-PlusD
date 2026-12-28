@@ -316,6 +316,44 @@ impl RigidHull {
         rotate(q, self.inv_inertia.map(|r| dot(r, a) * inv_mass))
     }
 
+    /// Clip a skin triangle against the posed convex hull in local space.
+    /// Returns a point on the triangle inside the hull (1 mm contact skin).
+    pub(super) fn clip_triangle(&self, pivot: V, q: Q, triangle: [V; 3]) -> Option<V> {
+        if triangle.iter().flatten().any(|v| !v.is_finite()) {
+            return None;
+        }
+        let inverse = inv_q(q);
+        let mut polygon = Vec::from(triangle.map(|p| rotate(inverse, sub(p, pivot))));
+        let mut next = Vec::with_capacity(12);
+        for &(n, d) in &self.planes {
+            if polygon.is_empty() {
+                return None;
+            }
+            next.clear();
+            let mut prev = *polygon.last()?;
+            let mut d0 = d + 0.001 - dot(n, prev);
+            for &cur in &polygon {
+                let d1 = d + 0.001 - dot(n, cur);
+                if (d0 < 0. && d1 > 0.) || (d0 > 0. && d1 < 0.) {
+                    next.push(add(prev, scale(sub(cur, prev), d0 / (d0 - d1))));
+                }
+                if d1 >= 0. {
+                    next.push(cur);
+                }
+                prev = cur;
+                d0 = d1;
+            }
+            core::mem::swap(&mut polygon, &mut next);
+        }
+        if polygon.is_empty() {
+            return None;
+        }
+        let centroid = scale(
+            polygon.iter().copied().fold([0.; 3], add),
+            1. / polygon.len() as f32,
+        );
+        Some(add(pivot, rotate(q, centroid)))
+    }
     pub(super) fn ray(&self, pivot: V, q: Q, origin: V, dir: V, max: f32) -> Option<f32> {
         if !max.is_finite()
             || max < 0.0
@@ -346,5 +384,19 @@ impl RigidHull {
             }
         }
         Some(near)
+    }
+}
+
+#[cfg(test)]
+mod skin_contact_tests {
+    use super::*;
+    #[test]
+    fn rotated_hull_rejects_false_box_corner() {
+        let h = RigidHull::cuboid(Bounds::from_center([0.; 3], [2., 0.25, 0.25]));
+        let q = [0., 0., 0.38268343, 0.9238795];
+        let false_hit = [[1.2, -1.2, 0.], [1.3, -1.2, 0.], [1.2, -1.3, 0.]];
+        assert!(h.clip_triangle([0.; 3], q, false_hit).is_none());
+        let true_hit = [[-0.3, -0.3, 0.], [0.3, 0.3, 0.], [0., 0., 0.4]];
+        assert!(h.clip_triangle([0.; 3], q, true_hit).is_some());
     }
 }
