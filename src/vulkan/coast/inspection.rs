@@ -70,7 +70,9 @@ impl Coast {
                 for _ in 0..240 {
                     world.advance(1.0 / 60.0, |p| Some(self.ground(p)));
                 }
-                Ok(json!({"elapsed_us":start.elapsed().as_micros(),"fixture_4s":world.report()}))
+                let elapsed = start.elapsed().as_micros();
+                let skin = world.validate_model()?;
+                Ok(json!({"elapsed_us":elapsed,"fixture_4s":world.report(),"skin_pose":skin}))
             })
             .transpose()?;
         Ok(

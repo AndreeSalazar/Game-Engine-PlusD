@@ -12,14 +12,34 @@ pub struct Skin {
 }
 
 impl Skin {
-    pub(crate) fn read(asset: &gltf::Document, bytes: &[u8]) -> Result<Option<Self>, ImportError> {
+    pub(crate) fn read(
+        asset: &gltf::Document,
+        bytes: &[u8],
+        shared: bool,
+    ) -> Result<Option<Self>, ImportError> {
         let Some(node) = asset.nodes().find(|node| node.skin().is_some()) else {
             return Ok(None);
         };
         if asset.skins().len() != 1
             || node.mesh().is_none()
             || asset.nodes().any(|other| {
-                other.index() != node.index() && (other.mesh().is_some() || other.skin().is_some())
+                if shared {
+                    other.mesh().is_some() != other.skin().is_some()
+                        || other
+                            .skin()
+                            .is_some_and(|s| s.index() != node.skin().unwrap().index())
+                        || (other.mesh().is_some()
+                            && other.transform().matrix()
+                                != [
+                                    [1., 0., 0., 0.],
+                                    [0., 1., 0., 0.],
+                                    [0., 0., 1., 0.],
+                                    [0., 0., 0., 1.],
+                                ])
+                } else {
+                    other.index() != node.index()
+                        && (other.mesh().is_some() || other.skin().is_some())
+                }
             })
         {
             return Err(ImportError("expected one skinned mesh node".into()));

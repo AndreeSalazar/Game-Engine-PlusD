@@ -32,6 +32,7 @@ pub enum Interpolation {
 pub enum Keys {
     Translation(Vec<[f32; 3]>),
     Rotation(Vec<[f32; 4]>),
+    Scale(Vec<[f32; 3]>),
 }
 
 pub struct Track {
@@ -52,6 +53,7 @@ pub struct Animator {
     order: Vec<usize>,
     clips: Vec<Clip>,
     local: Vec<Transform>,
+    scales: Vec<[f32; 3]>,
     pose: Vec<Matrix>,
     active: usize,
     playback: Playback,
@@ -71,7 +73,7 @@ impl Animator {
         let order = parent_first(&nodes)?;
         let mut clips = Vec::with_capacity(tracks.len());
         for tracks in tracks {
-            let mut channels = vec![[false; 2]; nodes.len()];
+            let mut channels = vec![[false; 3]; nodes.len()];
             let mut duration = 0.0_f32;
             for track in &tracks {
                 if track.node >= nodes.len()
@@ -91,6 +93,11 @@ impl Animator {
                     Keys::Rotation(keys) => {
                         (1, keys.len(), keys.iter().copied().all(valid_rotation))
                     }
+                    Keys::Scale(keys) => (
+                        2,
+                        keys.len(),
+                        keys.iter().flatten().all(|x| (0.001..=1000.0).contains(x)),
+                    ),
                 };
                 if !valid || count != track.times.len() || channels[track.node][channel] {
                     return Err("invalid or duplicate animation channel");
@@ -105,12 +112,14 @@ impl Animator {
         }
 
         let local = nodes.iter().map(|node| node.rest).collect();
+        let scales = nodes.iter().map(|node| [node.rest.scale; 3]).collect();
         let pose = vec![Mat4::IDENTITY.to_cols_array_2d(); nodes.len()];
         let mut animator = Self {
             nodes,
             order,
             clips,
             local,
+            scales,
             pose,
             active: 0,
             playback: Playback::Loop,
@@ -151,13 +160,26 @@ impl Animator {
     }
 
     fn evaluate(&mut self) {
-        for (transform, node) in self.local.iter_mut().zip(&self.nodes) {
+        for ((transform, scale), node) in
+            self.local.iter_mut().zip(&mut self.scales).zip(&self.nodes)
+        {
             *transform = node.rest;
+            *scale = [node.rest.scale; 3];
         }
         for track in &self.clips[self.active].tracks {
-            track.apply(self.time, &mut self.local[track.node]);
+            track.apply(
+                self.time,
+                &mut self.local[track.node],
+                &mut self.scales[track.node],
+            );
         }
-        resolve_pose(&self.nodes, &self.order, &self.local, &mut self.pose);
+        resolve_pose(
+            &self.nodes,
+            &self.order,
+            &self.local,
+            &self.scales,
+            &mut self.pose,
+        );
     }
 }
 
@@ -166,15 +188,22 @@ pub fn rest_pose(nodes: &[Node]) -> Result<Vec<Matrix>, &'static str> {
     let order = parent_first(nodes)?;
     let local: Vec<_> = nodes.iter().map(|node| node.rest).collect();
     let mut pose = vec![Mat4::IDENTITY.to_cols_array_2d(); nodes.len()];
-    resolve_pose(nodes, &order, &local, &mut pose);
+    let scales: Vec<_> = nodes.iter().map(|node| [node.rest.scale; 3]).collect();
+    resolve_pose(nodes, &order, &local, &scales, &mut pose);
     Ok(pose)
 }
 
-fn resolve_pose(nodes: &[Node], order: &[usize], local: &[Transform], pose: &mut [Matrix]) {
+fn resolve_pose(
+    nodes: &[Node],
+    order: &[usize],
+    local: &[Transform],
+    scales: &[[f32; 3]],
+    pose: &mut [Matrix],
+) {
     for &index in order {
         let transform = local[index];
         let matrix = Mat4::from_scale_rotation_translation(
-            Vec3::splat(transform.scale),
+            Vec3::from_array(scales[index]),
             Quat::from_array(transform.rotation).normalize(),
             Vec3::from_array(transform.translation),
         );
@@ -188,7 +217,7 @@ fn resolve_pose(nodes: &[Node], order: &[usize], local: &[Transform], pose: &mut
 }
 
 impl Track {
-    fn apply(&self, time: f32, target: &mut Transform) {
+    fn apply(&self, time: f32, target: &mut Transform, scale: &mut [f32; 3]) {
         let end = self.times.partition_point(|key| *key <= time);
         let first = end.saturating_sub(1);
         let next = end.min(self.times.len() - 1);
@@ -210,6 +239,11 @@ impl Track {
                     .normalize()
                     .to_array();
             }
+            Keys::Scale(keys) => {
+                *scale = Vec3::from_array(keys[first])
+                    .lerp(Vec3::from_array(keys[next]), weight)
+                    .to_array()
+            }
         }
     }
 }
@@ -227,7 +261,7 @@ fn valid_rotation(rotation: [f32; 4]) -> bool {
 }
 
 fn parent_first(nodes: &[Node]) -> Result<Vec<usize>, &'static str> {
-    if nodes.is_empty() || nodes.len() > 256 {
+    if nodes.is_empty() || nodes.len() > 512 {
         return Err("pose needs 1–256 nodes");
     }
     if nodes.iter().any(|node| !valid_transform(node.rest)) {
@@ -258,6 +292,34 @@ fn parent_first(nodes: &[Node]) -> Result<Vec<usize>, &'static str> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn anisotropic_scale_uses_actual_pose_and_rejects_invalid_keys() {
+        let rest = Transform {
+            translation: [0.; 3],
+            rotation: [0., 0., 0., 1.],
+            scale: 1.,
+        };
+        let nodes = vec![Node { parent: None, rest }];
+        let track = Track {
+            node: 0,
+            times: vec![0., 1.],
+            keys: Keys::Scale(vec![[1., 1., 1.], [2., 3., 4.]]),
+            interpolation: Interpolation::Linear,
+        };
+        let mut a = Animator::new(nodes, vec![vec![track]]).unwrap();
+        a.play(0, Playback::Once).unwrap();
+        a.advance(0.5);
+        assert_eq!(a.pose()[0][0][0], 1.5);
+        assert_eq!(a.pose()[0][1][1], 2.0);
+        assert_eq!(a.pose()[0][2][2], 2.5);
+        let track = Track {
+            node: 0,
+            times: vec![0., 1.],
+            keys: Keys::Scale(vec![[1.; 3], [0., 2., 1.]]),
+            interpolation: Interpolation::Step,
+        };
+        assert!(Animator::new(vec![Node { parent: None, rest }], vec![vec![track]]).is_err());
+    }
     #[test]
     fn interpolates_children_and_holds_the_last_pose_for_a_one_shot() {
         let rest = Transform {

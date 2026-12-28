@@ -130,6 +130,7 @@ impl Rig {
                 keys: match &t.values {
                     Values::Translation(v) => Keys::Translation(v.clone()),
                     Values::Rotation(v) => Keys::Rotation(v.clone()),
+                    Values::Scale(v) => Keys::Scale(v.clone()),
                 },
                 interpolation: Interpolation::Linear,
             })

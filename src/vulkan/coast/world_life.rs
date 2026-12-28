@@ -9,6 +9,7 @@ use std::{
     error::Error,
 };
 
+mod kaiju;
 mod rigid;
 type V = [f32; 3];
 fn default_version() -> u8 {
@@ -25,6 +26,10 @@ pub(super) struct Recipe {
     version: u8,
     structures: Vec<Asset>,
     actors: Vec<Actor>,
+    #[serde(default)]
+    kaiju: Option<kaiju::Spec>,
+    #[serde(skip)]
+    root: Option<std::path::PathBuf>,
 }
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -97,6 +102,7 @@ struct Event {
 #[derive(Default)]
 pub(super) struct World {
     version: u8,
+    kaiju: Option<kaiju::Kaiju>,
     buildings: Vec<Building>,
     actors: Vec<Actor>,
     contacts: HashSet<(u32, u32)>,
@@ -125,13 +131,21 @@ impl Actor {
     }
 }
 impl Recipe {
+    pub(super) fn set_root(&mut self, path: &std::path::Path) {
+        self.root = Some(path.to_path_buf());
+    }
     pub(super) fn build(&self) -> Result<World, Box<dyn Error>> {
-        if !(1..=2).contains(&self.version)
+        if !(1..=3).contains(&self.version)
             || self.structures.is_empty()
             || self.structures.len() > 16
             || self.actors.len() > 16
         {
             return Err("world_life: budget exceeded".into());
+        }
+        if (self.version == 3) != self.kaiju.is_some()
+            || (self.version == 3 && !self.actors.is_empty())
+        {
+            return Err("world_life: V3 requires one individual kaiju and no proxy actors".into());
         }
         let mut ids = HashSet::new();
         let mut world = World {
@@ -168,13 +182,13 @@ impl Recipe {
                 a.origin,
             )
             .ok_or("world_life: disconnected or invalid pieces")?;
-            let body = if self.version == 2 {
+            let body = if self.version >= 2 {
                 body.with_rigid3()
             } else {
                 body
             };
             let body = if let Some(strength) = a.support_strength {
-                if self.version != 2 {
+                if self.version < 2 {
                     return Err("world_life: support requires version 2".into());
                 }
                 body.with_support_load(strength)
@@ -206,6 +220,17 @@ impl Recipe {
             }
         }
         world.actors.clone_from(&self.actors);
+        if let Some(spec) = &self.kaiju {
+            let k = spec.open(
+                self.root
+                    .as_deref()
+                    .ok_or("world_life: missing scene root")?,
+            )?;
+            if !ids.insert(k.id()) {
+                return Err("world_life: duplicated kaiju id".into());
+            }
+            world.kaiju = Some(k);
+        }
         Ok(world)
     }
 }
@@ -260,7 +285,7 @@ impl World {
             let speed = distance(start, end) * STEP_HZ as f32;
             let energy = (0.5 * a.load * speed * speed / 100.).min(8.);
             for b in &mut self.buildings {
-                if self.version == 2 {
+                if self.version >= 2 {
                     self.debris_pushes += rigid::push_debris(
                         b,
                         a,
@@ -327,7 +352,11 @@ impl World {
         }
         self.contacts = touching;
         self.debris_contacts = debris_touching;
-        let blockers = if self.version == 2 {
+        if let Some(mut k) = self.kaiju.take() {
+            k.step(self);
+            self.kaiju = Some(k);
+        }
+        let blockers = if self.version >= 2 {
             rigid::static_neighbors(&self.buildings)
         } else {
             vec![Vec::new(); self.buildings.len()]
@@ -391,7 +420,7 @@ impl World {
                     {
                         return None;
                     }
-                    if self.version == 2 {
+                    if self.version >= 2 {
                         let top = base + 0.32;
                         // Start above the piece, so a tall wall is not mistaken for a floor.
                         let eye = [pos[0], bounds.max[1] + 0.01, pos[1]];
@@ -412,12 +441,20 @@ impl World {
     }
     pub(super) fn occupied(&self, pos: [f32; 2], foot: f32, radius: f32) -> bool {
         let player = Bounds::from_center([pos[0], foot + 0.85, pos[1]], [radius, 0.8, radius]);
-        self.buildings
-            .iter()
-            .any(|b| b.body.pieces().any(|p| b.body.overlaps_box(p.id, player)))
+        self.kaiju.as_ref().is_some_and(|k| k.occupied(player))
+            || self
+                .buildings
+                .iter()
+                .any(|b| b.body.pieces().any(|p| b.body.overlaps_box(p.id, player)))
+    }
+    pub(super) fn validate_model(&mut self) -> Result<Option<serde_json::Value>, Box<dyn Error>> {
+        self.kaiju
+            .as_mut()
+            .map(kaiju::Kaiju::validate_pose)
+            .transpose()
     }
     pub(super) fn report(&self) -> serde_json::Value {
-        serde_json::json!({"version":self.version,"tick":self.tick,"debris_pushes":self.debris_pushes,"contacts":self.total_contacts,"fractures":self.total_fractures,
+        serde_json::json!({"version":self.version,"kaiju":self.kaiju.as_ref().map(kaiju::Kaiju::report),"tick":self.tick,"debris_pushes":self.debris_pushes,"contacts":self.total_contacts,"fractures":self.total_fractures,
             "structures":self.buildings.iter().map(|b|serde_json::json!({"id":b.id,"pieces":b.body.pieces().len(),
                 "detached":b.body.pieces().filter(|p|p.dynamic).count(),"intact_bonds":b.body.intact_bonds(),
                 "sleeping":b.body.sleeping(),"rotated":b.rotated.iter().filter(|x|**x).count(),"angular_contacts":b.angular_contacts,
@@ -493,6 +530,9 @@ impl World {
         present: &mut Present<Window>,
         ground: impl Fn([f32; 2]) -> f32,
     ) -> Result<(), Box<dyn Error>> {
+        if let Some(k) = &mut self.kaiju {
+            k.upload(self.tick, observer, present)?;
+        }
         let burst = self
             .events
             .iter()
@@ -585,6 +625,8 @@ mod tests {
     fn recipe(load: f32, z: f32) -> Recipe {
         Recipe {
             version: 1,
+            kaiju: None,
+            root: None,
             structures: vec![Asset {
                 id: 1,
                 origin: [0.; 3],

@@ -36,6 +36,7 @@ fn two_joint_glb_preserves_root_and_rotates_tip_then_returns() {
                     keys: match t.values {
                         Values::Translation(v) => Keys::Translation(v),
                         Values::Rotation(v) => Keys::Rotation(v),
+                        Values::Scale(v) => Keys::Scale(v),
                     },
                     interpolation: if t.step {
                         Interpolation::Step

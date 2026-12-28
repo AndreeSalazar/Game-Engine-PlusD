@@ -29,6 +29,7 @@ pub struct Model {
 }
 
 pub struct Node {
+    pub name: String,
     pub parent: Option<usize>,
     pub translation: [f32; 3],
     pub rotation: [f32; 4],
@@ -64,6 +65,7 @@ pub struct Channel {
 pub enum Values {
     Translation(Vec<[f32; 3]>),
     Rotation(Vec<[f32; 4]>),
+    Scale(Vec<[f32; 3]>),
 }
 
 #[derive(Debug)]
@@ -78,31 +80,39 @@ impl fmt::Display for ImportError {
 impl Error for ImportError {}
 
 pub fn load_glb(path: &Path) -> Result<Model, ImportError> {
-    read_glb(path, true)
+    read_glb(path, true, false)
 }
 
 /// Read mesh data and UVs without decoding the embedded images.
 /// Use only when matching material images have already been validated and uploaded.
 /// The resulting parts do not contain texture indices.
 pub fn load_glb_geometry(path: &Path) -> Result<Model, ImportError> {
-    read_glb(path, false)
+    read_glb(path, false, false)
 }
 
-fn read_glb(path: &Path, decode_images: bool) -> Result<Model, ImportError> {
+/// Opt-in shared-skin Blender export. Keeps the ordinary importer strict.
+pub fn load_glb_shared_skin(path: &Path) -> Result<Model, ImportError> {
+    read_glb(path, false, true)
+}
+fn read_glb(path: &Path, decode_images: bool, shared_skin: bool) -> Result<Model, ImportError> {
     let with_path =
         |message: &dyn fmt::Display| ImportError(format!("{}: {message}", path.display()));
     let mut bytes = Vec::new();
     File::open(path)
         .and_then(|file| file.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes))
         .map_err(|error| with_path(&error))?;
-    decode_glb_inner(&bytes, decode_images).map_err(|error| with_path(&error))
+    decode_glb_inner(&bytes, decode_images, shared_skin).map_err(|error| with_path(&error))
 }
 
 pub fn decode_glb(bytes: &[u8]) -> Result<Model, ImportError> {
-    decode_glb_inner(bytes, true)
+    decode_glb_inner(bytes, true, false)
 }
 
-fn decode_glb_inner(bytes: &[u8], decode_images: bool) -> Result<Model, ImportError> {
+fn decode_glb_inner(
+    bytes: &[u8],
+    decode_images: bool,
+    shared_skin: bool,
+) -> Result<Model, ImportError> {
     let reject = |reason: &str| ImportError(reason.into());
     if bytes.len() > MAX_BYTES || !bytes.starts_with(b"glTF") {
         return Err(reject("expected a binary glTF asset of at most 32 MiB"));
@@ -128,8 +138,8 @@ fn decode_glb_inner(bytes: &[u8], decode_images: bool) -> Result<Model, ImportEr
         .default_scene()
         .or_else(|| asset.scenes().next())
         .ok_or_else(|| reject("GLB is missing a scene"))?;
-    if asset.nodes().len() > 256 {
-        return Err(reject("scene has more than 256 nodes"));
+    if asset.nodes().len() > if shared_skin { 512 } else { 256 } {
+        return Err(reject("scene exceeds node budget"));
     }
     let mut parents = vec![None; asset.nodes().len()];
     let mut visited = vec![false; parents.len()];
@@ -157,7 +167,7 @@ fn decode_glb_inner(bytes: &[u8], decode_images: bool) -> Result<Model, ImportEr
         parts: Vec::new(),
         textures: Vec::new(),
         clips: Vec::new(),
-        skin: Skin::read(&asset.document, blob)?,
+        skin: Skin::read(&asset.document, blob, shared_skin)?,
     };
     let mut texture_slots = decode_images.then(|| vec![None; asset.textures().len()]);
     for node in asset.nodes() {
@@ -171,11 +181,16 @@ fn decode_glb_inner(bytes: &[u8], decode_images: bool) -> Result<Model, ImportEr
                 "node matrices must be exported as translation, rotation and scale",
             ));
         };
-        if !scale[0].is_finite() || scale[0] <= 0.0 || scale[1] != scale[0] || scale[2] != scale[0]
+        if !scale[0].is_finite()
+            || scale[0] <= 0.0
+            || scale[1..].iter().any(|v| {
+                !v.is_finite() || (*v - scale[0]).abs() > if shared_skin { 0.0001 } else { 0.0 }
+            })
         {
             return Err(reject("only positive uniform node scales are supported"));
         }
         model.nodes.push(Node {
+            name: node.name().unwrap_or("").to_owned(),
             parent: parents[node.index()],
             translation,
             rotation,
@@ -211,6 +226,7 @@ fn decode_glb_inner(bytes: &[u8], decode_images: bool) -> Result<Model, ImportEr
             let dimensions = match channel.target().property() {
                 Property::Translation => Dimensions::Vec3,
                 Property::Rotation => Dimensions::Vec4,
+                Property::Scale if shared_skin => Dimensions::Vec3,
                 _ => {
                     return Err(reject(
                         "only translation and rotation animation channels are supported",
@@ -230,6 +246,7 @@ fn decode_glb_inner(bytes: &[u8], decode_images: bool) -> Result<Model, ImportEr
             let values = match reader.read_outputs() {
                 Some(ReadOutputs::Translations(keys)) => Values::Translation(keys.collect()),
                 Some(ReadOutputs::Rotations(keys)) => Values::Rotation(keys.into_f32().collect()),
+                Some(ReadOutputs::Scales(keys)) if shared_skin => Values::Scale(keys.collect()),
                 _ => {
                     return Err(reject(
                         "only translation and rotation animation channels are supported",
@@ -509,7 +526,7 @@ mod tests {
     fn geometry_only_keeps_exact_mesh_and_uvs_without_texture_allocations() {
         let bytes = include_bytes!("../../../assets/demo/log.glb");
         let full = decode_glb(bytes).unwrap();
-        let mesh = decode_glb_inner(bytes, false).unwrap();
+        let mesh = decode_glb_inner(bytes, false, false).unwrap();
         assert_eq!(full.vertices, mesh.vertices);
         assert_eq!(full.indices, mesh.indices);
         assert_eq!(full.uvs, mesh.uvs);

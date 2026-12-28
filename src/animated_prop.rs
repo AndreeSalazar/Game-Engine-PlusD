@@ -67,6 +67,7 @@ impl AnimatedProp {
                         keys: match channel.values {
                             Values::Translation(keys) => Keys::Translation(keys),
                             Values::Rotation(keys) => Keys::Rotation(keys),
+                            Values::Scale(keys) => Keys::Scale(keys),
                         },
                         interpolation: if channel.step {
                             Interpolation::Step

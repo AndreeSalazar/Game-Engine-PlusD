@@ -384,7 +384,8 @@ impl Coast {
             mission.initialize(path, &coast)?;
             coast.outbreak = Some(mission);
         }
-        if let Some(recipe) = &coast.world_life {
+        if let Some(recipe) = &mut coast.world_life {
+            recipe.set_root(path.parent().ok_or("scene without parent")?);
             coast.life = Some(recipe.build()?);
         }
         Ok(coast)
