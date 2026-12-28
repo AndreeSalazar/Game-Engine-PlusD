@@ -1,5 +1,7 @@
 # Proyectos de juego en Vulkan nativo
 
+Para preparar todas las capas sin ventana usa `tools/plusd.ps1 -Offline -Backend ash -InspectProject -Project 'projects/Zona Cero'`. La [ley de ingeniería de PlusD](LEY-DE-INGENIERIA-PLUSD.md) explica el informe HOST, el presupuesto opcional y las capturas de sombras.
+
 Una carpeta con un manifiesto y un sector puede vivir fuera del repositorio. El proyecto decide el nombre, la ventana, el sector inicial y los ajustes de juego. El ejecutable conserva la ventana, los eventos y la presentación. La sesión mantiene la cámara y conecta la simulación con el renderer.
 
 ```powershell
@@ -59,3 +61,36 @@ El lector limita cada archivo a 4 MB, 12 000 vértices, 256 huesos y 64 cuadros 
 Para revisar una partida determinista, ejecutar un proyecto de combate con `PLUSD_VK_ENCUENTRO=1` y `PLUSD_VK_FRAMES=480`. Se avanza a 60 pasos por segundo de tiempo simulado y se dispara en tres momentos. El combate conserva su reloj de 15 Hz. Con `PLUSD_VK_SECUENCIA` apuntando a un directorio vacío existente, se guarda una toma PNG cada cuatro cuadros en repeticiones de hasta 900 cuadros. Mantener estas variables fuera del arranque interactivo.
 
 La separación permite ajustar o reemplazar contenido sin recompilar. El coste de guardar un ejecutable local es que hay que actualizarlo después de cambiar código Rust. Para obtenerlo, verificar la compilación con el lanzador anterior y copiar únicamente el ejecutable comprobado al directorio de ejecución del juego. El arranque local recibe `--project` con la carpeta del juego. Los binarios de desarrollo y las fuentes privadas quedan fuera del control de versiones.
+
+## V01 · Capas de vóxeles
+
+En `layers`, una entrada como `{"file":"Patio.vxl","material":9,"bounds":[-4,-4,4,4]}` carga un volumen JSON de PlusD. La extensión distingue la receta del formato binario ASH. Ejemplo de una base con un resalte y un hueco.
+
+```json
+{
+  "version": 1,
+  "cell": 0.1,
+  "palette": [{"rgb":[82,107,125]}, {"rgb":[255,150,42],"glow":2.8}],
+  "boxes": [[-20,0,-20,20,1,20,1], [-4,1,0,4,8,2,2], [-2,3,0,2,6,2,0]]
+}
+```
+
+La escala se expresa en metros por celda de 0,005 a 4. Cada caja usa mínimos incluidos XYZ, máximos excluidos XYZ y el índice de color a partir de 1. El 0 vacía celdas. Gana la última escritura. La paleta admite hasta 255 colores RGB de 8 bits, con emisión lineal opcional hasta 16. Para asfalto húmedo usa `wet:true` sin emisión, material 437 y el par de atlas del mismo nombre base. En Estándar se usa el color de la paleta. Se conservan las sondas explícitas y las colisiones 2D del sector. El autor debe generar también las huellas en `obstacles`. La capa no admite `irradiance_from_mesh`.
+
+La aplicación construye bloques dispersos de 16³ al entrar en la zona, consulta vecinos incluso entre bloques y fusiona rectángulos coplanares del mismo índice. Solo la malla resultante queda en el renderer. El volumen es estático. Límites por capa de 4 MB, 65 536 cajas, coordenadas entre −32 768 y 32 768, 16 777 216 escrituras de celda, 4096 bloques y un millón de vértices. El coste de generación se paga al cargar la capa.
+
+## Lluvia en sectores con luz de día
+
+Configura `daylight.weather` en el JSON de la escena. Con composición activa se dibuja precipitación moderada para `drizzle` y `thunderstorm`, intensa para `rain`, `shower` y `hurricane`. Usa `clear` para apagarla. La vista de diagnóstico de materiales y el entorno de nieve conservan su propia presentación.
+
+El pase de composición lee la cámara y el reloj del cuadro, recorta las gotas por profundidad y calcula destellos con las luces locales. Dos familias de planos en coordenadas de mundo aproximan las gotas cercanas. Una cortina de lluvia dependiente de la nubosidad cubre el fondo. Las superficies recubiertas del atlas PBR añaden ondas y salpicaduras. La película húmeda del material puede persistir con cielo despejado.
+
+Las cajas de `irradiance_occluders` también cortan la lluvia bajo su cara superior dentro de su proyección XZ. Al colocar una cubierta hay que ajustar su caja a la geometría porque también afecta a la luz indirecta. El límite de la escena sigue en 16 cajas. Para comprobarlo, compara la misma cámara en `rain` y `clear` con una superficie expuesta junto a una cubierta.
+
+## Caída articulada opcional
+
+Un encuentro con animación VZR1 admite `outbreak.ragdoll` con tres listas. `anchors` contiene tuplas `[hueso,[x,y,z],radio]` en la pose de referencia y en metros. `links` conecta índices de anclajes por distancia. `segments` asigna a cada hueso un par de anclajes ordenado de proximal a distal. Todos los índices empiezan en cero.
+
+El ejecutable conecta el clip y la puntería con `plusd_physics::ragdoll::Body`. Se realizan cuatro pasos de 1/60 s por actualización de combate. Los centros chocan con el suelo plano y las columnas de cobertura. Las rotaciones de los segmentos se aplican con los cuatro pesos existentes. La caída dura hasta 1,65 s y termina antes si cambia la oleada. No hay límites anatómicos angulares ni contacto entre cuerpos. Si no se proporciona perfil se usa el cuarto clip.
+
+Comprobar con `tools/plusd.ps1 -Offline -Backend ash`. Los tests de volumen cubren la orientación de los triángulos, caras interiores en coordenadas negativas, excavación y presupuestos. La prueba de física verifica la distancia entre centros, la gravedad y el límite de pared.

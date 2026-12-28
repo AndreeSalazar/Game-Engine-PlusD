@@ -5,6 +5,7 @@ use std::{error::Error, fs::File, io::Read, path::Path};
 
 type Pose = [f32; 6];
 pub(super) struct Rig {
+    pub(super) skin: Vec<[(usize, f32); 4]>,
     frames: usize,
     count: usize,
     keys: Vec<Pose>,
@@ -19,6 +20,7 @@ impl Rig {
         dir: &Path,
         name: &str,
         vertices: &[[f32; 9]],
+        profile: Option<&super::fall::Profile>,
     ) -> Result<Self, Box<dyn Error>> {
         let path = dir.join(name).canonicalize()?;
         if !path.starts_with(dir) {
@@ -26,10 +28,18 @@ impl Rig {
         }
         let mut data = Vec::new();
         File::open(path)?.take(4_000_001).read_to_end(&mut data)?;
-        Ok(Self::decode(&data, vertices)?)
+        Ok(Self::with_profile(&data, vertices, profile)?)
     }
 
+    #[cfg(test)]
     fn decode(b: &[u8], vertices: &[[f32; 9]]) -> Result<Self, &'static str> {
+        Self::with_profile(b, vertices, None)
+    }
+    fn with_profile(
+        b: &[u8],
+        vertices: &[[f32; 9]],
+        profile: Option<&super::fall::Profile>,
+    ) -> Result<Self, &'static str> {
         if b.len() < 16 || b.len() > 4_000_000 || &b[..4] != b"VZR1" {
             return Err("cabecera VZR1 inválida");
         }
@@ -62,6 +72,10 @@ impl Rig {
         if matrices.iter().any(|v| !v.is_finite() || v.abs() > 16.) {
             return Err("matriz de pose inválida");
         }
+        if profile.is_some_and(|p| !p.valid(bones)) {
+            return Err("perfil ragdoll inválido");
+        }
+        let count = count + profile.map_or(0, |p| p.anchors.len());
         let mut keys = Vec::with_capacity(count * 4 * frames);
         for palette in matrices.chunks_exact(12 * bones) {
             for (v, weights) in vertices.iter().zip(&skin) {
@@ -81,12 +95,26 @@ impl Rig {
                 }
                 keys.push(p);
             }
+            if let Some(profile) = profile {
+                for &(id, [x, y, z], _) in &profile.anchors {
+                    let mut point = [0.; 6];
+                    for (k, v) in point[..3].iter_mut().enumerate() {
+                        let m = &palette[id * 12 + 4 * k..];
+                        *v = m[0] * x + m[1] * y + m[2] * z + m[3];
+                        if !v.is_finite() || v.abs() > 16. {
+                            return Err("articulación fuera de rango");
+                        }
+                    }
+                    keys.push(point);
+                }
+            }
         }
         eprintln!(
             "PlusD · horda · {bones} huesos · 4 × {frames} poses · {} bytes CPU",
             keys.len() * 24
         );
         Ok(Self {
+            skin,
             frames,
             count,
             keys,
@@ -104,7 +132,9 @@ impl Rig {
     }
     pub(super) fn pose(&self, e: &Enemy) -> Blend<'_> {
         let walk = self.sample(0, e.stride);
-        let (clip, t, mix) = if e.health == 0 {
+        let (clip, t, mix) = if e.physics.is_some() {
+            (1, e.attack / 0.94, e.blend)
+        } else if e.health == 0 {
             (3, e.fall / 0.78, (e.fall / 0.16).min(1.))
         } else if e.recoil > 0. {
             (2, 1. - e.recoil / 0.27, (e.recoil / 0.12).min(1.))

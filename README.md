@@ -1,5 +1,7 @@
 # Game Engine PlusD
 
+[Ley de ingeniería de PlusD](docs/LEY-DE-INGENIERIA-PLUSD.md) · [Inspección de proyectos y presupuestos HOST](tools/profiling/plusd-host.ps1)
+
 ![Logotipo de PlusD](assets/branding/plusd-logo.svg)
 
 **PlusD es un motor de juego y render en Rust para construir juegos propios.** Su objetivo gráfico prioritario es una ruta Vulkan nativa con ash, organizada en crates y preparada para crecer desde escenas pequeñas hasta una vertical slice de mundo abierto.

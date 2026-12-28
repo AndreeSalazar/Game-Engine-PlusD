@@ -54,6 +54,8 @@ fn main() {
     println!("cargo:rerun-if-changed=shaders/scene/software-ray.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/oclusion.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/atmosfera.glsl");
+    println!("cargo:rerun-if-changed=shaders/scene/weather-field.glsl");
+    println!("cargo:rerun-if-changed=shaders/scene/lluvia.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/niebla.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/spindrift.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/rebote.glsl");

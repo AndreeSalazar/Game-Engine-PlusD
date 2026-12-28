@@ -35,11 +35,19 @@ impl Session {
 
     pub(super) fn project(root: &Path) -> Result<Self, Box<dyn Error>> {
         let (project, scene) = Project::open(root)?;
-        Ok(Self::from_scene(scene, Some(project)))
+        let mut session = Self::from_scene(scene, Some(project));
+        if let Ok(stage) = std::env::var("PLUSD_SHADOW_STAGE") {
+            session.material_view = crate::shadow_stage(&stage)? as usize;
+        }
+        Ok(session)
     }
 
     pub(super) fn sector(path: &Path) -> Result<Self, Box<dyn Error>> {
         let mut view = Self::from_scene(coast::Coast::load(path)?, None);
+        if let Ok(stage) = std::env::var("PLUSD_SHADOW_STAGE") {
+            view.material_view = crate::shadow_stage(&stage)? as usize;
+            return Ok(view);
+        }
         if std::env::var_os("PLUSD_VK_MOSTRAR_SONDAS").is_some() {
             view.material_view = 11;
         } else if std::env::var_os("PLUSD_VK_MOSTRAR_REBOTE").is_some() {
@@ -139,6 +147,7 @@ impl Session {
         replay: Option<u32>,
     ) -> Result<TerrainView, Box<dyn Error>> {
         let view = if let Some(frames) = replay {
+            let mut hz = 60.0;
             if self.project.is_some() {
                 if frames == 0
                     && let Some(m) = self.coast.as_mut().and_then(|c| c.outbreak.as_mut())
@@ -146,6 +155,18 @@ impl Session {
                     m.input(Key::P, true);
                 }
                 self.held[3] = frames < 42;
+                if self
+                    .coast
+                    .as_ref()
+                    .and_then(|c| c.outbreak.as_ref())
+                    .is_some_and(|m| m.has_front())
+                {
+                    // The longer prologue replay visits the relay after first contact.
+                    hz = 30.0;
+                    self.held[3] = frames < 30 || (532..553).contains(&frames);
+                    self.held[0] = frames < 11;
+                    self.held[1] = (503..529).contains(&frames);
+                }
                 if matches!(frames, 362 | 380 | 398) {
                     self.click();
                 }
@@ -153,7 +174,7 @@ impl Session {
                 self.held[3] = frames < 72;
                 self.held[4] = (24..92).contains(&frames);
             }
-            self.advance(1.0 / 60.0)
+            self.advance(1.0 / hz)
         } else {
             self.view()
         };

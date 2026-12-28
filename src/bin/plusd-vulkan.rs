@@ -48,6 +48,19 @@ mod session;
 #[cfg(feature = "vulkan-preview")]
 use {plusd_window::Key, session::Session};
 
+#[cfg(feature = "vulkan-preview")]
+fn shadow_stage(stage: &str) -> Result<u32, Box<dyn Error>> {
+    match stage {
+        "directional" => Ok(13),
+        "ambient" => Ok(6),
+        "no-ambient" => Ok(14),
+        "local-direct" => Ok(15),
+        "precompose" => Ok(16),
+        "local-shadow" => Ok(17),
+        _ => Err(format!("unknown shadow diagnostic stage: {stage}").into()),
+    }
+}
+
 /// Color sólido de la prueba: azul noche, distinto del fondo de wgpu.
 const COLOR: [f32; 4] = [0.055, 0.085, 0.14, 1.0];
 
@@ -83,6 +96,20 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
+    #[cfg(feature = "vulkan-preview")]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|s| s == "--inspect-project")
+    {
+        let mut args = std::env::args_os().skip(2);
+        let path = args.next().ok_or("falta la carpeta del proyecto")?;
+        if args.next().is_some() {
+            return Err("se esperaba una sola ruta".into());
+        }
+        let report = project::Project::inspect(std::path::Path::new(&path))?;
+        println!("{report}");
+        return Ok(());
+    }
     #[cfg(feature = "vulkan-preview")]
     if std::env::args_os()
         .nth(1)

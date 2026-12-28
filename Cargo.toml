@@ -50,6 +50,7 @@ wgpu-game = [
 vulkan-preview = [
     "plusd-vulkan/preview",
     "dep:plusd-destruction",
+    "dep:plusd-physics",
     "dep:plusd-audio",
     "dep:plusd-game",
     "dep:plusd-host-port",
@@ -84,6 +85,7 @@ path = "tests/pbr_chart_import.rs"
 required-features = ["wgpu-game"]
 
 [dependencies]
+plusd-physics = { path = "crates/plusd-physics", optional = true }
 image = { version = "=0.25.10", default-features = false, features = ["png"], optional = true }
 plusd-animation = { path = "crates/plusd-animation", optional = true }
 plusd-assets = { path = "crates/plusd-assets", optional = true }

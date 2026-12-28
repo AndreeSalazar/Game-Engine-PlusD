@@ -215,8 +215,9 @@ bool hasCycle(){return settings.lightDir!=0u;}
 vec3 skyLight(){vec4 s=unpackUnorm4x8(settings.skyAmbient);return hasCycle()?s.rgb*(5.0*s.a):vec3(1.0);}
 vec3 keyLight(){return hasCycle()?unpackUnorm4x8(settings.keyCloud).rgb*settings.strength:vec3(1.0);}
 vec3 lightDirection(){return hasCycle()?normalize(unpackUnorm4x8(settings.lightDir).xyz*2.0-1.0):normalize(vec3(-0.44,0.29,-0.85));}
+#include "weather-field.glsl"
 #define noise2 winterSkyNoise
-#define CLOUD_CLOCK_SECONDS 0.0
+#define CLOUD_CLOCK_SECONDS probeData.winterSkyCamera[0].w
 #define CLOUD_KEY_WEATHER settings.keyCloud
 #include "atmosfera.glsl"
 #undef noise2
@@ -225,6 +226,7 @@ vec3 lightDirection(){return hasCycle()?normalize(unpackUnorm4x8(settings.lightD
 #include "refuge-studio-air.glsl"
 #include "storm-practicals-air.glsl"
 #include "spindrift.glsl"
+#include "lluvia.glsl"
 
 vec3 winterWorldRay(vec2 slope) {
     return normalize(probeData.winterSkyCamera[1].xyz*slope.x
@@ -470,6 +472,12 @@ void main(){
  if(winterNightCycle() && room<0.96 && nievesStormArt()>0.001){
     color=stormPorchAir(color,probeData.winterSkyCamera[0].xyz,winterWorldRay(slope),
                        center.w>0.0?length(position):128.0);
+ }
+ float rainRate=clamp(float(settings.lightDir>>27)/5.0,0.0,1.0);
+ if(effects && settings.materialView==0.0 && rainRate>0.0 && !(isinf(sea)&&sea>0.0)){
+    float rayEnd=center.w>0.0?length(position):110.0;
+    color=composeRain(color,probeData.winterSkyCamera[0],winterWorldRay(slope),
+                      rayEnd,scale,rainRate);
  }
  bool refugeDisplay=probeData.winterSkyCamera[2].w>0.5;
  float exposure=exp2(settings.exposure-(refugeDisplay?0.08:0.0));

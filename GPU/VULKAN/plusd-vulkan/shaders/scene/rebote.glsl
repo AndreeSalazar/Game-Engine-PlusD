@@ -83,6 +83,8 @@ vec3 sceneBounce(ivec2 pixel, ivec2 size, vec3 receiver, vec3 normal, float scal
             if (receive<=0.0) continue;
             vec4 source=texelFetch(sceneHDR,tap,0);
             if (source.a<0.0 || source.a==2.0) continue;
+            // A moving body is a poor proxy for a stationary diffuse emitter.
+            if (source.a>=3.0 && source.a<=6.0) continue;
             // Authored spill already gives these emissives a world-space
             // footprint. Do not echo their screen silhouette into the wall.
             if(light.authoredPracticals && (source.a==28.0 || source.a==35.0 || source.a==38.0 ||

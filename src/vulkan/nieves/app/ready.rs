@@ -66,15 +66,7 @@ impl AppState {
             gpu.set_material_view(13);
         }
         if let Ok(stage) = std::env::var("PLUSD_SHADOW_STAGE") {
-            gpu.set_material_view(match stage.as_str() {
-                "directional" => 13,
-                "ambient" => 6,
-                "no-ambient" => 14,
-                "local-direct" => 15,
-                "precompose" => 16,
-                "local-shadow" => 17,
-                _ => return Err(format!("unknown shadow diagnostic stage: {stage}").into()),
-            });
+            gpu.set_material_view(crate::shadow_stage(&stage)?);
         }
         gpu.set_winter_contact_look(self.snow_contact);
         gpu.set_winter_refuge_finish(self.finish >= 2, self.finish >= 4);

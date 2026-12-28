@@ -6,7 +6,26 @@ float groundContact(vec3 point) {
         vec3 d=point-clamp(point,box.lower.xyz,box.upper.xyz);
         visibility=min(visibility,0.27+0.73*smoothstep(0.06,0.53,length(d)));
     }
+    // A compact world-space contact term survives off-screen feet. This
+    // affects the immediate floor only, independently of the number of lamps.
+    if(actorAnchor.w>0.5){
+        vec3 delta=point-actorAnchor.xyz;
+        float gap=1.0-smoothstep(.025,.21,abs(delta.y));
+        visibility*=1.0-.52*gap*exp2(-9.0*dot(delta.xz,delta.xz));
+    }
     return visibility;
+}
+
+// Trace the finite segment to a reflected luminaire against a soft
+// ellipsoid enclosing the torso. Never darken unrelated diffuse lights.
+float reflectedLampVisibility(vec3 p,vec3 delta){
+    if(actorAnchor.w<0.5) return 1.0;
+    vec3 invR=vec3(3.65,1.24,3.65);
+    vec3 start=(p-actorAnchor.xyz-vec3(0,.91,0))*invR;
+    vec3 dir=delta*invR;
+    float t=clamp(-dot(start,dir)/max(dot(dir,dir),1e-6),0.,1.);
+    float gap=length(start+t*dir);
+    return mix(1.,smoothstep(.68,1.32,gap),smoothstep(.0,.04,t)*(1.-smoothstep(.95,1.,t)));
 }
 
 // Broad vertical lobe for wet, uneven pavement. Approximate finite luminaires
@@ -24,7 +43,10 @@ vec3 wetHighlights(vec3 p,vec3 r) {
         float height=r.y-delta.y/dist;
         float lobe=exp2(-225.0*max(0.0,1.0-alignment)-7.5*height*height);
         if(lobe*gate<0.001 || !probeVisible(lamp.positionRadius.xyz,p+vec3(0,0.055,0))) continue;
-        sum+=lamp.colorLumens.rgb*min(lamp.colorLumens.w*0.0015,1.6)*gate*lobe;
+        float visible=reflectedLampVisibility(p,delta);
+        if(probeData.localShadow[0].w==float(i+1))
+            visible*=spotVisibility(i,p,vec3(0,1,0),1.);
+        sum+=lamp.colorLumens.rgb*min(lamp.colorLumens.w*0.0015,1.6)*gate*lobe*visible;
     }
     return sum;
 }
@@ -42,6 +64,14 @@ vec3 shadeWorldAtlas(vec3 point, inout vec3 n, vec3 uv, vec3 v, vec3 sun, float 
     vec4 surface = textureGrad(characterSurface, sampleUV, du*scale, dv*scale);
     vec3 dx = dFdx(point), dy = dFdy(point);
     bool coated = (code & 4) != 0;
+    float rainfall=precipitation();
+    if(coated && rainfall>0.0) {
+        for(int i=0;i<int(probeData.header.y);i++){
+            ProbeBlocker roof=probeData.blockers[i];
+            if(point.y<roof.upper.y && all(greaterThanEqual(point.xz,roof.lower.xz)) &&
+               all(lessThanEqual(point.xz,roof.upper.xz))) rainfall=0.0;
+        }
+    }
     float film = 0.0;
     vec2 slope = surface.rg*2.0-1.0;
     if (coated) {
@@ -50,7 +80,7 @@ vec3 shadeWorldAtlas(vec3 point, inout vec3 n, vec3 uv, vec3 v, vec3 sun, float 
                     + 0.10*groundNoise(point.xz*7.2);
         film = smoothstep(0.27,0.62,field+0.12*(1.0-base.a));
         slope *= mix(0.77,0.09,film);
-        if (precipitation()>0.0) slope += rainSlopes(point.xz)*precipitation()*film;
+        slope += rainSlopes(point.xz)*rainfall*film*2.2;
     }
     // Inverse UV Jacobian with mirrored island support and a degenerate fallback.
     float det = du.x*dv.y-du.y*dv.x;
@@ -85,6 +115,18 @@ vec3 shadeWorldAtlas(vec3 point, inout vec3 n, vec3 uv, vec3 v, vec3 sun, float 
     localDirect=sampleLocalLightsWithSpec(point,n,v,diffuse,rough,false,0.55+0.45*film);
     if(coated) {
         float contact=groundContact(point);
+        if (rainfall>0.0 && n.y>0.85) {
+            vec2 tile=point.xz*2.7;
+            vec2 seed=floor(tile);
+            vec2 delta=fract(tile)-(.33+.34*vec2(hash(seed),hash(seed+13.)));
+            float age=fract(clock_data.seconds*(1.4+.85*hash(seed+24.))+hash(seed+41.));
+            float radius=length(delta)+.012*sin(dot(delta,vec2(39.,23.))+age*8.);
+            float ring=1.-smoothstep(.006,.036,abs(radius-.31*age));
+            float splash=(1.-smoothstep(.02,.072,radius))*(1.-smoothstep(.0,.19,age));
+            float range=1.-smoothstep(4.,13.,length(point-clock_data.eye.xyz));
+            localDirect+=(indirect+localDirect+vec3(.16,.25,.34))*
+                (ring*.19*(1.-age)+splash*.66)*range*rainfall*(.15+film)*smoothstep(.14,.68,hash(seed+6.));
+        }
         if(film>0.01) localDirect+=wetHighlights(point,reflected)*film*(0.36+graze);
         localDirect*=contact;
         indirect*=contact;

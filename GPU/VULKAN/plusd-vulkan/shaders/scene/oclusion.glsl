@@ -4,6 +4,11 @@ float ambientVisibility(ivec2 pixel, ivec2 size, vec3 position, vec3 normal, flo
                         bool worldPracticals) {
     vec2 slope = (vec2(pixel)+0.5-0.5*vec2(size))/scale;
     float obscurance = 0.0;
+    // A fixed spiral copies a nearby silhouette once per tap. Decorrelate
+    // neighbouring pixels, with no clock dependence or extra depth taps.
+    float rotation=6.2831853*fract(52.982*fract(dot(vec2(pixel),vec2(.06711056,.00583715))));
+    vec2 turn=vec2(cos(rotation),sin(rotation));
+    mat2 spin=mat2(turn,vec2(-turn.y,turn.x));
     // Sparse, meter-wide screen taps repeat silhouettes of thin posts and
     // window frames across the authored pools. Keep only tight contact there.
     int bands=worldPracticals?1:2;
@@ -17,7 +22,7 @@ float ambientVisibility(ivec2 pixel, ivec2 size, vec3 position, vec3 normal, flo
         for (int i=0; i<12; ++i) {
             float u = (float(i)+0.5)/12.0;
             float angle = (float(i)+0.5*float(band))*2.39996323;
-            vec2 spiral = vec2(cos(angle),sin(angle))*sqrt(u);
+            vec2 spiral = spin*vec2(cos(angle),sin(angle))*sqrt(u);
             ivec2 offset = ivec2(round(spiral*min(projected,96.0)));
             ivec2 samplePixel = pixel+offset;
             if (all(equal(offset,ivec2(0))) || any(lessThan(samplePixel,ivec2(0)))
@@ -27,10 +32,17 @@ float ambientVisibility(ivec2 pixel, ivec2 size, vec3 position, vec3 normal, flo
             if (depth<=0.0) continue;
             vec3 delta = vec3(vec2(offset)*depth/scale+slope*(depth-position.z),depth-position.z);
             float distanceSquared = dot(delta,delta);
-            float falloff = max(1.0-distanceSquared/(radius*radius),0.0);
             float bias = max(0.003,0.018*radius);
-            float hemisphere = max(dot(normal,delta)-bias,0.0)
-                             * inversesqrt(distanceSquared+bias*bias);
+            float height = dot(normal,delta)-bias;
+            if(distanceSquared>=radius*radius || height<=0.0) continue;
+            // A skinned surface only contributes to the short contact band.
+            // Large-scale shadowing already comes from the depth maps.
+            if(band==1){
+                float caster=texelFetch(sceneHDR,samplePixel,0).a;
+                if(caster>=3.0 && caster<=6.0) continue;
+            }
+            float falloff = max(1.0-distanceSquared/(radius*radius),0.0);
+            float hemisphere = height * inversesqrt(distanceSquared+bias*bias);
             sum += hemisphere*falloff*falloff;
         }
         obscurance += sum*bandFade*bandStrength;

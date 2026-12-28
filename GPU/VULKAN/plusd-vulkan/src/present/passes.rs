@@ -151,6 +151,27 @@ impl<W> Present<W> {
                     command,
                     &vk::DependencyInfo::default().buffer_memory_barriers(&dependency),
                 );
+                // Also expose the world basis and render clock to rainy sectors.
+                // The camera occupies the same four reserved vec4s on every map.
+                if t.winter_footprints.is_none() && self.daylight[0] >> 27 != 0 {
+                    let offset = (crate::pipeline::WINTER_CLOUD_WORD * 4) as u64;
+                    let mut sky = [[0.0; 4], cam[0], cam[1], cam[2], cam[3]];
+                    sky[1][3] = seconds;
+                    for axis in &mut sky[2..] {
+                        axis[3] = 0.0;
+                    }
+                    self.device.cmd_update_buffer(
+                        command,
+                        buffer,
+                        offset,
+                        bytemuck::bytes_of(&sky),
+                    );
+                    let barrier = [dependency[0].offset(offset).size(80)];
+                    self.device.cmd_pipeline_barrier2(
+                        command,
+                        &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
+                    );
+                }
                 if let Some(marks) = &t.winter_footprints {
                     let offset = (crate::pipeline::FOOT_WORD * 4) as u64;
                     let mark_end = 8 + super::winter::FOOT_COUNT * 8;

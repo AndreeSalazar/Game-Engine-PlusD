@@ -27,7 +27,9 @@ float cloudDensityAt(vec3 point, float cover, float footprint) {
     vec2 metres = point.xz-cloudWind();
     vec2 p = metres*(winterCloudFront()?0.00116:0.00073);
     if(winterCloudFront()) p+=vec2(0.71,0.38)*probeData.winterClouds.x;
-    float weather = 0.70*noise2(p)+0.30*noise2(p*2.3+vec2(4.1,8.2));
+    float weather = winterCloudFront()
+        ? 0.70*noise2(p)+0.30*noise2(p*2.3+vec2(4.1,8.2))
+        : weatherField(p);
     float amount = weather+cover-mix(0.47,0.66,height);
     if (amount<=0.0) return 0.0;
 

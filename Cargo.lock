@@ -526,6 +526,7 @@ dependencies = [
  "plusd-game",
  "plusd-host-port",
  "plusd-kernel-gpu",
+ "plusd-physics",
  "plusd-render",
  "plusd-scene",
  "plusd-shadow",

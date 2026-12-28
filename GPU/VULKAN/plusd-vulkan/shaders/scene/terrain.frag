@@ -24,16 +24,13 @@ layout(location=4) in vec3 ray;
 layout(location=5) in vec3 tint;
 layout(location=6) in float ribbon_side;
 layout(location=12) in vec3 material_uv;
+layout(location=13) flat in vec4 actorAnchor;
 layout(push_constant) uniform Clock { layout(offset=0) vec4 eye; layout(offset=64) float seconds; float material_view; layout(offset=76) float waterLevel; layout(offset=108) uint lightDir; uint keyCloud; uint skyAmbient; float strength; float ev; } clock_data;
 bool hasCycle() { return clock_data.lightDir!=0u; }
 vec3 lightDirection() { return hasCycle()?normalize(unpackUnorm4x8(clock_data.lightDir).xyz*2.0-1.0):normalize(vec3(-0.44,0.29,-0.85)); }
 vec3 keyLight() { return hasCycle()?unpackUnorm4x8(clock_data.keyCloud).rgb*clock_data.strength:vec3(1.0); }
 vec3 skyLight() { vec4 s=unpackUnorm4x8(clock_data.skyAmbient); return hasCycle()?s.rgb*(5.0*s.a):vec3(1.0); }
-float hash(vec2 p) {
-    vec3 h = fract(p.xyx * 0.1031);
-    h += dot(h, h.yzx + 33.33);
-    return fract((h.x + h.y) * h.z);
-}
+#include "weather-field.glsl"
 
 float precipitation(){return float(clock_data.lightDir>>27)/5.0;}
 
@@ -55,12 +52,6 @@ vec2 rainSlopes(vec2 metres) {
     return tilt*resolved*0.04;
 }
 
-float noise2(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    f = f*f*(3.0-2.0*f);
-    return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),
-               mix(hash(i+vec2(0,1)),hash(i+1.0),f.x),f.y);
-}
 
 // Average sub-pixel noise towards its mean to avoid sparkling in motion.
 float groundNoise(vec2 p) {

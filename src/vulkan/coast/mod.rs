@@ -1,9 +1,11 @@
 pub mod daylight;
 mod grass;
+mod inspection;
 mod outbreak;
 mod palms;
 mod probe_bake;
 mod surfaces;
+mod voxels;
 use plusd_vulkan::Present;
 use plusd_window::Window;
 use serde::Deserialize;
@@ -163,16 +165,28 @@ fn read_mesh(path: &Path, with_atlas: bool) -> Result<Props, Box<dyn Error>> {
         let mut bytes = [0u8; 48];
         reader.read_exact(&mut bytes[..stride])?;
         let value = |i| f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
-        vertices.push(core::array::from_fn(&value));
+        let vertex: [f32; 9] = core::array::from_fn(&value);
+        if vertex.iter().any(|x| !x.is_finite()) {
+            return Err("ASH: vértice no finito".into());
+        }
+        vertices.push(vertex);
         if let Some(uv) = &mut material_uv {
-            uv.push([value(9), value(10), value(11)]);
+            let coords = [value(9), value(10), value(11)];
+            if coords.iter().any(|x| !x.is_finite()) {
+                return Err("ASH: UV no finita".into());
+            }
+            uv.push(coords);
         }
     }
     let mut indices = Vec::with_capacity(ni);
     for _ in 0..ni {
         let mut bytes = [0u8; 4];
         reader.read_exact(&mut bytes)?;
-        indices.push(u32::from_le_bytes(bytes));
+        let index = u32::from_le_bytes(bytes);
+        if index as usize >= nv {
+            return Err("ASH: índice fuera de malla".into());
+        }
+        indices.push(index);
     }
     let (color_atlas, surface_atlas) = if ash2 && with_atlas {
         (
@@ -311,6 +325,11 @@ impl Coast {
                     return Err("límites de capa inválidos".into());
                 }
                 layer.path = file;
+                if voxels::is_volume(layer)
+                    && (layer.irradiance_from_mesh || !matches!(layer.material, 9 | surfaces::PBR))
+                {
+                    return Err("capa voxel incompatible con el material o las sondas".into());
+                }
             }
             surfaces::install(&mut coast, high)?;
         }
@@ -466,23 +485,13 @@ impl Coast {
             let [x, z, xx, zz] = layer.bounds;
             let distance = (pos[0] - pos[0].clamp(x, xx)).hypot(pos[1] - pos[1].clamp(z, zz));
             if distance < 64.0 && !layer.resident {
-                let mesh = read_mesh(&layer.path, false)?;
-                if layer.material == surfaces::PBR {
-                    surfaces::validate_uv(&mesh)?;
-                }
-                let vertices: Vec<_> = mesh
-                    .vertices
-                    .iter()
-                    .map(|&[x, y, z, nx, ny, nz, r, g, b]| {
-                        [x, y, z, nx, ny, nz, f32::from(layer.material), r, g, b]
-                    })
-                    .collect();
-                let uv = if layer.material == surfaces::PBR {
-                    mesh.material_uv.as_deref()
-                } else {
-                    None
-                };
-                present.load_world_layer_with_uv(id, &vertices, &mesh.indices, uv)?;
+                let mesh = layer.prepare()?;
+                present.load_world_layer_with_uv(
+                    id,
+                    &mesh.vertices,
+                    &mesh.indices,
+                    mesh.uv.as_deref(),
+                )?;
                 layer.resident = true;
                 eprintln!(
                     "Paseo · cargar {} · {} triángulos",

@@ -146,6 +146,23 @@ impl Project {
     }
 
     pub fn open(directory: &Path) -> Result<(Self, Coast), Box<dyn Error>> {
+        Self::load(directory, true)
+    }
+
+    pub(super) fn inspect(directory: &Path) -> Result<serde_json::Value, Box<dyn Error>> {
+        let start = std::time::Instant::now();
+        let (project, mut scene) = Self::load(directory, false)?;
+        let load_us = start.elapsed().as_micros();
+        let report = scene.inspect()?;
+        Ok(serde_json::json!({
+            "schema":"plusd.host.v1","project":project.name,"sector":project.start_scene,
+            "profile":if cfg!(debug_assertions){"debug"}else{"release"},
+            "high":matches!(project.surface_quality,SurfaceQuality::High),
+            "load_us":load_us,"scene":report,"gpu_measured":false
+        }))
+    }
+
+    fn load(directory: &Path, runtime: bool) -> Result<(Self, Coast), Box<dyn Error>> {
         let root = directory.canonicalize()?;
         let file = root.join("ProjectSettings/Project.json").canonicalize()?;
         if !file.starts_with(root.join("ProjectSettings")) || !file.is_file() {
@@ -163,6 +180,9 @@ impl Project {
             return Err("controller requiere una escena con world_walk".into());
         }
         if let Some(mission) = &mut scene.outbreak {
+            if runtime {
+                mission.bind_front(&root);
+            }
             mission.configure(&project.name, project.combat.unwrap_or_default());
         } else if project.combat.is_some() {
             return Err("combat requiere una escena con outbreak".into());

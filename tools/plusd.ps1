@@ -3,6 +3,7 @@ param(
     [switch]$Run,
     [switch]$Offline,
     [switch]$StructureOnly,
+    [switch]$InspectProject,
     [ValidateSet('d3d12', 'wgpu', 'ash', 'dx12', 'vulkan', 'wgpu-dx12', 'wgpu-vulkan', 'vulkan-native')]
     [string]$Backend = 'ash',
     [uint32]$Seed,
@@ -48,7 +49,10 @@ function Resolve-ProjectContent([string]$Path) {
     }
     return (Resolve-Path -LiteralPath $Path).Path
 }
-if ($Run -and $Backend -eq 'vulkan-native') {
+if ($InspectProject -and ($Run -or $StructureOnly -or !$Project -or $Backend -ne 'vulkan-native')) {
+    throw '-InspectProject requiere -Backend ash y -Project sin -Run ni -StructureOnly.'
+}
+if (($Run -or $InspectProject) -and $Backend -eq 'vulkan-native') {
     if ($PSBoundParameters.ContainsKey('Project') -and
         (!$Project -or $Sector -or $Model -or $PSBoundParameters.ContainsKey('Seed'))) {
         throw '-Project requiere una carpeta y es incompatible con -Sector, -Model y -Seed en ash.'
@@ -176,6 +180,10 @@ try {
         Invoke-Cargo (@('test', '-p', 'plusd-vulkan', '--features', 'preview') + $mode)
         Invoke-Cargo (@('test') + $native + $mode)
         Invoke-Cargo (@('test', '-p', 'plusd-physics', '-p', 'plusd-destruction', '-p', 'plusd-assets') + $mode)
+        if ($InspectProject) {
+            Invoke-Cargo (@('run') + $native + $mode + @('--', '--inspect-project', $projectPath))
+            return
+        }
         if (!$Run) { return }
         if ($modelPath) {
             $viewer = @('--visor-glb', $modelPath)

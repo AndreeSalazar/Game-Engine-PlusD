@@ -1,5 +1,7 @@
 //! Optional short survival encounter in a flat, walkable sector.
 //! The app owns simulation and transforms, Present owns the resident mesh.
+mod fall;
+mod front;
 mod rig;
 use super::{Coast, Props, read_actor};
 use crate::project::Combat;
@@ -15,8 +17,10 @@ const STEP: f32 = 1.0 / 15.0;
 
 #[derive(Deserialize)]
 pub struct Mission {
+    front: Option<front::Front>,
     mesh: String,
     animation: Option<String>,
+    ragdoll: Option<fall::Profile>,
     #[serde(skip)]
     rig: Option<rig::Rig>,
     #[serde(default)]
@@ -69,6 +73,7 @@ struct Enemy {
     blend: f32,
     recoil: f32,
     fall: f32,
+    physics: Option<fall::Fall>,
 }
 
 fn distance(a: Point, b: Point) -> f32 {
@@ -146,7 +151,14 @@ impl Mission {
             return Err("malla de infectado inválida".into());
         }
         if let Some(name) = &self.animation {
-            self.rig = Some(rig::Rig::read(&directory, name, &mesh.vertices)?);
+            self.rig = Some(rig::Rig::read(
+                &directory,
+                name,
+                &mesh.vertices,
+                self.ragdoll.as_ref(),
+            )?);
+        } else if self.ragdoll.is_some() {
+            return Err("ragdoll requiere esqueleto".into());
         }
         self.source = Some(mesh);
         let g = &mut self.game;
@@ -170,8 +182,30 @@ impl Mission {
         }
         g.life = self.rules.max_health;
         g.ammo = self.rules.magazine;
-        g.spawn(&self.waves[0]);
+        if let Some(f) = &mut self.front {
+            f.validate()?;
+            if self.pickup.is_none() || !inside(f.signal) {
+                return Err("frente sin punto de contacto accesible".into());
+            }
+            f.reset(g, &self.waves);
+        } else {
+            g.spawn(&self.waves[0]);
+        }
         Ok(())
+    }
+
+    pub(crate) fn bind_front(&mut self, root: &Path) {
+        if let Some(f) = &mut self.front {
+            f.bind(root);
+        }
+    }
+
+    pub(crate) fn has_front(&self) -> bool {
+        self.front.is_some()
+    }
+
+    pub(super) fn inspect_front(&mut self) -> Option<serde_json::Value> {
+        self.front.as_mut().map(front::Front::profile)
     }
 
     pub(crate) fn configure(&mut self, title: &str, rules: Combat) {
@@ -209,7 +243,11 @@ impl Mission {
             visible: self.game.visible,
             ..Game::default()
         };
-        self.game.spawn(&self.waves[0]);
+        if let Some(f) = &mut self.front {
+            f.reset(&mut self.game, &self.waves);
+        } else {
+            self.game.spawn(&self.waves[0]);
+        }
     }
 
     pub fn click(&mut self) {
@@ -239,6 +277,11 @@ impl Mission {
             if !g.fallen.is_empty() {
                 g.fallen.retain_mut(|e| {
                     e.fall += STEP;
+                    if let Some(fall) = &mut e.physics {
+                        for _ in 0..4 {
+                            fall.body.step(walls)
+                        }
+                    }
                     e.fall < 1.65
                 });
                 g.dirty = true;
@@ -248,6 +291,12 @@ impl Mission {
                 .is_some_and(|p| distance(player, p) < self.rules.pickup_radius)
             {
                 g.collected = true;
+            }
+            if let Some(f) = &mut self.front {
+                g.dirty = true;
+                if !f.step(g, player, &self.waves) {
+                    continue;
+                }
             }
             if g.enemies.is_empty() {
                 if g.wave + 1 == self.waves.len() {
@@ -262,7 +311,19 @@ impl Mission {
                 }
                 continue;
             }
+            let before = g.fallen.len();
             g.fight(player, yaw, walls, self.rules, self.rig.is_some());
+            if let (Some(profile), Some(rig)) = (&self.ragdoll, &self.rig) {
+                for e in &mut g.fallen[before..] {
+                    let mut live = e.clone();
+                    live.health = 1;
+                    live.recoil = 0.;
+                    e.physics = profile.start(&live, &rig.pose(&live), rig.skin.len(), player);
+                    if e.physics.is_some() {
+                        eprintln!("PlusD · ragdoll · {} articulaciones", profile.anchors.len());
+                    }
+                }
+            }
             g.dirty = true;
         }
     }
@@ -275,6 +336,8 @@ impl Mission {
             "Extracción completada · E reiniciar"
         } else if !g.running {
             "Clic o F para jugar"
+        } else if let Some(label) = self.front.as_ref().and_then(front::Front::label) {
+            label
         } else if self.pickup.is_some() && !g.collected {
             "Recoge la unidad en la señal violeta"
         } else if g.enemies.is_empty() && g.wave + 1 == self.waves.len() {
@@ -304,6 +367,9 @@ impl Mission {
         if !g.dirty {
             return Ok(());
         }
+        if let Some(f) = &mut self.front {
+            f.upload(g.clock, present)?;
+        }
         if g.enemies.is_empty() && g.fallen.is_empty() {
             if g.visible {
                 present.release_world_layer(CROWD)?;
@@ -319,9 +385,19 @@ impl Mission {
                 let (s, c) = e.angle.sin_cos();
                 let phase = g.clock * 8.0 + i as f32;
                 let pose = self.rig.as_ref().map(|rig| rig.pose(e));
+                let palette = e
+                    .physics
+                    .as_ref()
+                    .zip(self.ragdoll.as_ref())
+                    .map(|(fall, profile)| fall.palette(profile, e));
                 for (index, &[x, y, z, nx, ny, nz, r, v, b]) in mesh.vertices.iter().enumerate() {
                     let [x, up, z, nx, ny, nz] = if let Some(p) = &pose {
-                        p.vertex(index)
+                        let vertex = p.vertex(index);
+                        if let (Some(t), Some(rig)) = (&palette, &self.rig) {
+                            fall::deform(t, &rig.skin[index], vertex)
+                        } else {
+                            vertex
+                        }
                     } else {
                         let stride = if y < 0.92 {
                             phase.sin() * 0.32 * x.signum() * (0.92 - y)
@@ -375,6 +451,7 @@ impl Game {
                 blend: 0.,
                 recoil: 0.,
                 fall: 0.,
+                physics: None,
             })
             .collect();
         self.dirty = true;

@@ -121,7 +121,13 @@ SCENE_OUT(7) vec3 viewNormal;
 SCENE_FLAT_OUT(8) mat3 worldToView;
 SCENE_OUT(6) float ribbon_side;
 SCENE_OUT(11) vec4 surfaceMotion;
+SCENE_FLAT_OUT(13) vec4 actorAnchor;
 void main() {
+    actorAnchor=vec4(0);
+    if(material==437.0 && camera.walk_time>=0.0 && motion.data.length()>=9 && motion.data[1]!=0u){
+        vec3 root=uintBitsToFloat(uvec3(motion.data[5],motion.data[6],motion.data[7]));
+        actorAnchor=vec4(root+camera.actor_transform.xyz,1.0);
+    }
     ribbon_side = 0.0;
     surfaceMotion=vec4(0.0);
     tint = base_color;
