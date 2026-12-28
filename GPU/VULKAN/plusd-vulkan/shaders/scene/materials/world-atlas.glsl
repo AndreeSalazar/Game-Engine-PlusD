@@ -54,7 +54,7 @@ vec3 wetHighlights(vec3 p,vec3 r) {
 // Static world atlas. The top mip has four 960px interiors, each padded by
 // 32px at every edge. UV derivatives must be evaluated before wrapping.
 vec3 shadeWorldAtlas(vec3 point, inout vec3 n, vec3 uv, vec3 v, vec3 sun, float direct,
-                     out vec3 indirect, out vec3 localDirect) {
+                     out vec3 indirect, out vec3 localDirect, out float wetMask) {
     int code = int(round(uv.z));
     vec2 tile = vec2(float(code & 1), float((code >> 1) & 1));
     const float scale = 960.0/2048.0;
@@ -110,6 +110,19 @@ vec3 shadeWorldAtlas(vec3 point, inout vec3 n, vec3 uv, vec3 v, vec3 sun, float 
     vec3 reflected=reflect(-v,n);
     vec3 hemi=mix(vec3(0.14,0.15,0.19),vec3(0.56,0.64,0.76),0.5+0.5*n.y);
     vec3 env=skyLight()*mix(vec3(0.09,0.12,0.17),vec3(0.65,0.76,1.0),smoothstep(-0.10,0.50,reflected.y));
+    // Signed coverage in sceneLight.a. Negative means that the BVH already
+    // replaced the sky lobe, so composition must not add another reflection.
+    wetMask=coated && n.y>.75 ? film*(1.-smoothstep(.24,.57,rough)) : 0.;
+#ifdef PLUSD_SOFTWARE_RT
+    if(wetMask>.36 && reflected.y>.015 && distance(point,clock_data.eye.xyz)<23.){
+        vec3 incoming;
+        if(worldRay(point+vec3(0,.015,0),reflected,sun,incoming)){
+            float fade=1.-smoothstep(16.,23.,distance(point,clock_data.eye.xyz));
+            env=mix(env,incoming,smoothstep(.36,.85,wetMask)*fade);
+            wetMask=-wetMask;
+        }
+    }
+#endif
     vec3 spec=env*mix(f0,vec3(1.0),graze)*(1.0-rough)*(0.48+film);
     indirect=(diffuse*skyLight()*hemi+spec)*base.a;
     localDirect=sampleLocalLightsWithSpec(point,n,v,diffuse,rough,false,0.55+0.45*film);

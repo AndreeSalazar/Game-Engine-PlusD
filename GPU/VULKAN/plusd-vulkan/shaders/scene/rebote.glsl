@@ -53,6 +53,10 @@ vec3 sceneBounce(ivec2 pixel, ivec2 size, vec3 receiver, vec3 normal, float scal
                  vec3 materialAmbient, float ao, BounceLight light) {
     vec2 screenCenter=0.5*vec2(size);
     vec3 flux=vec3(0.0);
+    bool world=light.shadowCascades[0].w>.5;
+    // Break up the eight copies of a bright light that a fixed ring creates.
+    float phase=6.2831853*fract(52.982*fract(dot(vec2(pixel),vec2(.06711056,.00583715))));
+    vec2 rot=vec2(cos(phase),sin(phase));
 
     for (int band=0; band<2; ++band) {
         float radius=band==0?0.62:3.20;
@@ -66,6 +70,7 @@ vec3 sceneBounce(ivec2 pixel, ivec2 size, vec3 receiver, vec3 normal, float scal
             vec2 axis=ring[i];
             float fraction=i%2==0?0.78:0.49;
             if (band==1) axis=mat2(0.92388,0.38268,-0.38268,0.92388)*axis;
+            if(world) axis=mat2(rot.x,rot.y,-rot.y,rot.x)*axis;
             ivec2 offset=ivec2(round(axis*span*fraction));
             ivec2 tap=pixel+offset;
             if (all(equal(offset,ivec2(0))) || any(lessThan(tap,ivec2(0)))
@@ -96,6 +101,12 @@ vec3 sceneBounce(ivec2 pixel, ivec2 size, vec3 receiver, vec3 normal, float scal
             if (facing<=0.03) continue;
 
             float visibility=screenBounceVisibility(receiver,emitter,scale,size);
+            if(world && band==1 && visibility>0.){
+                // Reject light leaking through a thin foreground occluder.
+                vec3 mid=.5*(receiver+emitter);
+                visibility*=min(screenBounceVisibility(receiver,mid,scale,size),
+                                screenBounceVisibility(mid,emitter,scale,size));
+            }
             if (visibility<=0.0) continue;
             vec4 layers=texelFetch(sceneLight,tap,0);
             float height=light.eyeHeight+dot(emitter,light.worldUp);
@@ -114,7 +125,14 @@ vec3 sceneBounce(ivec2 pixel, ivec2 size, vec3 receiver, vec3 normal, float scal
 
             float reach=1.0-smoothstep(radius*0.42,radius,distance);
             float weight=visibility*receive*facing*reach;
-            sum+=min(radiance,vec3(0.85))*weight;
+            if(world){
+                // Suppress wet specular feedback and preserve emissive hue
+                // with one luminance bound instead of clipping channels.
+                if(source.a==437.) radiance*=1.-.75*abs(layers.a);
+                float cap=source.a==436.?1.65:.85;
+                radiance*=min(1.,cap/max(.001,max(radiance.r,max(radiance.g,radiance.b))));
+                sum+=radiance*weight;
+            }else sum+=min(radiance,vec3(0.85))*weight;
         }
         flux+=sum*support*(band==0?0.48:0.64);
     }

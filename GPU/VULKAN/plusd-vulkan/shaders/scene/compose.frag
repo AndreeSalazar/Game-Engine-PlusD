@@ -156,7 +156,8 @@ vec4 reprojectOpaque(vec3 position, vec3 normal, float layer, ivec2 size) {
 }
 
 vec3 resolveHistory(ivec2 pixel, ivec2 size, vec4 scene, vec4 surface, vec3 position,
-                    vec3 resolved, float thinEdge, float scale) {
+                    vec3 resolved, float thinEdge, float scale, out float used) {
+    used=0.;
     bool animated = scene.a == 10.0 || (scene.a >= 3.0 && scene.a <= 6.0);
     vec4 motion = animated ? texelFetch(sceneMotion, pixel, 0) : vec4(0.0);
     if (animated && motion.w < 0.5) return resolved;
@@ -196,6 +197,7 @@ vec3 resolveHistory(ivec2 pixel, ivec2 size, vec4 scene, vec4 surface, vec3 posi
     }
     // Aplicar rechazo por fantasma sobre el peso temporal.
     temporal *= ghostReject;
+    used=temporal;
     return mix(resolved,bounded,temporal);
 }
 
@@ -227,6 +229,8 @@ vec3 lightDirection(){return hasCycle()?normalize(unpackUnorm4x8(settings.lightD
 #include "storm-practicals-air.glsl"
 #include "spindrift.glsl"
 #include "lluvia.glsl"
+
+#include "world-light.glsl"
 
 vec3 winterWorldRay(vec2 slope) {
     return normalize(probeData.winterSkyCamera[1].xyz*slope.x
@@ -310,6 +314,15 @@ void main(){
  }
  bool effects=(settings.lightDir & 0x04000000u)==0u;
  bool opaque=center.w>0.0 && scene.a!=1.0;
+ bool world=probeData.shadowCascade[0].w>.5;
+ vec3 keyRight=vec3(settings.rightX,settings.rightY,settings.rightZ);
+ if(settings.materialView==25.){
+    result=vec4(opaque?cascadeBands(position,sun,keyRight):vec3(0.),1.);return;
+ }
+ float film=world && scene.a==437.?texelFetch(sceneLight,pixel,0).a:0.;
+ if(settings.materialView==29.){
+    result=vec4(film<0.?vec3(.05,-film,.8):vec3(0.),1.);return;
+ }
  float room=0.0;
  if(opaque && isinf(sea) && sea>0.0){
     vec3 world=probeData.winterSkyCamera[0].xyz+winterWorldRay(slope)*length(position);
@@ -367,10 +380,12 @@ void main(){
  float thinEdge=0.0;
  if(effects) color=resolveEdges(pixel,size,scene,center.w,thinEdge);
  // Dynamic inputs come from the previous wind or skinned pose.
- bool historySurface=staticSurface(scene.a) || scene.a==10.0 || (scene.a>=3.0 && scene.a<=6.0);
- bool historyEnabled=settings.oldLens.y<0.5 || thinSurface(scene.a);
+ bool historySurface=staticSurface(scene.a) || scene.a==10.0 || (scene.a>=3.0 && scene.a<=6.0) || film<0.;
+ // Wet reflection history is independent of generic static-surface TAA.
+ float used=0.;
+ bool historyEnabled=settings.oldLens.y<0.5 || thinSurface(scene.a) || film<0.;
  if(effects && historyEnabled && historySurface && center.w>0.0 && settings.historyValid>0.5){
-     color=resolveHistory(pixel,size,scene,center,position,color,thinEdge,scale);
+     color=resolveHistory(pixel,size,scene,center,position,color,thinEdge,scale,used);
  }
  if(effects && center.w>0.0){
     vec3 lightRight=vec3(settings.rightX,settings.rightY,settings.rightZ);
@@ -474,6 +489,22 @@ void main(){
                        center.w>0.0?length(position):128.0);
  }
  float rainRate=clamp(float(settings.lightDir>>27)/5.0,0.0,1.0);
+ if(settings.materialView==27. || settings.materialView==28. || (effects && film>.12)){
+    vec4 ssr=wetScreen(position,center.xyz,scale,size,sun,keyRight,film);
+    if(settings.materialView==27.){
+        result=vec4(1.-exp(-ssr.rgb*5.),1.);return;
+    }
+    if(settings.materialView==28.){
+        result=vec4(film<0.?vec3(0.,used*4.,0.):vec3(0.,0.,ssr.a*2.),1.);return;
+    }
+    color+=ssr.rgb;
+ }
+ if((world && effects && settings.materialView==0.) || settings.materialView==26.){
+    vec4 air=worldAir(normalize(vec3(slope,1)),winterWorldRay(slope),
+        center.w>0.?length(position):72.,sun,keyRight,rainRate);
+    if(settings.materialView==26.){result=vec4(1.-exp(-air.rgb*6.),1.);return;}
+    color=color*air.a+air.rgb;
+ }
  if(effects && settings.materialView==0.0 && rainRate>0.0 && !(isinf(sea)&&sea>0.0)){
     float rayEnd=center.w>0.0?length(position):110.0;
     color=composeRain(color,probeData.winterSkyCamera[0],winterWorldRay(slope),

@@ -57,6 +57,12 @@ fn shadow_stage(stage: &str) -> Result<u32, Box<dyn Error>> {
         "local-direct" => Ok(15),
         "precompose" => Ok(16),
         "local-shadow" => Ok(17),
+        "cascades" => Ok(25),
+        "volume" => Ok(26),
+        "reflections" => Ok(27),
+        "history" => Ok(28),
+        "bounce" => Ok(9),
+        "ray-hit" => Ok(29),
         _ => Err(format!("unknown shadow diagnostic stage: {stage}").into()),
     }
 }

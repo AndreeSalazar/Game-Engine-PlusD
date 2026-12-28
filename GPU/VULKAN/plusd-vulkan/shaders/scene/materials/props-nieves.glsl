@@ -97,7 +97,7 @@ vec3 shadeWinterProp(vec3 p,vec3 n,vec3 uv,vec3 view,vec3 sun,float direct,bool 
         reflectionMaterial=1.0+round(31.0*rough)+32.0*round(31.0*metal);
 #ifdef PLUSD_SOFTWARE_RT
     int rtMode=int(clock_data.material_view);
-    bool rayMode=surface_type==17.0 && rtMode>=21 && rtMode<=24 && swrtEnabled();
+    bool rayMode=surface_type==17.0 && rtMode>=21 && rtMode<=24 && swrtEnabled() && swrt.words[5]==0u;
     uint hitTriangle;vec2 hitBary;
     if(rayMode && (rtMode==21 || rtMode==23) && dot(geo,sun)>0.0){
         if(swrtTrace(p+geo*0.001,sun,true,hitTriangle,hitBary)) direct=0.0;

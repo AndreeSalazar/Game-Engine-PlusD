@@ -37,13 +37,13 @@ bool swrtTriangle(vec3 origin,vec3 dir,uint t,inout float closest,out vec2 bary)
 }
 // Stackless preorder scan, escape skips a subtree. Budget exhaustion returns
 // miss (raster fallback), never a potentially non-nearest partial reflection.
-bool swrtTrace(vec3 origin,vec3 dir,bool anyHit,out uint triangle,out vec2 bary){
+bool swrtFinite(vec3 origin,vec3 dir,bool anyHit,float limit,int budget,out uint triangle,out vec2 bary){
     triangle=0u;bary=vec2(0.0);
     if(!swrtEnabled()) return false;
     uint count=swrt.words[3], base=9u+count*10u, i=0u;
-    float closest=100.0;
+    float closest=limit;
     bool found=false;
-    for(int visit=0;visit<1024 && i<count;visit++){
+    for(int visit=0;visit<budget && i<count;visit++){
         uint at=9u+i*10u;
         if(!swrtBox(origin,dir,swrtVec(at),swrtVec(at+3u),closest)){
             i=swrt.words[at+6u];continue;
@@ -60,4 +60,36 @@ bool swrtTrace(vec3 origin,vec3 dir,bool anyHit,out uint triangle,out vec2 bary)
         i++;
     }
     return i==count && found;
+}
+bool swrtTrace(vec3 origin,vec3 dir,bool anyHit,out uint triangle,out vec2 bary){
+    return swrtFinite(origin,dir,anyHit,100.0,1024,triangle,bary);
+}
+
+// Static reflected radiance. Backfaces shade using the side seen by the ray.
+// On an incomplete traversal keep the original environment and allow SSR.
+bool worldRay(vec3 origin,vec3 ray,vec3 sun,out vec3 radiance) {
+    uint t; vec2 bc;
+    if(!swrtEnabled() || swrt.words[5]!=1u ||
+       !swrtFinite(origin,ray,false,32.0,384,t,bc)) return false;
+    vec3 a=swrtVec(t),u=swrtVec(t+3u)-a,v=swrtVec(t+6u)-a;
+    vec3 p=a+bc.x*u+bc.y*v;
+    vec3 normal=normalize(cross(u,v));
+    if(dot(normal,ray)>0.) normal=-normal;
+    vec3 tint=swrtVec(t+16u);
+    bool emissive=uintBitsToFloat(swrt.words[t+15u])==436.;
+    radiance=tint;
+    if(!emissive){
+        vec3 irradiance=skyLight()*(.26+.16*normal.y)+keyLight()*max(0.,dot(normal,sun))*.45;
+        for(int i=0;i<int(probeData.header.z);++i){
+            ScenePointLight l=probeData.pointLights[i];
+            vec3 d=l.positionRadius.xyz-p;
+            float d2=max(.04,dot(d,d));
+            float atten=max(0.,1.-d2/max(.01,l.positionRadius.w*l.positionRadius.w));
+            irradiance+=l.colorLumens.rgb*(l.colorLumens.w*.012*atten*atten/(1.+d2))
+                *max(0.,dot(normal,d)*inversesqrt(d2));
+        }
+        radiance*=min(irradiance,vec3(3.));
+    }
+    radiance=mix(radiance,skyLight()*.28,smoothstep(18.,32.,distance(p,origin)));
+    return true;
 }

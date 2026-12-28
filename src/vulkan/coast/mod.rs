@@ -492,6 +492,23 @@ impl Coast {
                     &mesh.indices,
                     mesh.uv.as_deref(),
                 )?;
+                if voxels::is_volume(layer) && layer.material == surfaces::PBR {
+                    let mode = std::env::var("PLUSD_LIGHTING").unwrap_or_else(|_| "raster".into());
+                    match mode.as_str() {
+                        "classic" => eprintln!("PlusD · iluminación clásica"),
+                        "raster" | "software" => {
+                            if let Err(error) = present.light_world_layer(
+                                id,
+                                &mesh.vertices,
+                                &mesh.indices,
+                                mode == "software",
+                            ) {
+                                eprintln!("PlusD · rayos desactivados, sigue raster · {error}");
+                            }
+                        }
+                        _ => return Err(format!("PLUSD_LIGHTING inválido: {mode}").into()),
+                    }
+                }
                 layer.resident = true;
                 eprintln!(
                     "Paseo · cargar {} · {} triángulos",

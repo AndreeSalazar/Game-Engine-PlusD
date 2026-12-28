@@ -116,6 +116,43 @@ pub(super) fn build(
     if tris.is_empty() || tris.len() > MAX_TRIANGLES {
         return Err(Error::Unsupported("BVH vacío o demasiado grande"));
     }
+    Ok(pack(tris, 0))
+}
+
+// World vertices carry linear tint in place of atlas attributes. Keep the
+// viewer packet distinct so a material ID cannot be interpreted as a UV.
+pub(super) fn world(vertices: &[[f32; 10]], indices: &[u32]) -> Result<Vec<u32>, Error> {
+    if indices.is_empty() || !indices.len().is_multiple_of(3) || indices.len() / 3 > MAX_TRIANGLES {
+        return Err(Error::Unsupported("presupuesto de BVH de mundo"));
+    }
+    let mut tris = Vec::with_capacity(indices.len() / 3);
+    for ids in indices.as_chunks::<3>().0 {
+        let mut v = [[0.; 10]; 3];
+        for (dst, &i) in v.iter_mut().zip(ids) {
+            *dst = *vertices
+                .get(i as usize)
+                .ok_or(Error::Unsupported("índice de mundo"))?;
+            if !matches!(dst[6], 9.0 | 436.0 | 437.0)
+                || dst.iter().any(|x| !x.is_finite() || x.abs() > 1e5)
+                || dst[7..].iter().any(|&x| !(0.0..=16.0).contains(&x))
+            {
+                return Err(Error::Unsupported("atributos de mundo"));
+            }
+        }
+        if v.iter().any(|p| p[6] != v[0][6]) {
+            return Err(Error::Unsupported("triángulo con materiales mixtos"));
+        }
+        tris.push(Triangle {
+            xyz: v.map(|p| [p[0], p[1], p[2]]),
+            uv: [[0.; 2]; 3],
+            slot: v[0][6],
+            tint: std::array::from_fn(|i| (v[0][7 + i] + v[1][7 + i] + v[2][7 + i]) / 3.),
+        });
+    }
+    Ok(pack(tris, 1))
+}
+
+fn pack(mut tris: Vec<Triangle>, kind: u32) -> Vec<u32> {
     let mut nodes = Vec::new();
     node(&mut tris, 0, &mut nodes);
     let mut packet = vec![
@@ -124,7 +161,7 @@ pub(super) fn build(
         MAGIC,
         nodes.len() as u32,
         tris.len() as u32,
-        0,
+        kind,
         0,
         0,
         0,
@@ -138,12 +175,34 @@ pub(super) fn build(
         packet.len(),
         HEADER + packet[3] as usize * NODE + packet[4] as usize * TRI
     );
-    Ok(packet)
+    packet
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn world_packet_preserves_emission_and_rejects_bad_layers() {
+        let mut v = [[0., 0., 0., 0., 1., 0., 436., 3., 0., 1.]; 3];
+        v[1][0] = 1.;
+        v[2][2] = 1.;
+        let ids = [0, 1, 2];
+        let p = world(&v, &ids).unwrap();
+        assert_eq!(p[5], 1);
+        assert_eq!(f32::from_bits(p[HEADER + NODE + 15]), 436.);
+        assert_eq!(f32::from_bits(p[HEADER + NODE + 16]), 3.);
+        for bad in [&[][..], &[0, 1], &[0, 1, 3]] {
+            assert!(world(&v, bad).is_err());
+        }
+        assert!(world(&v, &vec![0; 3 * (MAX_TRIANGLES + 1)]).is_err());
+        for x in [f32::NAN, 17., 9.] {
+            v[0][6] = x;
+            assert!(world(&v, &ids).is_err());
+        }
+        v[0][6] = 436.;
+        assert_eq!(world(&v, &ids).unwrap(), p);
+    }
 
     #[test]
     fn preorder_escape_and_leaf_ranges_cover_all_triangles() {

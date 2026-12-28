@@ -153,7 +153,9 @@ impl<W> Present<W> {
                 );
                 // Also expose the world basis and render clock to rainy sectors.
                 // The camera occupies the same four reserved vec4s on every map.
-                if t.winter_footprints.is_none() && self.daylight[0] >> 27 != 0 {
+                if t.winter_footprints.is_none()
+                    && (self.daylight[0] >> 27 != 0 || t.world_light.is_some())
+                {
                     let offset = (crate::pipeline::WINTER_CLOUD_WORD * 4) as u64;
                     let mut sky = [[0.0; 4], cam[0], cam[1], cam[2], cam[3]];
                     sky[1][3] = seconds;
@@ -393,9 +395,17 @@ impl<W> Present<W> {
                 eyes.select(command, &cam);
             }
             let cascades = std::array::from_fn::<_, 3, _>(|i| {
-                super::shadow::camera(cam[0], sun, right, up, i)
+                let forward = if t.world_light.is_some() {
+                    cam[3]
+                } else {
+                    [0.; 4]
+                };
+                super::shadow::camera(cam[0], sun, right, up, i, forward)
             });
-            let receiver = cascades.map(|(_, packet)| packet);
+            let mut receiver = cascades.map(|(_, packet)| packet);
+            let rays = t.world_light.as_ref().and_then(|layer| layer.rays.as_ref());
+            receiver[0][3] = f32::from(t.world_light.is_some());
+            receiver[1][3] = f32::from(rays.is_some());
             let offset = (crate::pipeline::SHADOW_OFFSET_WORD * 4) as u64;
             let bytes = bytemuck::cast_slice(&receiver);
             let barrier = [dependency[0].offset(offset).size(bytes.len() as u64)];
@@ -532,7 +542,7 @@ impl<W> Present<W> {
             unsafe {
                 self.device.cmd_begin_rendering(command, &scene_info);
             }
-            self.pipeline.draw(
+            rays.map_or(&self.pipeline, |rt| &rt.pipeline).draw(
                 command,
                 self.swapchain.extent(),
                 &self.actor_walk,

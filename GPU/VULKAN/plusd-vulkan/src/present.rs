@@ -34,6 +34,8 @@ mod upload;
 #[cfg(feature = "preview")]
 mod winter;
 #[cfg(feature = "preview")]
+mod world_light;
+#[cfg(feature = "preview")]
 pub use winter::{WinterContact, WinterLook};
 
 use ash::vk;
@@ -54,6 +56,7 @@ use crate::{
 #[cfg(feature = "preview")]
 struct Terrain {
     layers: std::collections::BTreeMap<usize, Mesh>,
+    world_light: Option<world_light::Layer>,
     static_ground: [Option<Mesh>; 2],
     active_static_ground: Option<usize>,
     static_props: [Option<Mesh>; 2],
@@ -376,7 +379,7 @@ impl<W> Present<W> {
 
     #[cfg(feature = "preview")]
     pub fn set_material_view(&mut self, view: u32) {
-        self.material_view = view.min(24);
+        self.material_view = view.min(29);
     }
 
     /// Whether the scene owns its geometric local spotlight shadow target.

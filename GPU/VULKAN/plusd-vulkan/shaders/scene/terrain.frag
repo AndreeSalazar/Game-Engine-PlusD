@@ -158,7 +158,7 @@ void main() {
     } else if(surface_type==437.0) {
         vec3 n=normalize(surface_normal);
         color=shadeWorldAtlas(vec3(local_xz.x,altitude,local_xz.y),n,material_uv,-direction,
-                              sun,direct,sceneLight.rgb,localDirect);
+                              sun,direct,sceneLight.rgb,localDirect,sceneLight.a);
         geometry.xyz=worldToView*n;
         sceneLight.rgb+=localDirect;
     } else if(surface_type==436.0) {
@@ -595,7 +595,7 @@ void main() {
         haze=winterStormHaze(haze,distance,probeData.winterWeather.x);
     vec3 air=coastalAirlight(skyLight(),keyLight(),dot(direction,sun),sun.y,clock_data.waterLevel);
     if(surface_type==1.0) sceneLight.a*=1.0-haze;
-    else if(surface_type==17.0 && clock_data.material_view>=18.0 && clock_data.material_view<=20.0)
+    else if(surface_type==437.0 || (surface_type==17.0 && clock_data.material_view>=18.0 && clock_data.material_view<=20.0))
         sceneLight.rgb*=1.0-haze; // material data is not radiance
     else sceneLight*=1.0-haze;
     target = vec4(mix(color,air,haze),surface_type);

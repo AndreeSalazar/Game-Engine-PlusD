@@ -1,0 +1,97 @@
+//! One optional static reflector set. Retire descriptors with the layer.
+//! No per-frame mesh conversion, no changes to the viewer or pose buffer.
+use super::{HDR, Present, Terrain, software_rt};
+use crate::{Error, memory::Buffer, pipeline::Pipeline};
+use ash::vk;
+
+pub(super) struct Layer {
+    id: usize,
+    pub(super) rays: Option<Rays>,
+}
+pub(super) struct Rays {
+    pub(super) pipeline: Pipeline,
+    _geometry: Buffer,
+}
+
+impl Terrain {
+    pub(super) fn forget_light(&mut self, id: usize) {
+        if self
+            .world_light
+            .as_ref()
+            .is_some_and(|layer| layer.id == id)
+        {
+            self.world_light = None;
+            self.frame.previous.set(None);
+        }
+    }
+}
+
+impl<W> Present<W> {
+    /// Opt a loaded static layer into world lighting. On BVH rejection the
+    /// layer continues to receive cascades and raster reflections.
+    pub fn light_world_layer(
+        &mut self,
+        id: usize,
+        vertices: &[[f32; 10]],
+        indices: &[u32],
+        trace: bool,
+    ) -> Result<(), Error> {
+        let t = self
+            .terrain
+            .as_mut()
+            .ok_or(Error::Unsupported("luz sin escena"))?;
+        if !t.layers.contains_key(&id) || t._ray_geometry.is_some() {
+            return Err(Error::Unsupported("capa de mundo no disponible"));
+        }
+        if t.world_light.is_some() {
+            eprintln!("PlusD · la primera capa conserva el BVH, las demás usan raster");
+            return Ok(());
+        }
+        self.sync.wait()?;
+        t.frame.previous.set(None);
+        let layer = t.world_light.insert(Layer { id, rays: None });
+        if !trace {
+            eprintln!("PlusD · luz de mundo · raster");
+            return Ok(());
+        }
+        let packet = software_rt::world(vertices, indices)?;
+        let geometry = Buffer::upload(
+            &self.device,
+            t.memory,
+            bytemuck::cast_slice(&packet),
+            vk::BufferUsageFlags::STORAGE_BUFFER,
+        )?;
+        let mut views = t
+            ._material_maps
+            .iter()
+            .map(|image| image.view)
+            .collect::<Vec<_>>();
+        let fallback = *views
+            .first()
+            .ok_or(Error::Unsupported("atlas de mundo ausente"))?;
+        views.push(
+            t.local_shadow
+                .as_ref()
+                .map_or(fallback, |target| target.image.view),
+        );
+        let pipeline = Pipeline::new_software_ray(
+            &self.device,
+            HDR,
+            &t._palette,
+            &geometry,
+            &views,
+            &t.previous_pose,
+        )?;
+        layer.rays = Some(Rays {
+            pipeline,
+            _geometry: geometry,
+        });
+        eprintln!(
+            "PlusD · luz de mundo · software BVH · {} nodos · {} triángulos · {} bytes",
+            packet[3],
+            packet[4],
+            packet.len() * 4
+        );
+        Ok(())
+    }
+}
