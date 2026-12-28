@@ -206,6 +206,38 @@ impl<W> Present<W> {
         character_color_atlas: Option<&[u8]>,
         character_surface_atlas: Option<&[u8]>,
     ) -> Result<(), Error> {
+        self.set_material_scene_with_shadow(
+            vertices,
+            indices,
+            words,
+            probes,
+            blockers,
+            local_lights,
+            material_uv,
+            character_color_atlas,
+            character_surface_atlas,
+            None,
+        )
+    }
+
+    /// Select a single shadow map for the scene. Other lights use the supplied blockers.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Mirror the material upload contract"
+    )]
+    pub fn set_material_scene_with_shadow(
+        &mut self,
+        vertices: &[[f32; 10]],
+        indices: &[u32],
+        words: &[u32],
+        probes: &[[[f32; 4]; 3]],
+        blockers: &[[[f32; 4]; 2]],
+        local_lights: &[[[f32; 4]; 2]],
+        material_uv: Option<&[[f32; 3]]>,
+        character_color_atlas: Option<&[u8]>,
+        character_surface_atlas: Option<&[u8]>,
+        shadow: Option<super::LocalSpotShadow>,
+    ) -> Result<(), Error> {
         self.install_material_surface(
             vertices,
             indices,
@@ -217,9 +249,9 @@ impl<W> Present<W> {
             character_color_atlas,
             character_surface_atlas,
             None,
-            false,
+            shadow.is_some(),
             None,
-            None,
+            shadow,
             false,
         )
     }

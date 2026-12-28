@@ -49,9 +49,13 @@ function Resolve-ProjectContent([string]$Path) {
     return (Resolve-Path -LiteralPath $Path).Path
 }
 if ($Run -and $Backend -eq 'vulkan-native') {
-    foreach ($option in 'Project','Prop','TerrainCulling','TerrainLodPixels') {
+    if ($PSBoundParameters.ContainsKey('Project') -and
+        (!$Project -or $Sector -or $Model -or $PSBoundParameters.ContainsKey('Seed'))) {
+        throw '-Project requiere una carpeta y es incompatible con -Sector, -Model y -Seed en ash.'
+    }
+    foreach ($option in 'Prop','TerrainCulling','TerrainLodPixels') {
         if ($PSBoundParameters.ContainsKey($option)) {
-            throw "Vulkan nativo ejecuta el visor de terreno. La opción -$option corresponde al juego en -Backend wgpu-vulkan o wgpu-dx12."
+            throw "La opción -$option corresponde al juego en -Backend wgpu-vulkan o wgpu-dx12."
         }
     }
 }
@@ -177,6 +181,10 @@ try {
             $viewer = @('--visor-glb', $modelPath)
             if ($capturePath) { $viewer += @('--capturas', $capturePath) }
             Invoke-Cargo (@('run') + $native + $mode + @('--') + $viewer)
+            return
+        }
+        if ($projectPath) {
+            Invoke-Cargo (@('run') + $native + $mode + @('--', '--project', $projectPath))
             return
         }
         if ($sectorPath) {

@@ -11,7 +11,8 @@
 [CmdletBinding(DefaultParameterSetName = 'Preview')]
 param(
     [Parameter(ParameterSetName = 'Preview')][uint32]$TerrainSeed,
-    [Parameter(Mandatory, ParameterSetName = 'Sector')][string]$Sector
+    [Parameter(Mandatory, ParameterSetName = 'Sector')][string]$Sector,
+    [Parameter(Mandatory, ParameterSetName = 'Project')][string]$Project
 )
 
 Add-Type @"
@@ -45,6 +46,9 @@ $psi.RedirectStandardOutput = $true
 $psi.RedirectStandardError = $true
 if ($PSBoundParameters.ContainsKey('TerrainSeed')) {
     $psi.Arguments = "$TerrainSeed"
+} elseif ($PSBoundParameters.ContainsKey('Project')) {
+    $projectPath = (Resolve-Path -LiteralPath $Project -ErrorAction Stop).ProviderPath
+    $psi.Arguments = '--project "' + $projectPath + '"'
 } elseif ($PSBoundParameters.ContainsKey('Sector')) {
     $sectorPath = (Resolve-Path -LiteralPath $Sector -ErrorAction Stop).ProviderPath
     $psi.Arguments = '--costa "' + $sectorPath + '"'
@@ -99,6 +103,10 @@ $messages = ($err -split "`n" | Select-String -Pattern 'VUID|Vulkan validation|l
 "validation_messages=$messages"
 $err -split "`n" | Where-Object { $_ -match 'plusd-vulkan:' } | Select-Object -First 8
 if ($out.Trim()) { $out.Trim() }
+if ($PSBoundParameters.ContainsKey('Project') -and $err -notmatch 'PlusD · proyecto ') {
+    'FAIL: no se confirmó la carga del proyecto'
+    exit 1
+}
 if ($PSBoundParameters.ContainsKey('TerrainSeed') -and $err -notlike "*terreno indexado*") { exit 1 }
 if ($PSBoundParameters.ContainsKey('Sector') -and $err -notmatch '(?m)^Costa ash: .*\bPAMH\b') {
     'FAIL: el proceso no confirmó el terreno del sector Costa'

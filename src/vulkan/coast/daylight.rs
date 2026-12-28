@@ -14,6 +14,20 @@ pub struct Daylight {
 }
 
 impl Daylight {
+    pub(super) fn valid(&self) -> bool {
+        self.hour < 24
+            && (0.98..=1.02).contains(&self.dir.iter().map(|v| v * v).sum::<f32>())
+            && self
+                .dir_col
+                .iter()
+                .chain(&self.sky_col)
+                .chain([&self.cloud_cover])
+                .all(|v| (0.0..=1.0).contains(v))
+            && (0.0..=5.0).contains(&self.ambient)
+            && (0.0..=16.0).contains(&self.dir_strength)
+            && (-8.0..=8.0).contains(&self.exposure_ev)
+    }
+
     pub fn packed(&self, tone_map: bool, composition: bool) -> [u32; 5] {
         let rgba = |rgb: [f32; 3], alpha: f32| {
             u32::from_le_bytes(

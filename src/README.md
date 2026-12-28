@@ -11,6 +11,8 @@ El lanzador tools/plusd.ps1 inicia ash por defecto. La aplicación Vulkan de Cos
 
 ## Módulos de la app Vulkan
 
+- [project.rs](vulkan/project.rs) valida el manifiesto del proyecto ash. Comparte la lectura acotada y la resolución de recursos con el sandbox mediante [project/paths.rs](project/paths.rs).
+- [session.rs](vulkan/session.rs) conecta entrada, cámara y locomoción con la escena. [Proyectos ash](../docs/PROYECTOS-ASH.md) describe el contrato de datos.
 - src/vulkan/coast/ carga la escena Costa, coloca actores y props, prepara materiales y conecta el recorrido con el renderer.
 - src/vulkan/gpu_batch/ valida y convierte los cuadros de entrada de HOST PORT antes de presentarlos.
 - GPU/VULKAN/plusd-vulkan/ posee la API Vulkan: contexto, dispositivo, memoria, comandos, swapchain, pipelines, pases y shaders.

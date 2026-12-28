@@ -34,6 +34,7 @@ fn main() {
     println!("cargo:rerun-if-changed=shaders/scene/materials/snow-finish.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/materials/winter-look.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/materials/props-nieves.glsl");
+    println!("cargo:rerun-if-changed=shaders/scene/materials/world-atlas.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/materials/refugio-madera.glsl");
     println!("cargo:rerun-if-changed=shaders/shadow/cascades.glsl");
     println!("cargo:rerun-if-changed=shaders/shadow/local-spot.glsl");

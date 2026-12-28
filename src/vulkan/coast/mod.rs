@@ -1,7 +1,9 @@
 pub mod daylight;
 mod grass;
+mod outbreak;
 mod palms;
 mod probe_bake;
+mod surfaces;
 use plusd_vulkan::Present;
 use plusd_window::Window;
 use serde::Deserialize;
@@ -30,6 +32,8 @@ pub struct Coast {
     pub actor_position: [f32; 3],
     #[serde(default)]
     pub world_walk: bool,
+    pub outbreak: Option<outbreak::Mission>,
+    daylight: Option<daylight::Daylight>,
     #[serde(default)]
     pub facing_water: bool,
     #[serde(default = "default_shape")]
@@ -69,12 +73,19 @@ struct ScenePointLight {
     radius: f32,
     color: [f32; 3],
     lumens: f32,
+    shadow: Option<LightShadow>,
+}
+
+#[derive(Deserialize)]
+struct LightShadow {
+    direction: [f32; 3],
+    half_angle_degrees: f32,
 }
 
 #[derive(Deserialize)]
 struct Layer {
     file: String,
-    material: u8,
+    material: u16,
     #[serde(skip)]
     path: std::path::PathBuf,
     bounds: [f32; 4],
@@ -108,19 +119,25 @@ fn character_atlas_bytes() -> usize {
 }
 
 fn read_character_atlas(path: &Path, extension: &str) -> Result<Vec<u8>, Box<dyn Error>> {
-    let atlas_path = path.with_extension(extension);
-    if std::fs::metadata(&atlas_path)?.len() != character_atlas_bytes() as u64 {
-        return Err(format!(
-            "incomplete character material atlas: {}",
-            atlas_path.display()
-        )
-        .into());
+    let atlas_path = path.with_extension(extension).canonicalize()?;
+    if atlas_path.parent() != path.parent() {
+        return Err("atlas fuera del directorio de la malla".into());
     }
-    Ok(std::fs::read(atlas_path)?)
+    let mut file = File::open(&atlas_path)?;
+    if file.metadata()?.len() != character_atlas_bytes() as u64 {
+        return Err(format!("incomplete material atlas: {}", atlas_path.display()).into());
+    }
+    let mut bytes = vec![0; character_atlas_bytes()];
+    file.read_exact(&mut bytes)?;
+    Ok(bytes)
 }
 
 // ASH1 stores position/normal/color; ASH2 adds atlas UV and a validity flag per vertex.
 fn read_actor(path: &Path) -> Result<Props, Box<dyn Error>> {
+    read_mesh(path, true)
+}
+
+fn read_mesh(path: &Path, with_atlas: bool) -> Result<Props, Box<dyn Error>> {
     let mut file = File::open(path)?;
     let mut header = [0u8; 12];
     file.read_exact(&mut header)?;
@@ -157,7 +174,7 @@ fn read_actor(path: &Path) -> Result<Props, Box<dyn Error>> {
         reader.read_exact(&mut bytes)?;
         indices.push(u32::from_le_bytes(bytes));
     }
-    let (color_atlas, surface_atlas) = if ash2 {
+    let (color_atlas, surface_atlas) = if ash2 && with_atlas {
         (
             Some(read_character_atlas(path, "color.rgba")?),
             Some(read_character_atlas(path, "surface.rgba")?),
@@ -177,13 +194,28 @@ fn read_actor(path: &Path) -> Result<Props, Box<dyn Error>> {
 }
 
 impl Coast {
+    pub fn fight(&mut self, dt: f32, player: [f32; 2], yaw: f32) {
+        if let Some(mission) = &mut self.outbreak {
+            mission.advance(dt, player, yaw, &self.obstacles);
+        }
+    }
+
     pub fn load(path: &Path) -> Result<Self, Box<dyn Error>> {
+        Self::load_with_surfaces(path, true)
+    }
+
+    pub(super) fn load_with_surfaces(path: &Path, high: bool) -> Result<Self, Box<dyn Error>> {
         let mut bytes = Vec::new();
         File::open(path)?.take(8388609).read_to_end(&mut bytes)?;
         if bytes.len() > 8388608 {
             return Err("sector demasiado grande".into());
         }
         let mut coast: Self = serde_json::from_slice(&bytes)?;
+        if let Some(sun) = &coast.daylight
+            && !sun.valid()
+        {
+            return Err("iluminación del sector inválida".into());
+        }
         let lights_path = path.with_extension("lights.json");
         if lights_path.exists() {
             let directory = path
@@ -201,6 +233,18 @@ impl Coast {
                 return Err("archivo de luces demasiado grande".into());
             }
             coast.local_lights = serde_json::from_slice(&lights)?;
+            if coast.local_lights.len() > 8
+                || coast.local_lights.iter().any(|light| {
+                    !light.radius.is_finite()
+                        || light.radius <= 0.0
+                        || !light.lumens.is_finite()
+                        || light.lumens < 0.0
+                        || !light.position.iter().all(|v| v.is_finite())
+                        || !light.color.iter().all(|v| v.is_finite() && *v >= 0.0)
+                })
+            {
+                return Err("luces locales inválidas".into());
+            }
         }
         if let Some(name) = &coast.prop_file {
             if coast.props.is_some()
@@ -243,6 +287,9 @@ impl Coast {
             props.placements[0] = coast.actor_position;
             coast.props = Some(props);
         }
+        if coast.props.is_none() && coast.local_lights.iter().any(|l| l.shadow.is_some()) {
+            return Err("el mapa de sombras local requiere una escena con objetos".into());
+        }
         if !coast.layers.is_empty() {
             let root = path
                 .canonicalize()?
@@ -254,7 +301,9 @@ impl Coast {
             }
             for layer in &mut coast.layers {
                 let file = root.join(&layer.file).canonicalize()?;
-                if !file.starts_with(&root) || !(8..=11).contains(&layer.material) {
+                if !file.starts_with(&root)
+                    || !matches!(layer.material, 8..=11 | surfaces::PBR | surfaces::EMISSIVE)
+                {
                     return Err("capa inválida".into());
                 }
                 let [x, z, xx, zz] = layer.bounds;
@@ -263,6 +312,7 @@ impl Coast {
                 }
                 layer.path = file;
             }
+            surfaces::install(&mut coast, high)?;
         }
         if coast
             .decks
@@ -298,6 +348,10 @@ impl Coast {
             || !palms::valid(&coast.palms)
         {
             return Err("sector inválido".into());
+        }
+        if let Some(mut mission) = coast.outbreak.take() {
+            mission.initialize(path, &coast)?;
+            coast.outbreak = Some(mission);
         }
         Ok(coast)
     }
@@ -412,7 +466,10 @@ impl Coast {
             let [x, z, xx, zz] = layer.bounds;
             let distance = (pos[0] - pos[0].clamp(x, xx)).hypot(pos[1] - pos[1].clamp(z, zz));
             if distance < 64.0 && !layer.resident {
-                let mesh = read_actor(&layer.path)?;
+                let mesh = read_mesh(&layer.path, false)?;
+                if layer.material == surfaces::PBR {
+                    surfaces::validate_uv(&mesh)?;
+                }
                 let vertices: Vec<_> = mesh
                     .vertices
                     .iter()
@@ -420,7 +477,12 @@ impl Coast {
                         [x, y, z, nx, ny, nz, f32::from(layer.material), r, g, b]
                     })
                     .collect();
-                present.load_world_layer(id, &vertices, &mesh.indices)?;
+                let uv = if layer.material == surfaces::PBR {
+                    mesh.material_uv.as_deref()
+                } else {
+                    None
+                };
+                present.load_world_layer_with_uv(id, &vertices, &mesh.indices, uv)?;
                 layer.resident = true;
                 eprintln!(
                     "Paseo · cargar {} · {} triángulos",
@@ -433,9 +495,15 @@ impl Coast {
                 eprintln!("Paseo · descargar {}", layer.file);
             }
         }
+        if let Some(mission) = &mut self.outbreak {
+            mission.upload(present)?;
+        }
         Ok(())
     }
     pub fn upload(&self, present: &mut Present<Window>) -> Result<(), Box<dyn Error>> {
+        if let Some(sun) = &self.daylight {
+            present.set_daylight(sun.packed(true, true));
+        }
         let [width, height] = self.shape;
         let mut vertices = Vec::with_capacity(width * height + 4);
         let mut indices = Vec::with_capacity((width - 1) * (height - 1) * 6 + 6);
@@ -596,8 +664,26 @@ impl Coast {
                 indices.extend(props.indices.iter().map(|i| base + i));
             }
             let uv_stream = props.material_uv.as_ref().map(|_| material_uvs.as_slice());
+            let mut shadows =
+                self.local_lights
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(light_index, light)| {
+                        light
+                            .shadow
+                            .as_ref()
+                            .map(|s| plusd_vulkan::LocalSpotShadow {
+                                light_index,
+                                direction: s.direction,
+                                half_angle_degrees: s.half_angle_degrees,
+                            })
+                    });
+            let shadow = shadows.next();
+            if shadows.next().is_some() {
+                return Err("solo una luz local admite mapa de sombras".into());
+            }
             if self.motion.is_empty() {
-                present.set_surface_with_actor_materials(
+                present.set_material_scene_with_shadow(
                     &colored,
                     &indices,
                     &[0; 9],
@@ -607,6 +693,7 @@ impl Coast {
                     uv_stream,
                     props.color_atlas.as_deref(),
                     props.surface_atlas.as_deref(),
+                    shadow,
                 )?;
             } else {
                 let mut words = self.motion.clone();
@@ -614,7 +701,7 @@ impl Coast {
                 for (slot, offset) in words[5..8].iter_mut().zip(self.actor_position) {
                     *slot = (f32::from_bits(*slot) + offset).to_bits();
                 }
-                present.set_surface_with_actor_materials(
+                present.set_material_scene_with_shadow(
                     &colored,
                     &indices,
                     &words,
@@ -624,6 +711,7 @@ impl Coast {
                     uv_stream,
                     props.color_atlas.as_deref(),
                     props.surface_atlas.as_deref(),
+                    shadow,
                 )?;
                 eprintln!(
                     "Animación Vulkan: {} poses, {} huesos, {:.2} segundos",

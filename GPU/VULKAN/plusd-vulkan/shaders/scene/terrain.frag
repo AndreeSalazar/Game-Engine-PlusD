@@ -105,6 +105,7 @@ float dielectricSpec(vec3 n, vec3 view, vec3 sun, float roughness) {
 #include "software-ray.glsl"
 #endif
 #include "materials/props-nieves.glsl"
+#include "materials/world-atlas.glsl"
 #include "materials/refugio-madera.glsl"
 #include "materials/refugio-intemperie.glsl"
 
@@ -163,6 +164,15 @@ void main() {
         // Water alone stores its unresolved wave footprint in motion.z. Its
         // temporal history is disabled; compose uses this to filter reflections.
         motion.z=subpixelWaves;
+    } else if(surface_type==437.0) {
+        vec3 n=normalize(surface_normal);
+        color=shadeWorldAtlas(vec3(local_xz.x,altitude,local_xz.y),n,material_uv,-direction,
+                              sun,direct,sceneLight.rgb,localDirect);
+        geometry.xyz=worldToView*n;
+        sceneLight.rgb+=localDirect;
+    } else if(surface_type==436.0) {
+        color=tint;
+        sceneLight.rgb=tint;
     } else if(surface_type==29.0) {
         // Soft powder uses world grain instead of the old prop texture's repeated embossing.
         vec3 p=vec3(local_xz.x,altitude,local_xz.y);

@@ -1,0 +1,642 @@
+//! Optional short survival encounter in a flat, walkable sector.
+//! The app owns simulation and transforms, Present owns the resident mesh.
+mod rig;
+use super::{Coast, Props, read_actor};
+use crate::project::Combat;
+use plusd_vulkan::Present;
+use plusd_window::{Key, Window};
+use serde::Deserialize;
+use std::{error::Error, path::Path};
+
+type Point = [f32; 2];
+type Wall = [f32; 4];
+const CROWD: usize = 34; // 0..32 sector layers, then grass and palms.
+const STEP: f32 = 1.0 / 15.0;
+
+#[derive(Deserialize)]
+pub struct Mission {
+    mesh: String,
+    animation: Option<String>,
+    #[serde(skip)]
+    rig: Option<rig::Rig>,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    pickup: Option<Point>,
+    waves: Vec<Vec<[f32; 3]>>,
+    exit: Point,
+    #[serde(skip)]
+    source: Option<Props>,
+    #[serde(skip)]
+    game: Game,
+    #[serde(skip)]
+    rules: Combat,
+}
+
+#[derive(Default)]
+struct Game {
+    enemies: Vec<Enemy>,
+    fallen: Vec<Enemy>,
+    wave: usize,
+    life: u8,
+    ammo: u8,
+    trigger: bool,
+    single: bool,
+    cooldown: f32,
+    reload: f32,
+    hurt: f32,
+    delay: f32,
+    clock: f32,
+    accumulator: f32,
+    running: bool,
+    collected: bool,
+    won: bool,
+    dirty: bool,
+    visible: bool,
+    last_title: String,
+    paths: Vec<(Point, Vec<usize>)>,
+}
+
+#[derive(Clone)]
+struct Enemy {
+    pos: Point,
+    size: f32,
+    angle: f32,
+    health: u8,
+    hit: bool,
+    stride: f32,
+    attack: f32,
+    blend: f32,
+    recoil: f32,
+    fall: f32,
+}
+
+fn distance(a: Point, b: Point) -> f32 {
+    (a[0] - b[0]).hypot(a[1] - b[1])
+}
+
+// Horizontal line of sight. Native cover blocks the whole height.
+fn clear(a: Point, b: Point, walls: &[Wall], radius: f32) -> bool {
+    !walls.iter().any(|r| {
+        let (mut near, mut far) = (0.0_f32, 1.0_f32);
+        for i in 0..2 {
+            let d = b[i] - a[i];
+            let lo = r[i] - radius - a[i];
+            let hi = r[i + 2] + radius - a[i];
+            if d.abs() < 1e-6 {
+                if lo > 0.0 || hi < 0.0 {
+                    return false;
+                }
+            } else {
+                near = near.max((lo / d).min(hi / d));
+                far = far.min((lo / d).max(hi / d));
+            }
+        }
+        near <= far
+    })
+}
+
+impl Mission {
+    pub(super) fn initialize(&mut self, path: &Path, coast: &Coast) -> Result<(), Box<dyn Error>> {
+        let inside = |p: Point| {
+            (0..2).all(|i| p[i].is_finite() && p[i].abs() <= coast.half_extent(i))
+                && !coast.occupied(p, 0.18)
+        };
+        if !coast.world_walk
+            || coast.motion.is_empty()
+            || coast.obstacles.len() > 48
+            || !inside(self.exit)
+            || self.pickup.is_some_and(|p| !inside(p))
+            || self.title.as_ref().is_some_and(|s| {
+                s.trim().is_empty() || s.len() > 96 || s.chars().any(char::is_control)
+            })
+            || !inside([coast.actor_position[0], coast.actor_position[2]])
+            || !(1..=8).contains(&self.waves.len())
+            || self.waves.iter().any(|w| {
+                !(1..=8).contains(&w.len())
+                    || w.iter()
+                        .any(|&[x, z, s]| !inside([x, z]) || !(0.5..=2.0).contains(&s))
+            })
+        {
+            return Err("configuración de oleadas inválida".into());
+        }
+        let directory = path
+            .canonicalize()?
+            .parent()
+            .ok_or("sector sin carpeta")?
+            .to_owned();
+        let file = directory.join(&self.mesh).canonicalize()?;
+        if !file.starts_with(&directory) || file.metadata()?.len() > 1_000_000 {
+            return Err("ruta o tamaño de infectado inválido".into());
+        }
+        let mesh = read_actor(&file)?;
+        if mesh.vertices.len() > 12000
+            || mesh.indices.len() > 36000
+            || mesh.material_uv.is_some()
+            || mesh
+                .indices
+                .iter()
+                .any(|&i| i as usize >= mesh.vertices.len())
+            || mesh
+                .vertices
+                .iter()
+                .flatten()
+                .any(|x| !x.is_finite() || x.abs() > 16.0)
+        {
+            return Err("malla de infectado inválida".into());
+        }
+        if let Some(name) = &self.animation {
+            self.rig = Some(rig::Rig::read(&directory, name, &mesh.vertices)?);
+        }
+        self.source = Some(mesh);
+        let g = &mut self.game;
+        // Share one visibility graph between all pursuers.
+        for &[x, z, xx, zz] in &coast.obstacles {
+            for a in [x - 0.32, xx + 0.32] {
+                for b in [z - 0.32, zz + 0.32] {
+                    if inside([a, b]) && !coast.occupied([a, b], 0.21) {
+                        g.paths.push(([a, b], Vec::new()));
+                    }
+                }
+            }
+        }
+        for i in 0..g.paths.len() {
+            for j in 0..i {
+                if clear(g.paths[i].0, g.paths[j].0, &coast.obstacles, 0.17) {
+                    g.paths[i].1.push(j);
+                    g.paths[j].1.push(i);
+                }
+            }
+        }
+        g.life = self.rules.max_health;
+        g.ammo = self.rules.magazine;
+        g.spawn(&self.waves[0]);
+        Ok(())
+    }
+
+    pub(crate) fn configure(&mut self, title: &str, rules: Combat) {
+        self.title = Some(title.to_owned());
+        self.rules = rules;
+        self.restart();
+    }
+
+    pub fn input(&mut self, key: Key, pressed: bool) {
+        let g = &mut self.game;
+        match key {
+            Key::F => {
+                g.trigger = pressed;
+                if pressed {
+                    self.click();
+                }
+            }
+            Key::P if pressed => {
+                g.running = !g.running;
+                g.trigger = false;
+                g.single = false;
+            }
+            Key::R if pressed && g.ammo < self.rules.magazine && g.reload <= 0.0 => {
+                g.reload = self.rules.reload_seconds
+            }
+            _ => {}
+        }
+    }
+
+    pub fn restart(&mut self) {
+        self.game = Game {
+            life: self.rules.max_health,
+            ammo: self.rules.magazine,
+            paths: std::mem::take(&mut self.game.paths),
+            visible: self.game.visible,
+            ..Game::default()
+        };
+        self.game.spawn(&self.waves[0]);
+    }
+
+    pub fn click(&mut self) {
+        self.game.running = true;
+        self.game.single = true;
+    }
+
+    pub fn pause(&mut self) {
+        self.game.running = false;
+        self.game.trigger = false;
+        self.game.single = false;
+    }
+
+    pub fn moving(&self) -> bool {
+        self.game.playing()
+    }
+
+    pub fn advance(&mut self, dt: f32, player: Point, yaw: f32, walls: &[Wall]) {
+        let g = &mut self.game;
+        if !g.playing() {
+            return;
+        }
+        g.accumulator += dt;
+        while g.accumulator >= STEP && g.playing() {
+            g.accumulator -= STEP;
+            g.clock += STEP;
+            if !g.fallen.is_empty() {
+                g.fallen.retain_mut(|e| {
+                    e.fall += STEP;
+                    e.fall < 1.65
+                });
+                g.dirty = true;
+            }
+            if self
+                .pickup
+                .is_some_and(|p| distance(player, p) < self.rules.pickup_radius)
+            {
+                g.collected = true;
+            }
+            if g.enemies.is_empty() {
+                if g.wave + 1 == self.waves.len() {
+                    g.won = (self.pickup.is_none() || g.collected)
+                        && distance(player, self.exit) < self.rules.exit_radius;
+                } else {
+                    g.delay -= STEP;
+                    if g.delay <= 0.0 {
+                        g.wave += 1;
+                        g.spawn(&self.waves[g.wave]);
+                    }
+                }
+                continue;
+            }
+            g.fight(player, yaw, walls, self.rules, self.rig.is_some());
+            g.dirty = true;
+        }
+    }
+
+    pub fn hud(&mut self, window: &Window) {
+        let g = &mut self.game;
+        let label = if g.life == 0 {
+            "Fin · E reiniciar"
+        } else if g.won {
+            "Extracción completada · E reiniciar"
+        } else if !g.running {
+            "Clic o F para jugar"
+        } else if self.pickup.is_some() && !g.collected {
+            "Recoge la unidad en la señal violeta"
+        } else if g.enemies.is_empty() && g.wave + 1 == self.waves.len() {
+            "Ve al portón norte"
+        } else if g.reload > 0.0 {
+            "Recargando"
+        } else {
+            "F disparar · R recargar · P pausa · Flechas girar"
+        };
+        let text = format!(
+            "{} · {label} · Vida {} · Munición {} · Oleada {}/{} · {} infectados",
+            self.title.as_deref().unwrap_or("PlusD"),
+            g.life,
+            g.ammo,
+            g.wave + 1,
+            self.waves.len(),
+            g.enemies.len()
+        );
+        if text != g.last_title {
+            window.set_title(&text);
+            g.last_title = text;
+        }
+    }
+
+    pub(super) fn upload(&mut self, present: &mut Present<Window>) -> Result<(), Box<dyn Error>> {
+        let g = &mut self.game;
+        if !g.dirty {
+            return Ok(());
+        }
+        if g.enemies.is_empty() && g.fallen.is_empty() {
+            if g.visible {
+                present.release_world_layer(CROWD)?;
+            }
+            g.visible = false;
+        } else {
+            let mesh = self.source.as_ref().ok_or("falta malla de horda")?;
+            let count = g.enemies.len() + g.fallen.len();
+            let mut vertices = Vec::with_capacity(mesh.vertices.len() * count);
+            let mut indices = Vec::with_capacity(mesh.indices.len() * count);
+            for (i, e) in g.enemies.iter().chain(&g.fallen).enumerate() {
+                let base = vertices.len() as u32;
+                let (s, c) = e.angle.sin_cos();
+                let phase = g.clock * 8.0 + i as f32;
+                let pose = self.rig.as_ref().map(|rig| rig.pose(e));
+                for (index, &[x, y, z, nx, ny, nz, r, v, b]) in mesh.vertices.iter().enumerate() {
+                    let [x, up, z, nx, ny, nz] = if let Some(p) = &pose {
+                        p.vertex(index)
+                    } else {
+                        let stride = if y < 0.92 {
+                            phase.sin() * 0.32 * x.signum() * (0.92 - y)
+                        } else {
+                            0.0
+                        };
+                        [x, y + 0.037 * phase.cos().abs(), z + stride, nx, ny, nz]
+                    };
+                    let tint = if e.hit { [1.0, 0.16, 0.04] } else { [r, v, b] };
+                    vertices.push([
+                        e.pos[0] + (x * c + z * s) * e.size,
+                        up * e.size,
+                        e.pos[1] + (z * c - x * s) * e.size,
+                        nx * c + nz * s,
+                        ny,
+                        nz * c - nx * s,
+                        9.0,
+                        tint[0],
+                        tint[1],
+                        tint[2],
+                    ]);
+                }
+                indices.extend(mesh.indices.iter().map(|i| base + i));
+            }
+            present.load_world_layer(CROWD, &vertices, &indices)?;
+            g.visible = true;
+        }
+        g.dirty = false;
+        Ok(())
+    }
+}
+
+impl Game {
+    fn playing(&self) -> bool {
+        self.running && self.life > 0 && !self.won
+    }
+
+    fn spawn(&mut self, wave: &[[f32; 3]]) {
+        self.fallen.clear();
+        self.enemies = wave
+            .iter()
+            .enumerate()
+            .map(|(i, &[x, z, size])| Enemy {
+                pos: [x, z],
+                size,
+                angle: std::f32::consts::PI,
+                health: if size > 1.0 { 17 } else { 3 },
+                hit: false,
+                stride: (0.23 + i as f32 * 0.38197).fract(),
+                attack: 0.,
+                blend: 0.,
+                recoil: 0.,
+                fall: 0.,
+            })
+            .collect();
+        self.dirty = true;
+    }
+
+    // Dijkstra from the player to all obstacle corners, shared by the whole wave.
+    fn distances(&self, player: Point, walls: &[Wall]) -> Vec<f32> {
+        let mut costs: Vec<_> = self
+            .paths
+            .iter()
+            .map(|&(p, _)| {
+                if clear(p, player, walls, 0.17) {
+                    distance(p, player)
+                } else {
+                    f32::INFINITY
+                }
+            })
+            .collect();
+        let mut visited = vec![false; costs.len()];
+        while let Some(i) = (0..costs.len())
+            .filter(|&i| !visited[i] && costs[i].is_finite())
+            .min_by(|&i, &j| costs[i].total_cmp(&costs[j]))
+        {
+            visited[i] = true;
+            for &j in &self.paths[i].1 {
+                costs[j] = costs[j].min(costs[i] + distance(self.paths[i].0, self.paths[j].0));
+            }
+        }
+        costs
+    }
+
+    fn fight(&mut self, p: Point, yaw: f32, walls: &[Wall], rules: Combat, animated: bool) {
+        self.hurt -= STEP;
+        self.cooldown -= STEP;
+        if self.reload > 0.0 {
+            self.reload -= STEP;
+            if self.reload <= 0.0 {
+                self.ammo = rules.magazine;
+            }
+        }
+        for e in &mut self.enemies {
+            e.hit = false;
+            e.recoil = (e.recoil - STEP).max(0.);
+        }
+        if (self.trigger || self.single) && self.cooldown <= 0.0 && self.reload <= 0.0 {
+            self.single = false;
+            self.cooldown = rules.shot_interval;
+            self.ammo -= 1;
+            if self.ammo == 0 {
+                self.reload = rules.reload_seconds;
+            }
+            // Horizontal aim assist for the native keyboard camera.
+            let (s, c) = yaw.sin_cos();
+            let target = self
+                .enemies
+                .iter_mut()
+                .filter(|e| {
+                    let d = distance(p, e.pos);
+                    let forward = (p[0] - e.pos[0]) * s + (p[1] - e.pos[1]) * c;
+                    forward >= d * 0.965 && clear(p, e.pos, walls, 0.0)
+                })
+                .min_by(|a, b| distance(p, a.pos).total_cmp(&distance(p, b.pos)));
+            if let Some(e) = target {
+                e.hit = true;
+                e.health -= 1;
+                e.recoil = 0.27;
+                if animated && e.health == 0 {
+                    let mut body = e.clone();
+                    body.hit = false;
+                    self.fallen.push(body);
+                }
+            }
+            self.enemies.retain(|e| e.health > 0);
+            if self.enemies.is_empty() {
+                self.delay = rules.wave_delay;
+                return;
+            }
+        }
+        let costs = self.distances(p, walls);
+        for (i, e) in self.enemies.iter_mut().enumerate() {
+            let direct = clear(e.pos, p, walls, 0.17);
+            if direct && distance(e.pos, p) < 0.95 * e.size {
+                e.angle = (e.pos[0] - p[0]).atan2(e.pos[1] - p[1]);
+                e.blend = (e.blend + STEP / 0.20).min(1.);
+                let before = e.attack;
+                e.attack = (e.attack + STEP) % 0.94;
+                // Deliver damage at the forward reach. Leaving range cancels the swing.
+                if self.hurt <= 0.0
+                    && (!animated || (before < 0.44 && e.attack >= 0.44 && e.recoil <= 0.))
+                {
+                    self.life = self.life.saturating_sub(if e.size > 1.0 {
+                        rules.heavy_damage
+                    } else {
+                        rules.damage
+                    });
+                    self.hurt = 0.87;
+                }
+                continue;
+            }
+            e.blend = (e.blend - STEP / 0.20).max(0.);
+            if e.blend == 0. {
+                e.attack = 0.;
+            }
+            let dest = if direct {
+                p
+            } else {
+                let path = self
+                    .paths
+                    .iter()
+                    .enumerate()
+                    .filter(|(j, (v, _))| {
+                        costs[*j].is_finite()
+                            && distance(e.pos, *v) > 0.001
+                            && clear(e.pos, *v, walls, 0.17)
+                    })
+                    .map(|(j, (v, _))| (costs[j] + distance(e.pos, *v), *v))
+                    .min_by(|a, b| a.0.total_cmp(&b.0));
+                let Some((_, next)) = path else { continue };
+                next
+            };
+            let d = distance(e.pos, dest);
+            let step = ((1.1 + self.wave as f32 * 0.28 + (i % 3) as f32 * 0.17) * STEP).min(d);
+            e.stride = (e.stride + step / (1.148 * e.size)).fract();
+            e.angle = (e.pos[0] - dest[0]).atan2(e.pos[1] - dest[1]);
+            for (x, to) in e.pos.iter_mut().zip(dest) {
+                *x += (to - *x) * step / d;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sector() -> Coast {
+        let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("projects/Zona Cero/Assets/Muelle.scene.json");
+        Coast::load(&file).unwrap()
+    }
+
+    #[test]
+    fn rigged_enemies_commit_damage_only_at_reach_and_fall_out_of_play() {
+        let mut g = Game {
+            life: 100,
+            ammo: 30,
+            ..Game::default()
+        };
+        let rules = Combat::default();
+        g.spawn(&[[0., -0.8, 1.]]);
+        for _ in 0..6 {
+            g.fight([0., 0.], 0., &[], rules, true);
+        }
+        assert_eq!(g.life, 100);
+        g.fight([0., 0.], 0., &[], rules, true);
+        assert_eq!(g.life, 100 - rules.damage);
+        g.enemies[0].health = 1;
+        g.single = true;
+        g.fight([0., 0.], 0., &[], rules, true);
+        assert!(g.enemies.is_empty());
+        assert_eq!(g.fallen.len(), 1);
+        g.spawn(&[[0., -2., 1.]]);
+        assert!(g.fallen.is_empty());
+        let phase = g.enemies[0].stride;
+        g.fight([0., 0.], 0., &[], rules, true);
+        assert_ne!(phase, g.enemies[0].stride);
+    }
+
+    #[test]
+    fn custom_magazine_reload_and_restart_use_the_project() {
+        let mut c = sector();
+        let m = c.outbreak.as_mut().unwrap();
+        m.configure(
+            "Demo",
+            Combat {
+                magazine: 5,
+                max_health: 75,
+                reload_seconds: 0.3,
+                ..Combat::default()
+            },
+        );
+        m.click();
+        m.advance(STEP, [0.0, 12.0], 0.0, &c.obstacles);
+        assert_eq!(m.game.ammo, 4);
+        m.input(Key::R, true);
+        m.advance(0.4, [0.0, 12.0], 0.0, &c.obstacles);
+        assert_eq!(m.game.ammo, 5);
+        m.game.life = 1;
+        m.restart();
+        assert_eq!((m.game.ammo, m.game.life), (5, 75));
+    }
+
+    #[test]
+    fn sector_has_locomotion_cover_and_reload() {
+        let mut c = sector();
+        assert_eq!(
+            c.motion[1] as usize,
+            c.props.as_ref().unwrap().vertices.len()
+        );
+        assert!(!clear([5.0, 10.0], [5.0, 0.0], &c.obstacles, 0.0));
+        let m = c.outbreak.as_mut().unwrap();
+        let p = [0.0, 12.0];
+        m.input(Key::F, true);
+        m.advance(0.39, p, 0.0, &c.obstacles);
+        assert_eq!(m.game.enemies.len(), 4);
+        assert_eq!(m.game.ammo, 27);
+        m.input(Key::F, false);
+        m.input(Key::R, true);
+        m.advance(1.6, p, 0.0, &c.obstacles);
+        assert_eq!(m.game.ammo, 30);
+        m.pause();
+        m.advance(18.0, p, 0.0, &c.obstacles);
+        assert_eq!(m.game.life, 100);
+        m.input(Key::P, true);
+        m.advance(30.0, p, 0.0, &c.obstacles);
+        assert_eq!(m.game.life, 0);
+        m.restart();
+        assert_eq!(m.game.life, 100);
+        assert_eq!(m.game.enemies.len(), 5);
+    }
+
+    #[test]
+    fn optional_pickup_blocks_extraction_until_approached_and_resets() {
+        let mut c = sector();
+        let m = c.outbreak.as_mut().unwrap();
+        m.pickup = Some([0.0, 9.0]);
+        m.game.running = true;
+        m.game.enemies.clear();
+        m.game.wave = m.waves.len() - 1;
+        m.advance(STEP, m.exit, 0.0, &c.obstacles);
+        assert!(!m.game.won);
+        m.advance(STEP, [0.0, 9.0], 0.0, &c.obstacles);
+        assert!(m.game.collected);
+        m.advance(STEP, m.exit, 0.0, &c.obstacles);
+        assert!(m.game.won);
+        m.restart();
+        assert!(!m.game.collected);
+    }
+
+    #[test]
+    fn enemies_navigate_to_the_guard_and_exit_unlocks_after_three_waves() {
+        let mut c = sector();
+        let m = c.outbreak.as_mut().unwrap();
+        m.input(Key::F, true);
+        let p = [0.0, 12.0];
+        for _ in 0..1200 {
+            let yaw = m
+                .game
+                .enemies
+                .iter()
+                .filter(|e| clear(e.pos, p, &c.obstacles, 0.0))
+                .min_by(|a, b| distance(a.pos, p).total_cmp(&distance(b.pos, p)))
+                .map_or(0.0, |e| (p[0] - e.pos[0]).atan2(p[1] - e.pos[1]));
+            m.advance(STEP, p, yaw, &c.obstacles);
+            if m.game.wave == 2 && m.game.enemies.is_empty() {
+                break;
+            }
+        }
+        assert_eq!(m.game.wave, 2);
+        assert!(m.game.enemies.is_empty());
+        assert!(!m.game.won);
+        m.advance(STEP, m.exit, 0.0, &c.obstacles);
+        assert!(m.game.won);
+    }
+}

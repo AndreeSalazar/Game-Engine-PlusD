@@ -1,8 +1,8 @@
 use std::{
     error::Error,
     fs::{self, File},
-    io::{ErrorKind, Read},
-    path::{Component, Path, PathBuf},
+    io::ErrorKind,
+    path::{Path, PathBuf},
 };
 
 use plusd_game::{DayConfig, TrialLayout};
@@ -10,7 +10,8 @@ use plusd_render::{Atmosphere, TerrainSurface, WaterBody};
 use plusd_vegetation::Patch;
 use serde::Deserialize;
 
-const MAX_JSON_BYTES: u64 = 64 * 1024;
+mod paths;
+use paths::{asset_path, parse_json, read_json};
 const DEFAULT_MOUSE_SENSITIVITY: f32 = 0.0025;
 const DEFAULT_AUDIO_GAIN: f32 = 0.65;
 const DEFAULT_TERRAIN_LOD_PIXELS: f32 = 1.5;
@@ -727,11 +728,6 @@ pub fn valid_terrain_lod(value: f32) -> bool {
     value.is_finite() && value >= 0.0
 }
 
-fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, Box<dyn Error>> {
-    let file = File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    parse_json(file, path)
-}
-
 fn read_optional_json<T: serde::de::DeserializeOwned + Default>(
     path: &Path,
 ) -> Result<T, Box<dyn Error>> {
@@ -740,42 +736,6 @@ fn read_optional_json<T: serde::de::DeserializeOwned + Default>(
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(T::default()),
         Err(error) => Err(format!("{}: {error}", path.display()).into()),
     }
-}
-
-fn parse_json<T: serde::de::DeserializeOwned>(
-    file: File,
-    path: &Path,
-) -> Result<T, Box<dyn Error>> {
-    let mut bytes = Vec::new();
-    file.take(MAX_JSON_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|error| format!("{}: {error}", path.display()))?;
-    if bytes.len() as u64 > MAX_JSON_BYTES {
-        return Err(format!("{}: JSON exceeds 64 KiB", path.display()).into());
-    }
-    serde_json::from_slice(&bytes).map_err(|error| format!("{}: {error}", path.display()).into())
-}
-
-fn asset_path(root: &Path, relative: &Path) -> Result<PathBuf, Box<dyn Error>> {
-    if !relative.starts_with("Assets")
-        || relative == Path::new("Assets")
-        || relative
-            .components()
-            .any(|component| !matches!(component, Component::Normal(_)))
-    {
-        return Err(format!(
-            "{}: expected a project-relative path inside Assets",
-            relative.display()
-        )
-        .into());
-    }
-    let path = root.join(relative);
-    let resolved =
-        fs::canonicalize(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-    if !resolved.starts_with(root.join("Assets")) || !resolved.is_file() {
-        return Err(format!("{}: expected a file inside project Assets", path.display()).into());
-    }
-    Ok(resolved)
 }
 
 #[cfg(test)]

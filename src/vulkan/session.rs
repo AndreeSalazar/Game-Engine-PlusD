@@ -1,0 +1,501 @@
+//! Scene session. Owns navigation, camera, input and the bridge from gameplay to Present.
+use crate::{
+    coast,
+    project::{Controller, Project},
+};
+use plusd_scene::View;
+use plusd_vulkan::{Present, TerrainView};
+use plusd_window::{Key, Window};
+use std::{error::Error, path::Path, time::Instant};
+
+pub(super) struct Session {
+    project: Option<Project>,
+    controller: Controller,
+    coast: Option<coast::Coast>,
+    seed: u32,
+    xz: [f32; 2],
+    yaw: f32,
+    pitch: f32,
+    orbit_distance: f32,
+    actor_delta: [f32; 4],
+    walk_weight: f32,
+    idle_time: f32,
+    hold_pose: bool,
+    material_view: usize,
+    velocity: [f32; 2],
+    walk_time: f32,
+    held: [bool; 8],
+    tick: Option<Instant>,
+}
+
+impl Session {
+    pub(super) fn settings(&self) -> Option<&Project> {
+        self.project.as_ref()
+    }
+
+    pub(super) fn project(root: &Path) -> Result<Self, Box<dyn Error>> {
+        let (project, scene) = Project::open(root)?;
+        Ok(Self::from_scene(scene, Some(project)))
+    }
+
+    pub(super) fn sector(path: &Path) -> Result<Self, Box<dyn Error>> {
+        let mut view = Self::from_scene(coast::Coast::load(path)?, None);
+        if std::env::var_os("PLUSD_VK_MOSTRAR_SONDAS").is_some() {
+            view.material_view = 11;
+        } else if std::env::var_os("PLUSD_VK_MOSTRAR_REBOTE").is_some() {
+            view.material_view = 9;
+        } else if std::env::var_os("PLUSD_VK_SIN_REBOTE").is_some() {
+            view.material_view = 10;
+        } else if std::env::var_os("PLUSD_VK_MOSTRAR_NIEBLA").is_some() {
+            view.material_view = 8;
+        } else if std::env::var_os("PLUSD_VK_MOSTRAR_REFLEJOS").is_some() {
+            view.material_view = 7;
+        } else if std::env::var_os("PLUSD_VK_MOSTRAR_AO").is_some() {
+            view.material_view = 6;
+        } else if std::env::var_os("PLUSD_PIEL_SIN_DIFUSION").is_some() {
+            view.material_view = 5;
+        }
+
+        Ok(view)
+    }
+
+    fn from_scene(scene: coast::Coast, project: Option<Project>) -> Self {
+        let mut session = Self::new(0);
+        let controller = project
+            .as_ref()
+            .and_then(|p| p.controller)
+            .unwrap_or_else(|| {
+                if scene.outbreak.is_some() {
+                    Controller::default()
+                } else {
+                    Controller::walking()
+                }
+            });
+        session.controller = controller;
+        session.project = project;
+        session.coast = Some(scene);
+        session.reset_camera();
+        session
+    }
+
+    fn reset_camera(&mut self) {
+        let Some(c) = &self.coast else { return };
+        self.pitch = self.controller.pitch;
+        if c.world_walk {
+            self.xz = [c.actor_position[0], c.actor_position[2]];
+            self.orbit_distance = self.controller.distance;
+            self.yaw = if c.facing_water {
+                std::f32::consts::PI
+            } else {
+                0.0
+            };
+            self.actor_delta = [0.0, 0.0, 0.0, self.yaw];
+        }
+        self.velocity = [0.0; 2];
+        self.walk_weight = 0.0;
+        self.walk_time = 0.0;
+        self.idle_time = 0.0;
+        self.tick = None;
+        self.held.fill(false);
+        self.hold_pose = false;
+    }
+
+    pub(super) fn upload(
+        &self,
+        present: &mut Present<Window>,
+        window: &Window,
+    ) -> Result<(), Box<dyn Error>> {
+        present.set_material_view(self.material_view as u32);
+        if let Some(coast) = &self.coast {
+            coast.upload(present)?;
+        } else {
+            let mesh = plusd_terrain::generate(self.seed);
+            let end = mesh.chunks.last().ok_or("valle sin terreno")?.indices.end as usize;
+            present.set_terrain(&mesh.vertices, &mesh.indices[..end])?;
+            eprintln!(
+                "plusd-vulkan: terreno indexado · semilla {} · {} vértices · {} triángulos",
+                self.seed,
+                mesh.vertices.len(),
+                end / 3
+            );
+        }
+        window.set_title(if let Some(project) = &self.project {
+            &project.name
+        } else if self.coast.as_ref().is_some_and(|c| c.world_walk) {
+            "PlusD · Leonida · WASD: caminar · Flechas: cámara · H: mantener pose · F6: comparar"
+        } else if self.coast.as_ref().and_then(|c| c.camera_target).is_some() {
+            "PlusD · Actor Vulkan · Flechas: orbitar · W/S: acercar o alejar"
+        } else {
+            "Game PlusD · Vulkan nativo · WASD: mover · ←/→: girar · ↑/↓: mirar"
+        });
+
+        Ok(())
+    }
+
+    pub(super) fn prepare_frame(
+        &mut self,
+        present: &mut Present<Window>,
+        window: &Window,
+        replay: Option<u32>,
+    ) -> Result<TerrainView, Box<dyn Error>> {
+        let view = if let Some(frames) = replay {
+            if self.project.is_some() {
+                if frames == 0
+                    && let Some(m) = self.coast.as_mut().and_then(|c| c.outbreak.as_mut())
+                {
+                    m.input(Key::P, true);
+                }
+                self.held[3] = frames < 42;
+                if matches!(frames, 362 | 380 | 398) {
+                    self.click();
+                }
+            } else {
+                self.held[3] = frames < 72;
+                self.held[4] = (24..92).contains(&frames);
+            }
+            self.advance(1.0 / 60.0)
+        } else {
+            self.view()
+        };
+        if let Some(c) = &mut self.coast {
+            c.stream([view.basis[0][0], view.basis[0][2]], present)?;
+            if let Some(mission) = &mut c.outbreak {
+                mission.hud(window);
+            }
+        }
+        if self.coast.as_ref().is_some_and(|c| c.world_walk) {
+            present.set_actor_locomotion(
+                self.actor_delta,
+                self.walk_time,
+                self.walk_weight,
+                self.idle_time,
+            );
+        }
+
+        Ok(view)
+    }
+
+    pub(super) fn click(&mut self) {
+        if let Some(m) = self.coast.as_mut().and_then(|c| c.outbreak.as_mut()) {
+            m.click();
+        }
+    }
+
+    pub(super) fn input(
+        &mut self,
+        key: Key,
+        pressed: bool,
+        repeat: bool,
+        window: &Window,
+        present: Option<&mut Present<Window>>,
+    ) {
+        if self.project.is_none()
+            && matches!(key, Key::F6)
+            && pressed
+            && !repeat
+            && self.coast.as_ref().is_some_and(|c| c.world_walk)
+            && let Some(current) = present
+        {
+            const VIEWS: [&str; 12] = [
+                "Compuesto",
+                "Color base",
+                "Normales",
+                "Luz difusa",
+                "Reflejo especular",
+                "Piel sin difusión",
+                "Oclusión ambiental",
+                "Confianza de reflejos",
+                "Transmitancia de niebla",
+                "Rebote indirecto",
+                "Compuesto sin rebote",
+                "Sondas de irradiancia",
+            ];
+            self.material_view = (self.material_view + 1) % VIEWS.len();
+            current.set_material_view(self.material_view as u32);
+            let label = VIEWS[self.material_view];
+            window.set_title(&format!(
+                "PlusD · {label} · F6: comparar · H: mantener pose"
+            ));
+            eprintln!("Vista de material: {label}");
+        }
+
+        if !repeat && let Some(m) = self.coast.as_mut().and_then(|c| c.outbreak.as_mut()) {
+            m.input(key, pressed);
+            if pressed && matches!(key, Key::E) {
+                m.restart();
+                self.reset_camera();
+            }
+        }
+        self.key(key, pressed);
+    }
+
+    pub(super) fn focus_lost(&mut self) {
+        self.held.fill(false);
+        self.hold_pose = false;
+        self.velocity = [0.0; 2];
+        self.tick = None;
+        if let Some(mission) = self.coast.as_mut().and_then(|c| c.outbreak.as_mut()) {
+            mission.pause();
+        }
+    }
+
+    pub(super) fn new(seed: u32) -> Self {
+        Self {
+            project: None,
+            controller: Controller::walking(),
+            coast: None,
+            seed,
+            xz: [0.0, 9.0],
+            yaw: 0.0,
+            pitch: 0.11,
+            orbit_distance: 3.0,
+            actor_delta: [0.0; 4],
+            walk_weight: 0.0,
+            idle_time: 0.0,
+            hold_pose: false,
+            material_view: 0,
+            velocity: [0.0; 2],
+            walk_time: 0.0,
+            held: [false; 8],
+            tick: None,
+        }
+    }
+
+    fn key(&mut self, key: Key, pressed: bool) {
+        if !cfg!(test) && std::env::var_os("PLUSD_VK_ENTRADA_FIJA").is_some() {
+            return;
+        }
+        if self.project.is_none() && matches!(key, Key::H) {
+            self.hold_pose = pressed;
+            return;
+        }
+        let index = match key {
+            Key::A => 0,
+            Key::D => 1,
+            Key::S => 2,
+            Key::W => 3,
+            Key::Left => 4,
+            Key::Right => 5,
+            Key::Up => 6,
+            Key::Down => 7,
+            _ => return,
+        };
+        if self.project.is_none()
+            && index < 4
+            && self.held[index]
+            && !pressed
+            && let Some(c) = &self.coast
+            && c.world_walk
+        {
+            eprintln!(
+                "Leonida · posición local [{:.2}, {:.2}, {:.2}] · marcha {:.2} s",
+                self.xz[0],
+                c.walk_height(self.xz),
+                self.xz[1],
+                self.walk_time
+            );
+        }
+        self.held[index] = pressed;
+    }
+
+    fn view(&mut self) -> TerrainView {
+        let now = Instant::now();
+        let dt = self
+            .tick
+            .replace(now)
+            .map_or(0.0, |last| (now - last).as_secs_f32().min(0.05));
+        self.advance(dt)
+    }
+
+    fn advance(&mut self, dt: f32) -> TerrainView {
+        let axis = |positive: usize, negative: usize| {
+            f32::from(u8::from(self.held[positive])) - f32::from(u8::from(self.held[negative]))
+        };
+        self.yaw = (self.yaw + axis(4, 5) * dt * self.controller.turn_speed)
+            .rem_euclid(std::f32::consts::TAU);
+        self.pitch = (self.pitch + axis(7, 6) * dt * self.controller.turn_speed).clamp(-1.52, 1.52);
+        if let Some(c) = &mut self.coast
+            && c.world_walk
+        {
+            c.fight(dt, self.xz, self.yaw);
+            let dt = if self.hold_pose || c.outbreak.as_ref().is_some_and(|m| !m.moving()) {
+                0.0
+            } else {
+                dt
+            };
+            self.idle_time += dt;
+            let flat = View::from_eye([0.0; 3], self.yaw, 0.0);
+            let (side, front) = (axis(1, 0), axis(3, 2));
+            let norm = side.hypot(front).max(1.0);
+            let dx = (flat.right[0] * side + flat.forward[0] * front) / norm;
+            let dz = (flat.right[2] * side + flat.forward[2] * front) / norm;
+            // Ease acceleration, braking and changes of direction in world space.
+            let response = 1.0 - (-10.0 * dt).exp();
+            let pace = self.controller.walk_speed;
+            for (speed, target) in self.velocity.iter_mut().zip([dx * pace, dz * pace]) {
+                *speed += (target - *speed) * response;
+                if target == 0.0 && speed.abs() < 0.01 {
+                    *speed = 0.0;
+                }
+            }
+            let previous = self.xz;
+            self.xz[0] =
+                (self.xz[0] + self.velocity[0] * dt).clamp(-c.half_extent(0), c.half_extent(0));
+            self.xz[1] =
+                (self.xz[1] + self.velocity[1] * dt).clamp(-c.half_extent(1), c.half_extent(1));
+            if !c.can_step(previous, [self.xz[0], previous[1]]) {
+                self.xz[0] = previous[0];
+            }
+            if !c.can_step([self.xz[0], previous[1]], self.xz) {
+                self.xz[1] = previous[1];
+            }
+            let distance = (self.xz[0] - previous[0]).hypot(self.xz[1] - previous[1]);
+            if dt > 0.0 {
+                self.walk_weight = (distance / (pace * dt)).min(1.0);
+            }
+            if distance > 0.0 {
+                self.walk_time += distance / pace;
+                let heading = (-self.velocity[0]).atan2(-self.velocity[1]);
+                let difference = heading - self.actor_delta[3];
+                let shortest = difference.sin().atan2(difference.cos());
+                self.actor_delta[3] += shortest * (1.0 - (-12.0 * dt).exp());
+            }
+            let y = c.walk_height(self.xz);
+            self.actor_delta[..3].copy_from_slice(&[
+                self.xz[0] - c.actor_position[0],
+                y - c.actor_position[1],
+                self.xz[1] - c.actor_position[2],
+            ]);
+            let mut view = View::from_eye([0.0; 3], self.yaw, self.pitch);
+            let mut target = [self.xz[0], y + self.controller.height, self.xz[1]];
+            if c.outbreak.is_some() {
+                self.actor_delta[3] = self.yaw;
+            }
+            if self.controller.shoulder != 0.0 {
+                let shoulder = [
+                    target[0] + view.right[0] * self.controller.shoulder,
+                    target[2] + view.right[2] * self.controller.shoulder,
+                ];
+                if !c.occupied(shoulder, 0.12) {
+                    target[0] = shoulder[0];
+                    target[2] = shoulder[1];
+                }
+            }
+            view.eye = core::array::from_fn(|i| target[i] - view.forward[i] * self.orbit_distance);
+            for i in 1..=16 {
+                let k = i as f32 / 16.0;
+                let probe: [f32; 3] =
+                    core::array::from_fn(|j| target[j] + k * (view.eye[j] - target[j]));
+                if c.occupied([probe[0], probe[2]], 0.08) {
+                    view.eye = core::array::from_fn(|j| {
+                        target[j] + (k - 0.0625) * (view.eye[j] - target[j])
+                    });
+                    break;
+                }
+            }
+            view.eye[1] = view.eye[1].max(c.walk_height([view.eye[0], view.eye[2]]) + 0.3);
+            return TerrainView {
+                basis: [view.eye, view.right, view.up, view.forward],
+                focal: 1.0 / (self.controller.vertical_fov_deg.to_radians() * 0.5).tan(),
+                near: 0.08,
+                far: 3000.0,
+            };
+        }
+        if let Some(target) = self.coast.as_ref().and_then(|c| c.camera_target) {
+            self.orbit_distance = (self.orbit_distance - axis(3, 2) * dt * 2.0).clamp(0.45, 12.0);
+            let mut view = View::from_eye([0.0; 3], self.yaw, self.pitch);
+            view.eye = core::array::from_fn(|i| target[i] - view.forward[i] * self.orbit_distance);
+            return TerrainView {
+                basis: [view.eye, view.right, view.up, view.forward],
+                focal: 1.73,
+                near: 0.05,
+                far: 750.0,
+            };
+        }
+        let plan = View::from_eye([0.0; 3], self.yaw, 0.0);
+        let (side, front) = (axis(1, 0), axis(3, 2));
+        let speed = dt * 6.0 / side.hypot(front).max(1.0);
+
+        for (axis, component) in [0, 2].into_iter().enumerate() {
+            let limit = self
+                .coast
+                .as_ref()
+                .map_or(plusd_terrain::WORLD_SIZE as f32 * 0.5 - 1.0, |c| {
+                    c.half_extent(axis)
+                });
+            self.xz[axis] = (self.xz[axis]
+                + speed * (plan.right[component] * side + plan.forward[component] * front))
+                .clamp(-limit, limit);
+        }
+        let [x, z] = self.xz;
+        let y = self.coast.as_ref().map_or_else(
+            || plusd_terrain::ground_at(self.seed, x, z).unwrap_or(0.0),
+            |c| c.eye_height(self.xz),
+        ) + 1.75;
+        let View {
+            eye,
+            right,
+            up,
+            forward,
+        } = View::from_eye([x, y, z], self.yaw, self.pitch);
+        TerrainView {
+            basis: [eye, right, up, forward],
+            focal: 1.73,
+            near: 0.10,
+            far: 750.0,
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn project_controller_survives_reset_and_changes_the_view() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("projects/Zona Cero");
+    let (mut project, scene) = Project::open(&root).unwrap();
+    project.controller = Some(Controller {
+        height: 1.55,
+        distance: 3.2,
+        shoulder: -0.35,
+        pitch: 0.0,
+        vertical_fov_deg: 90.0,
+        walk_speed: 3.0,
+        ..Controller::default()
+    });
+    let mut s = Session::from_scene(scene, Some(project));
+    s.pitch = 0.9;
+    s.xz = [5.0, 9.0];
+    s.reset_camera();
+    let v = s.advance(0.0);
+    assert_eq!(s.xz, [0.0, 12.0]);
+    assert_eq!(s.pitch, 0.0);
+    assert!((v.focal - 1.0).abs() < 0.001);
+    assert!((v.basis[0][0] + 0.35).abs() < 0.001);
+    assert!((v.basis[0][2] - 15.2).abs() < 0.001);
+    s.click();
+    s.held[3] = true;
+    for _ in 0..10 {
+        s.advance(0.05);
+    }
+    assert!((10.6..10.9).contains(&s.xz[1]));
+}
+
+#[cfg(test)]
+#[test]
+fn coastal_walk_reaches_the_pier_and_stops_at_the_drop() {
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("projects/Costa PlusD/Assets/Paseo.scene.json");
+    let coast = coast::Coast::load(&file).unwrap();
+    assert!(coast.occupied([-17.0, -50.0], 0.18)); // Mirador
+    let mut v = Session::new(0);
+    v.xz = [coast.actor_position[0], coast.actor_position[2]];
+    v.yaw = std::f32::consts::PI;
+    v.coast = Some(coast);
+    v.key(Key::W, true);
+    for _ in 0..1800 {
+        v.tick = Some(Instant::now() - std::time::Duration::from_secs_f32(1.0 / 60.0));
+        v.view();
+    }
+    assert!((-10.0..-9.63).contains(&v.xz[1]), "pier end at {:?}", v.xz);
+    assert!((v.coast.as_ref().unwrap().walk_height(v.xz) - 11.01).abs() < 0.001);
+    assert_eq!(v.walk_weight, 0.0);
+}

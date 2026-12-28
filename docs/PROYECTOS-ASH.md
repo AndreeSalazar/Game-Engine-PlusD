@@ -1,0 +1,61 @@
+# Proyectos de juego en Vulkan nativo
+
+Una carpeta con un manifiesto y un sector puede vivir fuera del repositorio. El proyecto decide el nombre, la ventana, el sector inicial y los ajustes de juego. El ejecutable conserva la ventana, los eventos y la presentación. La sesión mantiene la cámara y conecta la simulación con el renderer.
+
+```powershell
+.\tools\plusd.ps1 -Offline -Run -Backend ash -Project 'projects/Zona Cero'
+.\tools\validation\window\vulkan_resize_test.ps1 -Project 'projects/Zona Cero'
+```
+
+El primer comando ejecuta los controles previos y pasa la carpeta a `plusd-vulkan --project`. El segundo verifica la ventana del ejecutable ya generado. Los selectores de arranque `-Project`, `-Sector`, `-Seed` y `-Model` son excluyentes en ash. Las opciones del sandbox WGPU se procesan por su propio lanzador.
+
+## Manifiesto
+
+Ejemplo de `ProjectSettings/Project.json` para una escena caminable con combate. Se pueden omitir los dos bloques opcionales o campos individuales. La escena define sus mallas, colisiones, oleadas, punto de recogida y salida.
+
+```json
+{
+  "format_version": 1,
+  "name": "Zona Cero",
+  "start_scene": "Assets/Muelle.scene.json",
+  "window_size": [1280, 720],
+  "controller": {
+    "walk_speed": 1.8, "turn_speed": 1.6,
+    "height": 1.67, "shoulder": 0.63, "distance": 2.8,
+    "pitch": 0.08, "vertical_fov_deg": 60
+  },
+  "combat": {
+    "max_health": 100, "magazine": 30, "reload_seconds": 1.45,
+    "shot_interval": 0.11, "damage": 14, "heavy_damage": 32,
+    "wave_delay": 2, "pickup_radius": 1.35, "exit_radius": 2
+  }
+}
+```
+
+- JSON UTF-8 de hasta 64 KiB. Nombre de 1 a 96 bytes, sin controles. La escena debe resolver a un archivo real dentro de Assets. Se rechazan los campos desconocidos. La ventana lógica admite de 320 × 240 a 7680 × 4320.
+- `controller` requiere `world_walk`. Velocidad de 0,2 a 6 m/s, giro de 0,1 a 6 rad/s, altura de 0,4 a 3 m, hombro de −1 a 1 m, distancia de 0,6 a 5 m, inclinación de −1 a 1 rad y campo vertical de 35 a 100 grados. Sin bloque y sin combate se conserva la cámara de paseo.
+- `combat` requiere `outbreak`. Vida y daño de 1 a 255, cargador de 1 a 120, recarga de 0,1 a 10 s, intervalo de disparo de 0,07 a 3 s, pausa entre oleadas de 0 a 30 s y radios de 0,25 a 5 m. El combate nativo avanza a 15 pasos por segundo. Los tiempos efectivos se cuantizan a pasos enteros.
+- Los cambios se aplican al abrir el proyecto. Reiniciar una partida conserva la configuración cargada. El proyecto evita los modos de comparación del paseo, la iluminación de prueba, la referencia 2× y los atajos H y F6. Se conservan las variables de límite de cuadros y validación.
+- `-Sector` mantiene la inspección directa y los valores históricos de cámara y combate. El sandbox WGPU comparte la resolución de rutas pero requiere su formato de escena y sus propios ajustes.
+
+## Superficies y luz local en Vulkan
+
+El campo opcional `surface_quality` del proyecto admite `high` por defecto o `standard`. Una escena sin capas texturizadas conserva su presentación. En `layers`, la capa 436 emite su color lineal y la 437 admite un atlas PBR estático. El valor 435 queda reservado a la puerta animada del refugio.
+
+- El atlas requiere una sola capa ASH2. Cada vértice añade U, V y un código entero al formato ASH1. Los tres vértices de cada triángulo comparten código. Los bits 0 y 1 eligen un cuadrante en orden de filas y el bit 2 habilita una película húmeda. Las UV se repiten dentro del cuadrante.
+- Para `Suelo.ashmesh`, los dos archivos contiguos son `Suelo.color.rgba` con RGB sRGB y oclusión lineal en A, y `Suelo.surface.rgba` con normales tangentes XY, rugosidad y metalicidad lineales. Cada archivo suma 22 364 160 bytes en seis niveles RGBA8 desde 2048² hasta 64². Reservar 32 píxeles de margen por lado y cuadrante en el nivel superior.
+- En alto, el atlas ocupa los dos recursos de textura del personaje. El cargador rechaza su uso simultáneo por un actor texturizado. En estándar, PlusD emplea el color de vértice de la malla como material 9, sin leer los dos mapas. Se conserva la emisión.
+- En `Sector.scene.lights.json`, una sola de las ocho luces puede llevar `"shadow": {"direction":[0,-1,0.6],"half_angle_degrees":65}` en escenas con objetos. La dirección debe ser finita y no nula, el semiángulo de 15 a 75 grados y el radio de 0,15 a 64 metros. Se usa un mapa local de 1024² y los volúmenes de oclusión para las demás luces y fuera de la proyección. El coste incluye volver a dibujar la geometría que proyecta sombras.
+- Para comparar imágenes, definir `PLUSD_VK_FRAMES=48`, `PLUSD_VK_VALIDATION=1` y `PLUSD_VK_CAPTURA_PNG` con una ruta PNG de escritura permitida. Ejecutar el lanzador con `-Offline -Run -Backend ash -Project` y la carpeta del proyecto. Usar `PLUSD_GPU_TIMINGS=1` en otra ejecución más larga para medir medias por grupos de 60 cuadros.
+
+## Horda animada
+
+El campo opcional `outbreak.animation` nombra un archivo de animación dentro del directorio del sector. El número y el orden de vértices deben coincidir con la malla ASH1 de `outbreak.mesh`. Sin el campo se conserva el desplazamiento simplificado del prototipo.
+
+El formato VZR1 usa orden de bytes little-endian. Comienza con cuatro bytes ASCII VZR1 y tres enteros u32 que indican vértices, huesos y cuadros por clip. Por vértice se guardan cuatro índices u16, cuatro pesos u16 que suman 65535 y una palabra u32 reservada para material. Siguen los clips de marcha, ataque, impacto y caída. Cada cuadro contiene por hueso una matriz afín 3 × 4 de f32 por filas, de posición de reposo a posición animada en metros, Y arriba y frente −Z. Para normales se usa la parte lineal de la matriz, con huesos rígidos.
+
+El lector limita cada archivo a 4 MB, 12 000 vértices, 256 huesos y 64 cuadros por clip. Limita la caché de poses a dos millones de muestras de seis f32. Se calcula una sola vez al abrir el sector y se comparte entre las instancias. Cada paso de simulación interpola las poses según distancia, impacto y alcance. Los caídos dejan de participar en combate inmediatamente.
+
+Para revisar una partida determinista, ejecutar un proyecto de combate con `PLUSD_VK_ENCUENTRO=1` y `PLUSD_VK_FRAMES=480`. Se avanza a 60 pasos por segundo de tiempo simulado y se dispara en tres momentos. El combate conserva su reloj de 15 Hz. Con `PLUSD_VK_SECUENCIA` apuntando a un directorio vacío existente, se guarda una toma PNG cada cuatro cuadros en repeticiones de hasta 900 cuadros. Mantener estas variables fuera del arranque interactivo.
+
+La separación permite ajustar o reemplazar contenido sin recompilar. El coste de guardar un ejecutable local es que hay que actualizarlo después de cambiar código Rust. Para obtenerlo, verificar la compilación con el lanzador anterior y copiar únicamente el ejecutable comprobado al directorio de ejecución del juego. El arranque local recibe `--project` con la carpeta del juego. Los binarios de desarrollo y las fuentes privadas quedan fuera del control de versiones.

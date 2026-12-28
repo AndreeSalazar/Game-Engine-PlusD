@@ -1,4 +1,4 @@
-use super::{Layer, SceneProbe, read_actor};
+use super::{Layer, SceneProbe, read_mesh};
 use std::collections::BTreeMap;
 use std::error::Error;
 
@@ -39,7 +39,7 @@ pub(super) fn from_layers(
         if !layer.irradiance_from_mesh {
             continue;
         }
-        let mesh = read_actor(&layer.path)?;
+        let mesh = read_mesh(&layer.path, false)?;
         triangle_count = triangle_count.saturating_add(mesh.indices.len() / 3);
         if triangle_count > MAX_TRIANGLES {
             return Err("las capas de irradiancia exceden 3 millones de triángulos".into());

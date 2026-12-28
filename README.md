@@ -45,6 +45,12 @@ Este inventario refleja el código y las bitácoras del repositorio al 18 de dic
 - WGPU incorpora una primera etapa TAA en HDR: jitter Halton, reproyección de cámara mediante profundidad, validación de superficies y descarte reactivo para modelos que cambian, viento, marcadores y agua. El workspace pasa Clippy y pruebas; Naga valida el shader TAA y el shader raster combinado. El ciclo visual sigue pendiente porque `sandbox.exe` no logra iniciar en este entorno (`STATUS_DLL_INIT_FAILED`, antes de abrir ventana).
 - Cargo sigue habilitando wgpu-game por defecto para el sandbox, pero tools/plusd.ps1 inicia ash por defecto. La ruta Vulkan nativa permanece marcada como preview hasta cerrar su hito de estabilidad. El ejemplo D3D12 no equivale a un renderer D3D12 nativo completo.
 
+## Abrir un proyecto Vulkan
+
+    .\tools\plusd.ps1 -Offline -Run -Backend ash -Project 'projects/Zona Cero'
+
+La carpeta puede ser externa al repositorio. [Configuración de proyectos ash](docs/PROYECTOS-ASH.md) describe el manifiesto, los controles y la prueba de ventana. Para inspeccionar directamente un sector se conserva la ruta de Costa.
+
 ## Ejecutar la escena Vulkan de Costa
 
 Desde PowerShell, en la raíz del repositorio:

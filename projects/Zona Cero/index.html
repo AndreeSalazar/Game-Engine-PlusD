@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zona Cero — Muelle 07 · PlusD</title>
+<link rel="stylesheet" href="Web/game.css">
+</head>
+<body>
+<canvas id="world" aria-label="Zona Cero, juego de supervivencia en tercera persona"></canvas>
+<div id="shade"></div><div id="damage"></div>
+<header>
+  <div class="brand"><svg viewBox="0 0 55 45"><path fill="currentColor" d="M0 44 22 2h9L9 44zm14 0L36 2h9L23 44zm14 0 17-32 5 9-12 23zm15 0 9-17 3 17z"/></svg>ZONA<span>CERO</span></div>
+  <div class="location">MUELLE 07</div>
+</header>
+<section class="objective">
+  <div class="row"><i></i><strong id="wave">OLEADA 01 / 03</strong></div>
+  <div id="mission">Elimina a los infectados</div>
+  <div id="segments"></div>
+</section>
+<nav>
+  <div class="counter"><svg viewBox="0 0 24 24"><path d="M6 17c-6-2-5-15 6-15s12 13 6 15v4H6zM6 10l4 2-1 2H6zm12 0-4 2 1 2h3zM10 19v2m4-2v2"/></svg><b id="kills">00</b></div>
+  <button id="audio" aria-label="Silenciar" title="Sonido (M)"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zm13 0q3 3 0 6m3-9q6 6 0 12"/><path id="mute" d="M3 3l18 18"/></svg></button>
+  <button id="expand" aria-label="Pantalla completa" title="Pantalla completa"><svg viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg></button>
+  <button id="pause" aria-label="Pausa y controles" title="Pausa (P)"><svg viewBox="0 0 24 24"><path stroke-width="4" d="M8 4v16m8-16v16"/></svg></button>
+</nav>
+<div id="reticle"><i></i><i></i><i></i><i></i><b></b></div>
+<div id="hit">×</div><div id="notice"></div>
+<section id="health">
+  <div id="pulse" hidden></div>
+  <div class="row"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M8 2h8v6h6v8h-6v6H8v-6H2V8h6z"/></svg><b id="hp">100</b>
+  <div class="med"><kbd>F</kbd> BOTIQUÍN × <span id="kits">2</span></div></div>
+  <div class="bar"><div id="life"></div></div><div class="bar thin"><div id="energy"></div></div>
+</section>
+<div id="start"><button id="play"><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 2v8H5m7 0h7"/></svg>CLIC PARA JUGAR</button><div>WASD &nbsp; Moverse &nbsp; · &nbsp; Ratón &nbsp; Apuntar y disparar</div></div>
+<section id="ammo">
+  <div class="row"><svg class="rifle" viewBox="0 0 143 44"><path fill="currentColor" d="M1 14h25l4-4h14V7h5l2-5h15v6h-3v2h37v3h7V7h3v9h19v-2h12v7h-12v-1h-21v4H78l4 14-13 4-5-17H53l-7 14-9-3 4-13H26L4 33H1z"/></svg>
+  <div><small>AR-7</small><div class="rounds"><b id="clip">30</b><span> / ∞</span></div></div></div>
+  <div id="mag"></div>
+</section>
+<dialog id="menu">
+  <div class="eyebrow">ZONA CERO &nbsp; // &nbsp; MUELLE 07</div>
+  <h1 id="title">En pausa</h1><p id="summary"></p>
+  <div class="guide">
+    <span>Movimiento</span><b>W A S D</b>
+    <span>Correr / Saltar barreras</span><b>Shift / Espacio</b>
+    <span>Disparar / Apuntar</span><b>Clic izq. / derecho</b>
+    <span>Girar / Disparar con teclado</span><b>Flechas / E</b>
+    <span>Recargar / Botiquín</span><b>R / F</b>
+    <span>Pulso lento cada 4 bajas</span><b>Q</b>
+    <span>Pausa / Sonido</span><b>P / M</b>
+  </div>
+  <button id="resume">Continuar</button><button id="restart">Reiniciar misión</button>
+</dialog>
+<div id="error" role="alert"></div>
+<script src="Web/model.js"></script>
+<script src="Web/port.js"></script>
+<script src="Web/render.js"></script>
+<script src="Web/game.js"></script>
+<script src="Web/app.js"></script>
+</body></html>
