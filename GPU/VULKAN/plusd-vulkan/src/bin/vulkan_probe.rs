@@ -19,6 +19,11 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), plusd_vulkan::Error> {
+    #[cfg(feature = "preview")]
+    if std::env::args().nth(1).as_deref() == Some("--lv-gpu") {
+        println!("{}", plusd_vulkan::vector_gpu_probe::run()?);
+        return Ok(());
+    }
     let context = plusd_vulkan::Context::new(plusd_vulkan::validation_from_env())?;
     println!("Vulkan loader: {}", plusd_vulkan::api_text(context.api()));
     println!("Instance extensions: {}", context.extensions().len());

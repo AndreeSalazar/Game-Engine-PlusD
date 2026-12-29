@@ -1,0 +1,80 @@
+#version 450
+// LVH1 resident proof: ordered indirect draw slots and a GPU-selected indirect
+// compute workload. No host readback between producer, publisher and consumer.
+layout(local_size_x=64) in;
+struct Group { vec4 lo; vec4 hi; uvec4 range; };
+layout(binding=0,std430) readonly buffer Header { uint h[]; } header;
+layout(binding=1,std430) readonly buffer Atlas { Group groups[]; } atlas;
+layout(binding=2,std430) buffer Work { uint words[]; } work;
+layout(push_constant) uniform View {
+    vec4 eyeAspect; vec4 rightFocal; vec4 upNear; vec4 forwardFar;
+    uvec4 control; // phase, expected generation lo/hi, expected index capacity
+} view;
+const uint SIGNATURE=0x3148564cu; // LVH1 little endian
+const uint MAX_GROUPS=4096u;
+bool finite3(vec3 v){return !any(isnan(v))&&!any(isinf(v));}
+bool finite4(vec4 v){return !any(isnan(v))&&!any(isinf(v));}
+bool admitted(){
+    if(header.h.length()!=12) return false;
+    uint n=uint(atlas.groups.length());
+    if(n<128u || n>MAX_GROUPS || uint(work.words.length())!=8u+6u*n) return false;
+    return header.h[0]==SIGNATURE && header.h[1]==1u && header.h[2]==12u
+        && header.h[3]==1u && (header.h[4]!=0u||header.h[5]!=0u)
+        && header.h[4]==view.control.y && header.h[5]==view.control.z
+        && header.h[6]==view.control.w && header.h[6]>0u && header.h[6]%3u==0u
+        && header.h[7]==n && n<=header.h[6]/3u
+        && header.h[8]>0u && header.h[8]<=2u*n-1u
+        && header.h[9]==header.h[6] && header.h[10]==0u && header.h[11]==0u;
+}
+bool visible(Group g){
+    if(g.range.z==0u || !finite3(g.lo.xyz) || !finite3(g.hi.xyz)
+       || any(greaterThan(g.lo.xyz,g.hi.xyz))) return true;
+    if(!finite4(view.eyeAspect)||!finite4(view.rightFocal)||!finite4(view.upNear)||!finite4(view.forwardFar)
+        ||view.eyeAspect.w<=0.0||view.rightFocal.w<=0.0||view.upNear.w<=0.0
+        ||view.forwardFar.w<=view.upNear.w) return true;
+    vec3 c=(g.lo.xyz+g.hi.xyz)*0.5-view.eyeAspect.xyz;
+    vec3 p=max(vec3(0.05),max(max(abs(g.lo.xyz),abs(g.hi.xyz)),abs(view.eyeAspect.xyz))*1e-6);
+    vec3 h=(g.hi.xyz-g.lo.xyz)*0.5+p;
+    vec3 f=view.forwardFar.xyz,r=view.rightFocal.xyz,u=view.upNear.xyz;
+    float z=dot(c,f),zr=dot(h,abs(f));
+    if(z+zr<view.upNear.w || z-zr>view.forwardFar.w) return false;
+    vec3 side[4]=vec3[4](f*view.eyeAspect.w/view.rightFocal.w+r,
+        f*view.eyeAspect.w/view.rightFocal.w-r,f/view.rightFocal.w+u,f/view.rightFocal.w-u);
+    for(int i=0;i<4;i++){
+        float mid=dot(c,side[i]),rad=dot(h,abs(side[i]));
+        // Additional outward rounding guard for f32 GPU support tests.
+        if(mid+rad < -1e-5*(1.0+abs(mid)+abs(rad))) return false;
+    }
+    return true;
+}
+void main(){
+    uint i=gl_GlobalInvocationID.x,n=uint(atlas.groups.length());
+    if(view.control.x==0u){
+        if(!admitted() || i>=n) return;
+        Group g=atlas.groups[i];
+        uint first=g.range.x,count=g.range.y,cap=header.h[6];
+        if(g.range.w!=0u||g.range.z>1u||count==0u||count%3u!=0u||first%3u!=0u
+           ||first>cap||count>cap-first){atomicOr(work.words[3],2u);return;}
+        if(!visible(g)) return;
+        uint off=8u+5u*i;
+        work.words[off]=count;work.words[off+1u]=1u;work.words[off+2u]=first;
+        work.words[off+3u]=0u;work.words[off+4u]=0u;
+        uint dst=atomicAdd(work.words[4],1u);
+        if(dst<n) work.words[8u+5u*n+dst]=i;
+        else atomicOr(work.words[3],2u);
+    } else if(view.control.x==1u){
+        if(i!=0u||!admitted()) return;
+        if(work.words[3]!=0u||work.words[4]>n){
+            work.words[3]=2u;work.words[4]=0u;
+            for(uint j=8u;j<8u+6u*n;j++) work.words[j]=0u;
+            return;
+        }
+        work.words[3]=1u;
+        work.words[0]=(work.words[4]+63u)/64u;
+        work.words[1]=1u;work.words[2]=1u;
+    } else if(view.control.x==2u){
+        if(!admitted()||work.words[3]!=1u||i>=work.words[4]) return;
+        uint source=work.words[8u+5u*n+i];
+        if(source<n){atomicAdd(work.words[5],1u);atomicAdd(work.words[6],work.words[8u+5u*source]);}
+    }
+}
