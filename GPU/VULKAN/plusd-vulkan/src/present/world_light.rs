@@ -5,7 +5,7 @@ use crate::{Error, memory::Buffer, pipeline::Pipeline};
 use ash::vk;
 
 pub(super) struct Layer {
-    id: usize,
+    pub(super) id: usize,
     pub(super) rays: Option<Rays>,
 }
 pub(super) struct Rays {

@@ -13,6 +13,8 @@
 #[cfg(feature = "vulkan-preview")]
 #[path = "../vulkan/coast/mod.rs"]
 mod coast;
+#[path = "../vulkan/frame_pacing.rs"]
+mod frame_pacing;
 #[cfg(feature = "vulkan-preview")]
 #[path = "../vulkan/gpu_batch/mod.rs"]
 mod gpu_batch;
@@ -276,6 +278,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(0);
+    let mut pacing = frame_pacing::Probe::from_env(limit)?;
     #[cfg(feature = "vulkan-preview")]
     let capture = std::env::var_os("PLUSD_VK_CAPTURA_PNG").map(std::path::PathBuf::from);
     #[cfg(feature = "vulkan-preview")]
@@ -321,11 +324,12 @@ fn run() -> Result<(), Box<dyn Error>> {
     let frame_period = (max_fps != 0).then(|| Duration::from_secs_f64(1.0 / f64::from(max_fps)));
     eprintln!("PlusD: max_fps={max_fps} (0 = sin limite del motor)");
     let mut state: Option<State> = None;
-    plusd_window::run(
+    plusd_window::run_with_capture_size(
         WindowConfig {
             title: title.as_ref(),
             logical_size,
         },
+        pacing.is_some(),
         |window, event| {
             match event {
                 Event::Ready => {
@@ -414,6 +418,10 @@ fn run() -> Result<(), Box<dyn Error>> {
                     }
                     current.next_frame = frame_period.map(|period| frame_start + period);
                     current.first_frame.get_or_insert(frame_start);
+                    if let Some(probe) = &mut pacing {
+                        probe.begin(frame_start);
+                        current.present.take_frame_fence_wait();
+                    }
                     #[cfg(feature = "vulkan-preview")]
                     let drawn = if let Some(receiver) = &command_pipe {
                         if pending.is_none() {
@@ -448,6 +456,9 @@ fn run() -> Result<(), Box<dyn Error>> {
                             window,
                             replay.then_some(current.frames),
                         )?;
+                        if let Some(probe) = &mut pacing {
+                            probe.prepared(current.present.take_frame_fence_wait());
+                        }
                         let color = [0.25, 0.43, 0.62, 1.0];
                         let key = sequence
                             .as_ref()
@@ -494,12 +505,18 @@ fn run() -> Result<(), Box<dyn Error>> {
                         }
                         Err(error) => return Err(error.into()),
                     }
+                    if let Some(probe) = &mut pacing {
+                        probe.drawn(current.present.take_frame_fence_wait());
+                    }
                     #[cfg(feature = "vulkan-preview")]
                     if pending.take().is_some() {
                         println!("host-port-presented {}", current.frames);
                     }
                     if current.limit != 0 && current.frames >= current.limit {
                         let frames = current.frames;
+                        if let Some(probe) = &mut pacing {
+                            probe.report();
+                        }
                         if let Some(first) = current.first_frame {
                             let seconds = first.elapsed().as_secs_f64();
                             if seconds > 0.0 {

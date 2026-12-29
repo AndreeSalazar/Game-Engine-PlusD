@@ -259,8 +259,12 @@ impl<F: FnMut(&Window, Event) -> CallbackResult> ApplicationHandler for App<'_, 
             .with_visible(!self.defer_visibility);
 
         let attributes = if self.fixed_capture {
+            // A decorated window the size of the monitor gets clamped to
+            // the desktop work area on Windows, invalidating exact captures.
             attributes
                 .with_inner_size(PhysicalSize::new(width, height))
+                .with_min_inner_size(PhysicalSize::new(width, height))
+                .with_decorations(false)
                 .with_resizable(false)
         } else {
             attributes.with_inner_size(LogicalSize::new(width, height))

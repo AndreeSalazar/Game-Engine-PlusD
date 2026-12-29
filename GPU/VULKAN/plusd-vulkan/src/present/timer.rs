@@ -101,6 +101,14 @@ impl GpuTimer {
         Ok(())
     }
 }
+impl<W> super::Present<W> {
+    /// Wall time spent in frame-fence waits since the previous read.
+    /// Enabled only by PLUSD_FRAME_PACING. Recreating the swapchain resets it.
+    pub fn take_frame_fence_wait(&mut self) -> std::time::Duration {
+        self.sync.take_wait()
+    }
+}
+
 impl Drop for GpuTimer {
     fn drop(&mut self) {
         unsafe {

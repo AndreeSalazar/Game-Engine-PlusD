@@ -22,6 +22,8 @@ mod local_shadow;
 #[cfg(feature = "preview")]
 mod passes;
 #[cfg(feature = "preview")]
+mod retire;
+#[cfg(feature = "preview")]
 mod shadow;
 #[cfg(feature = "preview")]
 mod shadow_cache;
@@ -64,6 +66,7 @@ use crate::{
 #[cfg(feature = "preview")]
 struct Terrain {
     layers: std::collections::BTreeMap<usize, Mesh>,
+    retired: retire::Retired,
     world_light: Option<world_light::Layer>,
     static_ground: [Option<Mesh>; 2],
     active_static_ground: Option<usize>,
@@ -634,6 +637,8 @@ impl<W> Present<W> {
             ));
         }
         self.sync.wait()?;
+        #[cfg(feature = "preview")]
+        self.collect_retired();
         #[cfg(feature = "preview")]
         if self.timing_pending
             && let Some(timer) = &mut self.timer

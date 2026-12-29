@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
     [switch]$Run,
+    [switch]$Release,
     [switch]$Offline,
     [switch]$StructureOnly,
     [switch]$InspectProject,
@@ -48,6 +49,9 @@ function Resolve-ProjectContent([string]$Path) {
         }
     }
     return (Resolve-Path -LiteralPath $Path).Path
+}
+if ($Release -and (!$Run -or $Backend -ne 'vulkan-native')) {
+    throw '-Release requiere -Run -Backend ash.'
 }
 if ($InspectProject -and ($Run -or $StructureOnly -or !$Project -or $Backend -ne 'vulkan-native')) {
     throw '-InspectProject requiere -Backend ash y -Project sin -Run ni -StructureOnly.'
@@ -185,6 +189,7 @@ try {
             return
         }
         if (!$Run) { return }
+        if ($Release) { $native += '--release' }
         if ($modelPath) {
             $viewer = @('--visor-glb', $modelPath)
             if ($capturePath) { $viewer += @('--capturas', $capturePath) }

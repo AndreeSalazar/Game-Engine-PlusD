@@ -3,6 +3,8 @@
 //! avoid a per-pixel stack; opaque static geometry only for now.
 use crate::Error;
 
+mod partition;
+
 pub(super) const MAGIC: u32 = 0x5254_5357;
 const HEADER: usize = 9;
 const NODE: usize = 10;
@@ -30,7 +32,7 @@ impl Triangle {
     }
 }
 
-fn node(tris: &mut [Triangle], first: usize, nodes: &mut Vec<[u32; NODE]>) {
+fn node(tris: &mut [Triangle], first: usize, nodes: &mut Vec<[u32; NODE]>, sah_depth: u8) {
     let index = nodes.len();
     nodes.push([0; NODE]);
     let mut low = [f32::INFINITY; 3];
@@ -46,13 +48,11 @@ fn node(tris: &mut [Triangle], first: usize, nodes: &mut Vec<[u32; NODE]>) {
     let count = if tris.len() <= LEAF {
         tris.len()
     } else {
-        let span: [f32; 3] = std::array::from_fn(|i| high[i] - low[i]);
-        let axis = (0..3).max_by(|&a, &b| span[a].total_cmp(&span[b])).unwrap();
-        let mid = tris.len() / 2;
-        tris.select_nth_unstable_by(mid, |a, b| a.center(axis).total_cmp(&b.center(axis)));
+        let mid = partition::split(tris, low, high, sah_depth > 0);
         let (left, right) = tris.split_at_mut(mid);
-        node(left, first, nodes);
-        node(right, first + mid, nodes);
+        let remaining = sah_depth.saturating_sub(1);
+        node(left, first, nodes, remaining);
+        node(right, first + mid, nodes, remaining);
         0
     };
     nodes[index] = [
@@ -154,7 +154,9 @@ pub(super) fn world(vertices: &[[f32; 10]], indices: &[u32]) -> Result<Vec<u32>,
 
 fn pack(mut tris: Vec<Triangle>, kind: u32) -> Vec<u32> {
     let mut nodes = Vec::new();
-    node(&mut tris, 0, &mut nodes);
+    // Only the world uses surface-area splits. Keep viewer packet order stable.
+    // Fall back to median after 24 splits to bound recursion on skewed meshes.
+    node(&mut tris, 0, &mut nodes, if kind == 1 { 24 } else { 0 });
     let mut packet = vec![
         0,
         0,
@@ -202,6 +204,61 @@ mod tests {
         }
         v[0][6] = 436.;
         assert_eq!(world(&v, &ids).unwrap(), p);
+    }
+
+    #[test]
+    fn world_splits_preserve_every_face_and_escape_link() {
+        let mut vertices = Vec::new();
+        for id in 0..513 {
+            let x = if id == 0 { 9000. } else { (id % 17) as f32 };
+            let y = (id / 17) as f32;
+            for (dx, dy) in [(0., 0.), (1., 0.), (0., 1.)] {
+                vertices.push([
+                    x + dx,
+                    y + dy,
+                    0.,
+                    0.,
+                    0.,
+                    1.,
+                    437.,
+                    id as f32 / 64.,
+                    0.,
+                    0.,
+                ]);
+            }
+        }
+        let indices: Vec<_> = (0..vertices.len() as u32).collect();
+        let packet = world(&vertices, &indices).unwrap();
+        assert_eq!(world(&vertices, &indices).unwrap(), packet);
+        let n = packet[3] as usize;
+        let base = HEADER + n * NODE;
+        let mut seen = [false; 513];
+        for (i, row) in packet[HEADER..base].chunks_exact(NODE).enumerate() {
+            let escape = row[6] as usize;
+            let first = row[7] as usize;
+            let count = row[8] as usize;
+            assert!(escape > i && escape <= n && count <= LEAF);
+            if count == 0 {
+                let right = packet[HEADER + (i + 1) * NODE + 6] as usize;
+                assert!(right > i + 1 && right < escape);
+                assert_eq!(packet[HEADER + right * NODE + 6] as usize, escape);
+                for child in [i + 1, right] {
+                    for axis in 0..3 {
+                        let at = HEADER + child * NODE + axis;
+                        assert!(f32::from_bits(row[axis]) <= f32::from_bits(packet[at]));
+                        assert!(f32::from_bits(row[axis + 3]) >= f32::from_bits(packet[at + 3]));
+                    }
+                }
+                continue;
+            }
+            assert_eq!(escape, i + 1);
+            for k in first..first + count {
+                let id = (f32::from_bits(packet[base + k * TRI + 16]) * 64.) as usize;
+                assert!(!seen[id]);
+                seen[id] = true;
+            }
+        }
+        assert!(seen.into_iter().all(|flag| flag));
     }
 
     #[test]

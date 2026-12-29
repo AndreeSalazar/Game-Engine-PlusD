@@ -1,5 +1,7 @@
 # Luz de mundo en PlusD
 
+Para medir intervalos completos, percentiles, esperas de valla y recorridos prolongados en release, consultar [Cadencia Vulkan](CADENCIA-VULKAN.md).
+
 ## Alcance
 
 Costa activa esta ruta al cargar una capa estática `.vxl` con material PBR 437 y su atlas. El objetivo es conservar la lectura del suelo bajo lluvia y recuperar emisores que desaparecen del encuadre. El proyecto sigue siendo dueño de las luces, la geometría y el clima. La aplicación selecciona el modo y el backend Vulkan conserva los recursos. WGPU y DX12 quedan fuera de este cambio.

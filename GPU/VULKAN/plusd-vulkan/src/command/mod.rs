@@ -10,6 +10,7 @@
 //! trabajo.
 
 use ash::vk;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::core::Error;
 
@@ -79,6 +80,7 @@ pub(crate) struct Sync {
     image_available: vk::Semaphore,
     render_finished: Vec<vk::Semaphore>,
     in_flight: vk::Fence,
+    wait_ns: Option<AtomicU64>,
 }
 
 impl Sync {
@@ -121,19 +123,34 @@ impl Sync {
                 image_available,
                 render_finished,
                 in_flight,
+                wait_ns: std::env::var_os("PLUSD_FRAME_PACING").map(|_| AtomicU64::new(0)),
             })
         }
     }
 
     /// Espera al cuadro anterior.
     pub(crate) fn wait(&self) -> Result<(), Error> {
+        let start = self.wait_ns.as_ref().map(|_| std::time::Instant::now());
         // SAFETY: el fence pertenece a este dispositivo y solo se espera desde
         // el hilo que graba y envía.
         unsafe {
             self.device
                 .wait_for_fences(&[self.in_flight], true, u64::MAX)
         }
-        .map_err(Error::Vulkan)
+        .map_err(Error::Vulkan)?;
+        if let (Some(total), Some(start)) = (&self.wait_ns, start) {
+            total.fetch_add(start.elapsed().as_nanos() as u64, Ordering::Relaxed);
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "preview")]
+    pub(crate) fn take_wait(&self) -> std::time::Duration {
+        std::time::Duration::from_nanos(
+            self.wait_ns
+                .as_ref()
+                .map_or(0, |v| v.swap(0, Ordering::Relaxed)),
+        )
     }
 
     pub(crate) fn reset(&self) -> Result<(), Error> {

@@ -574,6 +574,7 @@ impl<W> Present<W> {
         self.external_images.clear();
         self.terrain = Some(Box::new(Terrain {
             layers: Default::default(),
+            retired: Default::default(),
             world_light: None,
             static_ground: Default::default(),
             active_static_ground: None,
@@ -823,13 +824,7 @@ impl<W> Present<W> {
             indices,
             (0, 0),
         )?;
-        self.sync.wait()?;
-        terrain.forget_light(id);
-        terrain.layers.insert(id, mesh);
-        if terrain.eyes.as_ref().is_some_and(|(layer, _)| *layer == id) {
-            terrain.eyes = None;
-        }
-        Ok(())
+        terrain.replace_layer(&self.sync, id, Some(mesh))
     }
 
     /// Toggle a resident direct layer in the scene and shadow passes, without a GPU wait.
@@ -987,13 +982,8 @@ impl<W> Present<W> {
     }
 
     pub fn release_world_layer(&mut self, id: usize) -> Result<(), Error> {
-        self.sync.wait()?;
         if let Some(t) = &mut self.terrain {
-            t.forget_light(id);
-            t.layers.remove(&id);
-            if t.eyes.as_ref().is_some_and(|(layer, _)| *layer == id) {
-                t.eyes = None;
-            }
+            t.replace_layer(&self.sync, id, None)?;
         }
         Ok(())
     }
