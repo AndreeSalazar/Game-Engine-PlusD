@@ -10,6 +10,7 @@
 //! trabajo.
 
 use ash::vk;
+mod sync_trace;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::core::Error;
@@ -81,6 +82,7 @@ pub(crate) struct Sync {
     render_finished: Vec<vk::Semaphore>,
     in_flight: vk::Fence,
     wait_ns: Option<AtomicU64>,
+    trace: Option<sync_trace::TraceSync>,
 }
 
 impl Sync {
@@ -124,13 +126,15 @@ impl Sync {
                 render_finished,
                 in_flight,
                 wait_ns: std::env::var_os("PLUSD_FRAME_PACING").map(|_| AtomicU64::new(0)),
+                trace: sync_trace::TraceSync::new(device, in_flight),
             })
         }
     }
 
     /// Espera al cuadro anterior.
+    #[track_caller]
     pub(crate) fn wait(&self) -> Result<(), Error> {
-        let start = self.wait_ns.as_ref().map(|_| std::time::Instant::now());
+        let start = (self.wait_ns.is_some() || self.trace.is_some()).then(std::time::Instant::now);
         // SAFETY: el fence pertenece a este dispositivo y solo se espera desde
         // el hilo que graba y envía.
         unsafe {
@@ -138,8 +142,15 @@ impl Sync {
                 .wait_for_fences(&[self.in_flight], true, u64::MAX)
         }
         .map_err(Error::Vulkan)?;
-        if let (Some(total), Some(start)) = (&self.wait_ns, start) {
-            total.fetch_add(start.elapsed().as_nanos() as u64, Ordering::Relaxed);
+        if let Some(start) = start {
+            let elapsed = start.elapsed().as_nanos() as u64;
+            if let Some(total) = &self.wait_ns {
+                total.fetch_add(elapsed, Ordering::Relaxed);
+            }
+            if let Some(trace) = &self.trace {
+                let loc = std::panic::Location::caller();
+                trace.wait(elapsed, &format!("{}:{}", loc.file(), loc.line()));
+            }
         }
         Ok(())
     }
@@ -155,7 +166,40 @@ impl Sync {
 
     pub(crate) fn reset(&self) -> Result<(), Error> {
         // SAFETY: Present esperó al cuadro anterior y tiene un nuevo envío listo.
-        unsafe { self.device.reset_fences(&[self.in_flight]) }.map_err(Error::Vulkan)
+        unsafe { self.device.reset_fences(&[self.in_flight]) }.map_err(Error::Vulkan)?;
+        if let Some(trace) = &self.trace {
+            trace.reset();
+        }
+        Ok(())
+    }
+    pub(crate) fn submitted(&self) {
+        if let Some(trace) = &self.trace {
+            trace.submit();
+        }
+    }
+    #[track_caller]
+    pub(crate) fn device_idle(&self) -> Result<(), Error> {
+        let start = self.trace.as_ref().map(|_| std::time::Instant::now());
+        // SAFETY: caller already requires the device to finish all pending work.
+        unsafe { self.device.device_wait_idle() }.map_err(Error::Vulkan)?;
+        if let (Some(trace), Some(start)) = (&self.trace, start) {
+            let loc = std::panic::Location::caller();
+            trace.idle(
+                start.elapsed().as_nanos() as u64,
+                &format!("{}:{}", loc.file(), loc.line()),
+            );
+        }
+        Ok(())
+    }
+    #[cfg(feature = "preview")]
+    pub(crate) fn tracing(&self) -> bool {
+        self.trace.is_some()
+    }
+    #[cfg(feature = "preview")]
+    pub(crate) fn trace_retire(&self, event: &str, mesh: (u64, u64, u64, usize), site: &str) {
+        if let Some(trace) = &self.trace {
+            trace.retire(event, mesh, site);
+        }
     }
 
     pub(crate) fn image_available(&self) -> vk::Semaphore {
@@ -174,6 +218,9 @@ impl Sync {
 
 impl Drop for Sync {
     fn drop(&mut self) {
+        if let Some(trace) = &self.trace {
+            trace.drop_sync();
+        }
         // SAFETY: los objetos se destruyen una sola vez y el dispositivo ya
         // esperó a que terminara el trabajo que los usa.
         unsafe {

@@ -569,7 +569,7 @@ impl<W> Present<W> {
         }
         self.sync.wait()?;
         #[cfg(feature = "preview")]
-        self.collect_retired();
+        self.collect_retired("frame_wait");
         if let Some(trace) = &mut self.budget_trace {
             trace.before(&self.instance, self.physical, &self.device);
         }
@@ -618,6 +618,7 @@ impl<W> Present<W> {
                 .queue_submit2(self.queue, &[submit], self.sync.in_flight())
         }
         .map_err(Error::Vulkan)?;
+        self.sync.submitted();
         if let Some(trace) = &mut self.budget_trace {
             trace.submitted();
         }
@@ -666,7 +667,7 @@ impl<W> Present<W> {
         }
         // SAFETY: se espera a que no quede trabajo en vuelo antes de retirar la
         // swapchain anterior.
-        unsafe { self.device.device_wait_idle() }.map_err(Error::Vulkan)?;
+        self.sync.device_idle()?;
         if let Some(trace) = &mut self.budget_trace {
             trace.phase(&self.instance, self.physical, &self.device, "before_resize");
         }
@@ -728,10 +729,14 @@ impl<W> Drop for Present<W> {
     fn drop(&mut self) {
         // SAFETY: se espera a que el dispositivo termine antes de destruir
         // semáforos, pool, vistas y swapchain, en ese orden de campos.
-        if unsafe { self.device.device_wait_idle() }.is_ok()
-            && let Some(trace) = &mut self.budget_trace
-        {
-            trace.phase(&self.instance, self.physical, &self.device, "closing_idle");
+        if self.sync.device_idle().is_ok() {
+            if let Some(trace) = &mut self.budget_trace {
+                trace.phase(&self.instance, self.physical, &self.device, "closing_idle");
+            }
+            #[cfg(feature = "preview")]
+            if self.sync.tracing() {
+                self.collect_retired("closing_idle");
+            }
         }
     }
 }
