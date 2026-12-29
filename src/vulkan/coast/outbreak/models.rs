@@ -1,6 +1,6 @@
 //! Validated ASH1/VZR1 model bank. A wave remains a single renderer layer.
 use super::super::{Props, read_actor};
-use super::{fall, rig};
+use super::{behavior::Behavior, fall, rig};
 use serde::Deserialize;
 use std::{
     collections::BTreeSet,
@@ -17,10 +17,13 @@ const MAX_BATCH_INDICES: usize = 288_000;
 pub(super) struct Variant {
     pub mesh: String,
     pub animation: String,
+    #[serde(default)]
+    pub behavior: Option<Behavior>,
 }
 pub(super) struct Model {
     pub mesh: Props,
     pub rig: Option<rig::Rig>,
+    pub behavior: Behavior,
     mesh_name: String,
     animation_name: Option<String>,
 }
@@ -50,6 +53,7 @@ pub(super) fn load(
     dir: &Path,
     mesh: &str,
     animation: Option<&str>,
+    base_behavior: Option<Behavior>,
     variants: &[Variant],
     profile: Option<&fall::Profile>,
     explicit_human_check: bool,
@@ -65,11 +69,17 @@ pub(super) fn load(
     let mut total = 0;
     let mut mesh_paths = BTreeSet::new();
     let mut animation_paths = BTreeSet::new();
-    for (mesh_name, animation_name) in std::iter::once((mesh, animation)).chain(
-        variants
-            .iter()
-            .map(|v| (v.mesh.as_str(), Some(v.animation.as_str()))),
-    ) {
+    for (mesh_name, animation_name, authored_behavior) in
+        std::iter::once((mesh, animation, base_behavior)).chain(
+            variants
+                .iter()
+                .map(|v| (v.mesh.as_str(), Some(v.animation.as_str()), v.behavior)),
+        )
+    {
+        let behavior = authored_behavior.unwrap_or_default();
+        if !behavior.valid() || (authored_behavior.is_some() && animation_name.is_none()) {
+            return Err("perfil de infectado fuera de rango o sin rig".into());
+        }
         let file = rooted(dir, mesh_name, multiple)?;
         if file.metadata()?.len() > 1_000_000 || !mesh_paths.insert(file.clone()) {
             return Err("ruta, duplicado o tamano de infectado invalido".into());
@@ -115,6 +125,7 @@ pub(super) fn load(
         result.push(Model {
             mesh,
             rig,
+            behavior,
             mesh_name: mesh_name.to_owned(),
             animation_name: animation_name.map(str::to_owned),
         });
@@ -175,7 +186,7 @@ pub(super) fn report(
         "model_count":models.len(),"cpu_model_bytes":bytes,"cpu_model_byte_limit":CPU_BYTES,
         "max_batch_vertices":vertices,"max_batch_indices":indices,"estimated_batch_gpu_bytes":one,
         "estimated_two_batches_gpu_bytes":2*one,"gpu_measured":false,
-        "models":models.iter().map(|m|serde_json::json!({"mesh":m.mesh_name,"animation":m.animation_name,"vertices":m.mesh.vertices.len(),"triangles":m.mesh.indices.len()/3,"cpu_bytes":m.bytes(),"rig":m.rig.as_ref().map(rig::Rig::report)})).collect::<Vec<_>>(),
+        "models":models.iter().map(|m|serde_json::json!({"mesh":m.mesh_name,"animation":m.animation_name,"vertices":m.mesh.vertices.len(),"triangles":m.mesh.indices.len()/3,"cpu_bytes":m.bytes(),"rig":m.rig.as_ref().map(rig::Rig::report),"behavior":m.behavior})).collect::<Vec<_>>(),
         "wave_model_indices":waves.iter().enumerate().map(|(w,wave)|(0..wave.len()).map(|n|select(w,n,models.len())).collect::<Vec<_>>()).collect::<Vec<_>>()
     }))
 }
@@ -202,10 +213,19 @@ pub(super) fn inspect(
         .map(|p| Variant {
             mesh: p[0].clone(),
             animation: p[1].clone(),
+            behavior: None,
         })
         .collect::<Vec<_>>();
     let dir = dir.canonicalize()?;
-    let all = load(&dir, &names[0], Some(&names[1]), &variants, None, true)?;
+    let all = load(
+        &dir,
+        &names[0],
+        Some(&names[1]),
+        None,
+        &variants,
+        None,
+        true,
+    )?;
     report(&all, &[])
 }
 

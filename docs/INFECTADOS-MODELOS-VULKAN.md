@@ -123,3 +123,53 @@ rigs reexportados y dos originales unitarios aprobados; normas ponderadas
 reexportadas entre 0.999975 y 1.000007, volumen minimo >0.999999. Esta
 comprobacion no mide render ni compara posiciones con el autor. Evidencia
 local ScaleGuard; el Release global requiere integrar los carriles en paralelo.
+## Especialistas de juego por modelo (opt-in)
+
+`outbreak.behavior` configura el modelo principal; cada objeto en `variants`
+puede declarar su propio `behavior`. Ejemplo (archivos ilustrativos):
+
+```json
+"behavior": {"move_speed":1.0,"attack_reach":1.0,"attack_rate":1.05},
+"variants": [
+  {"mesh":"Heavy.ashmesh","animation":"Heavy.locomocion",
+   "behavior":{"move_speed":0.62,"attack_reach":1.35,"attack_rate":0.72,"health":8}},
+  {"mesh":"Agile.ashmesh","animation":"Agile.locomocion",
+   "behavior":{"move_speed":1.28,"attack_reach":0.9,"attack_rate":1.22}}
+]
+```
+
+Todos los campos son opcionales. `move_speed` (0.45..1.65) multiplica la
+velocidad anterior por oleada/posicion; `attack_reach` (0.75..1.6) multiplica
+el alcance anterior de 0.95 * tamano; `attack_rate` (0.6..1.5) multiplica el
+avance del reloj de la animacion/ventana de ataque. La ventana nominal del
+primer golpe sigue en 0.44 de los 0.94 segundos del reloj, no es una nueva
+tecnica de combate. El cooldown compartido del jugador, dano, reaccion a herida,
+trayectos, colisiones y linea de vista siguen las reglas previas. `health`
+(1..30) es un entero absoluto de vida opcional; si se omite, conserva 3 o 17
+segun el tamano. El perfil requiere un rig (no promete cadencia en movimiento
+procedural sin clips). Los campos/valores desconocidos se rechazan.
+
+El perfil queda copiado junto al ID determinista del modelo en cada spawn y
+se conserva al caer y entre actualizaciones. Se vuelve a cargar al reiniciar
+la oleada/encuentro, sin azar. El movimiento irregular artistico depende de los
+clips autorados; estos multiplicadores no crean IA nueva ni zigzags.
+`scene.infected_models.models[].behavior` muestra valores efectivos al inspeccionar
+proyecto. El inspector de archivos independiente informa los valores por defecto,
+porque no consume la receta de oleadas.
+
+### Prueba determinista CPU a 15 Hz
+
+- Una unidad con velocidad 0.62 recorre 0.682 m en 1 s y otra 1.28 recorre
+  1.408 m, con mismo slot/oleada/tamano. A distancia 1.15 m, alcance 1.35 inicia
+  ataque, mientras alcance 0.9 se aproxima. Pared interpuesta impide ataque.
+- Primer golpe aislado con rate 0.72: 10 ticks (0.667 s), rate 1.0: 7 ticks
+  (0.467 s), rate 1.22: 6 ticks (0.4 s); aplica el mismo dano configurado.
+- Salud explicita 8 y anterior 3 comprobadas; perfil permanece en cadaver y
+  modelo restante sin depender de su nueva posicion en el array.
+- 15 pruebas focalizadas outbreak aprobadas. Render/UI y medicion GPU pendientes
+  del carril de contenido. Evidencia local Infected-Models-01/Specialists.
+Clippy del bin Vulkan aprobado y compilacion debug correcta. Inspeccion de
+proyecto con tres perfiles devuelve los coeficientes declarados, rechaza
+velocidad 0 con exit 1 y conserva 1/1/1 y salud null en los tres modelos de
+la receta original sin perfiles. Release global no recompilado durante los
+carriles concurrentes del renderer.

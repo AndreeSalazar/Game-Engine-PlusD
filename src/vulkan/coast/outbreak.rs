@@ -1,6 +1,8 @@
 //! Optional short survival encounter in a flat, walkable sector.
 //! The app owns simulation and transforms, Present owns the resident mesh.
+mod behavior;
 mod fall;
+use behavior::Behavior;
 mod front;
 mod models;
 mod rig;
@@ -23,6 +25,8 @@ pub struct Mission {
     animation: Option<String>,
     #[serde(default)]
     variants: Vec<models::Variant>,
+    #[serde(default)]
+    behavior: Option<Behavior>,
     ragdoll: Option<fall::Profile>,
     #[serde(skip)]
     models: Vec<models::Model>,
@@ -43,6 +47,7 @@ struct Game {
     enemies: Vec<Enemy>,
     fallen: Vec<Enemy>,
     model_count: usize,
+    behaviors: Vec<Behavior>,
     wave: usize,
     life: u8,
     ammo: u8,
@@ -66,6 +71,7 @@ struct Game {
 #[derive(Clone)]
 struct Enemy {
     model: usize,
+    behavior: Behavior,
     pos: Point,
     size: f32,
     angle: f32,
@@ -146,6 +152,7 @@ impl Mission {
             &directory,
             &self.mesh,
             self.animation.as_deref(),
+            self.behavior,
             &self.variants,
             self.ragdoll.as_ref(),
             false,
@@ -157,6 +164,7 @@ impl Mission {
         );
         let g = &mut self.game;
         g.model_count = self.models.len();
+        g.behaviors = self.models.iter().map(|m| m.behavior).collect();
         // Share one visibility graph between all pursuers.
         for &[x, z, xx, zz] in &coast.obstacles {
             for a in [x - 0.32, xx + 0.32] {
@@ -241,6 +249,7 @@ impl Mission {
             paths: std::mem::take(&mut self.game.paths),
             visible: self.game.visible,
             model_count: self.models.len(),
+            behaviors: self.models.iter().map(|m| m.behavior).collect(),
             ..Game::default()
         };
         if let Some(f) = &mut self.front {
@@ -456,19 +465,24 @@ impl Game {
         self.enemies = wave
             .iter()
             .enumerate()
-            .map(|(i, &[x, z, size])| Enemy {
-                model: models::select(self.wave, i, self.model_count),
-                pos: [x, z],
-                size,
-                angle: std::f32::consts::PI,
-                health: if size > 1.0 { 17 } else { 3 },
-                hit: false,
-                stride: (0.23 + i as f32 * 0.38197).fract(),
-                attack: 0.,
-                blend: 0.,
-                recoil: 0.,
-                fall: 0.,
-                physics: None,
+            .map(|(i, &[x, z, size])| {
+                let model = models::select(self.wave, i, self.model_count);
+                let behavior = self.behaviors.get(model).copied().unwrap_or_default();
+                Enemy {
+                    model,
+                    behavior,
+                    pos: [x, z],
+                    size,
+                    angle: std::f32::consts::PI,
+                    health: behavior.health(size),
+                    hit: false,
+                    stride: (0.23 + i as f32 * 0.38197).fract(),
+                    attack: 0.,
+                    blend: 0.,
+                    recoil: 0.,
+                    fall: 0.,
+                    physics: None,
+                }
             })
             .collect();
         self.dirty = true;
@@ -550,11 +564,11 @@ impl Game {
         let costs = self.distances(p, walls);
         for (i, e) in self.enemies.iter_mut().enumerate() {
             let direct = clear(e.pos, p, walls, 0.17);
-            if direct && distance(e.pos, p) < 0.95 * e.size {
+            if direct && distance(e.pos, p) < 0.95 * e.size * e.behavior.attack_reach {
                 e.angle = (e.pos[0] - p[0]).atan2(e.pos[1] - p[1]);
                 e.blend = (e.blend + STEP / 0.20).min(1.);
                 let before = e.attack;
-                e.attack = (e.attack + STEP) % 0.94;
+                e.attack = (e.attack + STEP * e.behavior.attack_rate) % 0.94;
                 // Deliver damage at the forward reach. Leaving range cancels the swing.
                 if self.hurt <= 0.0
                     && (!animated || (before < 0.44 && e.attack >= 0.44 && e.recoil <= 0.))
@@ -590,7 +604,10 @@ impl Game {
                 next
             };
             let d = distance(e.pos, dest);
-            let step = ((1.1 + self.wave as f32 * 0.28 + (i % 3) as f32 * 0.17) * STEP).min(d);
+            let step = ((1.1 + self.wave as f32 * 0.28 + (i % 3) as f32 * 0.17)
+                * STEP
+                * e.behavior.move_speed)
+                .min(d);
             e.stride = (e.stride + step / (1.148 * e.size)).fract();
             e.angle = (e.pos[0] - dest[0]).atan2(e.pos[1] - dest[1]);
             for (x, to) in e.pos.iter_mut().zip(dest) {
@@ -610,12 +627,106 @@ mod tests {
         Coast::load(&file).unwrap()
     }
 
+    fn specialist(behavior: Behavior, position: Point) -> Game {
+        let mut game = Game {
+            life: 100,
+            ammo: 30,
+            model_count: 1,
+            behaviors: vec![behavior],
+            ..Game::default()
+        };
+        game.spawn(&[[position[0], position[1], 1.]]);
+        game
+    }
+    #[test]
+    fn specialist_movement_and_reach_use_existing_line_of_sight() {
+        let slow = Behavior {
+            move_speed: 0.62,
+            attack_reach: 1.35,
+            ..Behavior::default()
+        };
+        let fast = Behavior {
+            move_speed: 1.28,
+            attack_reach: 0.9,
+            ..Behavior::default()
+        };
+        let rules = Combat::default();
+        let mut a = specialist(slow, [0., -6.]);
+        let mut b = specialist(fast, [0., -6.]);
+        for _ in 0..15 {
+            a.fight([0., 0.], 0., &[], rules, true);
+            b.fight([0., 0.], 0., &[], rules, true);
+        }
+        let da = a.enemies[0].pos[1] + 6.;
+        let db = b.enemies[0].pos[1] + 6.;
+        assert!((da - 1.1 * 0.62).abs() < 1e-4 && (db - 1.1 * 1.28).abs() < 1e-4);
+        let mut a = specialist(slow, [0., -1.15]);
+        let mut b = specialist(fast, [0., -1.15]);
+        a.fight([0., 0.], 0., &[], rules, true);
+        b.fight([0., 0.], 0., &[], rules, true);
+        assert!(a.enemies[0].attack > 0. && b.enemies[0].attack == 0.);
+        let mut blocked = specialist(slow, [0., -1.15]);
+        let wall = [[-1., -0.65, 1., -0.55]];
+        for _ in 0..30 {
+            blocked.fight([0., 0.], 0., &wall, rules, true);
+        }
+        assert_eq!(blocked.life, 100);
+        assert_eq!(blocked.enemies[0].attack, 0.);
+    }
+    #[test]
+    fn attack_rate_changes_first_hit_window_not_damage_and_health_is_opt_in() {
+        let rules = Combat::default();
+        let latency = |rate: f32| {
+            let mut g = specialist(
+                Behavior {
+                    attack_rate: rate,
+                    ..Behavior::default()
+                },
+                [0., -0.75],
+            );
+            for tick in 1..30 {
+                g.fight([0., 0.], 0., &[], rules, true);
+                if g.life < 100 {
+                    assert_eq!(g.life, 100 - rules.damage);
+                    return tick;
+                }
+            }
+            panic!("no first hit");
+        };
+        assert_eq!(latency(0.72), 10);
+        assert_eq!(latency(1.), 7);
+        assert_eq!(latency(1.22), 6);
+        let g = specialist(
+            Behavior {
+                health: Some(8),
+                ..Behavior::default()
+            },
+            [0., -2.],
+        );
+        assert_eq!(g.enemies[0].health, 8);
+        assert_eq!(
+            specialist(Behavior::default(), [0., -2.]).enemies[0].health,
+            3
+        );
+    }
     #[test]
     fn model_identity_survives_fall_and_changes_only_on_spawn() {
         let mut g = Game {
             life: 100,
             ammo: 30,
             model_count: 3,
+            behaviors: vec![
+                Behavior::default(),
+                Behavior {
+                    move_speed: 0.62,
+                    health: Some(8),
+                    ..Behavior::default()
+                },
+                Behavior {
+                    move_speed: 1.28,
+                    ..Behavior::default()
+                },
+            ],
             wave: 1,
             ..Game::default()
         };
@@ -624,10 +735,15 @@ mod tests {
             g.enemies.iter().map(|e| e.model).collect::<Vec<_>>(),
             [1, 2, 0]
         );
+        assert_eq!(g.enemies[0].health, 8);
+        assert_eq!(g.enemies[0].behavior.move_speed, 0.62);
+        assert_eq!(g.enemies[1].behavior.move_speed, 1.28);
         g.enemies[0].health = 1;
         g.single = true;
         g.fight([0., 0.], 0., &[], Combat::default(), true);
         assert_eq!(g.fallen[0].model, 1);
+        assert_eq!(g.fallen[0].behavior.move_speed, 0.62);
+        assert_eq!(g.enemies[0].behavior.move_speed, 1.28);
         assert_eq!(
             g.enemies.iter().map(|e| e.model).collect::<Vec<_>>(),
             [2, 0]
