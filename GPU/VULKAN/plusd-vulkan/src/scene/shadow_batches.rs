@@ -189,7 +189,10 @@ impl Batch {
 }
 
 pub(crate) fn vector_enabled() -> bool {
-    std::env::var("PLUSD_VECTOR_LANTERN").as_deref() == Ok("1")
+    matches!(
+        std::env::var("PLUSD_VECTOR_LANTERN").as_deref(),
+        Ok("1" | "2" | "3")
+    )
 }
 
 // First level of the Vector Lantern: immutable aggregate bounds in draw order.
@@ -199,11 +202,61 @@ pub(crate) fn vector_enabled() -> bool {
 pub(super) struct VectorNode {
     bound: Batch,
     escape: usize,
-    leaf: bool,
+    begin: usize,
+    len: usize,
 }
 
-pub(super) fn hierarchy(batches: &[Batch]) -> Vec<VectorNode> {
-    fn build(batches: &[Batch], nodes: &mut Vec<VectorNode>) {
+fn admitted(
+    batches: &[Batch],
+    static_mesh: bool,
+    fresh_residency: bool,
+    mode: u8,
+) -> Option<usize> {
+    match mode {
+        1 => Some(1),
+        2 if static_mesh
+            && batches.len() >= 32
+            && batches.iter().filter(|b| b.bounded).count()
+                >= batches.len() - batches.len() / 8 =>
+        {
+            Some(8)
+        }
+        3 if static_mesh
+            && fresh_residency
+            && batches.len() >= 128
+            && batches.iter().all(|b| b.bounded) =>
+        {
+            Some(8)
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn adaptive_hierarchy(
+    batches: &[Batch],
+    static_mesh: bool,
+    fresh_residency: bool,
+) -> Vec<VectorNode> {
+    let mode = match std::env::var("PLUSD_VECTOR_LANTERN").as_deref() {
+        Ok("1") => 1,
+        Ok("2") => 2,
+        Ok("3") => 3,
+        _ => 0,
+    };
+    let nodes = admitted(batches, static_mesh, fresh_residency, mode)
+        .map_or_else(Vec::new, |leaf| hierarchy(batches, leaf));
+    if !nodes.is_empty() && std::env::var_os("PLUSD_VECTOR_STATS").is_some() {
+        eprintln!(
+            "PlusD LV: mode={mode} leaves={} nodes={} static={static_mesh}",
+            batches.len(),
+            nodes.len()
+        );
+    }
+    nodes
+}
+
+fn hierarchy(batches: &[Batch], leaf_limit: usize) -> Vec<VectorNode> {
+    fn build(batches: &[Batch], nodes: &mut Vec<VectorNode>, begin: usize, leaf_limit: usize) {
         let i = nodes.len();
         let mut bound = batches[0];
         for b in &batches[1..] {
@@ -214,22 +267,23 @@ pub(super) fn hierarchy(batches: &[Batch]) -> Vec<VectorNode> {
             bound.count += b.count;
             bound.bounded &= b.bounded;
         }
-        let leaf = batches.len() <= 1;
+        let leaf = batches.len() <= leaf_limit;
         nodes.push(VectorNode {
             bound,
             escape: 0,
-            leaf,
+            begin,
+            len: if leaf { batches.len() } else { 0 },
         });
         if !leaf {
             let mid = batches.len() / 2;
-            build(&batches[..mid], nodes);
-            build(&batches[mid..], nodes);
+            build(&batches[..mid], nodes, begin, leaf_limit);
+            build(&batches[mid..], nodes, begin + mid, leaf_limit);
         }
         nodes[i].escape = nodes.len();
     }
     let mut nodes = Vec::new();
     if !batches.is_empty() {
-        build(batches, &mut nodes);
+        build(batches, &mut nodes, 0, leaf_limit);
     }
     nodes
 }
@@ -244,7 +298,11 @@ fn append_range(result: &mut Vec<(u32, u32)>, batch: &Batch) {
     }
 }
 
-fn vector_ranges(nodes: &[VectorNode], camera: &ShadowCameraData) -> (Vec<(u32, u32)>, usize) {
+fn vector_ranges(
+    nodes: &[VectorNode],
+    batches: &[Batch],
+    camera: &ShadowCameraData,
+) -> (Vec<(u32, u32)>, usize) {
     let mut result = Vec::new();
     let mut i = 0;
     let mut tested = 0;
@@ -257,8 +315,15 @@ fn vector_ranges(nodes: &[VectorNode], camera: &ShadowCameraData) -> (Vec<(u32, 
                 i = node.escape;
             }
             Coverage::Partial => {
-                if node.leaf {
+                if node.len == 1 {
                     append_range(&mut result, &node.bound);
+                } else if node.len > 1 {
+                    for batch in &batches[node.begin..node.begin + node.len] {
+                        tested += 1;
+                        if batch.visible(camera) {
+                            append_range(&mut result, batch);
+                        }
+                    }
                 }
                 i += 1;
             }
@@ -284,7 +349,7 @@ impl Mesh {
         if self.shadow_batches.is_empty() || self.index_window.is_some() {
             None
         } else if vector && !self.vector_nodes.is_empty() {
-            Some(vector_ranges(&self.vector_nodes, camera).0)
+            Some(vector_ranges(&self.vector_nodes, &self.shadow_batches, camera).0)
         } else {
             Some(ranges(&self.shadow_batches, camera))
         }
@@ -383,9 +448,9 @@ mod tests {
                 }
             })
             .collect();
-        let nodes = hierarchy(&batches);
+        let nodes = hierarchy(&batches, 1);
         let c = camera(false);
-        let (actual, tested) = vector_ranges(&nodes, &c);
+        let (actual, tested) = vector_ranges(&nodes, &batches, &c);
         assert_eq!(actual, ranges(&batches, &c));
         // The left half is skipped as a single node; no individual leaf tested.
         assert!(!nodes[1].bound.visible(&c));
@@ -396,14 +461,36 @@ mod tests {
             let mut c = camera(false);
             c[1] = [a.cos(), 0., a.sin(), 1.];
             c[3] = [-a.sin(), 0., a.cos(), 200.];
-            assert_eq!(vector_ranges(&nodes, &c).0, ranges(&batches, &c));
+            assert_eq!(vector_ranges(&nodes, &batches, &c).0, ranges(&batches, &c));
+        }
+        assert_eq!(admitted(&batches, true, true, 2), Some(8));
+        assert_eq!(admitted(&batches, false, true, 2), None);
+        assert_eq!(admitted(&batches[..16], true, true, 2), None);
+        assert_eq!(admitted(&batches, true, true, 0), None);
+        assert_eq!(admitted(&batches, true, true, 3), Some(8));
+        assert_eq!(admitted(&batches, true, false, 3), None);
+        assert_eq!(admitted(&batches[..51], true, true, 3), None);
+        let coarse = hierarchy(&batches, 8);
+        assert_eq!(coarse.len(), 31);
+        for angle in 0..360 {
+            let a = (angle as f32).to_radians();
+            let mut c = camera(false);
+            c[1] = [a.cos(), 0., a.sin(), 1.];
+            c[3] = [-a.sin(), 0., a.cos(), 200.];
+            assert_eq!(vector_ranges(&coarse, &batches, &c).0, ranges(&batches, &c));
         }
         let mut uncertain = batches;
         uncertain[0].bounded = false;
-        let nodes = hierarchy(&uncertain);
+        let nodes = hierarchy(&uncertain, 1);
         assert!(!nodes[0].bound.bounded);
-        assert_eq!(vector_ranges(&nodes, &c).0, ranges(&uncertain, &c));
-        assert_eq!(vector_ranges(&nodes, &c).0.first(), Some(&(0, 3)));
+        assert_eq!(
+            vector_ranges(&nodes, &uncertain, &c).0,
+            ranges(&uncertain, &c)
+        );
+        assert_eq!(
+            vector_ranges(&nodes, &uncertain, &c).0.first(),
+            Some(&(0, 3))
+        );
     }
 
     #[test]

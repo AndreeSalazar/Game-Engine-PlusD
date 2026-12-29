@@ -50,3 +50,28 @@ Lo que la cámara no necesita representar no tiene por qué dibujarse. Su ausenc
 
 ## Alcance comprobado hoy
 El primer nivel trabaja con rangos ya residentes: no prepara streaming, no emite aún rayos de oclusión ni garantiza reducción de triángulos frente al frustum plano. Evita recorrer hojas cuando un padre completamente dentro o fuera permite decidir como bloque. El test diagonal anterior y las pruebas de 360 giros son oráculos de la selección, no certificación visual. El usuario aprobó la interpretación en la maqueta, no todavía el algoritmo final en producción.
+
+
+## Validación física LV 0.1 (RTX 3060, 29 dic)
+Piloto A/B/B/A de 240 intervalos tras 120 de calentamiento en 1920x1080, sin captura ni capa de validación durante medición; emisión CINE=0 y GI adaptativa=0 para aislar selección. No es la prueba de promoción de 3600 intervalos.
+| Escena | FPS plano / LV1 | p95 plano / LV1 (ms) | Intervalos fuera de 60 Hz |
+|---|---|---|---|
+| S17 | 103,73;111,70 / 108,74;111,95 | 11,668;11,058 / 10,979;10,734 | 2/480 / 1/480 |
+| Encuentro con lluvia | 70,10;68,23 / 63,04;63,63 | 16,806;17,562 / 18,153;17,825 | 56/480 / 151/480 |
+Capturas independientes con validación (24 frames): S17 720p y 1080p, 100% de píxeles RGB idénticos, diferencia máxima 0/255, sin VUID ni errores de validación registrados. C02 piloto aprobado; C06 fallido en encuentro. La regresión correlaciona con el mayor coste de escena y composición; no atribuir causalidad sin aislar el tiempo CPU y la carga GPU.
+Evidencias: No incluye/GI-Adaptativo-01/LV-01-GPU (logs y PNG, hash binario).
+
+## LV 0.1.1: admisión antes de invertir
+Modo PLUSD_VECTOR_LANTERN=2, separado del modo 1: sólo malla estable según contrato existente, mínimo 32 rangos y al menos 87,5% acotados; grupos terminales de hasta 8 rangos reducen nodos y recorren plano si la cobertura es parcial. Modo 0 sigue intacto, sin jerarquía, y 1 sigue disponible. Las sombras, reflejos planares y mallas con ventana explícita conservan sus caminos propios. PLUSD_VECTOR_STATS habilita diagnóstico puntual de nodos admitidos, no usar durante benchmark. Pruebas de 360 giros para ambos tamaños, igualdad con plano, rechazo de grupos completos y fallback por malla pequeña/dinámica. Criterios son hipótesis de coste, ajustables únicamente con evidencia.
+
+
+### Piloto físico LV 0.1.1
+Mismo método A/B/B/A (0/2/2/0), 240 intervalos, 1080p:
+| Escena | FPS plano / LV2 | p95 plano / LV2 (ms) | Intervalos fuera de 60 Hz |
+|---|---|---|---|
+| Encuentro | 73,47;65,08 / 64,04;64,75 | 16,652;16,972 / 17,870;17,248 | 57/480 / 97/480 |
+| S17 | 107,11;110,18 / 107,57;112,09 | 10,751;11,135 / 10,716;10,871 | 0/480 / 0/480 |
+S17 1080p captura modo 2 vs plano del banco previo: 100% RGB idéntico, diferencia máxima 0/255. Diagnóstico separado: S17 una jerarquía de 225 rangos/63 nodos; encuentro una de 295/127 y doce construcciones de 51/15 en 24 frames. Material estático no es equivalente a persistencia de la geometría. Variable de ambiente 2 aún no promovida; variabilidad del control requiere ensayo controlado más largo. Evidencia LV-011-GPU.
+
+## LV 0.1.2: contrato de ciclo de vida
+Modo 3 (optativo): mínimo 128 rangos, todos acotados, contrato de malla estática y primera residencia identificada por ID de capa; si reemplaza capa existente, vuelve a ruta plana sin formar jerarquía. La capa temporal puede volver a ser candidata al crear una nueva residencia, pero no reconstruir en cada actualización. 43 pruebas de backend y Clippy del binario; prueba de regresión fuerza rechazo de 51 rangos y de capa reemplazada. Modo 0/1/2 preservados. No confundir primer alta con garantía de persistencia indefinida: verificar con diagnóstico y medir antes de promoción.

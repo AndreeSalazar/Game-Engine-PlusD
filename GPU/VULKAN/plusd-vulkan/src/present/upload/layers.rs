@@ -24,13 +24,15 @@ impl<W> Present<W> {
             .terrain
             .as_mut()
             .ok_or(Error::Unsupported("capa sin terreno"))?;
-        let mesh = Mesh::new_with_uv(
+        let fresh_residency = !terrain.layers.contains_key(&id);
+        let mesh = Mesh::new_with_uv_residency(
             &self.device,
             terrain.memory,
             vertices,
             material_uv,
             indices,
             (0, 0),
+            fresh_residency,
         )?;
         terrain.replace_layer(&self.sync, id, Some(mesh))
     }

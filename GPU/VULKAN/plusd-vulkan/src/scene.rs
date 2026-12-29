@@ -69,6 +69,26 @@ impl Mesh {
         indices: &[u32],
         ribbons: (usize, usize),
     ) -> Result<Self, Error> {
+        Self::new_with_uv_residency(
+            device,
+            memory,
+            vertices,
+            material_uv,
+            indices,
+            ribbons,
+            true,
+        )
+    }
+
+    pub(crate) fn new_with_uv_residency(
+        device: &ash::Device,
+        memory: MemoryInfo,
+        vertices: &[[f32; 10]],
+        material_uv: Option<&[[f32; 3]]>,
+        indices: &[u32],
+        ribbons: (usize, usize),
+        fresh_residency: bool,
+    ) -> Result<Self, Error> {
         let count = u32::try_from(indices.len())
             .map_err(|_| Error::Unsupported("el tamaño de la malla"))?;
         if count == 0
@@ -98,11 +118,15 @@ impl Mesh {
         // The immutable ranges serve both camera and light-space draws.
         let shadow_batches =
             shadow_batches::build(vertices, indices, shadow_batches::configured_size()?);
-        let vector_nodes = if shadow_batches::vector_enabled() {
-            shadow_batches::hierarchy(&shadow_batches)
-        } else {
-            Vec::new()
-        };
+        let shadow_static = ribbons.1 == 0
+            && vertices.iter().all(|v| {
+                matches!(
+                    v[6],
+                    0.0 | 1.0 | 2.0 | 7.0 | 8.0 | 9.0 | 11.0 | 436.0 | 437.0 | 438.0
+                )
+            });
+        let vector_nodes =
+            shadow_batches::adaptive_hierarchy(&shadow_batches, shadow_static, fresh_residency);
         Ok(Self {
             atlas_only: opaque_voxels(vertices, ribbons.1),
             vertices: Buffer::upload(
@@ -128,13 +152,7 @@ impl Mesh {
                 .map_err(|_| Error::Unsupported("shadow mesh identity exhausted"))?,
             // Unknown/time-dependent deformations must always draw. Actor poses
             // are checked separately with their exact positive authored clock.
-            shadow_static: ribbons.1 == 0
-                && vertices.iter().all(|v| {
-                    matches!(
-                        v[6],
-                        0.0 | 1.0 | 2.0 | 7.0 | 8.0 | 9.0 | 11.0 | 436.0 | 437.0 | 438.0
-                    )
-                }),
+            shadow_static,
             shadow_reusable: ribbons.1 == 0
                 && vertices.iter().all(|v| {
                     matches!(
