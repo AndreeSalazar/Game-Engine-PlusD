@@ -14,7 +14,12 @@ mod area_lights;
 #[cfg(feature = "preview")]
 mod eyes;
 #[cfg(feature = "preview")]
+mod graph;
+#[cfg(feature = "preview")]
 mod irradiance;
+mod record;
+#[cfg(feature = "preview")]
+mod transfer;
 #[cfg(feature = "preview")]
 pub use eyes::EyeStats;
 #[cfg(feature = "preview")]
@@ -493,7 +498,6 @@ impl<W> Present<W> {
         }
     }
 
-    /// Presenta el terreno desde una cámara con el aspecto de la swapchain actual.
     /// Takes the previous submitted frame's three GPU pass times (milliseconds),
     /// available after the next draw reads its completed timestamp queries.
     #[cfg(feature = "preview")]
@@ -509,108 +513,10 @@ impl<W> Present<W> {
         self.timer.as_mut().and_then(GpuTimer::take_detailed_sample)
     }
 
+    /// Presenta el terreno desde una cámara con el aspecto de la swapchain actual.
     #[cfg(feature = "preview")]
     pub fn draw_terrain(&mut self, color: [f32; 4], view: TerrainView) -> Result<(), Error> {
         self.draw_frame(color, Some(view.pack(self.swapchain.extent())?), false)
-    }
-
-    /// Copies only the rendered game frame, not desktop pixels. Not for timed runs.
-    #[cfg(feature = "preview")]
-    pub fn capture_terrain_rgba(
-        &mut self,
-        color: [f32; 4],
-        view: TerrainView,
-    ) -> Result<Vec<u8>, Error> {
-        if !self.swapchain.capture_supported || self.size.contains(&0) {
-            return Err(Error::Unsupported(
-                "swapchain RGBA8 transfer-source capture",
-            ));
-        }
-        let t = self
-            .terrain
-            .as_ref()
-            .ok_or(Error::Unsupported("capture without terrain"))?;
-        let [width, height] = self.extent();
-        let camera = view.pack(self.swapchain.extent())?;
-        let mut pixels = vec![0; width as usize * height as usize * 4];
-        self.sync.wait()?;
-        self.capture = Some(crate::memory::Buffer::upload(
-            &self.device,
-            t.memory,
-            &pixels,
-            vk::BufferUsageFlags::TRANSFER_DST,
-        )?);
-        let frame = self.draw_frame(color, Some(camera), false);
-        if frame.is_ok() || matches!(frame, Err(Error::OutOfDate)) {
-            self.sync.wait()?;
-            let buffer = self.capture.take().expect("capture buffer");
-            frame?;
-            buffer.read_idle(&mut pixels)?;
-            if self.swapchain.format() == vk::Format::B8G8R8A8_SRGB {
-                for p in pixels.as_chunks_mut::<4>().0 {
-                    p.swap(0, 2);
-                }
-            }
-            return Ok(pixels);
-        }
-        frame.map(|_| pixels)
-    }
-
-    /// Instala una imagen RGBA8 sRGB externa para presentarla con draw.
-    #[cfg(feature = "preview")]
-    pub fn set_external_rgba(&mut self, size: [u32; 2], bytes: &[u8]) -> Result<(), Error> {
-        self.set_external_planes((size, bytes), None)
-    }
-
-    /// Instala una escena y una interfaz RGBA8 sRGB con alfa recto.
-    #[cfg(feature = "preview")]
-    pub fn set_external_planes(
-        &mut self,
-        scene: ([u32; 2], &[u8]),
-        overlay: Option<([u32; 2], &[u8])>,
-    ) -> Result<(), Error> {
-        let sources = std::iter::once(scene).chain(overlay);
-        if self.terrain.is_some()
-            || sources
-                .clone()
-                .flat_map(|(size, _)| size)
-                .any(|n| !(1..=8192).contains(&n))
-        {
-            return Err(Error::Unsupported(
-                "imagen externa incompatible con este destino",
-            ));
-        }
-        // SAFETY: the physical device belongs to this instance. The upload
-        // reuses the frame command pool, so previously submitted work must finish.
-        let memory = unsafe {
-            self.device.device_wait_idle().map_err(Error::Vulkan)?;
-            MemoryInfo(
-                self.instance
-                    .get_physical_device_memory_properties(self.physical),
-            )
-        };
-        let images = sources
-            .map(|(size, bytes)| {
-                let extent = vk::Extent2D {
-                    width: size[0],
-                    height: size[1],
-                };
-                FrameImage::upload_rgba(
-                    &self.device,
-                    memory,
-                    &self.pool,
-                    self.queue,
-                    (extent, 1),
-                    vk::Format::R8G8B8A8_SRGB,
-                    bytes,
-                )
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let views: Vec<_> = images.iter().map(|image| image.view).collect();
-        let pipeline = Pipeline::new(&self.device, self.swapchain.format(), None, &views, None)?;
-        self.pipeline = pipeline;
-        self.external_images = images;
-        Ok(())
     }
 
     /// Presenta el color lineal solicitado por un productor externo.
@@ -775,165 +681,6 @@ impl<W> Present<W> {
     /// Formato de color elegido, en texto, para la línea de diagnóstico.
     pub fn format_name(&self) -> String {
         format!("{:?}", self.swapchain.format())
-    }
-
-    fn record(
-        &mut self,
-        command: vk::CommandBuffer,
-        image: u32,
-        color: [f32; 4],
-        _camera: Option<CameraData>,
-        _clear_only: bool,
-    ) -> Result<(), Error> {
-        let view = self.swapchain.view(image);
-        let range = vk::ImageSubresourceRange::default()
-            .aspect_mask(vk::ImageAspectFlags::COLOR)
-            .base_mip_level(0)
-            .level_count(1)
-            .base_array_layer(0)
-            .layer_count(1);
-        // SAFETY: el command buffer está grabando; la imagen y su vista salieron
-        // de la swapchain actual y el layout de partida es `UNDEFINED` porque la
-        // imagen se adquirió en este cuadro.
-        unsafe {
-            let to_color = [vk::ImageMemoryBarrier2::default()
-                .old_layout(vk::ImageLayout::UNDEFINED)
-                .new_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
-                .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                .image(self.swapchain.image(image))
-                .subresource_range(range)
-                // Match the acquisition wait stage so the transition also follows the wait.
-                .src_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
-                .dst_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
-                .dst_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE)];
-            self.device.cmd_pipeline_barrier2(
-                command,
-                &vk::DependencyInfo::default().image_memory_barriers(&to_color),
-            );
-        }
-
-        let clear = vk::ClearValue {
-            color: vk::ClearColorValue { float32: color },
-        };
-        let attachment = vk::RenderingAttachmentInfo::default()
-            .image_view(view)
-            .image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
-            .load_op(vk::AttachmentLoadOp::CLEAR)
-            .store_op(vk::AttachmentStoreOp::STORE)
-            .clear_value(clear);
-        let attachments = [attachment];
-        let info = vk::RenderingInfo::default()
-            .render_area(vk::Rect2D {
-                offset: vk::Offset2D { x: 0, y: 0 },
-                extent: self.swapchain.extent(),
-            })
-            .layer_count(1)
-            .color_attachments(&attachments);
-        #[cfg(feature = "preview")]
-        if !_clear_only {
-            self.record_preview_passes(command, _camera.as_ref(), attachment, info);
-        }
-        #[cfg(feature = "preview")]
-        if _clear_only {
-            // SAFETY: the acquired image is in attachment layout and the command is recording.
-            unsafe {
-                self.device.cmd_begin_rendering(command, &info);
-                self.device.cmd_end_rendering(command);
-            }
-        }
-        #[cfg(not(feature = "preview"))]
-        // SAFETY: la vista adquirida está en layout de attachment y el comando está grabando.
-        unsafe {
-            self.device.cmd_begin_rendering(command, &info);
-            self.device.cmd_end_rendering(command);
-        }
-
-        let (layout, stage, access) = (
-            vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
-            vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
-            vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
-        );
-        #[cfg(feature = "preview")]
-        let (layout, stage, access) = if let Some(buffer) = &self.capture {
-            let image = self.swapchain.image(image);
-            let copy_layout = vk::ImageLayout::TRANSFER_SRC_OPTIMAL;
-            let ready = [vk::ImageMemoryBarrier2::default()
-                .old_layout(layout)
-                .new_layout(copy_layout)
-                .src_stage_mask(stage)
-                .src_access_mask(access)
-                .dst_stage_mask(vk::PipelineStageFlags2::COPY)
-                .dst_access_mask(vk::AccessFlags2::TRANSFER_READ)
-                .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                .image(image)
-                .subresource_range(range)];
-            let size = self.swapchain.extent();
-            let region = [vk::BufferImageCopy::default()
-                .image_subresource(
-                    vk::ImageSubresourceLayers::default()
-                        .aspect_mask(vk::ImageAspectFlags::COLOR)
-                        .layer_count(1),
-                )
-                .image_extent(vk::Extent3D {
-                    width: size.width,
-                    height: size.height,
-                    depth: 1,
-                })];
-            let host = [vk::BufferMemoryBarrier2::default()
-                .src_stage_mask(vk::PipelineStageFlags2::COPY)
-                .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
-                .dst_stage_mask(vk::PipelineStageFlags2::HOST)
-                .dst_access_mask(vk::AccessFlags2::HOST_READ)
-                .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                .buffer(buffer.raw)
-                .size(vk::WHOLE_SIZE)];
-            // SAFETY: this image was acquired with TRANSFER_SRC usage; the tightly
-            // packed host-visible buffer has width*height*4 bytes and lives through the fence.
-            unsafe {
-                self.device.cmd_pipeline_barrier2(
-                    command,
-                    &vk::DependencyInfo::default().image_memory_barriers(&ready),
-                );
-                self.device.cmd_copy_image_to_buffer(
-                    command,
-                    image,
-                    copy_layout,
-                    buffer.raw,
-                    &region,
-                );
-                self.device.cmd_pipeline_barrier2(
-                    command,
-                    &vk::DependencyInfo::default().buffer_memory_barriers(&host),
-                );
-            }
-            (
-                copy_layout,
-                vk::PipelineStageFlags2::COPY,
-                vk::AccessFlags2::TRANSFER_READ,
-            )
-        } else {
-            (layout, stage, access)
-        };
-        // SAFETY: the acquired image is transitioning from its last use to presentation.
-        unsafe {
-            let to_present = [vk::ImageMemoryBarrier2::default()
-                .old_layout(layout)
-                .new_layout(vk::ImageLayout::PRESENT_SRC_KHR)
-                .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                .image(self.swapchain.image(image))
-                .subresource_range(range)
-                .src_stage_mask(stage)
-                .src_access_mask(access)];
-            self.device.cmd_pipeline_barrier2(
-                command,
-                &vk::DependencyInfo::default().image_memory_barriers(&to_present),
-            );
-        }
-        Ok(())
     }
 }
 

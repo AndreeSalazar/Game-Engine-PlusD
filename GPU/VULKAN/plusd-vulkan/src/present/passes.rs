@@ -1,4 +1,7 @@
-use super::{CameraData, Present};
+use super::{
+    CameraData, Present,
+    graph::{Pass, Plan},
+};
 use ash::vk;
 
 #[derive(Clone, Copy)]
@@ -25,7 +28,7 @@ impl<W> Present<W> {
             // its inverse/reprojection are represented explicitly.
             let cam = *cam;
             if let Some(timer) = &self.timer {
-                timer.mark(command, 0);
+                timer.begin(command);
             }
             // History inputs belong to the preceding frame.
             let seconds = if self.replay {
@@ -461,6 +464,9 @@ impl<W> Present<W> {
                     &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
                 );
             }
+            if let Some(timer) = &self.timer {
+                timer.end(command, Pass::Prepare);
+            }
             // All casters use the same geometry/deformation path. The optional
             // perspective target is owned by terrain, independent of resize.
             let static_candidates: [Option<super::shadow_cache::StaticStamp>; 3] =
@@ -477,7 +483,6 @@ impl<W> Present<W> {
                 .local_shadow
                 .as_ref()
                 .map(|target| (&target.image, super::local_shadow::EXTENT, target.camera));
-            let has_spot = spot.is_some();
             let stamp = super::shadow_cache::Stamp::for_scene(
                 t,
                 cascades.map(|(cam, _)| cam),
@@ -485,6 +490,17 @@ impl<W> Present<W> {
                 self.daylight,
             );
             let reused = stamp.is_some() && t.frame.shadow_stamp == stamp;
+            // Positive infinity is a winter atmosphere tag, not a water plane.
+            let level = t.water_level.unwrap_or(if t.winter_footprints.is_some() {
+                f32::INFINITY
+            } else {
+                f32::NEG_INFINITY
+            });
+            let planar = t.frame.planar.is_some()
+                && t.planar_pipeline.is_some()
+                && cam[0][1] > level + 0.02
+                && self.daylight[0] & 0x0400_0000 == 0;
+            let plan = Plan::new(reused, spot.is_some(), planar, self.material_view);
             // Frame owns the images; recreation resets its stamp. Any replaced
             // mesh receives a new identity. Dynamic/time-dependent inputs fall back.
             t.frame.shadow_stamp = stamp;
@@ -498,13 +514,13 @@ impl<W> Present<W> {
                     );
                 }
             }
-            if !reused {
+            if plan.runs(Pass::Sun) {
                 for (index, (shadow, shadow_size, light_cam)) in directional.chain(spot).enumerate()
                 {
                     if index == 3
                         && let Some(timer) = &self.timer
                     {
-                        timer.mark(command, 1);
+                        timer.end(command, Pass::Sun);
                     }
                     use crate::pipeline::CasterSelection;
                     let mut selection = CasterSelection::All;
@@ -589,20 +605,13 @@ impl<W> Present<W> {
                 );
             }
             if let Some(timer) = &self.timer {
-                if !has_spot {
-                    timer.mark(command, 1);
+                if !plan.runs(Pass::Spot) {
+                    timer.end(command, Pass::Sun);
                 }
-                timer.mark(command, 2);
+                timer.end(command, Pass::Spot);
             }
-            // Positive infinity is a winter atmosphere tag, not a water plane.
-            let level = t.water_level.unwrap_or(if t.winter_footprints.is_some() {
-                f32::INFINITY
-            } else {
-                f32::NEG_INFINITY
-            });
             if let (Some(target), Some(pipeline)) = (&t.frame.planar, &t.planar_pipeline)
-                && cam[0][1] > level + 0.02
-                && self.daylight[0] & 0x0400_0000 == 0
+                && plan.runs(Pass::Planar)
             {
                 let mut reflected = cam;
                 reflected[0][1] = 2.0 * level - reflected[0][1];
@@ -639,6 +648,9 @@ impl<W> Present<W> {
             // Winter has no planar water; use its compose slot for storm density.
             if t.winter_footprints.is_some() {
                 compose_params[25] = -t.winter_weather[0];
+            }
+            if let Some(timer) = &self.timer {
+                timer.end(command, Pass::Planar);
             }
             // Write scene color, geometry, motion and split lighting for composition.
             let f = &t.frame;
@@ -696,7 +708,7 @@ impl<W> Present<W> {
             f.motion.color_transition(command, true);
             f.light.color_transition(command, true);
             if let Some(timer) = &self.timer {
-                timer.mark(command, 3);
+                timer.end(command, Pass::Scene);
             }
             // Slots 23 and 24 provided the scene clocks. Composition reads eye height
             // and the reference plane at these same push-constant offsets.
@@ -825,6 +837,9 @@ impl<W> Present<W> {
 
         // Publish this frame as history after composition finishes reading it.
         if let Some(t) = &self.terrain {
+            if let Some(timer) = &self.timer {
+                timer.end(command, Pass::Compose);
+            }
             t.frame
                 .hdr
                 .save_history(command, &t.frame.history, self.swapchain.extent());
@@ -837,7 +852,7 @@ impl<W> Present<W> {
         if self.terrain.is_some()
             && let Some(timer) = &self.timer
         {
-            timer.mark(command, 4);
+            timer.end(command, Pass::History);
         }
     }
 }

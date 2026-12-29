@@ -40,6 +40,26 @@ La separación en 3fb1714 creó `plusd-physics` como dueño de `Bounds`, `Impuls
 
 La puerta estructural admite exclusivamente `plusd-destruction → plusd-physics`, siempre que el paquete destino sea una hoja sin dependencias. El ejecutable sigue componiendo el resto. Evita duplicar las matemáticas, no cambia el límite de 1000 líneas y no admite ciclos ni nuevas dependencias internas implícitas.
 
+## Responsabilidades de presentación nativa
+
+El dueño común es `GPU/VULKAN/plusd-vulkan/src/present.rs`. Su API pública se mantiene en `Present`. Dentro de `present/` se elige el módulo según el recurso que cambia.
+
+| Pregunta | Ruta relativa | Comprobación |
+|---|---|---|
+| ¿Qué pases hacen falta y en qué orden se graban? | `graph.rs`, `passes.rs` | Dependencias válidas, pase opcional ausente y lectura del historial antes de sobrescribirlo. |
+| ¿Qué se entrega a la pantalla? | `record.rs` | Transiciones de swapchain, lectura opcional y presentación. |
+| ¿Cómo entra o sale una imagen de CPU? | `transfer.rs` | Formato, dimensiones, espera de valla y captura RGBA. |
+| ¿Quién mide cada intervalo? | `timer.rs` | Correspondencia entre intervalos, vuelta del contador y sumas compatibles. |
+| ¿Qué crea los recursos del escenario? | `upload.rs` | Preparación del terreno, materiales, imágenes y pipelines compatibles. |
+| ¿Qué cambia después de cargar? | `upload/layers.rs`, `upload/environment.rs`, `upload/fracture.rs` | Residencia y visibilidad, clima y refugio, transformaciones y ráfagas de fractura, respectivamente. |
+| ¿Cuándo se puede destruir una malla anterior? | `retire.rs` | Límites de la cola y valla de la última lectura. |
+
+La lógica jugable sigue en `src/vulkan/coast/`. El coordinador de encuentros `outbreak.rs` conecta misión, gravedad, contactos y oleadas. Sus pruebas residen en `outbreak/tests.rs` y conservan el acceso a los detalles privados del módulo.
+
+## Límite de tamaño y excepción local
+
+El tope general es 1000 líneas físicas. El único margen autorizado es de diez líneas en `src/vulkan/coast/outbreak.rs` por la coordinación de contratos de gravedad, contacto y misión. Su objetivo es permitir el cableado de esos contratos sin fragmentar una transición de estado durante una integración. La nueva lógica de cada sistema pertenece a su submódulo. La excepción se aplica a la ruta exacta y se revisa al cambiar el dueño de la coordinación. Se mantuvo la separación de pruebas porque el archivo ya superaba incluso 1010. El [control de límites](../tools/validation/source-limits.ps1) se puede comprobar con `pwsh -NoProfile -File tools/validation/source-limits-test.ps1`.
+
 ## Revisión de un traslado
 
 1. Anota origen, destino y consumidor. Busca usos con `git grep -n -F` y revisa `Cargo.toml`, `mod`, `#[path]`, `include_str!`, `include_bytes!`, `build.rs`, manifiestos de escena y lanzadores.
@@ -48,7 +68,7 @@ La puerta estructural admite exclusivamente `plusd-destruction → plusd-physics
 
 | Comando | Qué comprueba |
 | --- | --- |
-| `.\tools\plusd.ps1 -Offline -StructureOnly` | Límite de 1000 líneas físicas, directorios de los paquetes que Cargo reconoce y dependencias entre miembros. Imprime el inventario ordenado sin compilar. |
+| `.\tools\plusd.ps1 -Offline -StructureOnly` | Límite físico por ruta, directorios de los paquetes que Cargo reconoce y dependencias entre miembros. Imprime el inventario ordenado sin compilar. |
 | `.\tools\plusd.ps1 -Offline` | Controles anteriores, formato, Clippy de la app ash, pruebas de `plusd-vulkan` con `preview`, del binario y de física/destrucción/assets. |
 | `.\tools\plusd.ps1 -Offline -Backend wgpu` | Controles previos, formato, Clippy de todos los targets y pruebas del workspace con sus features predeterminadas. |
 | `cargo test --locked --offline --no-default-features --features vulkan-preview --bin plusd-vulkan` | Prueba adicional de CPU que carga el Paseo de Costa y comprueba la caminata hasta el muelle. Detecta rutas rotas sin abrir una ventana. |

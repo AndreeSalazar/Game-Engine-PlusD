@@ -55,18 +55,32 @@ foreach($size in $Resolutions){
             $raw|Set-Content -LiteralPath $log -Encoding utf8
             $pacing=[regex]::Match($raw,'PlusD pacing: warmup=120 samples=(\d+) fps=([\d.]+) p50_ms=([\d.]+) p95_ms=([\d.]+) p99_ms=([\d.]+) max_ms=([\d.]+) over_60hz=(\d+) prepare_p95_ms=([\d.]+) fence_p95_ms=([\d.]+) remainder_p95_ms=([\d.]+)')
             $gpu=[regex]::Matches($raw,'sombras ([\d.]+) ms · escena ([\d.]+) ms · composición e historial ([\d.]+) ms')
+            $passes=[regex]::Matches($raw,'PlusD passes_ms prepare=(\d+\.\d+) sun=(\d+\.\d+) spot=(\d+\.\d+) planar=(\d+\.\d+) scene=(\d+\.\d+) compose=(\d+\.\d+) history=(\d+\.\d+)')
             $drawWait=[regex]::Match($raw,'draw_fence_p95_ms=([\d.]+)')
             $active=if($mode -eq 'software'){'software BVH'}else{'luz de mundo · raster'}
             if($process.ExitCode -ne 0 -or !$pacing.Success -or !$drawWait.Success -or [int]$pacing.Groups[1].Value -ne $Blocks*60 -or
                !$raw.Contains($active) -or !$raw.Contains("$frames frames presentados") -or
                !$raw.Contains("ventana $size · swapchain $size") -or $raw -match "ventana (?!$size · swapchain $size)" -or
-               !$raw.Contains('max_fps=0') -or $gpu.Count -ne ($Blocks+2) -or (Get-PacingInputs) -ne $hash){
+               !$raw.Contains('max_fps=0') -or $gpu.Count -ne ($Blocks+2) -or $passes.Count -ne $gpu.Count -or (Get-PacingInputs) -ne $hash){
                 throw "Muestra inválida. Revisar $log"
             }
-            $avg=foreach($k in 1..3){
-                $values=foreach($i in 2..($gpu.Count-1)){[double]$gpu[$i].Groups[$k].Value}
-                [Math]::Round(($values|Measure-Object -Average).Average,3)
+            $names=@('prepare','sun','spot','planar','scene','compose','history')
+            $detail=[ordered]@{}
+            $totals=[double[]]::new(3)
+            for($i=2;$i -lt $gpu.Count;$i++){
+                $parts=foreach($k in 1..7){[double]$passes[$i].Groups[$k].Value}
+                $sums=@(($parts[0]+$parts[1]+$parts[2]),($parts[3]+$parts[4]),($parts[5]+$parts[6]))
+                foreach($k in 0..2){
+                    # Aggregate log has 2 decimals, components have 4.
+                    if([Math]::Abs($sums[$k]-[double]$gpu[$i].Groups[$k+1].Value) -gt 0.0052){
+                        throw "Desglose incoherente en bloque $i de $log"
+                    }
+                    $totals[$k]+=$sums[$k]
+                }
+                foreach($k in 0..6){$detail[$names[$k]]+=$parts[$k]}
             }
+            foreach($name in $names){$detail[$name]=[Math]::Round($detail[$name]/$Blocks,4)}
+            $avg=foreach($value in $totals){[Math]::Round($value/$Blocks,3)}
             $m=$pacing.Groups
             $rows+=[pscustomobject]@{
                 size=$size;mode=$mode;fps=[double]$m[2].Value;p50=[double]$m[3].Value
@@ -75,6 +89,7 @@ foreach($size in $Resolutions){
                 fenceP95=[double]$m[9].Value;remainderP95=[double]$m[10].Value
                 drawFenceP95=[double]$drawWait.Groups[1].Value
                 shadowMs=$avg[0];sceneMs=$avg[1];composeMs=$avg[2]
+                passesMs=$detail
             }
             [pscustomobject]@{inputs=$hash;warmup=120;intervals=$Blocks*60;encounter=[bool]$Encounter;runs=$rows}|
                 ConvertTo-Json -Depth 4|Set-Content -LiteralPath "$output/report.json" -Encoding utf8

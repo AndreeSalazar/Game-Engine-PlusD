@@ -1,6 +1,6 @@
 # Game Engine PlusD
 
-[Ley de ingeniería de PlusD](docs/LEY-DE-INGENIERIA-PLUSD.md) · [Inspección de proyectos y presupuestos HOST](tools/profiling/plusd-host.ps1)
+[Ley de ingeniería](docs/LEY-DE-INGENIERIA-PLUSD.md) · [Grafo de pases Vulkan](docs/GRAFO-VULKAN.md) · [Rendimiento y pruebas a 60 Hz](docs/CADENCIA-VULKAN.md) · [Mapa de carpetas](docs/ORGANIZACION.md)
 
 ![Logotipo de PlusD](assets/branding/plusd-logo.svg)
 
@@ -49,7 +49,20 @@ Este inventario refleja el código y las bitácoras del repositorio al 18 de dic
 
 ## Abrir un proyecto Vulkan
 
-    .\tools\plusd.ps1 -Offline -Run -Backend ash -Project 'projects/Zona Cero'
+Desde PowerShell 7 en la raíz del repositorio, con las dependencias ya disponibles en la caché de Cargo, se puede verificar la estructura y ejecutar la escena de ejemplo con Vulkan nativo optimizado.
+
+```powershell
+.\tools\plusd.ps1 -Offline -StructureOnly
+.\tools\plusd.ps1 -Offline -Run -Release -Backend ash -Project 'projects/Zona Cero'
+```
+
+Omitir `-Release` para depurar. El lanzador prioriza ash. La selección predeterminada de Cargo conserva el sandbox WGPU. Las pruebas de una ruta se registran por separado de las demás.
+
+### Auditar un cambio gráfico
+
+1. Identificar la entrada, el recurso, su dueño y la prueba de salida en la [guía de organización](docs/ORGANIZACION.md).
+2. Si tienes SUPER GRAFO compilado, ejecutar `.\tools\profiling\plusd-grafo.ps1 -GrafoRoot '..\SUPER GRAFO'`. Es una herramienta opcional. Los informes quedan en `No incluye/Grafo/`.
+3. Revisar los siete intervalos de GPU y los percentiles de cuadro con el [perfilador de cadencia](docs/CADENCIA-VULKAN.md). El grafo de pases identifica cuándo se necesitan las sombras y el reflejo planar. El [perfil HOST](tools/profiling/plusd-host.ps1) cubre la admisión del proyecto y su presupuesto.
 
 La carpeta puede ser externa al repositorio. [Configuración de proyectos ash](docs/PROYECTOS-ASH.md) describe el manifiesto, los controles y la prueba de ventana. Para inspeccionar directamente un sector se conserva la ruta de Costa.
 
@@ -98,7 +111,7 @@ La [guía de organización](docs/ORGANIZACION.md) explica dónde añadir un mód
 | src/ | Sandbox WGPU, app nativa plusd-vulkan y módulos de la vertical slice. Ver [src/README.md](src/README.md). |
 | crates/ | Ventana, escena, juego, assets, animación, audio, UI, terreno y sistemas comunes. |
 | GPU/VULKAN/ | Renderer nativo Vulkan con ash, pases GLSL/SPIR-V y recursos de GPU. |
-| GPU/WGPU/ | Renderer y kernel WGPU, backend alternativo y ruta de aplicación que hoy es predeterminada. |
+| GPU/WGPU/ | Renderer y kernel WGPU del sandbox seleccionado por las features predeterminadas de Cargo. |
 | GPU/D3D12/ | Ejemplos y trabajo experimental de la ruta D3D12. |
 | projects/ | Escenas y contenido organizado por proyecto. |
 | assets/ | Assets de demostración y branding de PlusD. |

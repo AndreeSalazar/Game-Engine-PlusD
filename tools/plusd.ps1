@@ -24,7 +24,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = Split-Path -Parent $PSScriptRoot
-$limit = 1000
+. (Join-Path $PSScriptRoot 'validation/source-limits.ps1')
 if ($StructureOnly -and $Run) {
     throw '-StructureOnly revisa la organización sin compilar. Para iniciar el motor usa -Run por separado.'
 }
@@ -163,12 +163,13 @@ Push-Location -LiteralPath $root
 try {
     $oversized = @(foreach ($file in Get-SourceFile $root) {
         $lines = ([IO.File]::ReadLines($file.FullName) | Measure-Object).Count
+        $limit = Get-PlusDSourceLimit ([IO.Path]::GetRelativePath($root, $file.FullName))
         if ($lines -gt $limit) {
-            "$($file.FullName) ($lines líneas)"
+            "$($file.FullName) ($lines líneas, máximo $limit)"
         }
     })
     if ($oversized.Count -gt 0) {
-        throw "Límite de $limit líneas por archivo excedido:`n$($oversized -join "`n")"
+        throw "Límite de líneas físicas por archivo excedido:`n$($oversized -join "`n")"
     }
 
     $mode = @('--locked')

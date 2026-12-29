@@ -1,5 +1,9 @@
 # Arquitectura de la pista Vulkan
 
+## Implementación actual
+
+La presentación usa un grafo de dependencias de orden fijo en [graph.rs](plusd-vulkan/src/present/graph.rs). [passes.rs](plusd-vulkan/src/present/passes.rs) graba el trabajo de escena. [record.rs](plusd-vulkan/src/present/record.rs) conserva las transiciones de la imagen adquirida. [timer.rs](plusd-vulkan/src/present/timer.rs) publica tiempos desglosados y agregados. Las responsabilidades de `frame` y `scene` de la tabla inferior se reparten entre módulos privados. Véase el [contrato y su alcance](../../docs/GRAFO-VULKAN.md) antes de abrir paquetes o introducir otra cola.
+
 ## Principio
 
 Cada elemento de Vulkan se escribe **una vez**, en una categoría con dueño. Las

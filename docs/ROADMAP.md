@@ -1,5 +1,7 @@
 # Roadmap de calidad visual y juego para PlusD
 
+El primer [grafo Vulkan](GRAFO-VULKAN.md) ya selecciona trabajo opcional y permite medir siete intervalos de GPU. Las siguientes pruebas de estabilidad, materiales y reconstrucción se definen en [Cadencia Vulkan](CADENCIA-VULKAN.md). Los criterios de adopción y la propuesta sobre presupuesto perceptual se conservan en la [ley de PlusD](LEY-DE-INGENIERIA-PLUSD.md).
+
 Para simulación, colisiones y destrucción persistente en Nieves, consulta el [roadmap de física](FISICA-ROADMAP.md).
 
 ## Norte y alcance

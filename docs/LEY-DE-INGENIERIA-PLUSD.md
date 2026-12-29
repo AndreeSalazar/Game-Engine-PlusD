@@ -45,6 +45,8 @@ Si el sector incluye un frente, se simula una muestra de combate sin ventana. Tr
 
 ## 4. SUPER GRAFO e impacto
 
+La cadena de revisión es fuente → contrato → consumidores → pruebas → artefactos → evidencia. El [grafo Vulkan](GRAFO-VULKAN.md) distingue la auditoría del repositorio, el plan de pases de GPU y la propuesta de tareas CPU. Para revisar las entradas de presentación se puede ejecutar `.\tools\profiling\plusd-grafo.ps1 -GrafoRoot '..\SUPER GRAFO'`. El análisis de admisión HOST se hace por separado.
+
 ```powershell
 $grafo = '../SUPER GRAFO/ultra-carpetas/target/release/ultra-carpetas.exe'
 pwsh -File tools/profiling/plusd-host.ps1 -Project $proyecto -Graph $grafo
@@ -64,10 +66,34 @@ La opción consulta `impacto` y `pruebas_afectadas` sobre los orígenes de la in
 
 Para reproducir una toma se fija `PLUSD_VK_FRAMES`, `PLUSD_VK_ENTRADA_FIJA=1`, `PLUSD_VK_VALIDATION=1` y una ruta PNG absoluta en `PLUSD_VK_CAPTURA_PNG`. Ejecutar `tools/plusd.ps1 -Offline -Run -Backend ash -Project <carpeta>`. En ejecuciones independientes, seleccionar `PLUSD_SHADOW_STAGE` entre `ambient`, `no-ambient`, `directional`, `local-direct`, `local-shadow` y `precompose`. Omitir esa variable en composición normal. Usar un proceso limpio para el ciclo de ventana.
 
-La oclusión ambiental usa una espiral rotada por píxel. El cuerpo animado conserva contacto cercano y queda fuera de las muestras lejanas y del rebote de superficies estáticas. El filtro puede introducir grano fino. La película de agua consulta la visibilidad del foco y estima la intersección del segmento hacia cada luminaria con un elipsoide sobre el actor. Es una aproximación de tronco para reflejos húmedos, sin intersección de triángulos ni aceleración RT. Los [rayos de software del visor](SOFTWARE-RT.md) tienen un alcance distinto.
+La oclusión ambiental usa una espiral rotada por píxel. El cuerpo animado conserva contacto cercano y queda fuera de las muestras lejanas y del rebote de superficies estáticas. El filtro puede introducir grano fino. El reflejo analítico de lámparas estima el tronco del actor con un elipsoide. En el perfil de [luz de mundo por software](LUZ-DE-MUNDO.md), el suelo húmedo también consulta triángulos opacos de la capa estática. El personaje animado queda fuera de ese BVH. Los [rayos del visor](SOFTWARE-RT.md) tienen un presupuesto distinto.
 
 Comparar series alternadas con idéntica escena y carga. Publicar p50, p95 y p99 de las muestras individuales cuando existan. Los temporizadores actuales agrupan 60 cuadros. De esos promedios por bloque no se deducen percentiles de cuadros ni latencia de mando. Para un perfil GPU consultar [QUALITY-BASELINE](QUALITY-BASELINE.md).
 
 ## 6. Condición de entrega
 
 Conservar la revisión base y el listado de modificaciones locales. Anotar problema, hipótesis, artefacto previo, cambio, coste, prueba positiva, negativa y de recuperación, verificación visual, limitaciones y decisión. Toda alteración de layout, shader o sincronización requiere repetir el ciclo de ventana y el contraste en el dispositivo objetivo. Si se altera solo el taller, verificar que el motor aún funciona con el proyecto incluido.
+
+## 7. Aplicación de FUERO al motor
+
+| Principio | Decisión exigible en PlusD |
+|---|---|
+| L0, metro, dato y guardián | Definir un umbral y una condición de rechazo. A 60 Hz registrar los intervalos que pasan de 16,67 ms junto con p95, p99 y máximo. |
+| L1 y L2, procedencia | Distinguir medición local, límite publicado del adaptador e hipótesis. Guardar revisión, controlador, resolución física, recorrido y calentamiento. |
+| L3, sacrificio | Registrar memoria, latencia, energía o detalle visual que se intercambia por rendimiento. Si un coste se desconoce, dejarlo pendiente. |
+| L4, probar el rechazo | Ensayar una dependencia circular, una escena inválida o una resolución recortada y confirmar que el control rechaza el resultado incorrecto. |
+| L5, contratos | Consultar capacidades del adaptador y formatos de la superficie. Mantener una ruta raster si se rechazan los rayos de mundo. |
+| L6a–c, responsabilidad | Separar decisiones de juego, datos de escena, grabación Vulkan y análisis. Abrir otro crate cuando exista un consumidor que lo justifique. |
+| L6d, identidad | Para un traslado conservar rutas, pruebas y huellas. Si cambia el código comparar el resultado que debía permanecer invariante, incluida la imagen con reloj fijo. |
+| L6e–g, riesgo | Separar el riesgo de cambiar una valla del estado de las pruebas. El cambio sigue siendo crítico aunque la ventana pase una vez. |
+| L6h, consumo | Medir CPU, esperas y GPU sin sumar trabajo solapado. El tiempo de preparación puede incluir una espera de la valla del cuadro anterior. |
+| L6i–j, rechazo y errores | Distinguir un recurso ausente, una capacidad no disponible y un fallo de validación. Un perfil que cayó a raster no acredita el coste de software. |
+| L7 a L8b, propiedad | Identificar creador, lector final, condición de retirada y responsable de recuperación para cada recurso. |
+
+## 8. Propuesta L9 para PlusD · Presupuesto perceptual
+
+Extensión experimental para el motor, pendiente de adopción como ley. Cada trabajo gráfico debe justificar el coste por una contribución visible, funcional o necesaria para un cuadro posterior. Un efecto fuera de cámara puede seguir siendo necesario si produce una sombra, un reflejo o un dato de simulación.
+
+El primer caso es el reflejo planar. En la imagen normal puede aportar información del agua. En la vista de impactos del BVH el shader termina antes de leer esa textura. La prueba de aceptación combina omisión de la pasada, comparación de la captura y conservación del reflejo en el modo jugable. Para una mejora que altere la imagen deliberadamente se fijan antes de probar las tolerancias, los recortes de referencia y los defectos que obligan a revertirla.
+
+Madurez por alcance. La ruta ash tiene un orden de pases y medición por intervalo. La resolución adaptable, la reconstrucción a resolución parcial y la distribución general de tareas se mantienen en laboratorio hasta superar los [criterios de salida](CADENCIA-VULKAN.md). Las herramientas de IA deben conservar el motivo de las decisiones y la evidencia de lo que sigue pendiente.

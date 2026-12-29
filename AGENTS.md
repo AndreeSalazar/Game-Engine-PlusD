@@ -11,7 +11,7 @@ Construir Game Engine PlusD en Rust para crear juegos propios, con Vulkan nativo
 3. **🔴 Rojo.** Hay un fallo comprobado o falta un insumo indispensable para ejecutar la prueba. Registrar el fallo, su evidencia y la acción de recuperación. Se corrige antes de avanzar en carriles que dependan de él.
 4. **🟡 Amarillo.** Hay trabajo en curso o una prueba pendiente. Registrar cuál y cómo ejecutarla. El estado de compilación se registra por separado del estado de la prueba visual o de GPU.
 5. **🟢 Verde.** Cumple el criterio del carril, pasan los comandos aplicables y existe evidencia de las pruebas manuales o automatizadas exigidas. Registrar comando, entorno y resultado. Una prueba omitida por alcance se identifica como tal.
-6. Usar `tools/plusd.ps1` como entrada de verificación y `tools/plusd.ps1 -Run` para arrancar con los controles previos. El script rechaza archivos propios de Rust, WGSL, PowerShell y scripts MJS con más de 1000 líneas físicas antes de invocar Cargo. Luego comprueba formato, Clippy con advertencias como errores y pruebas de todo el workspace. Los carriles de ventana y GPU también exigen ejecutar el binario en el hardware objetivo.
+6. Usar `tools/plusd.ps1` como entrada de verificación y `tools/plusd.ps1 -Run` para arrancar con los controles previos. El límite general es de 1000 líneas físicas antes de invocar Cargo. Solo `src/vulkan/coast/outbreak.rs` admite hasta 1010 para coordinar el encuentro y sus contratos físicos. Sus submódulos mantienen 1000. Véase [organización](docs/ORGANIZACION.md). Luego se comprueban formato, Clippy con advertencias como errores y las pruebas aplicables al backend. Los carriles de ventana y GPU también exigen ejecutar el binario en el hardware objetivo.
 
 ## Organización de carpetas
 

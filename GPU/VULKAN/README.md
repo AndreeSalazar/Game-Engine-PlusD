@@ -1,5 +1,7 @@
 # GPU · Pista VULKAN
 
+La ruta prioritaria de ejecución usa ash. Consulta el [grafo de siete pases](../../docs/GRAFO-VULKAN.md), la [distribución de módulos](../../docs/ORGANIZACION.md) y el [protocolo de medición](../../docs/CADENCIA-VULKAN.md). Las herramientas externas de análisis son opcionales.
+
 Pista objetivo. La base técnica está cerrada y el crate ya presenta: instancia
 segura, mensajería de validación, dispositivo físico elegido por capacidades,
 dispositivo lógico con cola de gráficos, superficie Win32, swapchain, comandos y
@@ -13,7 +15,7 @@ de cada carpeta de shaders vive en `GPU/VULKAN/plusd-vulkan/shaders/`.
 
 La app nativa vive en src/bin/plusd-vulkan.rs. Sus módulos de escena y HOST PORT están en src/vulkan/coast/ y src/vulkan/gpu_batch/. El renderer y sus recursos Vulkan siguen bajo GPU/VULKAN/plusd-vulkan/. Cargo requiere la feature vulkan-preview para este target. tools/plusd.ps1 invoca este binario con ash por defecto; el sandbox WGPU es otro target.
 
-La tabla B02–B07 de esta guía conserva los cortes de la base Vulkan. El estado de los pases de Costa y del personaje se detalla en [ESTADO_COSTA.md](../projects/Costa%20PlusD/ESTADO_COSTA.md).
+La tabla B02–B07 de esta guía conserva los cortes de la base Vulkan. El estado de los pases de Costa y del personaje se detalla en [ESTADO_COSTA.md](../../projects/Costa%20PlusD/ESTADO_COSTA.md).
 
 ## Qué debe entregar
 
