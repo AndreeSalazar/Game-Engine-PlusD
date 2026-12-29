@@ -7,6 +7,7 @@ pub(super) struct VisibilityTrace {
     passes: u64,
     mesh_draws: u64,
     hierarchical: u64,
+    reused: u64,
     tests: u64,
     available: u64,
     submitted: u64,
@@ -29,6 +30,7 @@ impl VisibilityTrace {
             self.tests += s.tested as u64;
             self.available += s.available as u64;
             self.hierarchical += u64::from(s.hierarchical);
+            self.reused += u64::from(s.reused);
             self.calls += s.ranges.len() as u64;
             self.submitted += s
                 .ranges
@@ -54,10 +56,11 @@ impl VisibilityTrace {
             return;
         }
         eprintln!(
-            "PlusD LV trace: passes={} mesh_draws={} hierarchical={} tested={} flat_candidates={} submitted_indices={} available_indices={} draw_calls={} selection_ms_per_pass={:.6}",
+            "PlusD LV trace: passes={} mesh_draws={} hierarchical={} reused={} tested={} flat_candidates={} submitted_indices={} available_indices={} draw_calls={} selection_ms_per_pass={:.6}",
             self.passes,
             self.mesh_draws,
             self.hierarchical,
+            self.reused,
             self.tests,
             self.available,
             self.submitted,

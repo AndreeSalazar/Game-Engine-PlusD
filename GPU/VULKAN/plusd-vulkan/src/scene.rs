@@ -1,6 +1,7 @@
 use ash::vk;
 mod shadow_batches;
-pub(crate) use shadow_batches::vector_enabled;
+mod vector_plan;
+pub(crate) use shadow_batches::vector_mode;
 use std::sync::atomic::{AtomicU64, Ordering};
 static NEXT_SHADOW_MESH_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -9,11 +10,29 @@ use crate::{
     memory::{Buffer, MemoryInfo},
 };
 
+#[derive(Clone)]
+pub(crate) enum VisibilityRanges {
+    Direct(Vec<(u32, u32)>),
+    Resident(std::sync::Arc<[(u32, u32)]>),
+}
+
+impl std::ops::Deref for VisibilityRanges {
+    type Target = [(u32, u32)];
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Direct(v) => v,
+            Self::Resident(v) => v,
+        }
+    }
+}
+
+#[derive(Clone)]
 pub(crate) struct VisibilitySelection {
-    pub ranges: Vec<(u32, u32)>,
+    pub ranges: VisibilityRanges,
     pub tested: usize,
     pub available: usize,
     pub hierarchical: bool,
+    pub reused: bool,
 }
 
 pub(crate) struct Mesh {
@@ -25,6 +44,7 @@ pub(crate) struct Mesh {
     pub(crate) vertex_count: usize,
     shadow_batches: Vec<shadow_batches::Batch>,
     vector_nodes: Vec<shadow_batches::VectorNode>,
+    vector_plan: Option<Box<std::cell::RefCell<vector_plan::Plan>>>,
     pub(crate) shadow_id: u64,
     pub(crate) shadow_reusable: bool,
     pub(crate) shadow_static: bool,
@@ -134,6 +154,15 @@ impl Mesh {
             });
         let vector_nodes =
             shadow_batches::adaptive_hierarchy(&shadow_batches, shadow_static, fresh_residency);
+        let shadow_id = NEXT_SHADOW_MESH_ID
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
+            .map_err(|_| Error::Unsupported("shadow mesh identity exhausted"))?;
+        let vector_plan = if shadow_batches::vector_mode() == 4 {
+            vector_plan::Header::new(shadow_id, count, shadow_batches.len(), vector_nodes.len())
+                .map(|header| Box::new(std::cell::RefCell::new(vector_plan::Plan::new(header))))
+        } else {
+            None
+        };
         Ok(Self {
             atlas_only: opaque_voxels(vertices, ribbons.1),
             vertices: Buffer::upload(
@@ -154,9 +183,8 @@ impl Mesh {
             vertex_count: vertices.len(),
             shadow_batches,
             vector_nodes,
-            shadow_id: NEXT_SHADOW_MESH_ID
-                .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
-                .map_err(|_| Error::Unsupported("shadow mesh identity exhausted"))?,
+            vector_plan,
+            shadow_id,
             // Unknown/time-dependent deformations must always draw. Actor poses
             // are checked separately with their exact positive authored clock.
             shadow_static,

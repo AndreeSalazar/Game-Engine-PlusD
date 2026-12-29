@@ -33,7 +33,7 @@ pub(crate) struct Pipeline {
     atlas: Option<vk::Pipeline>,
     pub(crate) format: vk::Format,
     cull_ranges: bool,
-    vector_lantern: bool,
+    vector_lantern: u8,
     visibility_trace: Option<std::cell::Cell<VisibilityTrace>>,
 }
 
@@ -439,7 +439,11 @@ impl Pipeline {
             atlas: pipelines.get(2).copied(),
             format,
             cull_ranges,
-            vector_lantern: terrain && !shadows && !planar && crate::scene::vector_enabled(),
+            vector_lantern: if terrain && !shadows && !planar {
+                crate::scene::vector_mode()
+            } else {
+                0
+            },
             visibility_trace: (terrain
                 && !shadows
                 && !planar
@@ -608,7 +612,7 @@ impl Pipeline {
                         vk::IndexType::UINT32,
                     );
                     if let Some(selected) = selected {
-                        for (first, count) in selected.ranges {
+                        for &(first, count) in selected.ranges.iter() {
                             self.device.cmd_draw_indexed(command, count, 1, first, 0, 0);
                         }
                     } else {

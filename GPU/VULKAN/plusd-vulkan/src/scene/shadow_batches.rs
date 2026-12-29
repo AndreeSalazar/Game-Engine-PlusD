@@ -1,5 +1,5 @@
 //! Conservative caster range culling with explicit vertex motion bounds.
-use super::{Mesh, VisibilitySelection};
+use super::{Mesh, VisibilityRanges, VisibilitySelection};
 type ShadowCameraData = [[f32; 4]; 4];
 
 // Chosen from the repeatable RTX 3060 Nieves A/B sweep; override for other scenes.
@@ -188,11 +188,14 @@ impl Batch {
     }
 }
 
-pub(crate) fn vector_enabled() -> bool {
-    matches!(
-        std::env::var("PLUSD_VECTOR_LANTERN").as_deref(),
-        Ok("1" | "2" | "3")
-    )
+pub(crate) fn vector_mode() -> u8 {
+    match std::env::var("PLUSD_VECTOR_LANTERN").as_deref() {
+        Ok("1") => 1,
+        Ok("2") => 2,
+        Ok("3") => 3,
+        Ok("4") => 4,
+        _ => 0,
+    }
 }
 
 // First level of the Vector Lantern: immutable aggregate bounds in draw order.
@@ -221,10 +224,11 @@ fn admitted(
         {
             Some(8)
         }
-        3 if static_mesh
-            && fresh_residency
-            && batches.len() >= 128
-            && batches.iter().all(|b| b.bounded) =>
+        3 | 4
+            if static_mesh
+                && fresh_residency
+                && batches.len() >= 128
+                && batches.iter().all(|b| b.bounded) =>
         {
             Some(8)
         }
@@ -237,12 +241,7 @@ pub(super) fn adaptive_hierarchy(
     static_mesh: bool,
     fresh_residency: bool,
 ) -> Vec<VectorNode> {
-    let mode = match std::env::var("PLUSD_VECTOR_LANTERN").as_deref() {
-        Ok("1") => 1,
-        Ok("2") => 2,
-        Ok("3") => 3,
-        _ => 0,
-    };
+    let mode = vector_mode();
     let nodes = admitted(batches, static_mesh, fresh_residency, mode)
         .map_or_else(Vec::new, |leaf| hierarchy(batches, leaf));
     if !nodes.is_empty() && std::env::var_os("PLUSD_VECTOR_STATS").is_some() {
@@ -344,24 +343,61 @@ impl Mesh {
     pub(crate) fn visible_ranges(
         &self,
         camera: &ShadowCameraData,
-        vector: bool,
+        vector: u8,
     ) -> Option<VisibilitySelection> {
         if self.shadow_batches.is_empty() || self.index_window.is_some() {
             return None;
         }
         let available = self.shadow_batches.len();
-        let hierarchical = vector && !self.vector_nodes.is_empty();
+        let mut plan = if vector == 4 {
+            self.vector_plan
+                .as_ref()
+                .map(|p| p.borrow_mut())
+                .filter(|p| {
+                    p.header.valid_for(
+                        self.shadow_id,
+                        self.count,
+                        available,
+                        self.vector_nodes.len(),
+                    )
+                })
+        } else {
+            None
+        };
+        let key = plan
+            .as_ref()
+            .and_then(|_| super::vector_plan::camera_key(camera));
+        if let (Some(plan), Some(key)) = (plan.as_ref(), key)
+            && let Some(cached) = plan.cached(key)
+        {
+            return Some(cached);
+        }
+        let hierarchical = if vector == 4 {
+            plan.as_mut()
+                .is_some_and(|p| key.is_some() && p.hierarchical())
+        } else {
+            vector != 0 && !self.vector_nodes.is_empty()
+        };
         let (ranges, tested) = if hierarchical {
             vector_ranges(&self.vector_nodes, &self.shadow_batches, camera)
         } else {
             (ranges(&self.shadow_batches, camera), available)
         };
-        Some(VisibilitySelection {
-            ranges,
+        let selection = VisibilitySelection {
+            ranges: if key.is_some() {
+                VisibilityRanges::Resident(ranges.into())
+            } else {
+                VisibilityRanges::Direct(ranges)
+            },
             tested,
             available,
             hierarchical,
-        })
+            reused: false,
+        };
+        if let (Some(plan), Some(key)) = (plan.as_mut(), key) {
+            plan.publish(key, &selection);
+        }
+        Some(selection)
     }
 }
 
