@@ -269,6 +269,13 @@ impl Debris {
         }
     }
     pub(super) fn step(&mut self, walls: &[Wall]) -> bool {
+        self.step_with_gravity(walls, plusd_physics::gravity::WorldGravity::default())
+    }
+    pub(super) fn step_with_gravity(
+        &mut self,
+        walls: &[Wall],
+        gravity: plusd_physics::gravity::WorldGravity,
+    ) -> bool {
         if self.center[1] <= self.radius + 0.001
             && len(self.velocity) < 0.07
             && self.spin.abs() < 0.02
@@ -279,7 +286,7 @@ impl Debris {
         }
         for _ in 0..4 {
             let dt = STEP / 4.;
-            self.velocity[1] -= 9.81 * dt;
+            self.velocity[1] -= gravity.acceleration() * dt;
             self.center = add(self.center, mul(self.velocity, dt));
             self.angle += self.spin * dt;
             if self.center[1] < self.radius {

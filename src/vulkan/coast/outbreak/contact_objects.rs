@@ -1,6 +1,7 @@
 //! Optional generic game-object contact: sphere vs actual skinned shell triangles.
 //! Fixed step, bounded number of objects, broad phase in actor space. No weapon physics.
 use super::{Enemy, Wall, models::Model, shell};
+use plusd_physics::gravity::WorldGravity;
 use serde::Deserialize;
 type V = [f32; 3];
 type Vertex = [f32; 10];
@@ -40,6 +41,7 @@ pub(super) struct Object {
     position: V,
     velocity: V,
     cooldown: u8,
+    first_floor_energy_j: Option<f32>,
 }
 fn add(a: V, b: V) -> V {
     std::array::from_fn(|i| a[i] + b[i])
@@ -109,14 +111,28 @@ impl Object {
             velocity: spec.velocity,
             spec,
             cooldown: 0,
+            first_floor_energy_j: None,
         }
     }
-    fn integrate(&mut self, walls: &[Wall]) {
+    fn integrate(&mut self, walls: &[Wall], gravity: WorldGravity) {
         self.cooldown = self.cooldown.saturating_sub(1);
-        self.velocity[1] = (self.velocity[1] - 9.81 * DT).max(-9.);
+        self.velocity[1] = (self.velocity[1] - gravity.acceleration() * DT).max(-9.);
         self.position = add(self.position, mul(self.velocity, DT));
         let r = self.spec.radius;
         if self.position[1] < r {
+            // The measured normal kinetic energy is distinct from static weight and from pressure.
+            if self.first_floor_energy_j.is_none() {
+                let energy = 0.5 * self.spec.mass_kg_design * self.velocity[1].powi(2);
+                self.first_floor_energy_j = Some(energy);
+                eprintln!(
+                    "PlusD generic floor contact: id={} mass_kg_design={} g={} normal_energy_j={} speed_m_s={}",
+                    self.spec.id,
+                    self.spec.mass_kg_design,
+                    gravity.acceleration(),
+                    energy,
+                    self.velocity[1].abs()
+                );
+            }
             self.position[1] = r;
             self.velocity[1] = (-self.velocity[1] * 0.18).max(0.);
             self.velocity[0] *= 0.7;
@@ -273,10 +289,11 @@ pub(super) fn advance(
     models: &[Model],
     walls: &[Wall],
     debris: &mut Vec<shell::Debris>,
+    gravity: WorldGravity,
 ) {
     for _ in 0..4 {
         for o in &mut *objects {
-            o.integrate(walls);
+            o.integrate(walls, gravity);
             if o.cooldown > 0 && len(o.velocity) < 0.03 {
                 continue;
             }
@@ -333,9 +350,50 @@ pub(super) fn probe(m: &Model) -> serde_json::Value {
     miss.position = [10., 1., 10.];
     serde_json::json!({"geometric_fixture":true,"contact_found":hit_id.is_some(),"contact_fragment":hit_id,"detached":detached,"far_control_rejected":find(&miss,e,m).is_none(),"finite":o.position.iter().all(|v|v.is_finite()),"probe_center":q,"probe_normal":n})
 }
+/// Actual fixed-step generic object drop, isolated from gameplay. Same object and
+/// area, different heights. The terminal clamp is part of this game proxy.
+pub(super) fn drop_probe(gravity: WorldGravity) -> serde_json::Value {
+    let mut values = vec![];
+    for height in [0.25, 1., 3.] {
+        let spec = Spec {
+            id: "drop-probe".into(),
+            position: [0., height + 0.1, 0.],
+            radius: 0.1,
+            mass_kg_design: 10.,
+            color: [0.5; 3],
+            velocity: [0.; 3],
+        };
+        let mut o = Object::new(spec);
+        let mut steps = 0;
+        while o.first_floor_energy_j.is_none() && steps < 600 {
+            o.integrate(&[], gravity);
+            steps += 1;
+        }
+        let ideal = gravity.load(10., 1., height).unwrap();
+        values.push(serde_json::json!({"height_m":height,"mass_kg_design":10.,"static_weight_n":ideal.weight_n,"ideal_drop_energy_j":ideal.drop_energy_j,"measured_normal_energy_j":o.first_floor_energy_j,"time_s":steps as f32*DT}));
+    }
+    serde_json::json!({"gravity_m_s2":gravity.acceleration(),"isolated_fixed_step":true,"drops":values})
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn actual_drop_height_changes_energy_and_local_gravity_changes_time() {
+        let a = drop_probe(WorldGravity::default());
+        let b = drop_probe(WorldGravity::new(4.905).unwrap());
+        let vals =
+            |v: &serde_json::Value, i: usize, key: &str| v["drops"][i][key].as_f64().unwrap();
+        assert!(
+            vals(&a, 2, "measured_normal_energy_j") > vals(&a, 1, "measured_normal_energy_j")
+                && vals(&a, 1, "measured_normal_energy_j")
+                    > vals(&a, 0, "measured_normal_energy_j")
+        );
+        assert_eq!(
+            vals(&a, 0, "static_weight_n"),
+            vals(&a, 2, "static_weight_n")
+        );
+        assert!(vals(&b, 2, "time_s") > vals(&a, 2, "time_s"));
+    }
     #[test]
     fn face_edge_vertex_and_degenerate() {
         let t = [[0., 0., 0.], [2., 0., 0.], [0., 2., 0.]];

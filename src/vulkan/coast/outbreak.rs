@@ -10,6 +10,7 @@ mod rig;
 mod shell;
 use super::Coast;
 use crate::project::Combat;
+use plusd_physics::gravity::WorldGravity;
 use plusd_vulkan::Present;
 use plusd_window::{Key, Window};
 use serde::Deserialize;
@@ -36,6 +37,8 @@ pub struct Mission {
     contact_objects: Vec<contact_objects::Spec>,
     #[serde(default)]
     persist_shell_debris: bool,
+    #[serde(default)]
+    gravity_m_s2: Option<f32>,
     #[serde(skip)]
     models: Vec<models::Model>,
     #[serde(default)]
@@ -57,6 +60,7 @@ struct Game {
     debris: Vec<shell::Debris>,
     objects: Vec<contact_objects::Object>,
     persist_shell_debris: bool,
+    gravity: WorldGravity,
     model_count: usize,
     behaviors: Vec<Behavior>,
     wave: usize,
@@ -204,6 +208,10 @@ impl Mission {
         g.model_count = self.models.len();
         g.behaviors = self.models.iter().map(|m| m.behavior).collect();
         g.persist_shell_debris = self.persist_shell_debris;
+        g.gravity = match self.gravity_m_s2 {
+            Some(v) => WorldGravity::new(v).ok_or("invalid encounter gravity")?,
+            None => WorldGravity::default(),
+        };
         g.objects = self
             .contact_objects
             .iter()
@@ -254,7 +262,11 @@ impl Mission {
 
     pub(super) fn inspect_models(&self) -> Result<serde_json::Value, Box<dyn Error>> {
         let mut r = models::inspect_project(&self.models, &self.waves)?;
-        r["contact_objects"] = serde_json::json!({"configured":self.contact_objects.len(),"limit":contact_objects::MAX_OBJECTS,"contact":"sphere vs skinned exterior shell triangles","persist_shell_debris_within_encounter":self.persist_shell_debris,"persistent_vertex_limit":shell::MAX_DEBRIS_VERTICES});
+        r["contact_objects"] = serde_json::json!({"configured":self.contact_objects.len(),"limit":contact_objects::MAX_OBJECTS,"contact":"sphere vs skinned exterior shell triangles","persist_shell_debris_within_encounter":self.persist_shell_debris,"persistent_vertex_limit":shell::MAX_DEBRIS_VERTICES,"encounter_world_gravity_m_s2":self.game.gravity.acceleration()});
+        if self.gravity_m_s2.is_some() {
+            r["contact_objects"]["gravity_drop_probe"] =
+                contact_objects::drop_probe(self.game.gravity);
+        }
         Ok(r)
     }
 
@@ -297,6 +309,10 @@ impl Mission {
             visible: self.game.visible,
             model_count: self.models.len(),
             persist_shell_debris: self.persist_shell_debris,
+            gravity: self
+                .gravity_m_s2
+                .and_then(WorldGravity::new)
+                .unwrap_or_default(),
             behaviors: self.models.iter().map(|m| m.behavior).collect(),
             objects: self
                 .contact_objects
@@ -339,7 +355,7 @@ impl Mission {
             g.clock += STEP;
             if !g.debris.is_empty() {
                 for d in &mut g.debris {
-                    g.dirty |= d.step(walls);
+                    g.dirty |= d.step_with_gravity(walls, g.gravity);
                 }
             }
             if !g.fallen.is_empty() {
@@ -347,7 +363,7 @@ impl Mission {
                     e.fall += STEP;
                     if let Some(fall) = &mut e.physics {
                         for _ in 0..4 {
-                            fall.body.step(walls)
+                            fall.body.step_with_gravity(walls, g.gravity)
                         }
                     }
                     e.fall < 1.65
@@ -362,6 +378,7 @@ impl Mission {
                     &self.models,
                     walls,
                     &mut g.debris,
+                    g.gravity,
                 );
                 g.dirty = true;
             }

@@ -54,6 +54,9 @@ impl Body {
     }
     /// One substep. Obstacles are solid vertical columns [min X, min Z, max X, max Z].
     pub fn step(&mut self, walls: &[[f32; 4]]) {
+        self.step_with_gravity(walls, crate::gravity::WorldGravity::default())
+    }
+    pub fn step_with_gravity(&mut self, walls: &[[f32; 4]], gravity: crate::gravity::WorldGravity) {
         for ((p, last), r) in self
             .points
             .iter_mut()
@@ -65,7 +68,7 @@ impl Body {
             for k in 0..3 {
                 p[k] += (p[k] - last[k]) * drag
             }
-            p[1] -= 9.81 * DT * DT;
+            p[1] -= gravity.acceleration() * DT * DT;
             *last = before;
         }
         for _ in 0..6 {
