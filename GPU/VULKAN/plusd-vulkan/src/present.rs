@@ -319,6 +319,8 @@ pub struct Present<W> {
     #[cfg(feature = "preview")]
     adaptive_bounce: u8,
     #[cfg(feature = "preview")]
+    compose_exact_sun: bool,
+    #[cfg(feature = "preview")]
     show_scene_motion: u8,
     #[cfg(feature = "preview")]
     material_view: u32,
@@ -410,6 +412,8 @@ impl<W> Present<W> {
                 Ok("2") => 2,
                 _ => 0,
             },
+            #[cfg(feature = "preview")]
+            compose_exact_sun: std::env::var("PLUSD_COMPOSE_EXACT_SUN").as_deref() == Ok("1"),
             #[cfg(feature = "preview")]
             show_scene_motion: match std::env::var("PLUSD_VK_MOSTRAR_MOVIMIENTO").as_deref() {
                 Ok("actor") => 2,

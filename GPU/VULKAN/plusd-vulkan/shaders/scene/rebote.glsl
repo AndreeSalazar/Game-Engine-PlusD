@@ -56,8 +56,9 @@ vec3 sceneBounce(ivec2 pixel, ivec2 size, vec3 receiver, vec3 normal, float scal
     bool world=light.shadowCascades[0].w>.5;
     // Experimental bounded adaptive sampling. Conservative absolute error in
     // linear RGB, relative to the existing one-bounce screen estimator.
-    bool adaptive=settings.oldLens.y>=8.0;
-    bool earlyAdaptive=settings.oldLens.y>=16.0;
+    float bounceFlags=mod(settings.oldLens.y,32.0);
+    bool adaptive=bounceFlags>=8.0;
+    bool earlyAdaptive=bounceFlags>=16.0;
     float discardedBound=0.0;
     const float maxDiscardedBound=0.0015;
     // Ambient RGB is a proxy for the receiving material response.

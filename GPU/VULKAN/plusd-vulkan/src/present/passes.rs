@@ -762,6 +762,8 @@ impl<W> Present<W> {
             compose_params[22] += 0.25 * self.night_vision_amount;
             // Bits 3–4 belong only to composition; lower bits retain debugger and history settings.
             compose_params[22] += 8.0 * f32::from(self.adaptive_bounce);
+            // Bit 5 is an independent, opt-in exact composition candidate.
+            compose_params[22] += 32.0 * f32::from(self.compose_exact_sun);
             compose_params[23] = cam[0][1];
             compose_params[24] = level;
             compose_params[26] = f32::from_bits(pack_direction(view_axis([0.0, 1.0, 0.0])));

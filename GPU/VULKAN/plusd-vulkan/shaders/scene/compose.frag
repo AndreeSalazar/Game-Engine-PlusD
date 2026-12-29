@@ -253,6 +253,7 @@ vec3 winterSky(vec3 ray,vec3 up,vec3 sun,vec3 right){
 void main(){
  ivec2 pixel=ivec2(gl_FragCoord.xy), size=textureSize(sceneHDR,0);
  float legacyFlags=mod(settings.oldLens.y,8.0);
+ bool exactSun=settings.oldLens.y>=32.0;
  if(legacyFlags>=2.0){
      vec3 motion=texelFetch(sceneHDR,pixel,0).a==438.0?vec3(0):texelFetch(sceneMotion,pixel,0).xyz;
      float layer=texelFetch(sceneHDR,pixel,0).a;
@@ -389,7 +390,7 @@ void main(){
  if(effects && historyEnabled && historySurface && center.w>0.0 && settings.historyValid>0.5){
      color=resolveHistory(pixel,size,scene,center,position,color,thinEdge,scale,used);
  }
- if(effects && center.w>0.0){
+ if(effects && center.w>0.0 && (!exactSun || water)){
     vec3 lightRight=vec3(settings.rightX,settings.rightY,settings.rightZ);
     sunVisibility=shadowVisibility(position,center.xyz,sun,lightRight,probeData.shadowCascade);
     if(water){
@@ -428,7 +429,7 @@ void main(){
  if(water && effects) color+=(reflectionEnvironment-waterLight.rgb)*waterLight.a;
  // Apply short-range shadows and ambient visibility to opaque surfaces.
  if((effects || bounceView) && opaque){
-    if(dot(center.xyz,sun)>0.0 && traceSurface(position+center.xyz*0.045,sun,scale,size,0.09,hit))
+    if(!exactSun && dot(center.xyz,sun)>0.0 && traceSurface(position+center.xyz*0.045,sun,scale,size,0.09,hit))
         sunVisibility*=0.76;
     vec4 light=texelFetch(sceneLight,pixel,0);
     vec4 ambient=unpackUnorm4x8(settings.skyAmbient);
@@ -437,6 +438,15 @@ void main(){
     vec3 airlight=min(color,coastalAirlight(skyTint,solar,dot(direction,sun),dot(worldUp,sun),sea)*haze);
     vec3 indirect=min(light.rgb,color-airlight);
     vec3 direct=max(color-airlight-indirect,vec3(0.0));
+    // An opaque receiver only consumes sunVisibility in its direct lobe and
+    // skin diffusion. If both consumers are absent, even a full PCF/trace
+    // cannot alter composition. Water, reflected emitters and diagnostic
+    // shadow view still use their original paths. No tolerance/threshold.
+    if(exactSun && (any(notEqual(direct,vec3(0.0))) || (scene.a==4.0 && settings.materialView!=5.0))){
+        if(effects) sunVisibility=shadowVisibility(position,center.xyz,sun,keyRight,probeData.shadowCascade);
+        if(sunVisibility!=0.0 && dot(center.xyz,sun)>0.0 &&
+           traceSurface(position+center.xyz*0.045,sun,scale,size,0.09,hit)) sunVisibility*=0.76;
+    }
     float visibility=settings.materialView==14.0?1.0:
         materialAmbientVisibility(pixel,size,position,center.xyz,scale,scene.a,room,worldPracticals);
     color=airlight+indirect*visibility+direct*sunVisibility;
