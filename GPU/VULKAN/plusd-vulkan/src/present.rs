@@ -8,6 +8,8 @@
 //! Present retiene la ventana y el contexto hasta destruir los recursos hijos.
 
 #[cfg(feature = "preview")]
+mod ambient;
+#[cfg(feature = "preview")]
 mod area_lights;
 #[cfg(feature = "preview")]
 mod eyes;

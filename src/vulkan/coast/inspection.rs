@@ -25,6 +25,13 @@ impl Layer {
             });
         }
         let mesh = read_mesh(&self.path, false)?;
+        if self
+            .ambient
+            .as_ref()
+            .is_some_and(|clip| !clip.matches(mesh.indices.len()))
+        {
+            return Err("ambient clip does not match mesh index count".into());
+        }
         if high {
             surfaces::validate_uv(&mesh)?;
         }
@@ -95,7 +102,7 @@ impl Coast {
             .transpose()?;
         Ok(
             json!({"world_life":life,"layers":layers,"layer_geometry_bytes":total,"atlas_bytes":atlas,
-              "lights":self.local_lights.len(),"probes":self.irradiance_probes.len(),"front":front}),
+              "lights":self.local_lights.len(),"probes":self.irradiance_probes.len(),"front":front,"ambient_layers":self.layers.iter().filter(|l| l.ambient.is_some()).count(),"ambient_triangles_per_sample":self.layers.iter().filter_map(|l| l.ambient.as_ref()).map(|c| u64::from(c.indices_per_frame/3)).sum::<u64>()}),
         )
     }
 }
@@ -116,6 +123,7 @@ mod tests {
             bounds: [110., 110., 140., 140.],
             resident: false,
             irradiance_from_mesh: false,
+            ambient: None,
         };
         let mut bytes = b"ASH1".to_vec();
         for n in [3_u32, 3] {

@@ -1,0 +1,11 @@
+# Authored ambient animation (Vulkan preview)
+
+## Contract and ownership
+
+Coast consumes an optional `ambient` descriptor per compatible 436/438 ASH layer: frames (2..360), triangle-aligned indices per frame, fps (1..30), phase seconds, endpoint hold seconds, ping-pong mode and activation radius (32..112 m). The full index count must equal frames times indices per frame. At most 64 authored animated layers and 64 MiB of their encoded files are accepted; this is not a total process or GPU residency limit. Each frame is an index range into a single resident mesh, so the renderer selects a sampled pose without uploading the full mesh on every frame. The world clock advances independently of the render layer residency and resets when the scene reloads. Off-radius layers release their resources using 16 m hysteresis; upon return they use current time and phase, not sample zero. Optional loop mode requires matching endpoints authored by the content producer; ping-pong reverses the sampled motion rather than teleporting.
+
+The Vulkan renderer owns buffers and metadata. Marking the animated index window dynamic excludes it from the static split while the exact full-cache stamp tracks the frame range. Existing scenes without ambient descriptors retain their behavior. This is sampled animation, not autonomous actor AI, navigation, collision, transport, sound, persistence across sessions or full simulation. Large rigid vehicles should use reusable transformed meshes rather than large flipbooks in a later lane.
+
+## Pilot evidence
+
+17 authored groups, 265 objects, 32 extra layers, 73 samples at 12 Hz, 4,172 triangles if all groups draw one sample, 304,556 baked triangles and 26,761,872 encoded bytes. Existing geometry remained separate. Release inspect decoded 163 layers (67,748,688 bytes geometry); Vulkan physically presented 181 frames at 1280x720, 1.904 s, 95.07 FPS, 3 static shadow redraws and 177 exact cascade hits. An independent bounded replay captured 91 distinct images (361 frames, 5.375 s including capture). These measurements do not prove sustained 1080p performance or autonomous world behavior. ASH structure, Clippy and 214 tests passed, including 3 clock/window tests; WGPU regression also passed 149 tests. Source art and private packaging are not included in this repository.

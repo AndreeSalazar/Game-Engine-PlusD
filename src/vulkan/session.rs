@@ -341,6 +341,9 @@ impl Session {
     }
 
     fn advance(&mut self, dt: f32) -> TerrainView {
+        if let Some(c) = &mut self.coast {
+            c.advance_ambient(dt);
+        }
         if let Some(view) = self.coast.as_ref().and_then(coast::Coast::authored_view) {
             self.authored_elapsed += dt.max(0.0);
             return view;

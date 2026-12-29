@@ -1,3 +1,4 @@
+mod ambient;
 mod authored_camera;
 pub mod daylight;
 mod grass;
@@ -69,6 +70,8 @@ pub struct Coast {
     life: Option<world_life::World>,
     #[serde(skip)]
     stream_cache: Option<streaming::Cache>,
+    #[serde(skip)]
+    ambient_seconds: f64,
 }
 #[derive(Clone, Deserialize)]
 struct SceneProbe {
@@ -152,6 +155,8 @@ struct Layer {
     resident: bool,
     #[serde(default)]
     irradiance_from_mesh: bool,
+    #[serde(default)]
+    ambient: Option<ambient::Clip>,
 }
 
 #[derive(Deserialize)]
@@ -275,6 +280,11 @@ impl Coast {
     pub fn listen_world_life(&mut self, eye: [f32; 3], right: [f32; 3], replay: bool) {
         if let Some(life) = &mut self.life {
             life.listen(eye, right, replay);
+        }
+    }
+    pub(super) fn advance_ambient(&mut self, dt: f32) {
+        if dt.is_finite() && dt >= 0.0 {
+            self.ambient_seconds += f64::from(dt);
         }
     }
     pub fn advance_world_life(&mut self, dt: f32) {
@@ -417,6 +427,11 @@ impl Coast {
                 if layer.bounds.iter().any(|n| !n.is_finite()) || xx < x || zz < z {
                     return Err("límites de capa inválidos".into());
                 }
+                if layer.ambient.as_ref().is_some_and(|c| {
+                    !c.valid() || !matches!(layer.material, surfaces::AUTHORED | surfaces::EMISSIVE)
+                }) {
+                    return Err("invalid ambient clip".into());
+                }
                 layer.path = file;
                 if voxels::is_volume(layer)
                     && (layer.irradiance_from_mesh || !matches!(layer.material, 9 | surfaces::PBR))
@@ -424,6 +439,7 @@ impl Coast {
                     return Err("capa voxel incompatible con el material o las sondas".into());
                 }
             }
+            ambient::check_budget(&coast.layers)?;
             surfaces::install(&mut coast, high)?;
         }
         if coast
@@ -595,7 +611,8 @@ impl Coast {
         for (id, layer) in self.layers.iter_mut().enumerate() {
             let [x, z, xx, zz] = layer.bounds;
             let distance = (pos[0] - pos[0].clamp(x, xx)).hypot(pos[1] - pos[1].clamp(z, zz));
-            if distance < 64.0 && !layer.resident {
+            let radius = layer.ambient.as_ref().map_or(64.0, |c| c.radius);
+            if distance < radius && !layer.resident {
                 let ready = self.stream_cache.as_mut().and_then(|cache| cache.take(id));
                 let mesh = match ready {
                     Some(mesh) => {
@@ -638,10 +655,33 @@ impl Coast {
                     layer.file,
                     mesh.indices.len() / 3
                 );
-            } else if distance > 80.0 && layer.resident {
+            } else if distance > radius + 16.0 && layer.resident {
                 present.release_world_layer(id)?;
                 layer.resident = false;
+                if let Some(c) = &mut layer.ambient {
+                    c.last = None;
+                }
                 eprintln!("Paseo · descargar {}", layer.file);
+            }
+        }
+        for (id, layer) in self
+            .layers
+            .iter_mut()
+            .enumerate()
+            .filter(|(_, l)| l.resident)
+        {
+            if let Some(clip) = &mut layer.ambient {
+                let (first, count) = clip.window(self.ambient_seconds);
+                if clip.last != Some(first) {
+                    present.set_world_layer_animated_window(id, first, count)?;
+                    if clip.last.is_none() {
+                        eprintln!(
+                            "PlusD ambient active {} frames={} indices={count}",
+                            layer.file, clip.frames
+                        );
+                    }
+                    clip.last = Some(first);
+                }
             }
         }
         if let Some(cache) = &mut self.stream_cache {

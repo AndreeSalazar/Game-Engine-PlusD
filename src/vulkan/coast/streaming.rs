@@ -157,6 +157,7 @@ mod tests {
             material,
             resident: false,
             irradiance_from_mesh: false,
+            ambient: None,
         }
     }
     #[test]
