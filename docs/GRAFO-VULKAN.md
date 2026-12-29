@@ -43,11 +43,13 @@ El reflejo planar de agua y los rayos de software sobre suelo húmedo tienen cos
 | `sun` | Cascadas y reutilización de mapas de profundidad. | Sombras |
 | `spot` | Profundidad del foco local cuando está activo. | Sombras |
 | `planar` | Cámara reflejada o preparación del destino cuando se omite. | Escena |
-| `scene` | Dibujo principal en HDR, normales, movimiento y luz, incluidos los rayos de mundo si se solicitan. | Escena |
+| `scene` | Profundidad previa de vóxeles opacos y dibujo principal en HDR, normales, movimiento y luz, incluidos los rayos de mundo si se solicitan. | Escena |
 | `compose` | Composición, iluminación en pantalla, efectos atmosféricos y partículas. | Composición e historial |
 | `history` | Copia de HDR y geometría para el cuadro siguiente. | Composición e historial |
 
 El [temporizador](../GPU/VULKAN/plusd-vulkan/src/present/timer.rs) escribe ocho marcas si se solicita `PLUSD_GPU_TIMINGS` y el adaptador admite marcas de tiempo. Los intervalos opcionales mantienen su posición aunque solo registren una transición o el coste de la medición. El perfilador comprueba que los siete sumandos coincidan con los tres totales anteriores dentro del error de redondeo por bloque. La lectura detallada de cuatro componentes y la de tres siguen consumiendo la misma muestra. El presupuesto de 16,67 ms se contrasta con la cadencia completa de la aplicación. No sumar las esperas CPU a las marcas GPU.
+
+La [prepasada voxel](PROFUNDIDAD-VOXEL.md) comparte el D32 de `scene`. No crea un destino nuevo ni consume una marca adicional. Las cámaras de sombra y planar conservan sus propias pruebas de visibilidad. La intersección secundaria sigue consultando el BVH completo.
 
 ## Procedimiento de auditoría
 

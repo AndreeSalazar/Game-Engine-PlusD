@@ -4,6 +4,8 @@ El objetivo es que la cámara, el combate y la lluvia conserven su respuesta dur
 
 ## Repetir la medición
 
+Para el encuentro voxel en alta a 1920 × 1080, consultar la [comparación de profundidad y memoria](PROFUNDIDAD-VOXEL.md). Las cifras anteriores a ese cambio se conservan como referencia histórica.
+
 Desde PowerShell 7, en la raíz del motor y con la ruta de un proyecto de Costa con luz de mundo en `$proyecto`, ejecutar primero el lanzador. Cerrar la ventana al comprobar la escena si se omite el límite de cuadros. El perfilador espera el destino Cargo habitual en `target/release`.
 
 ```powershell

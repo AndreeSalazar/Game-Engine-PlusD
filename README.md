@@ -4,6 +4,8 @@
 
 ![Logotipo de PlusD](assets/branding/plusd-logo.svg)
 
+[Vulkan a 1080p con vóxeles opacos](docs/PROFUNDIDAD-VOXEL.md) documenta la profundidad previa, la selección de memoria de mallas y rayos, las pruebas comparativas y el modo jugable sin bordes.
+
 **PlusD es un motor de juego y render en Rust para construir juegos propios.** Su objetivo gráfico prioritario es una ruta Vulkan nativa con ash, organizada en crates y preparada para crecer desde escenas pequeñas hasta una vertical slice de mundo abierto.
 
 RAGE, Unreal Engine y otros juegos AAA sirven como inspiración visual y como referencia de técnicas documentadas públicamente. PlusD implementa sus propios sistemas. No depende de código interno de esos motores ni ejecuta el binario de un juego comercial bajo Vulkan.
