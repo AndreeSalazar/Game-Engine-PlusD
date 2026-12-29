@@ -8,6 +8,8 @@
 //! Present retiene la ventana y el contexto hasta destruir los recursos hijos.
 
 #[cfg(feature = "preview")]
+mod area_lights;
+#[cfg(feature = "preview")]
 mod eyes;
 #[cfg(feature = "preview")]
 mod irradiance;
@@ -101,6 +103,7 @@ struct Terrain {
     _palette: crate::memory::Buffer,
     _ray_geometry: Option<crate::memory::Buffer>,
     previous_pose: crate::memory::Buffer,
+    area_lights_pending: Option<[[[f32; 4]; 2]; crate::pipeline::MAX_LOCAL_LIGHTS]>,
     _material_maps: Vec<FrameImage>,
     mesh: Mesh,
     depth: FrameImage,

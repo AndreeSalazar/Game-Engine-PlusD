@@ -20,6 +20,7 @@ pub(super) struct Session {
     actor_delta: [f32; 4],
     walk_weight: f32,
     idle_time: f32,
+    authored_elapsed: f32,
     hold_pose: bool,
     material_view: usize,
     velocity: [f32; 2],
@@ -103,6 +104,7 @@ impl Session {
         self.walk_weight = 0.0;
         self.walk_time = 0.0;
         self.idle_time = 0.0;
+        self.authored_elapsed = 0.0;
         self.tick = None;
         self.held.fill(false);
         self.hold_pose = false;
@@ -185,7 +187,13 @@ impl Session {
                 mission.hud(window);
             }
         }
-        if self.coast.as_ref().is_some_and(|c| c.world_walk) {
+        if let Some(time) = self
+            .coast
+            .as_ref()
+            .and_then(|c| c.authored_time(self.authored_elapsed))
+        {
+            present.set_actor_walk([0.0; 4], time);
+        } else if self.coast.as_ref().is_some_and(|c| c.world_walk) {
             present.set_actor_locomotion(
                 self.actor_delta,
                 self.walk_time,
@@ -274,6 +282,7 @@ impl Session {
             actor_delta: [0.0; 4],
             walk_weight: 0.0,
             idle_time: 0.0,
+            authored_elapsed: 0.0,
             hold_pose: false,
             material_view: 0,
             velocity: [0.0; 2],
@@ -330,6 +339,10 @@ impl Session {
     }
 
     fn advance(&mut self, dt: f32) -> TerrainView {
+        if let Some(view) = self.coast.as_ref().and_then(coast::Coast::authored_view) {
+            self.authored_elapsed += dt.max(0.0);
+            return view;
+        }
         let axis = |positive: usize, negative: usize| {
             f32::from(u8::from(self.held[positive])) - f32::from(u8::from(self.held[negative]))
         };

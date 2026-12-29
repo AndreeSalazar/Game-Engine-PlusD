@@ -238,6 +238,24 @@ impl<W> Present<W> {
                     );
                 }
             }
+            if let Some(shapes) = t.area_lights_pending.take() {
+                let offset = crate::pipeline::SCENE_UNIFORM_BYTES as u64;
+                let bytes = bytemuck::cast_slice(&shapes);
+                debug_assert_eq!(bytes.len(), crate::pipeline::AREA_LIGHT_BYTES);
+                let barrier = [dependency[0]
+                    .offset(offset)
+                    .size(bytes.len() as u64)
+                    .dst_stage_mask(vk::PipelineStageFlags2::FRAGMENT_SHADER)];
+                // SAFETY: separate, frame-fenced uniform descriptor range after the scene block.
+                unsafe {
+                    self.device
+                        .cmd_update_buffer(command, buffer, offset, bytes);
+                    self.device.cmd_pipeline_barrier2(
+                        command,
+                        &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
+                    );
+                }
+            }
             if let Some(poses) = &t.fracture_poses {
                 let offset = (crate::pipeline::FRACTURE_WORD * 4) as u64;
                 let bytes = bytemuck::cast_slice(poses);

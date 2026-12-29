@@ -26,7 +26,10 @@ pub(crate) const WINTER_NIGHT_WORD: usize = SERVICE_LIGHT_WORD + (SERVICE_LIGHTS
 pub(crate) const SHADOW_OFFSET_WORD: usize = WINTER_NIGHT_WORD + 8;
 pub(crate) const LOCAL_SHADOW_WORD: usize = SHADOW_OFFSET_WORD + 12;
 pub(crate) const SCENE_UNIFORM_BYTES: usize = (LOCAL_SHADOW_WORD + 8) * 4;
-const _: () = assert!(SCENE_UNIFORM_BYTES <= 16_384);
+const _: () = assert!(SCENE_UNIFORM_BYTES == 16_384);
+// Distinct descriptor range, not an oversized uniform block.
+pub(crate) const AREA_LIGHT_BYTES: usize = MAX_LOCAL_LIGHTS * 32;
+pub(crate) const SCENE_BUFFER_BYTES: usize = SCENE_UNIFORM_BYTES + AREA_LIGHT_BYTES;
 
 pub(super) struct PaletteSet {
     device: ash::Device,
@@ -80,6 +83,19 @@ impl PaletteSet {
                     .descriptor_type(vk::DescriptorType::UNIFORM_BUFFER)
                     .descriptor_count(1)
                     .stage_flags(vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT),
+            );
+            sizes.push(vk::DescriptorPoolSize {
+                ty: vk::DescriptorType::UNIFORM_BUFFER,
+                descriptor_count: 1,
+            });
+        }
+        if buffer.is_some() && previous_pose.is_some() {
+            binding.push(
+                vk::DescriptorSetLayoutBinding::default()
+                    .binding(11)
+                    .descriptor_type(vk::DescriptorType::UNIFORM_BUFFER)
+                    .descriptor_count(1)
+                    .stage_flags(vk::ShaderStageFlags::FRAGMENT),
             );
             sizes.push(vk::DescriptorPoolSize {
                 ty: vk::DescriptorType::UNIFORM_BUFFER,
@@ -171,6 +187,20 @@ impl PaletteSet {
                     &[vk::WriteDescriptorSet::default()
                         .dst_set(result.set)
                         .dst_binding(probe_binding)
+                        .descriptor_type(vk::DescriptorType::UNIFORM_BUFFER)
+                        .buffer_info(&info)],
+                    &[],
+                );
+            }
+            if let (Some(_), Some(scene)) = (buffer, previous_pose) {
+                let info = [vk::DescriptorBufferInfo::default()
+                    .buffer(scene.raw)
+                    .offset(SCENE_UNIFORM_BYTES as u64)
+                    .range(AREA_LIGHT_BYTES as u64)];
+                device.update_descriptor_sets(
+                    &[vk::WriteDescriptorSet::default()
+                        .dst_set(result.set)
+                        .dst_binding(11)
                         .descriptor_type(vk::DescriptorType::UNIFORM_BUFFER)
                         .buffer_info(&info)],
                     &[],

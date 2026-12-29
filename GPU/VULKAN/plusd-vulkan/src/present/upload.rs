@@ -521,10 +521,12 @@ impl<W> Present<W> {
                 .as_ref()
                 .map_or(views[0], |target| target.image.view),
         );
+        let mut extended_uniform = scene_uniform.to_vec();
+        extended_uniform.resize(crate::pipeline::SCENE_BUFFER_BYTES / 4, 0.0);
         let previous_pose = crate::memory::Buffer::upload(
             &self.device,
             memory,
-            bytemuck::cast_slice(&scene_uniform),
+            bytemuck::cast_slice(&extended_uniform),
             vk::BufferUsageFlags::UNIFORM_BUFFER | vk::BufferUsageFlags::TRANSFER_DST,
         )?;
         let frame = SceneFrame::new(
@@ -619,6 +621,7 @@ impl<W> Present<W> {
             _palette: palette,
             _ray_geometry: ray_geometry,
             previous_pose,
+            area_lights_pending: None,
             _material_maps: maps,
             mesh,
             depth,

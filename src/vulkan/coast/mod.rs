@@ -1,3 +1,4 @@
+mod authored_camera;
 pub mod daylight;
 mod grass;
 mod inspection;
@@ -44,6 +45,7 @@ pub struct Coast {
     #[serde(default)]
     terrain_light: Vec<u16>,
     pub camera_target: Option<[f32; 3]>,
+    authored_camera: Option<authored_camera::AuthoredCamera>,
     #[serde(default)]
     layers: Vec<Layer>,
     #[serde(default)]
@@ -81,6 +83,53 @@ struct ScenePointLight {
     color: [f32; 3],
     lumens: f32,
     shadow: Option<LightShadow>,
+    area: Option<AreaShape>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AreaShape {
+    #[serde(default)]
+    shape: AreaKind,
+    direction: [f32; 3],
+    right: [f32; 3],
+    size: [f32; 2],
+}
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum AreaKind {
+    #[default]
+    Rectangle,
+    Disk,
+    Ellipse,
+}
+impl AreaShape {
+    fn packet(&self) -> [[f32; 4]; 2] {
+        let [x, y, z] = self.direction;
+        let [rx, ry, rz] = self.right;
+        let sign = if matches!(self.shape, AreaKind::Rectangle) {
+            1.0
+        } else {
+            -1.0
+        };
+        [
+            [x, y, z, self.size[0] * 0.5 * sign],
+            [rx, ry, rz, self.size[1] * 0.5],
+        ]
+    }
+    fn valid(&self) -> bool {
+        let dot = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f32>();
+        self.direction
+            .iter()
+            .chain(&self.right)
+            .all(|v| v.is_finite())
+            && self.size.iter().all(|v| (0.01..=128.0).contains(v))
+            && (!matches!(self.shape, AreaKind::Disk)
+                || (self.size[0] - self.size[1]).abs() < 0.0001)
+            && (0.99..=1.01).contains(&dot(self.direction, self.direction))
+            && (0.99..=1.01).contains(&dot(self.right, self.right))
+            && dot(self.direction, self.right).abs() <= 0.005
+    }
 }
 
 #[derive(Deserialize)]
@@ -213,6 +262,13 @@ fn read_mesh(path: &Path, with_atlas: bool) -> Result<Props, Box<dyn Error>> {
 }
 
 impl Coast {
+    pub(super) fn authored_view(&self) -> Option<plusd_vulkan::TerrainView> {
+        self.authored_camera.as_ref().map(|c| c.view())
+    }
+    pub(super) fn authored_time(&self, elapsed: f32) -> Option<f32> {
+        self.authored_camera.as_ref().map(|c| c.time(elapsed))
+    }
+
     pub fn listen_world_life(&mut self, eye: [f32; 3], right: [f32; 3], replay: bool) {
         if let Some(life) = &mut self.life {
             life.listen(eye, right, replay);
@@ -242,6 +298,11 @@ impl Coast {
             return Err("sector demasiado grande".into());
         }
         let mut coast: Self = serde_json::from_slice(&bytes)?;
+        if coast.authored_camera.as_ref().is_some_and(|c| !c.valid())
+            || (coast.authored_camera.is_some() && coast.world_walk)
+        {
+            return Err("invalid authored camera or world_walk conflict".into());
+        }
         if let Some(sun) = &coast.daylight
             && !sun.valid()
         {
@@ -270,6 +331,10 @@ impl Coast {
                         || light.radius <= 0.0
                         || !light.lumens.is_finite()
                         || light.lumens < 0.0
+                        || light
+                            .area
+                            .as_ref()
+                            .is_some_and(|a| !a.valid() || light.shadow.is_some())
                         || !light.position.iter().all(|v| v.is_finite())
                         || !light.color.iter().all(|v| v.is_finite() && *v >= 0.0)
                 })
@@ -807,6 +872,21 @@ impl Coast {
                 probes.len(),
                 mesh_probe_count,
                 probe_occluders.len()
+            );
+        }
+        if self.local_lights.iter().any(|l| l.area.is_some()) {
+            let shapes: Vec<_> = self
+                .local_lights
+                .iter()
+                .map(|l| l.area.as_ref().map_or([[0.; 4]; 2], AreaShape::packet))
+                .collect();
+            present.set_area_light_shapes(&shapes)?;
+            eprintln!(
+                "Costa ash: {} luces de area",
+                self.local_lights
+                    .iter()
+                    .filter(|l| l.area.is_some())
+                    .count()
             );
         }
         if !local_lights.is_empty() {

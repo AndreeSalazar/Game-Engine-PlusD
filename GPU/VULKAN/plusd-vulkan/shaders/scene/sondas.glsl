@@ -53,6 +53,10 @@ vec3 sampleIrradiance(vec3 point, vec3 normal, vec3 ambient) {
 #include "refuge-studio-detail.glsl"
 #include "practical-shape.glsl"
 
+// Separate, bounded descriptor range for optional finite area emitters.
+struct LocalAreaShape { vec4 normalHalfWidth; vec4 rightHalfHeight; };
+layout(set=0,binding=11,std140) uniform LocalAreaData { LocalAreaShape shape[8]; } localArea;
+
 // Isotropic practical lights use a finite-radius quadratic window and inverse-square
 // falloff. Their radiance is stored with the indirect channel so sun shadows do not
 // incorrectly suppress light from a lamp on the opposite side of an occluder.
@@ -72,12 +76,29 @@ vec3 sampleLocalLightsWithF0(vec3 point, vec3 normal, vec3 view, vec3 albedo,
     for (int i = 0; i < 8; ++i) {
         if (i >= int(probeData.header.z)) break;
         ScenePointLight light = probeData.pointLights[i];
-        vec3 offset = light.positionRadius.xyz - point;
+        vec3 sourcePosition = light.positionRadius.xyz;
+        LocalAreaShape area = localArea.shape[i];
+        bool finiteArea = abs(area.normalHalfWidth.w) > 0.0;
+        float areaVariance = 0.0;
+        if(finiteArea) {
+            vec3 toReceiver = point-sourcePosition;
+            vec3 right = area.rightHalfHeight.xyz;
+            vec3 up = cross(area.normalHalfWidth.xyz,right);
+            vec2 extent=vec2(abs(area.normalHalfWidth.w),area.rightHalfHeight.w);
+            vec2 local=vec2(dot(toReceiver,right),dot(toReceiver,up));
+            bool ellipse=area.normalHalfWidth.w<0.0;
+            local=ellipse?local/max(1.0,length(local/extent)):clamp(local,-extent,extent);
+            sourcePosition += right*local.x+up*local.y;
+            areaVariance=dot(extent,extent)/(ellipse?4.0:3.0);
+        }
+        vec3 offset = sourcePosition - point;
         float distanceSquared = dot(offset, offset);
         float radiusSquared = light.positionRadius.w * light.positionRadius.w;
         if (distanceSquared >= radiusSquared || distanceSquared < 0.04) continue;
 
         vec3 direction = offset * inversesqrt(distanceSquared);
+        float emitterFacing=finiteArea?max(dot(area.normalHalfWidth.xyz,-direction),0.0):1.0;
+        if(emitterFacing<=0.0) continue;
         vec3 shadingNormal = normal;
         float facing = dot(normal, direction);
         if (twoSided && facing < 0.0) shadingNormal = -normal;
@@ -91,7 +112,9 @@ vec3 sampleLocalLightsWithF0(vec3 point, vec3 normal, vec3 view, vec3 albedo,
         if(visibility<=0.0) continue;
         float edge = 1.0 - distanceSquared / radiusSquared;
         float irradiance = light.colorLumens.w * edge * edge
-                         / (12.566371 * max(distanceSquared, 0.25));
+                         / (12.566371 * max(distanceSquared + areaVariance, 0.25));
+        // One-sided Lambertian output. Total flux normalized as a hemispherical source.
+        if(finiteArea) irradiance *= 4.0*emitterFacing;
         vec3 emitter=light.positionRadius.xyz-probeData.refugeOriginLamp.xyz;
         bool porch=roomActive && abs(emitter.x-0.96)<0.25&&emitter.z>2.8&&emitter.z<4.0;
         if(landing>0.0 && porch) irradiance*=1.0+1.95*nightPools*landing;
@@ -109,7 +132,8 @@ vec3 sampleLocalLightsWithF0(vec3 point, vec3 normal, vec3 view, vec3 albedo,
                 irradiance*=mix(1.0,mix(0.59,1.04,directed),0.68*stormArt);
             }
         }
-        vec3 specular = clamp(materialSpec(shadingNormal, view, direction, roughness, f0), vec3(0.0), vec3(1.5));
+        float effectiveRoughness=finiteArea?sqrt(clamp(roughness*roughness+areaVariance/max(distanceSquared+areaVariance,0.25),0.002025,1.0)):roughness;
+        vec3 specular = clamp(materialSpec(shadingNormal, view, direction, effectiveRoughness, f0), vec3(0.0), vec3(1.5));
         vec3 chroma=porch?light.colorLumens.rgb*mix(vec3(1),vec3(1.14,0.96,0.78),stormArt):light.colorLumens.rgb;
         sum += (albedo * 0.318309886 + specular * specWeight)
              * chroma * (irradiance * ndl * visibility);
