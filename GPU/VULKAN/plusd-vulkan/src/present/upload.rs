@@ -423,8 +423,7 @@ impl<W> Present<W> {
         let water_level = levels
             .next()
             .filter(|&level| levels.all(|y| (y - level).abs() < 0.002));
-        let planar_enabled =
-            water_level.is_some() && std::env::var_os("PLUSD_VK_SIN_REFLEJO_PLANAR").is_none();
+        let planar_enabled = water_level.is_some() && self.planar_reflections_enabled();
         let palette = crate::memory::Buffer::upload(
             &self.device,
             memory,

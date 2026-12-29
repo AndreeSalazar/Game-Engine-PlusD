@@ -309,6 +309,8 @@ pub struct Present<W> {
     #[cfg(feature = "preview")]
     material_view: u32,
     #[cfg(feature = "preview")]
+    planar_reflections: bool,
+    #[cfg(feature = "preview")]
     daylight: [u32; 5],
     #[cfg(feature = "preview")]
     terrain: Option<Box<Terrain>>,
@@ -379,6 +381,8 @@ impl<W> Present<W> {
             #[cfg(feature = "preview")]
             material_view: 0,
             #[cfg(feature = "preview")]
+            planar_reflections: true,
+            #[cfg(feature = "preview")]
             replay: std::env::var_os("PLUSD_COMPARAR_PASEO").is_some(),
             #[cfg(feature = "preview")]
             skip_static_history: std::env::var_os("PLUSD_HISTORIAL_ESTATICO").is_none(),
@@ -416,6 +420,17 @@ impl<W> Present<W> {
     #[cfg(feature = "preview")]
     pub fn set_daylight(&mut self, packed: [u32; 5]) {
         self.daylight = packed;
+    }
+
+    #[cfg(feature = "preview")]
+    fn planar_reflections_enabled(&self) -> bool {
+        self.planar_reflections && std::env::var_os("PLUSD_VK_SIN_REFLEJO_PLANAR").is_none()
+    }
+
+    /// Select planar reflections before uploading a scene. Changing it does not rebuild an active scene.
+    #[cfg(feature = "preview")]
+    pub fn set_planar_reflections(&mut self, enabled: bool) {
+        self.planar_reflections = enabled;
     }
 
     #[cfg(feature = "preview")]

@@ -115,10 +115,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     {
         let mut args = std::env::args_os().skip(2);
         let path = args.next().ok_or("falta la carpeta del proyecto")?;
-        if args.next().is_some() {
-            return Err("se esperaba una sola ruta".into());
-        }
-        let report = project::Project::inspect(std::path::Path::new(&path))?;
+        let graphics = project::graphics::Settings::parse(args)?;
+        let report = project::Project::inspect(std::path::Path::new(&path), graphics)?;
         println!("{report}");
         return Ok(());
     }
@@ -159,13 +157,13 @@ fn run() -> Result<(), Box<dyn Error>> {
                 let path = args
                     .next()
                     .ok_or("falta la carpeta de proyecto o el sector JSON")?;
-                if args.next().is_some() {
-                    return Err("se esperaba una sola ruta".into());
-                }
                 let path = std::path::Path::new(&path);
                 let scene = if flag == "--project" {
-                    Session::project(path)?
+                    Session::project(path, project::graphics::Settings::parse(args)?)?
                 } else {
+                    if args.next().is_some() {
+                        return Err("se esperaba una sola ruta".into());
+                    }
                     Session::sector(path)?
                 };
                 (Some(scene), None, None, None)

@@ -34,8 +34,11 @@ impl Session {
         self.project.as_ref()
     }
 
-    pub(super) fn project(root: &Path) -> Result<Self, Box<dyn Error>> {
-        let (project, scene) = Project::open(root)?;
+    pub(super) fn project(
+        root: &Path,
+        graphics: crate::project::graphics::Settings,
+    ) -> Result<Self, Box<dyn Error>> {
+        let (project, scene) = Project::open(root, graphics)?;
         let mut session = Self::from_scene(scene, Some(project));
         if let Ok(stage) = std::env::var("PLUSD_SHADOW_STAGE") {
             session.material_view = crate::shadow_stage(&stage)? as usize;
@@ -116,6 +119,9 @@ impl Session {
         window: &Window,
     ) -> Result<(), Box<dyn Error>> {
         present.set_material_view(self.material_view as u32);
+        if let Some(project) = &self.project {
+            present.set_planar_reflections(project.graphics().planar_reflections);
+        }
         if let Some(coast) = &self.coast {
             coast.upload(present)?;
         } else {
@@ -494,7 +500,8 @@ impl Session {
 #[test]
 fn project_controller_survives_reset_and_changes_the_view() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("projects/Zona Cero");
-    let (mut project, scene) = Project::open(&root).unwrap();
+    let (mut project, scene) =
+        Project::open(&root, crate::project::graphics::Settings::default()).unwrap();
     project.controller = Some(Controller {
         height: 1.55,
         distance: 3.2,

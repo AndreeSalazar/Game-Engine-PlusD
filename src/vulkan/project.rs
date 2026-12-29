@@ -1,7 +1,10 @@
 //! Startup contract for an ash sector. All file paths resolve relative to the manifest root.
+#[path = "graphics.rs"]
+pub(crate) mod graphics;
 #[path = "../project/paths.rs"]
 mod paths;
 use crate::coast::Coast;
+use graphics::{Effective, Settings, SurfaceQuality};
 use serde::Deserialize;
 use std::{
     error::Error,
@@ -21,14 +24,10 @@ pub(super) struct Project {
     combat: Option<Combat>,
     #[serde(default)]
     surface_quality: SurfaceQuality,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum SurfaceQuality {
-    Standard,
-    #[default]
-    High,
+    #[serde(default)]
+    graphics: Settings,
+    #[serde(skip)]
+    effective: Option<Effective>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -150,31 +149,60 @@ impl Project {
         Ok(())
     }
 
-    pub fn open(directory: &Path) -> Result<(Self, Coast), Box<dyn Error>> {
-        Self::load(directory, true)
+    pub fn open(directory: &Path, startup: Settings) -> Result<(Self, Coast), Box<dyn Error>> {
+        Self::load(directory, true, startup)
     }
 
-    pub(super) fn inspect(directory: &Path) -> Result<serde_json::Value, Box<dyn Error>> {
+    pub(crate) fn graphics(&self) -> Effective {
+        self.effective
+            .expect("project graphics resolved before load")
+    }
+
+    pub(super) fn inspect(
+        directory: &Path,
+        startup: Settings,
+    ) -> Result<serde_json::Value, Box<dyn Error>> {
         let start = std::time::Instant::now();
-        let (project, mut scene) = Self::load(directory, false)?;
+        let (project, mut scene) = Self::load(directory, false, startup)?;
         let load_us = start.elapsed().as_micros();
         let report = scene.inspect()?;
         Ok(serde_json::json!({
             "schema":"plusd.host.v1","project":project.name,"sector":project.start_scene,
             "profile":if cfg!(debug_assertions){"debug"}else{"release"},
             "high":matches!(project.surface_quality,SurfaceQuality::High),
-            "load_us":load_us,"scene":report,"gpu_measured":false,"max_fps":project.max_fps
+            "load_us":load_us,"scene":report,"gpu_measured":false,"max_fps":project.max_fps,"graphics":project.graphics()
         }))
     }
 
-    fn load(directory: &Path, runtime: bool) -> Result<(Self, Coast), Box<dyn Error>> {
+    fn load(
+        directory: &Path,
+        runtime: bool,
+        startup: Settings,
+    ) -> Result<(Self, Coast), Box<dyn Error>> {
         let root = directory.canonicalize()?;
         let file = root.join("ProjectSettings/Project.json").canonicalize()?;
         if !file.starts_with(root.join("ProjectSettings")) || !file.is_file() {
             return Err("Project.json debe estar dentro de ProjectSettings".into());
         }
-        let project: Self = paths::read_json(&file)?;
+        let mut project: Self = paths::read_json(&file)?;
         project.validate()?;
+        let effective = project
+            .graphics
+            .resolve(
+                startup,
+                Effective {
+                    preset: None,
+                    window_size: project.window_size,
+                    max_fps: project.max_fps,
+                    surface_quality: project.surface_quality,
+                    planar_reflections: true,
+                },
+            )?
+            .diagnostics()?;
+        project.window_size = effective.window_size;
+        project.max_fps = effective.max_fps;
+        project.surface_quality = effective.surface_quality;
+        project.effective = Some(effective);
         let path = paths::asset_path(&root, &project.start_scene)?;
         let mut scene = Coast::load_with_surfaces(
             &path,
@@ -199,6 +227,7 @@ impl Project {
             project.window_size[1],
             project.start_scene.display()
         );
+        eprintln!("PlusD: graphics={}", serde_json::to_string(&effective)?);
         Ok((project, scene))
     }
 }
@@ -239,7 +268,7 @@ mod tests {
             .join("projects/Zona Cero")
             .canonicalize()
             .unwrap();
-        let (project, scene) = Project::open(&root).unwrap();
+        let (project, scene) = Project::open(&root, Settings::default()).unwrap();
         assert_eq!(project.name, "Zona Cero");
         assert!(scene.outbreak.is_some());
         for path in [
