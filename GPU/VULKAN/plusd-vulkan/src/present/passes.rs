@@ -752,6 +752,10 @@ impl<W> Present<W> {
             compose_params[22] += 128.0 * f32::from(self.compose_pcf_rect);
             // Profile only: disable one family for a differential GPU timestamp.
             compose_params[22] += 256.0 * f32::from(self.compose_profile);
+            // Candidate bits 11-12; avoid quantising fractional night-vision state.
+            if self.night_vision_amount == 0.0 {
+                compose_params[22] += 2048.0 * f32::from(self.compose_ao);
+            }
             compose_params[23] = cam[0][1];
             compose_params[24] = level;
             compose_params[26] = f32::from_bits(pack_direction(view_axis([0.0, 1.0, 0.0])));

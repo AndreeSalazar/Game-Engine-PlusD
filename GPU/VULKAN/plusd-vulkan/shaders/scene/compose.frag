@@ -255,7 +255,7 @@ void main(){
  float legacyFlags=mod(settings.oldLens.y,8.0);
  bool exactSun=mod(settings.oldLens.y,64.0)>=32.0;
  // Only the explicit, fenced profile command can select a nonzero family.
- int profileFamily=int(floor(settings.oldLens.y/256.0));
+ int profileFamily=int(mod(floor(settings.oldLens.y/256.0),8.0));
  if(legacyFlags>=2.0){
      vec3 motion=texelFetch(sceneHDR,pixel,0).a==438.0?vec3(0):texelFetch(sceneMotion,pixel,0).xyz;
      float layer=texelFetch(sceneHDR,pixel,0).a;
