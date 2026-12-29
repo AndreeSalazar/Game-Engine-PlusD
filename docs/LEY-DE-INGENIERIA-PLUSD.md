@@ -97,3 +97,18 @@ Extensión experimental para el motor, pendiente de adopción como ley. Cada tra
 El primer caso es el reflejo planar. En la imagen normal puede aportar información del agua. En la vista de impactos del BVH el shader termina antes de leer esa textura. La prueba de aceptación combina omisión de la pasada, comparación de la captura y conservación del reflejo en el modo jugable. Para una mejora que altere la imagen deliberadamente se fijan antes de probar las tolerancias, los recortes de referencia y los defectos que obligan a revertirla.
 
 Madurez por alcance. La ruta ash tiene un orden de pases y medición por intervalo. La resolución adaptable, la reconstrucción a resolución parcial y la distribución general de tareas se mantienen en laboratorio hasta superar los [criterios de salida](CADENCIA-VULKAN.md). Las herramientas de IA deben conservar el motivo de las decisiones y la evidencia de lo que sigue pendiente.
+
+
+## 9. L10 de PlusD — Ley del beneficio medido
+**Dirección y decisión:** Eddi Andreé Salazar Matos, 29 de diciembre de 2026. Registrada como aplicación al motor de su Ley de Ingeniería Maestra.
+
+**La elegancia de un algoritmo no demuestra su beneficio. Sólo se acepta una optimización cuando reduce un coste que limita el objetivo real, preserva los contratos requeridos y supera un examen reproducible.**
+
+1. El trabajo reducido debe pertenecer al camino crítico: ahorrar draw calls, bytes, tiempos CPU o lecturas estáticas no implica automáticamente FPS. Medir con los componentes que realmente ejecutarán el mundo.
+2. Identificar el coste trasladado: preparación adelantada, más memoria temporal, divergencia, esperas, trabajo de driver o mayor coste GPU. El solapamiento no es una suma de tiempos.
+3. Antes de actuar, fijar escena, resolución, calidad, perfil, reloj/entrada, adaptador, versión, tolerancia visual y reglas de estabilidad. Mantener una ruta control.
+4. Medir primero variación A/A. Luego A/B alternado, sin trazas ni capturas en examen de rendimiento. Si la dispersión excede la supuesta mejora, no hay evidencia suficiente. Si el criterio falla, el candidato queda apagado por defecto o se revierte.
+5. Validar calidad y seguridad por separado: C02, temporalidad, contratos de memoria, sincronización y C06-U/C06-S/C07-L según el alcance. Una coincidencia de rangos o un grafo correcto no certifica la imagen ni el tiempo de GPU.
+6. Registrar experimentos negativos con motivo, datos, revisión y próxima hipótesis. No repetir variantes del mismo supuesto sin evidencia nueva.
+
+**Examen que originó esta ley:** [CPU-SHADOW-PREP 0.1](CPU-SHADOW-PREP-01.md), revisión lab 8e9b503. Adelantar rangos de sombras antes del fence mantuvo 900 cotejos exactos, pero S17 pasó 107,61→107,37 FPS y Encuentro 68,515→67,28 FPS en el piloto A/B/B/A; no se demostró ganancia. Además falló la repetibilidad visual incluso en A/A. Se conserva la hipótesis aislada y apagada por defecto. El siguiente objetivo es el coste dominante de composición GPU medido en el laboratorio, sin degradación oculta.
