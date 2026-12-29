@@ -19,7 +19,7 @@ pub(crate) struct Resident {
     spatial: Buffer,
     spatial_valid: bool,
     optical: Buffer,
-    blockers: Vec<SolidBox>,
+    blockers: std::cell::RefCell<Vec<SolidBox>>,
     optical_used: std::cell::Cell<bool>,
     output: Buffer,
     layout: vk::DescriptorSetLayout,
@@ -58,7 +58,7 @@ impl Resident {
             memory,
             header,
             groups,
-            matches!(crate::scene::vector_mode(), 8..=10),
+            matches!(crate::scene::vector_mode(), 8..=11),
             blockers,
         )
     }
@@ -102,8 +102,13 @@ impl Resident {
             atlas: Buffer::upload(device, memory, bytemuck::cast_slice(groups), usage)?,
             spatial: Buffer::upload(device, memory, bytemuck::cast_slice(&spatial), usage)?,
             spatial_valid,
-            optical: Buffer::upload(device, memory, bytemuck::cast_slice(&optical), usage)?,
-            blockers,
+            optical: Buffer::upload(
+                device,
+                memory,
+                bytemuck::cast_slice(&optical),
+                usage | vk::BufferUsageFlags::TRANSFER_DST,
+            )?,
+            blockers: std::cell::RefCell::new(blockers),
             optical_used: std::cell::Cell::new(false),
             output: Buffer::upload(
                 device,
@@ -458,6 +463,57 @@ impl Resident {
         }
     }
 
+    /// Changes in physical blocker geometry invalidate the GPU key even if
+    /// the camera remains completely unchanged.
+    pub(crate) fn update_optical(&self, cmd: vk::CommandBuffer, id: u64, blockers: &[SolidBox]) {
+        if self.blockers.borrow().as_slice() == blockers {
+            return;
+        }
+        let packet = crate::vector_occlusion::packet(blockers, id);
+        let state_valid = u64::from(8 + 6 * self.count + 3) * 4;
+        // SAFETY: owned buffers, aligned bounded packet and state word.
+        // The frame fence and barriers order previous readers and next producer.
+        unsafe {
+            let stage =
+                vk::PipelineStageFlags::COMPUTE_SHADER | vk::PipelineStageFlags::DRAW_INDIRECT;
+            self.device.cmd_pipeline_barrier(
+                cmd,
+                stage,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::DependencyFlags::empty(),
+                &[vk::MemoryBarrier::default()
+                    .src_access_mask(
+                        vk::AccessFlags::SHADER_READ
+                            | vk::AccessFlags::SHADER_WRITE
+                            | vk::AccessFlags::INDIRECT_COMMAND_READ,
+                    )
+                    .dst_access_mask(vk::AccessFlags::TRANSFER_WRITE)],
+                &[],
+                &[],
+            );
+            self.device
+                .cmd_update_buffer(cmd, self.optical.raw, 0, bytemuck::cast_slice(&packet));
+            self.device
+                .cmd_fill_buffer(cmd, self.output.raw, state_valid, 4, 0);
+            self.device.cmd_pipeline_barrier(
+                cmd,
+                vk::PipelineStageFlags::TRANSFER,
+                stage,
+                vk::DependencyFlags::empty(),
+                &[vk::MemoryBarrier::default()
+                    .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
+                    .dst_access_mask(
+                        vk::AccessFlags::SHADER_READ
+                            | vk::AccessFlags::SHADER_WRITE
+                            | vk::AccessFlags::INDIRECT_COMMAND_READ,
+                    )],
+                &[],
+                &[],
+            );
+        }
+        self.blockers.replace(blockers.to_vec());
+    }
+
     pub(crate) fn prepare_draw(
         &self,
         cmd: vk::CommandBuffer,
@@ -472,21 +528,22 @@ impl Resident {
             return;
         }
         let mode = match crate::scene::vector_mode() {
-            10 if supports_count
-                && limit >= self.count
-                && self.spatial_valid
-                && !self.blockers.is_empty() =>
+            10 | 11
+                if supports_count
+                    && limit >= self.count
+                    && self.spatial_valid
+                    && !self.blockers.borrow().is_empty() =>
             {
                 RecordingMode::Optical
             }
-            9 | 10 if supports_count && limit >= self.count && self.spatial_valid => {
+            9..=11 if supports_count && limit >= self.count && self.spatial_valid => {
                 RecordingMode::SpatialAdaptive
             }
             8 if supports_count && limit >= self.count && self.spatial_valid => {
                 RecordingMode::Spatial
             }
-            7..=10 if supports_count && limit >= self.count => RecordingMode::Compact,
-            6..=10 => RecordingMode::Remembered,
+            7..=11 if supports_count && limit >= self.count => RecordingMode::Compact,
+            6..=11 => RecordingMode::Remembered,
             _ => RecordingMode::Direct,
         };
         self.compacted.set(matches!(
@@ -512,8 +569,10 @@ impl Resident {
         self.prepared.get() != 0
     }
 
-    pub(crate) fn optical_blockers(&self) -> Option<&[SolidBox]> {
-        self.optical_used.get().then_some(&self.blockers)
+    pub(crate) fn optical_blockers(&self) -> Option<Vec<SolidBox>> {
+        self.optical_used
+            .get()
+            .then(|| self.blockers.borrow().clone())
     }
 
     pub(crate) fn diagnostic_camera(&self) -> Option<[[f32; 4]; 4]> {
@@ -529,7 +588,7 @@ impl Resident {
         self.output
             .read_idle(bytemuck::cast_slice_mut(&mut words))?;
         let state = 8 + 6 * self.count as usize;
-        if matches!(crate::scene::vector_mode(), 6..=10) {
+        if matches!(crate::scene::vector_mode(), 6..=11) {
             eprintln!(
                 "PlusD LV-GPU memory: checks={} rebuilds={} reuse={} producer_groups_last={}",
                 words[state + 5] + words[state + 6],
@@ -698,9 +757,23 @@ impl Resident {
         id: u64,
         mode: RecordingMode,
     ) -> Result<Vec<u32>, Error> {
+        self.run_mode_with_optical(context, camera, id, mode, None)
+    }
+
+    pub(super) fn run_mode_with_optical(
+        &self,
+        context: &Context,
+        camera: [[f32; 4]; 4],
+        id: u64,
+        mode: RecordingMode,
+        blockers: Option<&[SolidBox]>,
+    ) -> Result<Vec<u32>, Error> {
         let device = &self.device;
         let pool = Pool::create(device, context.graphics_queue())?;
         let cmd = pool.begin()?;
+        if let Some(blockers) = blockers {
+            self.update_optical(cmd, id, blockers);
+        }
         self.record(cmd, camera, id, CAP, true, mode);
         // SAFETY: diagnostic waits after all recorded compute, no mid-chain readback.
         unsafe {

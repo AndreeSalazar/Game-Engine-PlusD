@@ -446,9 +446,26 @@ impl<W> Present<W> {
                 && std::env::var_os("PLUSD_SCENE_UNCULLED").is_none()
                 && std::env::var_os("PLUSD_VECTOR_TRACE").is_none()
             {
+                let external = (crate::scene::vector_mode() == 11).then(|| {
+                    crate::vector_occlusion::largest(
+                        std::iter::once(&t.mesh)
+                            .chain(
+                                t.layers
+                                    .iter()
+                                    .filter(|(id, _)| {
+                                        !t.eyes.as_ref().is_some_and(|(eye, _)| eye == *id)
+                                    })
+                                    .map(|(_, mesh)| mesh),
+                            )
+                            .flat_map(|mesh| mesh.optical_source().iter().copied()),
+                    )
+                });
                 let prepare = |mesh: &crate::scene::Mesh, excluded: bool| {
                     if let Some(gpu) = &mesh.vector_gpu {
                         if !excluded && mesh.visible && mesh.index_window.is_none() {
+                            if let Some(blockers) = &external {
+                                gpu.update_optical(command, mesh.shadow_id, blockers);
+                            }
                             gpu.prepare_draw(
                                 command,
                                 cam,

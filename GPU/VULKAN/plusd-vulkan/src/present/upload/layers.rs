@@ -144,7 +144,7 @@ impl<W> Present<W> {
                     .ok_or(Error::Unsupported("LV-GPU no CPU oracle"))?;
                 let minimum = gpu
                     .optical_blockers()
-                    .map(|b| mesh.optical_minimum(&camera, b));
+                    .map(|b| mesh.optical_minimum(&camera, &b));
                 let (groups, visible, indices, calls) =
                     gpu.diagnostic_idle(&expected.ranges, minimum.as_deref())?;
                 eprintln!(

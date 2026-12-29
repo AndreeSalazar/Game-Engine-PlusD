@@ -70,7 +70,7 @@ bool optical_admitted(){
         &&optical.words[2]==uint(optical.words.length())
         &&optical.words[3]==view.control.y&&optical.words[4]==view.control.z
         &&k>0u&&k<=4u&&optical.words[6]==0u&&optical.words[7]==0u
-        &&uint(optical.words.length())==8u+8u*k;
+        &&uint(optical.words.length())==40u;
 }
 vec3 corner(vec3 lo,vec3 hi,uint i){
     return vec3((i&1u)==0u?lo.x:hi.x,(i&2u)==0u?lo.y:hi.y,(i&4u)==0u?lo.z:hi.z);

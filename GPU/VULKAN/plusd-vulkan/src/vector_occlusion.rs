@@ -1,7 +1,7 @@
 //! Conservative optical recovery oracle for explicitly certified solid cuboids.
 //! A generic mesh AABB is NOT a blocker. No GPU commands occur here.
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SolidBox {
     low: [f64; 3],
     high: [f64; 3],
@@ -17,30 +17,38 @@ fn corners(low: [f64; 3], high: [f64; 3]) -> [[f64; 3]; 8] {
     })
 }
 
-pub(crate) fn certified_blockers(vertices: &[[f32; 10]], indices: &[u32]) -> Vec<SolidBox> {
+pub(crate) fn largest(blockers: impl IntoIterator<Item = SolidBox>) -> Vec<SolidBox> {
     let area = |b: &SolidBox| {
         let d: [f64; 3] = std::array::from_fn(|i| b.high[i] - b.low[i]);
         d[0] * d[1] + d[1] * d[2] + d[2] * d[0]
     };
     let mut out = Vec::with_capacity(5);
-    for indices in indices.as_chunks::<36>().0 {
-        if let Some(b) = SolidBox::certify(vertices, indices) {
-            out.push(b);
-            out.sort_by(|a, b| area(b).total_cmp(&area(a)));
-            out.truncate(4);
-        }
+    for b in blockers {
+        out.push(b);
+        out.sort_by(|a, b| area(b).total_cmp(&area(a)));
+        out.truncate(4);
     }
     out
 }
 
+pub(crate) fn certified_blockers(vertices: &[[f32; 10]], indices: &[u32]) -> Vec<SolidBox> {
+    largest(
+        indices
+            .as_chunks::<36>()
+            .0
+            .iter()
+            .filter_map(|i| SolidBox::certify(vertices, i)),
+    )
+}
+
 pub(crate) fn packet(blockers: &[SolidBox], generation: u64) -> Vec<u32> {
     if blockers.is_empty() || blockers.len() > 4 || generation == 0 {
-        return vec![0];
+        return vec![0; 40];
     }
     let mut out = vec![
         u32::from_le_bytes(*b"LVO1"),
         1,
-        (8 + 8 * blockers.len()) as u32,
+        40,
         generation as u32,
         (generation >> 32) as u32,
         blockers.len() as u32,
@@ -55,6 +63,7 @@ pub(crate) fn packet(blockers: &[SolidBox], generation: u64) -> Vec<u32> {
         }
         out.extend(words);
     }
+    out.resize(40, 0);
     out
 }
 
@@ -229,6 +238,28 @@ mod tests {
             }
         }
         (vertices, indices)
+    }
+    #[test]
+    fn external_packet_is_bounded_and_zeroes_removed_certificates() {
+        let (v, i) = cube();
+        let solid = SolidBox::certify(&v, &i).unwrap();
+        let mut moved = v.clone();
+        for x in &mut moved {
+            x[0] += 20.;
+        }
+        let moved = SolidBox::certify(&moved, &i).unwrap();
+        assert_ne!(solid, moved);
+        let group = largest([solid, moved, solid, moved, solid]);
+        assert_eq!(group.len(), 4);
+        let full = packet(&group, 4);
+        assert_eq!(full.len(), 40);
+        assert_eq!(full[5], 4);
+        let one = packet(&[solid], 4);
+        assert_eq!(one.len(), 40);
+        assert_eq!(one[5], 1);
+        assert!(one[16..].iter().all(|&w| w == 0));
+        assert!(packet(&[], 4).iter().all(|&w| w == 0));
+        assert!(packet(&[solid], 0).iter().all(|&w| w == 0));
     }
     #[test]
     fn certificate_requires_opaque_closed_geometry_and_exact_faces() {

@@ -300,6 +300,60 @@ pub fn run() -> Result<String, Error> {
         );
         return Err(Error::Unsupported("LV-GPU optical coverage proof"));
     }
+    // Same camera, distinct source lifecycle: close, keep, remove, restore.
+    let external = crate::vector_occlusion::certified_blockers(&vertices, &face_indices);
+    let multi = Resident::create_impl(device, memory_info, &h, &optical_groups, true, Vec::new())?;
+    let closed = multi.run_mode_with_optical(
+        &context,
+        forward,
+        ID,
+        RecordingMode::Optical,
+        Some(&external),
+    )?;
+    let same = multi.run_mode_with_optical(
+        &context,
+        forward,
+        ID,
+        RecordingMode::Optical,
+        Some(&external),
+    )?;
+    let removed = multi.run_mode_with_optical(
+        &context,
+        forward,
+        ID,
+        RecordingMode::SpatialAdaptive,
+        Some(&[]),
+    )?;
+    let restored = multi.run_mode_with_optical(
+        &context,
+        forward,
+        ID,
+        RecordingMode::Optical,
+        Some(&external),
+    )?;
+    let mut shifted = vertices.clone();
+    for v in &mut shifted {
+        v[0] += 20.;
+    }
+    let shifted = crate::vector_occlusion::certified_blockers(&shifted, &face_indices);
+    let moved = multi.run_mode_with_optical(
+        &context,
+        forward,
+        ID,
+        RecordingMode::Optical,
+        Some(&shifted),
+    )?;
+    if closed[4] != 1
+        || same[4] != 1
+        || same[state] != 0
+        || removed[4] != 64
+        || restored[4] != 1
+        || moved[4] != 64
+        || moved[state + 5] != 4
+        || moved[state + 6] != 1
+    {
+        return Err(Error::Unsupported("LV-GPU external blocker lifecycle"));
+    }
     let truncated = Resident::new(&context, &h[..1], &groups)?;
     if truncated
         .run(&context, forward, ID, false)?
@@ -316,7 +370,7 @@ pub fn run() -> Result<String, Error> {
         return Err(Error::Unsupported("LV-GPU malformed packet accepted"));
     }
     Ok(format!(
-        "LV-GPU {}: 128 groups, forward 64, right 64, reverse 0; 3 resident runs reused header+atlas, stale/truncated/malformed rejected; GPU indirect consumer matched exact counts and ordered slots. Resident GPU key: 3 reuses with zero producer groups, 4 rebuilds including recovery after denial. Compact GPU counts 64 adjacent groups -> 1 command; 64 disjoint groups -> 64. Spatial atlas: 128 groups, 8 parent tests, 0 leaf tests, 64 accepted and 64 rejected in grouped bank. Adaptive spatial: 136 tests vs128 groups triggers GPU-only flat fallback; identical commands, cooldown preserved on exact reuse. Optical: 63 covered groups removed, exposed group retained, one real solid certificate.",
+        "LV-GPU {}: 128 groups, forward 64, right 64, reverse 0; 3 resident runs reused header+atlas, stale/truncated/malformed rejected; GPU indirect consumer matched exact counts and ordered slots. Resident GPU key: 3 reuses with zero producer groups, 4 rebuilds including recovery after denial. Compact GPU counts 64 adjacent groups -> 1 command; 64 disjoint groups -> 64. Spatial atlas: 128 groups, 8 parent tests, 0 leaf tests, 64 accepted and 64 rejected in grouped bank. Adaptive spatial: 136 tests vs128 groups triggers GPU-only flat fallback; identical commands, cooldown preserved on exact reuse. Optical: 63 covered groups removed, exposed group retained, one real solid certificate. External source lifecycle with fixed camera: 1/1/64/1/64 visible, 4 rebuilds 1 reuse.",
         context.summary()
     ))
 }

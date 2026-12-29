@@ -46,6 +46,7 @@ pub(crate) struct Mesh {
     vector_nodes: Vec<shadow_batches::VectorNode>,
     vector_plan: Option<Box<std::cell::RefCell<vector_plan::Plan>>>,
     pub(crate) vector_gpu: Option<Box<crate::vector_gpu_probe::Resident>>,
+    optical_source: Vec<crate::vector_occlusion::SolidBox>,
     pub(crate) shadow_id: u64,
     pub(crate) shadow_reusable: bool,
     pub(crate) shadow_static: bool,
@@ -79,6 +80,13 @@ fn voxel_depth_requires_a_wholly_opaque_mesh() {
 }
 
 impl Mesh {
+    pub(crate) fn optical_source(&self) -> &[crate::vector_occlusion::SolidBox] {
+        if self.visible && self.index_window.is_none() && self.shadow_static {
+            &self.optical_source
+        } else {
+            &[]
+        }
+    }
     pub(crate) fn new(
         device: &ash::Device,
         memory: MemoryInfo,
@@ -158,13 +166,13 @@ impl Mesh {
         let shadow_id = NEXT_SHADOW_MESH_ID
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
             .map_err(|_| Error::Unsupported("shadow mesh identity exhausted"))?;
-        let vector_plan = if matches!(shadow_batches::vector_mode(), 4..=10) {
+        let vector_plan = if matches!(shadow_batches::vector_mode(), 4..=11) {
             vector_plan::Header::new(shadow_id, count, shadow_batches.len(), vector_nodes.len())
                 .map(|header| Box::new(std::cell::RefCell::new(vector_plan::Plan::new(header))))
         } else {
             None
         };
-        let vector_gpu = if matches!(shadow_batches::vector_mode(), 5..=10)
+        let vector_gpu = if matches!(shadow_batches::vector_mode(), 5..=11)
             && shadow_static
             && opaque_voxels(vertices, ribbons.1)
         {
@@ -207,7 +215,22 @@ impl Mesh {
         } else {
             None
         };
+        // Cross-mesh v0.6.1: only whole, fresh, small static opaque sources.
+        // Small sources never use GPU visibility and are rendered directly.
+        let optical_source = if shadow_batches::vector_mode() == 11
+            && fresh_residency
+            && shadow_static
+            && opaque_voxels(vertices, ribbons.1)
+            && vector_gpu.is_none()
+            && count <= 144
+            && count % 36 == 0
+        {
+            crate::vector_occlusion::certified_blockers(vertices, indices)
+        } else {
+            Vec::new()
+        };
         Ok(Self {
+            optical_source,
             atlas_only: opaque_voxels(vertices, ribbons.1),
             vertices: Buffer::upload(
                 device,
