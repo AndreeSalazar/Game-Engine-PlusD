@@ -98,6 +98,7 @@ impl Rig {
         profile: Option<&super::fall::Profile>,
         max_bytes: usize,
         strict_human_palette: bool,
+        shell_skin: &[usize],
     ) -> Result<Self, Box<dyn Error>> {
         let path = dir.join(name).canonicalize()?;
         if !path.starts_with(dir) {
@@ -105,6 +106,30 @@ impl Rig {
         }
         let mut data = Vec::new();
         File::open(path)?.take(4_000_001).read_to_end(&mut data)?;
+        // Extend only an in-memory copy of the authored VZR1 with one rigid weight per shell vertex.
+        if !shell_skin.is_empty() {
+            if data.len() < 16 || &data[..4] != b"VZR1" || data.len() > 4_000_000 {
+                return Err("shell rig header".into());
+            }
+            let base = word(&data, 4);
+            let bones = word(&data, 8);
+            if base > 12000
+                || base + shell_skin.len() != vertices.len()
+                || vertices.len() > 12000
+                || shell_skin.iter().any(|&n| n >= bones)
+                || 16 + base * 20 > data.len()
+            {
+                return Err("shell rig bindings invalid".into());
+            }
+            let palette = data.split_off(16 + base * 20);
+            data[4..8].copy_from_slice(&(vertices.len() as u32).to_le_bytes());
+            for &bone in shell_skin {
+                for x in [bone as u16, 0, 0, 0, u16::MAX, 0, 0, 0, 0, 0] {
+                    data.extend_from_slice(&x.to_le_bytes());
+                }
+            }
+            data.extend(palette);
+        }
         Ok(
             Self::with_profile(&data, vertices, profile, max_bytes, strict_human_palette)
                 .map_err(|e| format!("VZR1 {name}: {e}"))?,

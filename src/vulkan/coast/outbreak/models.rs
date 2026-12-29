@@ -1,6 +1,6 @@
 //! Validated ASH1/VZR1 model bank. A wave remains a single renderer layer.
 use super::super::{Props, read_actor};
-use super::{behavior::Behavior, fall, rig};
+use super::{behavior::Behavior, fall, rig, shell};
 use serde::Deserialize;
 use std::{
     collections::BTreeSet,
@@ -28,6 +28,7 @@ pub(super) struct Model {
     pub ragdoll: Option<fall::Profile>,
     mesh_name: String,
     animation_name: Option<String>,
+    pub shell: Vec<shell::Fragment>,
 }
 fn relative(name: &str) -> bool {
     let p = Path::new(name);
@@ -51,7 +52,12 @@ impl Model {
         mesh_bytes(&self.mesh)
             + self.rig.as_ref().map_or(0, rig::Rig::bytes)
             + self.ragdoll.as_ref().map_or(0, fall::Profile::bytes)
+            + shell::bytes(&self.shell)
     }
+}
+pub(super) struct LoadOptions<'a> {
+    pub explicit_human_check: bool,
+    pub shell_contract: Option<&'a str>,
 }
 pub(super) fn load(
     dir: &Path,
@@ -60,7 +66,7 @@ pub(super) fn load(
     base_behavior: Option<Behavior>,
     variants: &[Variant],
     profile: Option<&fall::Profile>,
-    explicit_human_check: bool,
+    options: LoadOptions<'_>,
 ) -> Result<Vec<Model>, Box<dyn Error>> {
     let multiple = !variants.is_empty();
     if variants.len() >= MAX_MODELS || (multiple && animation.is_none()) {
@@ -69,6 +75,7 @@ pub(super) fn load(
     if animation.is_none() && profile.is_some() {
         return Err("ragdoll requiere esqueleto".into());
     }
+    let mut shell_bank = shell::read(dir, options.shell_contract)?;
     let mut result = Vec::new();
     let mut total = 0;
     let mut mesh_paths = BTreeSet::new();
@@ -91,7 +98,7 @@ pub(super) fn load(
         if file.metadata()?.len() > 1_000_000 || !mesh_paths.insert(file.clone()) {
             return Err("ruta, duplicado o tamano de infectado invalido".into());
         }
-        let mesh = read_actor(&file)?;
+        let mut mesh = read_actor(&file)?;
         if mesh.vertices.len() > 12_000
             || mesh.indices.len() > 36_000
             || mesh.material_uv.is_some()
@@ -107,7 +114,19 @@ pub(super) fn load(
         {
             return Err("malla de infectado invalida".into());
         }
-        total += mesh_bytes(&mesh) + profile.map_or(0, fall::Profile::bytes);
+        let stem = Path::new(mesh_name)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .ok_or("invalid model name")?;
+        let authored = shell_bank.remove(stem).unwrap_or_default();
+        if !authored.is_empty() && animation_name.is_none() {
+            return Err("shell requires an animated rig".into());
+        }
+        let (shell, shell_skin) = shell::append(&mut mesh, authored);
+        if mesh.vertices.len() > 12_000 || mesh.indices.len() > 36_000 {
+            return Err("shell model mesh budget".into());
+        }
+        total += mesh_bytes(&mesh) + profile.map_or(0, fall::Profile::bytes) + shell::bytes(&shell);
         if total > CPU_BYTES {
             return Err("presupuesto CPU de infectados excedido".into());
         }
@@ -122,7 +141,8 @@ pub(super) fn load(
                 &mesh.vertices,
                 profile,
                 CPU_BYTES - total,
-                multiple || explicit_human_check,
+                multiple || options.explicit_human_check || !shell.is_empty(),
+                &shell_skin,
             )?;
             total += r.bytes();
             Some(r)
@@ -136,7 +156,11 @@ pub(super) fn load(
             ragdoll: profile.cloned(),
             mesh_name: mesh_name.to_owned(),
             animation_name: animation_name.map(str::to_owned),
+            shell,
         });
+    }
+    if !shell_bank.is_empty() {
+        return Err("shell contract contains unmatched model".into());
     }
     Ok(result)
 }
@@ -170,8 +194,9 @@ fn batch(models: &[Model], waves: &[Vec<[f32; 3]>]) -> Result<(usize, usize), Bo
             let mut i = 0;
             for n in 0..wave.len() {
                 let m = &models[select(w, n, models.len())];
-                v += m.mesh.vertices.len();
-                i += m.mesh.indices.len();
+                v +=
+                    m.mesh.vertices.len() + m.shell.iter().map(|f| f.vertices.len()).sum::<usize>();
+                i += m.mesh.indices.len() + m.shell.iter().map(|f| f.indices.len()).sum::<usize>();
             }
             max = (max.0.max(v), max.1.max(i));
         }
@@ -194,7 +219,7 @@ pub(super) fn report(
         "model_count":models.len(),"max_active_ragdoll_nodes":8*64,"max_active_ragdoll_links":8*256,"cpu_model_bytes":bytes,"cpu_model_byte_limit":CPU_BYTES,
         "max_batch_vertices":vertices,"max_batch_indices":indices,"estimated_batch_gpu_bytes":one,
         "estimated_two_batches_gpu_bytes":2*one,"gpu_measured":false,
-        "models":models.iter().map(|m|serde_json::json!({"mesh":m.mesh_name,"animation":m.animation_name,"vertices":m.mesh.vertices.len(),"triangles":m.mesh.indices.len()/3,"cpu_bytes":m.bytes(),"rig":m.rig.as_ref().map(rig::Rig::report),"behavior":m.behavior,"ragdoll":m.ragdoll.as_ref().map(fall::Profile::report)})).collect::<Vec<_>>(),
+        "models":models.iter().map(|m|serde_json::json!({"mesh":m.mesh_name,"animation":m.animation_name,"vertices":m.mesh.vertices.len(),"triangles":m.mesh.indices.len()/3,"cpu_bytes":m.bytes(),"rig":m.rig.as_ref().map(rig::Rig::report),"behavior":m.behavior,"ragdoll":m.ragdoll.as_ref().map(fall::Profile::report),"shell":shell::report(&m.shell)})).collect::<Vec<_>>(),
         "wave_model_indices":waves.iter().enumerate().map(|(w,wave)|(0..wave.len()).map(|n|select(w,n,models.len())).collect::<Vec<_>>()).collect::<Vec<_>>()
     }))
 }
@@ -206,6 +231,16 @@ pub(super) fn inspect_project(
 ) -> Result<serde_json::Value, Box<dyn Error>> {
     let mut result = report(models, waves)?;
     for (index, model) in models.iter().enumerate() {
+        if !model.shell.is_empty() {
+            let probe = shell::probe(model);
+            if probe["finite"] != true
+                || probe["indices_conserved"] != true
+                || probe["duplicate_events"] != 0
+            {
+                return Err("shell diagnostic violated geometry/state conservation".into());
+            }
+            result["models"][index]["shell"]["cpu_probe"] = probe;
+        }
         let Some((rig, profile)) = model.rig.as_ref().zip(model.ragdoll.as_ref()) else {
             continue;
         };
@@ -256,7 +291,10 @@ pub(super) fn inspect(
         None,
         &variants,
         None,
-        true,
+        LoadOptions {
+            explicit_human_check: true,
+            shell_contract: None,
+        },
     )?;
     report(&all, &[])
 }

@@ -6,6 +6,7 @@ use behavior::Behavior;
 mod front;
 mod models;
 mod rig;
+mod shell;
 use super::Coast;
 use crate::project::Combat;
 use plusd_vulkan::Present;
@@ -28,6 +29,8 @@ pub struct Mission {
     #[serde(default)]
     behavior: Option<Behavior>,
     ragdoll: Option<fall::Profile>,
+    #[serde(default)]
+    shell_contract: Option<String>,
     #[serde(skip)]
     models: Vec<models::Model>,
     #[serde(default)]
@@ -46,6 +49,7 @@ pub struct Mission {
 struct Game {
     enemies: Vec<Enemy>,
     fallen: Vec<Enemy>,
+    debris: Vec<shell::Debris>,
     model_count: usize,
     behaviors: Vec<Behavior>,
     wave: usize,
@@ -71,6 +75,7 @@ struct Game {
 #[derive(Clone)]
 struct Enemy {
     model: usize,
+    encounter_id: usize,
     behavior: Behavior,
     pos: Point,
     size: f32,
@@ -83,6 +88,8 @@ struct Enemy {
     recoil: f32,
     fall: f32,
     physics: Option<fall::Fall>,
+    shell: Vec<shell::State>,
+    shell_contact: bool,
 }
 
 fn distance(a: Point, b: Point) -> f32 {
@@ -155,7 +162,10 @@ impl Mission {
             self.behavior,
             &self.variants,
             self.ragdoll.as_ref(),
-            false,
+            models::LoadOptions {
+                explicit_human_check: false,
+                shell_contract: self.shell_contract.as_deref(),
+            },
         )?;
         let budget = models::report(&self.models, &self.waves)?;
         eprintln!(
@@ -283,6 +293,12 @@ impl Mission {
         while g.accumulator >= STEP && g.playing() {
             g.accumulator -= STEP;
             g.clock += STEP;
+            if !g.debris.is_empty() {
+                for d in &mut g.debris {
+                    d.step(walls);
+                }
+                g.dirty = true;
+            }
             if !g.fallen.is_empty() {
                 g.fallen.retain_mut(|e| {
                     e.fall += STEP;
@@ -323,6 +339,19 @@ impl Mission {
             let before = g.fallen.len();
             let animated = self.models.first().is_some_and(|m| m.rig.is_some());
             g.fight(player, yaw, walls, self.rules, animated);
+            for e in g.enemies.iter_mut().chain(&mut g.fallen[before..]) {
+                if std::mem::take(&mut e.shell_contact)
+                    && let Some(id) = self
+                        .models
+                        .get(e.model)
+                        .and_then(|m| shell::contact(e, m, player, &mut g.debris))
+                {
+                    eprintln!(
+                        "PlusD shell detached: actor={} model={} id={id}",
+                        e.encounter_id, e.model
+                    );
+                }
+            }
             for e in &mut g.fallen[before..] {
                 let Some((rig, profile)) = self
                     .models
@@ -397,7 +426,7 @@ impl Mission {
         if let Some(f) = &mut self.front {
             f.upload(g.clock, present)?;
         }
-        if g.enemies.is_empty() && g.fallen.is_empty() {
+        if g.enemies.is_empty() && g.fallen.is_empty() && g.debris.is_empty() {
             if g.visible {
                 present.release_world_layer(CROWD)?;
             }
@@ -459,7 +488,10 @@ impl Mission {
                         tint[2],
                     ]);
                 }
-                indices.extend(mesh.indices.iter().map(|i| base + i));
+                shell::indices(model, e, base, &mut indices);
+            }
+            for d in &g.debris {
+                d.upload(&mut vertices, &mut indices);
             }
             present.load_world_layer(CROWD, &vertices, &indices)?;
             g.visible = true;
@@ -476,6 +508,7 @@ impl Game {
 
     fn spawn(&mut self, wave: &[[f32; 3]]) {
         self.fallen.clear();
+        self.debris.clear();
         self.enemies = wave
             .iter()
             .enumerate()
@@ -484,6 +517,7 @@ impl Game {
                 let behavior = self.behaviors.get(model).copied().unwrap_or_default();
                 Enemy {
                     model,
+                    encounter_id: self.wave * 8 + i,
                     behavior,
                     pos: [x, z],
                     size,
@@ -496,6 +530,8 @@ impl Game {
                     recoil: 0.,
                     fall: 0.,
                     physics: None,
+                    shell: Vec::new(),
+                    shell_contact: false,
                 }
             })
             .collect();
@@ -561,6 +597,7 @@ impl Game {
                 .min_by(|a, b| distance(p, a.pos).total_cmp(&distance(p, b.pos)));
             if let Some(e) = target {
                 e.hit = true;
+                e.shell_contact = true;
                 e.health -= 1;
                 if animated && e.health == 0 {
                     let mut body = e.clone();
