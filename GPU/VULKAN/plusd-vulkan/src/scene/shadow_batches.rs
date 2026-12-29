@@ -40,7 +40,7 @@ pub(super) struct Batch {
 fn displacement(material: f32) -> Option<[f32; 3]> {
     match material {
         0.0 | 7.0 | 8.0 | 9.0 | 11.0 | 14.0 | 15.0 | 16.0 | 28.0 | 29.0 | 32.0 | 37.0 | 38.0
-        | 425.0 | 426.0 | 427.0 | 428.0 | 429.0 | 430.0 | 431.0 | 434.0 | 436.0 | 437.0 => {
+        | 425.0 | 426.0 | 427.0 | 428.0 | 429.0 | 430.0 | 431.0 | 434.0 | 436.0 | 437.0 | 438.0 => {
             Some([0.0; 3])
         }
         // terrain.vert: maximum anchored crown displacement is 0.21m on X.

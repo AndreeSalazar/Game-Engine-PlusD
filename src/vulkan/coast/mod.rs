@@ -398,7 +398,10 @@ impl Coast {
             for layer in &mut coast.layers {
                 let file = root.join(&layer.file).canonicalize()?;
                 if !file.starts_with(&root)
-                    || !matches!(layer.material, 8..=11 | surfaces::PBR | surfaces::EMISSIVE)
+                    || !matches!(
+                        layer.material,
+                        8..=11 | surfaces::PBR | surfaces::EMISSIVE | surfaces::AUTHORED
+                    )
                 {
                     return Err("capa inválida".into());
                 }

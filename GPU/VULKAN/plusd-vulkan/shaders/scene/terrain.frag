@@ -165,6 +165,43 @@ void main() {
         // Water alone stores its unresolved wave footprint in motion.z. Its
         // temporal history is disabled; compose uses this to filter reflections.
         motion.z=subpixelWaves;
+    } else if(surface_type==438.0) {
+        // Authored constant Principled channels; no procedural generic-stone grain.
+        vec3 n=normalize(surface_normal);
+        vec3 p=vec3(local_xz.x,altitude,local_xz.y);
+        float roughness=clamp(material_uv.x,0.045,1.0);
+        float metal=clamp(material_uv.y,0.0,1.0);
+        vec3 albedo=clamp(tint,vec3(0.0),vec3(1.0));
+        vec3 diffuse=albedo*(1.0-metal);
+        vec3 f0=mix(vec3(clamp(material_uv.z,0.0,1.0)),albedo,metal);
+        vec3 v=-direction;
+        vec3 halfVec=normalize(v+sun+vec3(1e-6));
+        vec3 fresnel=f0+(1.0-f0)*pow(1.0-clamp(dot(v,halfVec),0.0,1.0),5.0);
+        vec3 key=(diffuse*(1.0-fresnel)+materialSpec(n,v,sun,roughness,f0))
+            *max(dot(n,sun),0.0)*direct*keyLight();
+        vec3 reflected=reflect(-v,n);
+        vec3 hemispheric=mix(vec3(.14,.15,.19),vec3(.56,.64,.76),clamp(.5+.5*n.y,0.,1.));
+        vec3 environment=skyLight()*mix(vec3(.09,.12,.17),vec3(.65,.76,1.0),smoothstep(-.10,.50,reflected.y));
+        float graze=pow(1.0-clamp(dot(n,v),0.0,1.0),5.0);
+        vec3 skySpec=environment*mix(f0,vec3(1.0),graze)*(1.0-roughness)*0.48;
+        sceneLight.rgb=diffuse*skyLight()*hemispheric+skySpec;
+        localDirect=sampleLocalLightsWithF0(p,n,v,diffuse,roughness,false,1.0,f0);
+        color=sceneLight.rgb+localDirect+key;
+        sceneLight.rgb+=localDirect;
+        geometry.xyz=worldToView*n;
+        // Material 438 is static: its motion attachment is explicitly tagged
+        // to transport the exact diffuse albedo, not a lighting-dependent proxy.
+        motion=vec4(diffuse,-1.0);
+#ifndef PLUSD_PLANAR
+        int mode=int(clock_data.material_view);
+        if(mode==1 || mode==2 || mode==3 || mode==4){
+            if(mode==1) target=vec4(albedo,-1.);
+            if(mode==2) target=vec4(n*.5+.5,-1.);
+            if(mode==3) target=vec4(diffuse,-1.);
+            if(mode==4) target=vec4(vec3(roughness,metal,material_uv.z),-1.);
+            return;
+        }
+#endif
     } else if(surface_type==437.0) {
         vec3 n=normalize(surface_normal);
         color=shadeWorldAtlas(vec3(local_xz.x,altitude,local_xz.y),n,material_uv,-direction,

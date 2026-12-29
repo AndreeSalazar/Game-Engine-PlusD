@@ -138,6 +138,9 @@ vec3 sceneBounce(ivec2 pixel, ivec2 size, vec3 receiver, vec3 normal, float scal
     }
 
     // Ambient RGB is a proxy for the receiving material response.
-    vec3 reflectance=clamp(materialAmbient/max(light.sky*0.38,vec3(0.075)),0.0,0.92);
+    vec4 authoredMaterial=texelFetch(sceneMotion,pixel,0);
+    bool authored=texelFetch(sceneHDR,pixel,0).a==438.0 && authoredMaterial.w<-.5;
+    vec3 reflectance=authored?clamp(authoredMaterial.rgb,0.0,1.0):
+        clamp(materialAmbient/max(light.sky*0.38,vec3(0.075)),0.0,0.92);
     return flux*reflectance*mix(0.55,1.0,ao)*0.25;
 }

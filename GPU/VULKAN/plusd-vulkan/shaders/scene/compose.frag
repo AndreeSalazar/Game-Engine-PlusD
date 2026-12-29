@@ -117,7 +117,7 @@ vec3 bloomHalo(ivec2 pixel,ivec2 size,float exposure,bool practicalOnly,bool stu
 #include "materials/piel-difusion.glsl"
 
 bool staticSurface(float layer) {
-    return layer == 0.0 || layer == 7.0 || layer == 8.0 || layer == 9.0 || layer == 11.0 || layer == 14.0 || layer == 15.0 || layer == 16.0 || layer == 17.0 || layer == 434.0;
+    return layer == 0.0 || layer == 7.0 || layer == 8.0 || layer == 9.0 || layer == 11.0 || layer == 14.0 || layer == 15.0 || layer == 16.0 || layer == 17.0 || layer == 434.0 || layer == 438.0;
 }
 
 // Reproject to texel centres. Weight only historical samples of the same surface.
@@ -252,7 +252,7 @@ vec3 winterSky(vec3 ray,vec3 up,vec3 sun,vec3 right){
 void main(){
  ivec2 pixel=ivec2(gl_FragCoord.xy), size=textureSize(sceneHDR,0);
  if(settings.oldLens.y>=2.0){
-     vec3 motion=texelFetch(sceneMotion,pixel,0).xyz;
+     vec3 motion=texelFetch(sceneHDR,pixel,0).a==438.0?vec3(0):texelFetch(sceneMotion,pixel,0).xyz;
      float layer=texelFetch(sceneHDR,pixel,0).a;
      if(layer==1.0) motion=vec3(0.0);
      if(settings.oldLens.y>=6.0) {

@@ -6,6 +6,8 @@ use std::error::Error;
 // 435 is reserved for the animated door in terrain.vert.
 pub(super) const PBR: u16 = 437;
 pub(super) const EMISSIVE: u16 = 436;
+// ASH2 extra attributes interpreted as roughness, metallic, dielectric F0.
+pub(super) const AUTHORED: u16 = 438;
 
 pub(super) fn install(scene: &mut Coast, high: bool) -> Result<(), Box<dyn Error>> {
     let mut layers = scene.layers.iter_mut().filter(|l| l.material == PBR);
@@ -66,9 +68,47 @@ pub(super) fn validate_uv(mesh: &Props) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+fn authored_valid(values: &[[f32; 3]], indices: &[u32]) -> bool {
+    !values.is_empty()
+        && values.iter().flatten().all(|x| (0.0..=1.0).contains(x))
+        && !indices.is_empty()
+        && indices.len().is_multiple_of(3)
+        && indices.as_chunks::<3>().0.iter().all(|tri| {
+            let [Some(a), Some(b), Some(c)] = tri.map(|i| values.get(i as usize)) else {
+                return false;
+            };
+            a == b && b == c
+        })
+}
+pub(super) fn validate_authored(mesh: &Props) -> Result<(), Box<dyn Error>> {
+    if !mesh
+        .material_uv
+        .as_ref()
+        .is_some_and(|v| v.len() == mesh.vertices.len() && authored_valid(v, &mesh.indices))
+        || mesh
+            .vertices
+            .iter()
+            .any(|v| v[6..9].iter().any(|x| !(0.0..=1.0).contains(x)))
+    {
+        return Err("authored PBR requires finite linear RGB and per-triangle roughness, metallic, F0 in [0,1]".into());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn authored_surface_payload_rejects_missing_or_mixed_materials() {
+        let mut values = [[0.35, 0.08, 0.04]; 3];
+        assert!(authored_valid(&values, &[0, 1, 2]));
+        values[1][0] = 0.4;
+        assert!(!authored_valid(&values, &[0, 1, 2]));
+        assert!(!authored_valid(&[[f32::NAN, 0., 0.]; 3], &[0, 1, 2]));
+        assert!(!authored_valid(&[[0., 1.1, 0.]; 3], &[0, 1, 2]));
+        assert!(!authored_valid(&values, &[0, 1, 3]));
+    }
+
     #[test]
     fn tiled_uv_and_wet_flag_share_the_same_triangle() {
         let mut uv = [[0.0, 0.0, 4.0], [3.0, 0.0, 4.0], [0.0, -2.0, 4.0]];

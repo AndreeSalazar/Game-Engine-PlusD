@@ -15,6 +15,7 @@ impl Layer {
     }
     fn decode(&self) -> Result<Prepared, Box<dyn Error>> {
         let high = self.material == surfaces::PBR;
+        let authored = self.material == surfaces::AUTHORED;
         if voxels::is_volume(self) {
             let mesh = voxels::load(&self.path, high)?;
             return Ok(Prepared {
@@ -27,6 +28,9 @@ impl Layer {
         if high {
             surfaces::validate_uv(&mesh)?;
         }
+        if authored {
+            surfaces::validate_authored(&mesh)?;
+        }
         let vertices = mesh
             .vertices
             .into_iter()
@@ -37,7 +41,11 @@ impl Layer {
         Ok(Prepared {
             vertices,
             indices: mesh.indices,
-            uv: if high { mesh.material_uv } else { None },
+            uv: if high || authored {
+                mesh.material_uv
+            } else {
+                None
+            },
         })
     }
 }
