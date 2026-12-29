@@ -9,6 +9,13 @@ use crate::{
     memory::{Buffer, MemoryInfo},
 };
 
+pub(crate) struct VisibilitySelection {
+    pub ranges: Vec<(u32, u32)>,
+    pub tested: usize,
+    pub available: usize,
+    pub hierarchical: bool,
+}
+
 pub(crate) struct Mesh {
     pub(crate) vertices: Buffer,
     pub(crate) indices: Buffer,

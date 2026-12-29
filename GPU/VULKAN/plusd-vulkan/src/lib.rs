@@ -28,6 +28,8 @@ mod ribbons;
 #[cfg(feature = "preview")]
 mod scene;
 mod swapchain;
+#[cfg(feature = "preview")]
+pub mod vector_occlusion;
 
 pub use context::{Context, ContextOptions, validation_from_env};
 pub use core::{Error, REQUIRED_INSTANCE_EXTENSIONS, api_text, missing_extensions};

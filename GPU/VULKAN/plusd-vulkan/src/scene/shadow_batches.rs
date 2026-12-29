@@ -1,5 +1,5 @@
 //! Conservative caster range culling with explicit vertex motion bounds.
-use super::Mesh;
+use super::{Mesh, VisibilitySelection};
 type ShadowCameraData = [[f32; 4]; 4];
 
 // Chosen from the repeatable RTX 3060 Nieves A/B sweep; override for other scenes.
@@ -345,14 +345,23 @@ impl Mesh {
         &self,
         camera: &ShadowCameraData,
         vector: bool,
-    ) -> Option<Vec<(u32, u32)>> {
+    ) -> Option<VisibilitySelection> {
         if self.shadow_batches.is_empty() || self.index_window.is_some() {
-            None
-        } else if vector && !self.vector_nodes.is_empty() {
-            Some(vector_ranges(&self.vector_nodes, &self.shadow_batches, camera).0)
-        } else {
-            Some(ranges(&self.shadow_batches, camera))
+            return None;
         }
+        let available = self.shadow_batches.len();
+        let hierarchical = vector && !self.vector_nodes.is_empty();
+        let (ranges, tested) = if hierarchical {
+            vector_ranges(&self.vector_nodes, &self.shadow_batches, camera)
+        } else {
+            (ranges(&self.shadow_batches, camera), available)
+        };
+        Some(VisibilitySelection {
+            ranges,
+            tested,
+            available,
+            hierarchical,
+        })
     }
 }
 

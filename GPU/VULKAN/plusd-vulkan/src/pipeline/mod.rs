@@ -1,5 +1,7 @@
 mod palette;
+mod visibility_trace;
 use palette::PaletteSet;
+use visibility_trace::VisibilityTrace;
 const COMPOSITION_IMAGES: usize = 10;
 const COMPOSITION_PROBE_BINDING: u32 = COMPOSITION_IMAGES as u32;
 pub(crate) use palette::{
@@ -32,6 +34,7 @@ pub(crate) struct Pipeline {
     pub(crate) format: vk::Format,
     cull_ranges: bool,
     vector_lantern: bool,
+    visibility_trace: Option<std::cell::Cell<VisibilityTrace>>,
 }
 
 #[derive(Clone, Copy)]
@@ -437,6 +440,11 @@ impl Pipeline {
             format,
             cull_ranges,
             vector_lantern: terrain && !shadows && !planar && crate::scene::vector_enabled(),
+            visibility_trace: (terrain
+                && !shadows
+                && !planar
+                && std::env::var_os("PLUSD_VECTOR_TRACE").is_some())
+            .then(|| std::cell::Cell::new(VisibilityTrace::default())),
         })
     }
 
@@ -576,6 +584,21 @@ impl Pipeline {
                     )
                     .filter(|m| selection.accepts(m));
                 let draw = |mesh: &Mesh| {
+                    let selection_start = self
+                        .visibility_trace
+                        .as_ref()
+                        .map(|_| std::time::Instant::now());
+                    let selected = if self.cull_ranges {
+                        mesh.visible_ranges(camera, self.vector_lantern)
+                    } else {
+                        None
+                    };
+                    if let (Some(trace), Some(start)) = (&self.visibility_trace, selection_start) {
+                        let elapsed = start.elapsed();
+                        let mut counter = trace.get();
+                        counter.record(mesh, selected.as_ref(), elapsed);
+                        trace.set(counter);
+                    }
                     self.device
                         .cmd_bind_vertex_buffers(command, 0, &[mesh.vertices.raw], &[0]);
                     self.device.cmd_bind_index_buffer(
@@ -584,10 +607,8 @@ impl Pipeline {
                         0,
                         vk::IndexType::UINT32,
                     );
-                    if self.cull_ranges
-                        && let Some(ranges) = mesh.visible_ranges(camera, self.vector_lantern)
-                    {
-                        for (first, count) in ranges {
+                    if let Some(selected) = selected {
+                        for (first, count) in selected.ranges {
                             self.device.cmd_draw_indexed(command, count, 1, first, 0, 0);
                         }
                     } else {
@@ -627,6 +648,11 @@ impl Pipeline {
                         current = pipeline;
                     }
                     draw(m);
+                }
+                if let Some(trace) = &self.visibility_trace {
+                    let mut counter = trace.get();
+                    counter.finish_pass();
+                    trace.set(counter);
                 }
                 // The optional indirect eye draw inherits our original pipeline.
                 if current != self.pipeline {
@@ -687,6 +713,9 @@ impl Pipeline {
 
 impl Drop for Pipeline {
     fn drop(&mut self) {
+        if let Some(trace) = &self.visibility_trace {
+            trace.get().report();
+        }
         // SAFETY: Present espera al dispositivo antes de sustituir o destruir el pipeline.
         unsafe {
             self.device.destroy_pipeline(self.pipeline, None);
