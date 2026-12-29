@@ -1,0 +1,7 @@
+# Authored layer streaming (Vulkan preview)
+
+Opt-in pilot: `PLUSD_STREAM_ASYNC=1`. The CPU worker decodes authored mesh and emissive data ahead of the active region. A single pending job and up to four ready layers are bounded by a 64 MiB ready-cache budget (not a process RAM or VRAM limit). Prediction uses a two-second movement forecast; candidates within 128 m are eligible, with existing 64 m load/80 m release thresholds. Irrelevant cache entries are discarded. The render owner alone performs GPU upload and synchronization. Missing ready data uses the existing synchronous path. Default behavior remains unchanged.
+
+Validation: offline ASH checks and 211 tests passed, including worker mesh decode and cache tests. A physical Vulkan preview of an authored 80-cell/131-layer scene consumed a cached 2,250-triangle layer during movement; its portable release presented 121 frames at 1280x720, 74.66 FPS over 1.621 s. These are bounded scene-specific samples, not a sustained benchmark. Initial synchronous loads remain possible.
+
+Limits: no measured physical SSD throughput, storage compression, async GPU uploads, global residency budget, long-range LOD, gameplay state persistence, or seamless campaign guarantee. Geometry and basic material constants are supported; this is not full Blender procedural material or animation parity. Measure frame-time percentiles, resident memory and I/O independently before promoting the pilot.

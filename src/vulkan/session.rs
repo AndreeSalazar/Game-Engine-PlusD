@@ -182,7 +182,9 @@ impl Session {
         };
         if let Some(c) = &mut self.coast {
             c.listen_world_life(view.basis[0], view.basis[1], replay.is_some());
-            c.stream([view.basis[0][0], view.basis[0][2]], present)?;
+            let pos = [view.basis[0][0], view.basis[0][2]];
+            let forecast = core::array::from_fn(|i| pos[i] + self.velocity[i] * 2.0);
+            c.stream(pos, forecast, present)?;
             if let Some(mission) = &mut c.outbreak {
                 mission.hud(window);
             }

@@ -5,6 +5,7 @@ mod inspection;
 mod outbreak;
 mod palms;
 mod probe_bake;
+mod streaming;
 mod surfaces;
 mod voxels;
 mod world_life;
@@ -66,6 +67,8 @@ pub struct Coast {
     world_life: Option<world_life::Recipe>,
     #[serde(skip)]
     life: Option<world_life::World>,
+    #[serde(skip)]
+    stream_cache: Option<streaming::Cache>,
 }
 #[derive(Clone, Deserialize)]
 struct SceneProbe {
@@ -138,7 +141,7 @@ struct LightShadow {
     half_angle_degrees: f32,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct Layer {
     file: String,
     material: u16,
@@ -392,7 +395,12 @@ impl Coast {
                 .parent()
                 .ok_or("escena sin directorio")?
                 .to_owned();
-            if coast.props.is_none() || coast.layers.len() > 32 {
+            let limit = if std::env::var_os("PLUSD_STREAM_ASYNC").is_some() {
+                256
+            } else {
+                32
+            };
+            if coast.props.is_none() || coast.layers.len() > limit {
                 return Err("capas inválidas".into());
             }
             for layer in &mut coast.layers {
@@ -460,6 +468,9 @@ impl Coast {
         if let Some(recipe) = &mut coast.world_life {
             recipe.set_root(path.parent().ok_or("scene without parent")?);
             coast.life = Some(recipe.build()?);
+        }
+        if std::env::var_os("PLUSD_STREAM_ASYNC").is_some() {
+            coast.stream_cache = Some(streaming::Cache::start()?);
         }
         Ok(coast)
     }
@@ -575,13 +586,29 @@ impl Coast {
     pub fn stream(
         &mut self,
         pos: [f32; 2],
+        forecast: [f32; 2],
         present: &mut Present<Window>,
     ) -> Result<(), Box<dyn Error>> {
+        if let Some(cache) = &mut self.stream_cache {
+            cache.poll(&self.layers, pos, forecast);
+        }
         for (id, layer) in self.layers.iter_mut().enumerate() {
             let [x, z, xx, zz] = layer.bounds;
             let distance = (pos[0] - pos[0].clamp(x, xx)).hypot(pos[1] - pos[1].clamp(z, zz));
             if distance < 64.0 && !layer.resident {
-                let mesh = layer.prepare()?;
+                let ready = self.stream_cache.as_mut().and_then(|cache| cache.take(id));
+                let mesh = match ready {
+                    Some(mesh) => {
+                        eprintln!("PlusD prefetch hit {id}");
+                        mesh
+                    }
+                    None => {
+                        if self.stream_cache.is_some() {
+                            eprintln!("PlusD stream synchronous fallback {id}");
+                        }
+                        layer.prepare()?
+                    }
+                };
                 present.load_world_layer_with_uv(
                     id,
                     &mesh.vertices,
@@ -616,6 +643,9 @@ impl Coast {
                 layer.resident = false;
                 eprintln!("Paseo · descargar {}", layer.file);
             }
+        }
+        if let Some(cache) = &mut self.stream_cache {
+            cache.schedule(&self.layers, pos, forecast);
         }
         if let Some(mission) = &mut self.outbreak {
             mission.upload(present)?;
