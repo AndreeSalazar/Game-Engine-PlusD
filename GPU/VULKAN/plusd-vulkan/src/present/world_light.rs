@@ -140,8 +140,10 @@ impl<W> Present<W> {
         });
         if layer.authored {
             eprintln!(
-                "PlusD CINE emitter BVH: {} emissive triangles, {} samples",
-                packet[6], packet[8]
+                "PlusD CINE emitter BVH: {} emissive triangles, {} direct samples, indirect mode {}",
+                packet[6],
+                packet[8] & 15,
+                (packet[8] >> 4) & 3
             );
         }
         eprintln!(

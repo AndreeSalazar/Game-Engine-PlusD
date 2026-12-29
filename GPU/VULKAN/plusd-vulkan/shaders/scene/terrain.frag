@@ -196,6 +196,9 @@ void main() {
 #ifdef PLUSD_SOFTWARE_RT
         // Opt-in geometric emitter estimator, not a screen-space lookup.
         sceneLight.rgb+=cineEmitterLight(p,n,diffuse);
+        // Experimental actual secondary diffuse path, not screen-space reuse.
+        if(roughness>=0.35 && metal<0.55)
+            sceneLight.rgb+=cineDiffuseBounce(p,n,diffuse);
 #endif
         localDirect=sampleLocalLightsWithF0(p,n,v,diffuse,roughness,false,1.0,f0);
         color=sceneLight.rgb+localDirect+key;

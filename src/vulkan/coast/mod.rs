@@ -263,7 +263,14 @@ impl Coast {
         coast.cine_samples = std::env::var("PLUSD_CINE_EMISSION")
             .ok()
             .and_then(|s| s.parse::<u32>().ok())
-            .filter(|s| matches!(s, 0 | 1 | 2 | 4 | 8));
+            .filter(|s| matches!(s, 0 | 1 | 2 | 4 | 8))
+            .map(
+                |s| match (s, std::env::var("PLUSD_CINE_INDIRECT").as_deref()) {
+                    (1 | 2 | 4 | 8, Ok("1")) => s | 16,
+                    (1 | 2 | 4 | 8, Ok("2")) => s | 32,
+                    _ => s,
+                },
+            );
         coast.validate_cine_group()?;
         if coast.authored_camera.as_ref().is_some_and(|c| !c.valid())
             || (coast.authored_camera.is_some() && coast.world_walk)

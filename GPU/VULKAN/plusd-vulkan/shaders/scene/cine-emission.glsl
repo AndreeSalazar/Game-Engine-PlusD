@@ -25,18 +25,18 @@ float cineRandom(vec3 p,uint seed){
     h^=h>>16;h*=2246822519u;h^=h>>13;h*=3266489917u;h^=h>>16;
     return float(h>>8)*(1.0/16777216.0);
 }
-vec3 cineEmitterLight(vec3 p,vec3 n,vec3 diffuse){
+vec3 cineEmitterIntegral(vec3 p,vec3 n,vec3 diffuse,uint samples,uint seedOffset,bool coherentSamples){
     if(!swrtEnabled()||swrt.words[5]!=2u||swrt.words[8]==0u||swrt.words[6]==0u)return vec3(0.);
     if(max(diffuse.r,max(diffuse.g,diffuse.b))<0.001)return vec3(0.);
-    uint count=swrt.words[6],list=swrt.words[7],samples=swrt.words[8],base=9u+swrt.words[3]*10u;
+    uint count=swrt.words[6],list=swrt.words[7],base=9u+swrt.words[3]*10u;
     // Coherent quadrature for 4/8 samples: fixed light points are shared
     // between neighbouring receivers, reducing screen-space speckle without
     // mixing a previous frame or claiming a converged Monte Carlo estimator.
-    vec3 sampleSeed=samples>=4u?vec3(0.0):p;
+    vec3 sampleSeed=coherentSamples?vec3(0.0):p;
     if(list>=uint(swrt.words.length()) || count>(uint(swrt.words.length())-list)/2u || samples>8u)return vec3(0.);
     vec3 sum=vec3(0.);
     for(uint s=0u;s<samples;s++){
-        float r=(float(s)+cineRandom(sampleSeed,s*3u+1u))/float(samples);
+        float r=(float(s)+cineRandom(sampleSeed,seedOffset+s*3u+1u))/float(samples);
         uint lo=0u,hi=count-1u;
         for(int k=0;k<17 && lo<hi;k++){
             uint mid=(lo+hi)/2u;
@@ -50,7 +50,7 @@ vec3 cineEmitterLight(vec3 p,vec3 n,vec3 diffuse){
         vec3 a=swrtVec(t),e=swrtVec(t+3u)-a,f=swrtVec(t+6u)-a;
         vec3 c=cross(e,f);float area=0.5*length(c);
         if(area<=1e-10)continue;
-        float u=sqrt(cineRandom(sampleSeed,s*3u+2u)),v=cineRandom(sampleSeed,s*3u+3u);
+        float u=sqrt(cineRandom(sampleSeed,seedOffset+s*3u+2u)),v=cineRandom(sampleSeed,seedOffset+s*3u+3u);
         vec3 target=a+u*(1.-v)*e+u*v*f;
         vec3 d=target-p;float d2=dot(d,d);
         if(d2<0.0004)continue;
@@ -68,3 +68,42 @@ vec3 cineEmitterLight(vec3 p,vec3 n,vec3 diffuse){
     }
     return sum/float(samples);
 }
+
+// The primary receiver samples a diffuse hemisphere, hits real geometry in
+// the static BVH, then evaluates an emissive next-event sample from that hit.
+// One indirect diffuse bounce only; emissive hits are excluded here because
+// the primary next-event estimator already handles direct emission.
+vec3 cineDiffuseBounce(vec3 p,vec3 n,vec3 diffuse) {
+    if(!swrtEnabled()||swrt.words[5]!=2u||(swrt.words[8]&48u)==0u)return vec3(0.);
+    if(max(diffuse.r,max(diffuse.g,diffuse.b))<0.02)return vec3(0.);
+    vec3 t=normalize(cross(abs(n.y)<0.95?vec3(0.,1.,0.):vec3(1.,0.,0.),n));
+    vec3 b=cross(n,t);
+    vec3 sum=vec3(0.);
+    uint bounceSamples=(swrt.words[8]&32u)!=0u?16u:2u;
+    for(uint i=0u;i<bounceSamples;i++){
+        float u=(float(i)+0.5)/float(bounceSamples);
+        float phi=2.39996323*float(i)+6.2831853*cineRandom(vec3(0.0),79u);
+        vec3 ray=normalize(t*(sqrt(u)*cos(phi))+b*(sqrt(u)*sin(phi))+n*sqrt(1.-u));
+        uint tri;vec2 bary;
+        if(!swrtFinite(p+n*.004,ray,false,12.,384,tri,bary))continue;
+        float kind=uintBitsToFloat(swrt.words[tri+15u]);
+        if(kind!=438. && kind!=9.)continue;
+        vec3 a=swrtVec(tri),e=swrtVec(tri+3u)-a,f=swrtVec(tri+6u)-a;
+        vec3 hit=a+bary.x*e+bary.y*f;
+        vec3 hitN=cross(e,f);
+        if(dot(hitN,hitN)<1e-14)continue;
+        hitN=normalize(hitN);
+        if(dot(hitN,ray)>0.)hitN=-hitN;
+        float metal=kind==438.?clamp(uintBitsToFloat(swrt.words[tri+10u]),0.,1.):0.;
+        vec3 nextDiffuse=clamp(swrtVec(tri+16u),0.,1.)*(1.-metal);
+        sum+=cineEmitterIntegral(hit,hitN,nextDiffuse,bounceSamples>2u?2u:1u,101u+i*13u,true);
+    }
+    // Cosine hemisphere PDF cancels the primary Lambert cosine/PI term.
+    return diffuse*sum/float(bounceSamples);
+}
+vec3 cineEmitterLight(vec3 p,vec3 n,vec3 diffuse){
+    if(!swrtEnabled()||swrt.words[5]!=2u)return vec3(0.);
+    uint samples=swrt.words[8]&15u;
+    return samples>0u?cineEmitterIntegral(p,n,diffuse,samples,0u,samples>=4u):vec3(0.);
+}
+
