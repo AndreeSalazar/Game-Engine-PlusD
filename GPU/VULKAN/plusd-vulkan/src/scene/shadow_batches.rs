@@ -100,7 +100,7 @@ pub(super) fn build(
 }
 impl Batch {
     fn visible(&self, camera: &ShadowCameraData) -> bool {
-        if !self.bounded {
+        if !self.bounded || camera.iter().flatten().any(|v| !v.is_finite()) {
             return true;
         }
         // Compute conservative intervals in light space; no center-only test.
@@ -133,16 +133,31 @@ impl Batch {
         if zmax < near || zmin > far {
             return false;
         }
-        let (xlim, ylim) = if camera[2][3] < 0.0 {
+        if camera[2][3] < 0.0 {
             let radius = f64::from(camera[1][3]);
-            (radius, radius)
-        } else {
-            // A perspective frustum widens with z; the largest possible
-            // depth gives a conservative rectangle enclosing this interval.
-            let width = zmax.min(far) / f64::from(camera[1][3]);
-            (width * f64::from(camera[0][3]), width)
-        };
-        !(xmin > xlim || xmax < -xlim || ymin > ylim || ymax < -ylim)
+            return !(xmin > radius || xmax < -radius || ymin > radius || ymax < -radius);
+        }
+        // Test each actual side plane, preserving the correlation between
+        // depth and lateral position. Never reject a box crossing a plane.
+        let aspect = f64::from(camera[0][3]);
+        let focal = f64::from(camera[1][3]);
+        if !(aspect.is_finite() && aspect > 0.0 && focal.is_finite() && focal > 0.0) {
+            return true;
+        }
+        for (axis, scale) in [(1, aspect / focal), (2, 1.0 / focal)] {
+            for sign in [-1.0, 1.0] {
+                let normal: [f64; 3] = std::array::from_fn(|i| {
+                    scale * f64::from(camera[3][i]) + sign * f64::from(camera[axis][i])
+                });
+                let support: f64 = (0..3)
+                    .map(|i| center[i] * normal[i] + half[i] * normal[i].abs())
+                    .sum();
+                if support < 0.0 {
+                    return false;
+                }
+            }
+        }
+        true
     }
 }
 
@@ -212,6 +227,27 @@ mod tests {
             assert!(!right.visible(&c));
             assert!(!back.visible(&c));
         }
+    }
+
+    #[test]
+    fn diagonal_camera_rejects_correlated_outside_box_and_keeps_crossing() {
+        let mut c = camera(false);
+        let a = std::f32::consts::FRAC_1_SQRT_2;
+        c[1] = [a, 0., a, 1.];
+        c[3] = [-a, 0., a, 20.];
+        let mut b = Batch {
+            first: 0,
+            count: 3,
+            lo: [1., -0.1, 3.],
+            hi: [2., 0.1, 10.],
+            bounded: true,
+        };
+        assert!(!b.visible(&c));
+        b.lo[0] = -0.5;
+        assert!(b.visible(&c));
+        b.lo[0] = 1.;
+        c[1][3] = f32::NAN;
+        assert!(b.visible(&c));
     }
 
     #[test]
