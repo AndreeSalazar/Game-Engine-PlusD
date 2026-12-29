@@ -1,4 +1,6 @@
 use ash::vk;
+use ash::vk::Handle;
+mod trace;
 
 use crate::Error;
 fn host() -> vk::MemoryPropertyFlags {
@@ -56,7 +58,17 @@ impl MemoryInfo {
             .allocation_size(requirements.size)
             .memory_type_index(index);
         // SAFETY: el tipo pertenece al dispositivo y satisface los requisitos del recurso.
-        unsafe { device.allocate_memory(&info, None) }.map_err(Error::Vulkan)
+        let allocated = unsafe { device.allocate_memory(&info, None) }.map_err(Error::Vulkan)?;
+        let ty = self.0.memory_types[index as usize];
+        trace::event(
+            "alloc",
+            device,
+            allocated,
+            None,
+            requirements.size,
+            Some((index, ty.heap_index, ty.property_flags.as_raw())),
+        );
+        Ok(allocated)
     }
 }
 
@@ -115,10 +127,19 @@ impl Buffer {
                     vk::MemoryMapFlags::empty(),
                 )
                 .map_err(Error::Vulkan)?;
+            trace::event(
+                "map",
+                &self.device,
+                self.memory,
+                None,
+                data.len() as u64,
+                None,
+            );
             mapped
                 .cast::<u8>()
                 .copy_to_nonoverlapping(data.as_mut_ptr(), data.len());
             self.device.unmap_memory(self.memory);
+            trace::event("unmap", &self.device, self.memory, None, 0, None);
         }
         Ok(())
     }
@@ -186,6 +207,14 @@ impl Buffer {
             device
                 .bind_buffer_memory(raw, buffer.memory, 0)
                 .map_err(Error::Vulkan)?;
+            trace::event(
+                "bind",
+                device,
+                buffer.memory,
+                Some(("buffer", raw.as_raw())),
+                0,
+                None,
+            );
             let mapped = device
                 .map_memory(
                     buffer.memory,
@@ -194,10 +223,12 @@ impl Buffer {
                     vk::MemoryMapFlags::empty(),
                 )
                 .map_err(Error::Vulkan)?;
+            trace::event("map", device, buffer.memory, None, data.len() as u64, None);
             mapped
                 .cast::<u8>()
                 .copy_from_nonoverlapping(data.as_ptr(), data.len());
             device.unmap_memory(buffer.memory);
+            trace::event("unmap", device, buffer.memory, None, 0, None);
         }
         Ok(buffer)
     }
@@ -208,7 +239,16 @@ impl Drop for Buffer {
         // SAFETY: Present espera trabajo en vuelo antes de soltar sus recursos.
         unsafe {
             self.device.destroy_buffer(self.raw, None);
+            trace::event(
+                "destroy",
+                &self.device,
+                self.memory,
+                Some(("buffer", self.raw.as_raw())),
+                0,
+                None,
+            );
             self.device.free_memory(self.memory, None);
+            trace::event("free", &self.device, self.memory, None, 0, None);
         }
     }
 }
@@ -309,6 +349,14 @@ impl FrameImage {
             device
                 .bind_image_memory(image, depth.memory, 0)
                 .map_err(Error::Vulkan)?;
+            trace::event(
+                "bind",
+                device,
+                depth.memory,
+                Some(("image", image.as_raw())),
+                0,
+                None,
+            );
             depth.view = device
                 .create_image_view(&view_info, None)
                 .map_err(Error::Vulkan)?;
@@ -713,7 +761,16 @@ impl Drop for FrameImage {
         unsafe {
             self.device.destroy_image_view(self.view, None);
             self.device.destroy_image(self.image, None);
+            trace::event(
+                "destroy",
+                &self.device,
+                self.memory,
+                Some(("image", self.image.as_raw())),
+                0,
+                None,
+            );
             self.device.free_memory(self.memory, None);
+            trace::event("free", &self.device, self.memory, None, 0, None);
         }
     }
 }
