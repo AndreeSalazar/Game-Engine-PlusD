@@ -1,4 +1,8 @@
 #version 450
+#ifdef PLUSD_ATLAS_ONLY
+// scene::opaque_voxels verifies the whole mesh before selecting this variant.
+layout(early_fragment_tests) in;
+#endif
 layout(binding=1) uniform sampler2D groundColor;
 layout(binding=2) uniform sampler2D groundSurface;
 layout(binding=5) uniform sampler2D characterColor;
@@ -130,6 +134,7 @@ void main() {
         if(dot(face,face)>1e-14)
             localShadowGeometryNormal=normalize(face)*(dot(face,surface_normal)<0.0?-1.0:1.0);
     }
+#ifndef PLUSD_ATLAS_ONLY
     if (surface_type == 2.0) {
         geometry=vec4(0);
         vec3 skyColor=sky(clock_data.eye.xyz,direction,14);
@@ -150,12 +155,14 @@ void main() {
         return;
     }
 #endif
+#endif
     vec3 sun = lightDirection();
     float direct = cloudSunAtSurface(vec3(local_xz.x,altitude,local_xz.y),sun);
     // An overcast front suppresses just the distant key. The refuge lamp stays warm.
     direct*=1.0-0.37*probeData.winterWeather.x;
     vec3 color;
     vec3 localDirect = vec3(0.0);
+#ifndef PLUSD_ATLAS_ONLY
     if (surface_type == 1.0) {
         vec3 waterNormal;
         float subpixelWaves;
@@ -202,7 +209,9 @@ void main() {
             return;
         }
 #endif
-    } else if(surface_type==437.0) {
+    } else
+#endif
+    if(surface_type==437.0) {
         vec3 n=normalize(surface_normal);
         color=shadeWorldAtlas(vec3(local_xz.x,altitude,local_xz.y),n,material_uv,-direction,
                               sun,direct,sceneLight.rgb,localDirect,sceneLight.a);
@@ -211,6 +220,7 @@ void main() {
     } else if(surface_type==436.0) {
         color=tint;
         sceneLight.rgb=tint;
+#ifndef PLUSD_ATLAS_ONLY
     } else if(surface_type==29.0) {
         // Soft powder uses world grain instead of the old prop texture's repeated embossing.
         vec3 p=vec3(local_xz.x,altitude,local_xz.y);
@@ -413,6 +423,10 @@ void main() {
                            sceneLight.rgb,localDirect);
         sceneLight.rgb+=localDirect;
     } else if((surface_type>=8.0 && surface_type<=10.0) || (surface_type>=18.0 && surface_type<=25.0)) {
+#else
+    } else {
+        const float surface_type=9.0;
+#endif
         vec3 n=normalize(surface_normal);
         vec3 geometric=n;
         bool fragment=surface_type>=18.0;
@@ -484,6 +498,7 @@ void main() {
         }
         color+=localDirect;
         sceneLight.rgb+=localDirect;
+#ifndef PLUSD_ATLAS_ONLY
     } else if (surface_type >= 3.0 && surface_type < 7.0) {
         vec3 n = normalize(surface_normal);
         CharacterMaterial material;
@@ -591,6 +606,7 @@ void main() {
         color=shadeGround(vec3(local_xz.x,altitude,local_xz.y),n,-direction,sun,direct,
                           lightingScale,sceneLight.rgb,localDirect);
         sceneLight.rgb+=localDirect;
+#endif
     }
     vec3 probeLight=vec3(0.0);
     if(surface_type!=1.0){

@@ -27,6 +27,8 @@ pub(crate) struct Pipeline {
     device: ash::Device,
     layout: vk::PipelineLayout,
     pipeline: vk::Pipeline,
+    prepass: Option<vk::Pipeline>,
+    atlas: Option<vk::Pipeline>,
     pub(crate) format: vk::Format,
     cull_ranges: bool,
 }
@@ -246,6 +248,21 @@ impl Pipeline {
                 FRAGMENT
             },
         )?;
+        let prepass = terrain
+            && !shadows
+            && matches!(flavor, Flavor::SoftwareRay | Flavor::Standard)
+            && std::env::var_os("PLUSD_NO_PREPASS").is_none();
+        let specialize = prepass
+            && flavor == Flavor::SoftwareRay
+            && std::env::var_os("PLUSD_NO_ATLAS_SHADER").is_none();
+        let atlas = specialize
+            .then(|| {
+                Shader::new(
+                    device,
+                    include_bytes!(concat!(env!("OUT_DIR"), "/world-atlas.frag.spv")),
+                )
+            })
+            .transpose()?;
         let push = [
             vk::PushConstantRange::default()
                 .stage_flags(vk::ShaderStageFlags::VERTEX)
@@ -371,11 +388,29 @@ impl Pipeline {
         if terrain {
             info = info.depth_stencil_state(&depth);
         }
-        // SAFETY: los módulos, layout y estructuras están vivos; el formato corresponde a la swapchain.
-        let pipeline = match unsafe {
-            device.create_graphics_pipelines(vk::PipelineCache::null(), &[info], None)
+        // Same vertex shader, camera, D32 target and index ranges. A positive
+        // bias leaves exact ties to the original LESS draw in its original order.
+        let biased = raster
+            .depth_bias_enable(true)
+            .depth_bias_constant_factor(2.0);
+        let disabled = [vk::PipelineColorBlendAttachmentState::default(); 4];
+        let no_color = vk::PipelineColorBlendStateCreateInfo::default().attachments(&disabled);
+        let depth_info = info
+            .stages(&stages[..1])
+            .rasterization_state(&biased)
+            .color_blend_state(&no_color);
+        let mut atlas_stages = stages;
+        if let Some(shader) = &atlas {
+            atlas_stages[1].module = shader.raw;
+        }
+        let infos = [info, depth_info, info.stages(&atlas_stages)];
+        let requests = &infos[..1 + usize::from(prepass) + usize::from(specialize)];
+        // SAFETY: las variantes comparten layout y formatos vivos. La segunda
+        // solo escribe profundidad dentro de la misma instancia de rendering.
+        let pipelines = match unsafe {
+            device.create_graphics_pipelines(vk::PipelineCache::null(), requests, None)
         } {
-            Ok(pipelines) => pipelines[0],
+            Ok(pipelines) => pipelines,
             Err((pipelines, error)) => {
                 // SAFETY: solo se liberan objetos no nulos creados por esta llamada.
                 unsafe {
@@ -395,7 +430,9 @@ impl Pipeline {
             start: std::time::Instant::now(),
             device: device.clone(),
             layout,
-            pipeline,
+            pipeline: pipelines[0],
+            prepass: pipelines.get(1).copied(),
+            atlas: pipelines.get(2).copied(),
             format,
             cull_ranges,
         })
@@ -528,15 +565,15 @@ impl Pipeline {
                         &[],
                     );
                 }
-                for mesh in std::iter::once(mesh)
+                let meshes = std::iter::once(mesh)
                     .chain(
                         layers
                             .iter()
                             .filter(|(id, layer)| layer.visible && Some(**id) != indirect_layer)
                             .map(|(_, m)| m),
                     )
-                    .filter(|m| selection.accepts(m))
-                {
+                    .filter(|m| selection.accepts(m));
+                let draw = |mesh: &Mesh| {
                     self.device
                         .cmd_bind_vertex_buffers(command, 0, &[mesh.vertices.raw], &[0]);
                     self.device.cmd_bind_index_buffer(
@@ -555,6 +592,47 @@ impl Pipeline {
                         let (first, count) = mesh.index_window.unwrap_or((0, mesh.count));
                         self.device.cmd_draw_indexed(command, count, 1, first, 0, 0);
                     }
+                };
+                // No speculative depth from the reflected camera, shadows,
+                // cutouts or indirect draws. Preserve the original colour order.
+                if let Some(prepass) = self
+                    .prepass
+                    .filter(|_| meshes.clone().any(|m| m.atlas_only))
+                {
+                    self.device.cmd_bind_pipeline(
+                        command,
+                        vk::PipelineBindPoint::GRAPHICS,
+                        prepass,
+                    );
+                    for m in meshes.clone().filter(|m| m.atlas_only) {
+                        draw(m);
+                    }
+                    self.device.cmd_bind_pipeline(
+                        command,
+                        vk::PipelineBindPoint::GRAPHICS,
+                        self.pipeline,
+                    );
+                }
+                let mut current = self.pipeline;
+                for m in meshes {
+                    let pipeline = self.atlas.filter(|_| m.atlas_only).unwrap_or(self.pipeline);
+                    if pipeline != current {
+                        self.device.cmd_bind_pipeline(
+                            command,
+                            vk::PipelineBindPoint::GRAPHICS,
+                            pipeline,
+                        );
+                        current = pipeline;
+                    }
+                    draw(m);
+                }
+                // The optional indirect eye draw inherits our original pipeline.
+                if current != self.pipeline {
+                    self.device.cmd_bind_pipeline(
+                        command,
+                        vk::PipelineBindPoint::GRAPHICS,
+                        self.pipeline,
+                    );
                 }
             } else {
                 if let Some(set) = &self.palette {
@@ -610,6 +688,12 @@ impl Drop for Pipeline {
         // SAFETY: Present espera al dispositivo antes de sustituir o destruir el pipeline.
         unsafe {
             self.device.destroy_pipeline(self.pipeline, None);
+            if let Some(prepass) = self.prepass {
+                self.device.destroy_pipeline(prepass, None);
+            }
+            if let Some(atlas) = self.atlas {
+                self.device.destroy_pipeline(atlas, None);
+            }
             self.device.destroy_pipeline_layout(self.layout, None);
         }
     }

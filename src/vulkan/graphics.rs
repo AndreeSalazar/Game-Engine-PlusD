@@ -148,6 +148,12 @@ impl Settings {
 }
 impl Effective {
     pub(crate) fn diagnostics(mut self) -> Result<Self, Box<dyn Error>> {
+        if let Some(size) = std::env::var_os("PLUSD_BORDERLESS") {
+            let overrides = Settings::parse([OsString::from("--resolution"), size].into_iter())?;
+            self.window_size = overrides
+                .window_size
+                .ok_or("PLUSD_BORDERLESS requiere ANCHOxALTO")?;
+        }
         match std::env::var("PLUSD_MAX_FPS") {
             Ok(value) => self.max_fps = value.parse()?,
             Err(std::env::VarError::NotPresent) => {}

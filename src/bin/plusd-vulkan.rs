@@ -324,12 +324,24 @@ fn run() -> Result<(), Box<dyn Error>> {
     let frame_period = (max_fps != 0).then(|| Duration::from_secs_f64(1.0 / f64::from(max_fps)));
     eprintln!("PlusD: max_fps={max_fps} (0 = sin limite del motor)");
     let mut state: Option<State> = None;
-    plusd_window::run_with_capture_size(
+    use plusd_window::WindowMode;
+    #[cfg(not(feature = "vulkan-preview"))]
+    let borderless = false;
+    #[cfg(feature = "vulkan-preview")]
+    let borderless = project.is_some() && std::env::var_os("PLUSD_BORDERLESS").is_some();
+    let mode = if pacing.is_some() {
+        WindowMode::Capture
+    } else if borderless {
+        WindowMode::Borderless
+    } else {
+        WindowMode::Resizable
+    };
+    plusd_window::run_with_mode(
         WindowConfig {
             title: title.as_ref(),
             logical_size,
         },
-        pacing.is_some(),
+        mode,
         |window, event| {
             match event {
                 Event::Ready => {

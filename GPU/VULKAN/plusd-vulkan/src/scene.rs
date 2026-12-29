@@ -19,6 +19,33 @@ pub(crate) struct Mesh {
     pub(crate) shadow_id: u64,
     pub(crate) shadow_reusable: bool,
     pub(crate) shadow_static: bool,
+    pub(crate) atlas_only: bool,
+}
+
+// PLUSD_ATLAS_ONLY accepts only solid voxel paint, emission and PBR.
+// A single cutout, unknown material or strand keeps the whole draw generic.
+fn opaque_voxels(vertices: &[[f32; 10]], ribbons: usize) -> bool {
+    ribbons == 0
+        && !vertices.is_empty()
+        && vertices
+            .iter()
+            .all(|vertex| matches!(vertex[6], 9.0 | 436.0 | 437.0))
+}
+
+#[test]
+fn voxel_depth_requires_a_wholly_opaque_mesh() {
+    let mut mesh = [9., 436., 437.].map(|material| {
+        let mut vertex = [0.; 10];
+        vertex[6] = material;
+        vertex
+    });
+    assert!(opaque_voxels(&mesh, 0));
+    assert!(!opaque_voxels(&mesh, 1));
+    assert!(!opaque_voxels(&[], 0));
+    for other in [1., 2., 3., 6., 17., 431., 438., 437.5, f32::NAN] {
+        mesh[1][6] = other;
+        assert!(!opaque_voxels(&mesh, 0));
+    }
 }
 
 impl Mesh {
@@ -70,6 +97,7 @@ impl Mesh {
         let shadow_batches =
             shadow_batches::build(vertices, indices, shadow_batches::configured_size()?);
         Ok(Self {
+            atlas_only: opaque_voxels(vertices, ribbons.1),
             vertices: Buffer::upload(
                 device,
                 memory,

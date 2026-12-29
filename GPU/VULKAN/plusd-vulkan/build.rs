@@ -157,6 +157,20 @@ fn main() {
     run(Command::new(tool(&format!("spirv-val{suffix}")))
         .args(["--target-env", &target])
         .arg(&software_ray));
+    // Same material source and descriptors, restricted to opaque world draws.
+    let atlas = Path::new(&out).join("world-atlas.frag.spv");
+    run(Command::new(tool(&format!("glslc{suffix}")))
+        .args([
+            &glsl_target,
+            "-DPLUSD_SOFTWARE_RT=1",
+            "-DPLUSD_ATLAS_ONLY=1",
+            "shaders/scene/terrain.frag",
+            "-o",
+        ])
+        .arg(&atlas));
+    run(Command::new(tool(&format!("spirv-val{suffix}")))
+        .args(["--target-env", &target])
+        .arg(&atlas));
     let reflection = Path::new(&out).join("planar.frag.spv");
     run(Command::new(tool(&format!("glslc{suffix}")))
         .args([

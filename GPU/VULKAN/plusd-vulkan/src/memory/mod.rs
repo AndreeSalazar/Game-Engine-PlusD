@@ -1,6 +1,9 @@
 use ash::vk;
 
 use crate::Error;
+fn host() -> vk::MemoryPropertyFlags {
+    vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT
+}
 
 pub(crate) const DEPTH_FORMAT: vk::Format = vk::Format::D32_SFLOAT;
 
@@ -8,19 +11,46 @@ pub(crate) const DEPTH_FORMAT: vk::Format = vk::Format::D32_SFLOAT;
 pub(crate) struct MemoryInfo(pub(crate) vk::PhysicalDeviceMemoryProperties);
 
 impl MemoryInfo {
+    fn compatible(&self, bits: u32, flags: vk::MemoryPropertyFlags) -> Option<u32> {
+        (0..self.0.memory_type_count).find(|&i| {
+            bits & (1 << i) != 0
+                && self.0.memory_types[i as usize]
+                    .property_flags
+                    .contains(flags)
+        })
+    }
+
+    fn fitting_types(&self, req: vk::MemoryRequirements) -> u32 {
+        let mut bits = req.memory_type_bits;
+        for i in 0..self.0.memory_type_count {
+            let heap = self.0.memory_types[i as usize].heap_index as usize;
+            if self.0.memory_heaps[heap].size < req.size {
+                bits &= !(1 << i);
+            }
+        }
+        bits
+    }
+
+    // Readback and staging retain the first coherent host type. For meshes
+    // and BVHs, prefer the CPU-visible GPU heap when the device exposes one.
+    fn input_heap(&self, bits: u32, usage: vk::BufferUsageFlags) -> Option<u32> {
+        use vk::{BufferUsageFlags as Usage, MemoryPropertyFlags as Flags};
+        let inputs = Usage::VERTEX_BUFFER | Usage::INDEX_BUFFER | Usage::STORAGE_BUFFER;
+        if !usage.intersects(inputs) || usage.intersects(Usage::TRANSFER_DST | Usage::TRANSFER_SRC)
+        {
+            return None;
+        }
+        self.compatible(bits, host() | Flags::DEVICE_LOCAL)
+    }
+
     fn allocate(
         self,
         device: &ash::Device,
         requirements: vk::MemoryRequirements,
         flags: vk::MemoryPropertyFlags,
     ) -> Result<vk::DeviceMemory, Error> {
-        let index = (0..self.0.memory_type_count)
-            .find(|&i| {
-                requirements.memory_type_bits & (1 << i) != 0
-                    && self.0.memory_types[i as usize]
-                        .property_flags
-                        .contains(flags)
-            })
+        let index = self
+            .compatible(requirements.memory_type_bits, flags)
             .ok_or(Error::Unsupported("un tipo de memoria Vulkan compatible"))?;
         let info = vk::MemoryAllocateInfo::default()
             .allocation_size(requirements.size)
@@ -28,6 +58,41 @@ impl MemoryInfo {
         // SAFETY: el tipo pertenece al dispositivo y satisface los requisitos del recurso.
         unsafe { device.allocate_memory(&info, None) }.map_err(Error::Vulkan)
     }
+}
+
+#[test]
+fn local_inputs_require_visible_coherent_compatible_memory() {
+    use vk::{BufferUsageFlags as Usage, MemoryPropertyFlags as Flags};
+    let mut properties = vk::PhysicalDeviceMemoryProperties {
+        memory_type_count: 4,
+        ..Default::default()
+    };
+    properties.memory_types[0].property_flags = host();
+    properties.memory_types[1].property_flags = Flags::DEVICE_LOCAL;
+    properties.memory_types[2].property_flags = Flags::DEVICE_LOCAL | Flags::HOST_VISIBLE;
+    properties.memory_types[3].property_flags = Flags::DEVICE_LOCAL | host();
+    properties.memory_types[3].heap_index = 1;
+    properties.memory_heaps[0].size = 4096;
+    properties.memory_heaps[1].size = 2048;
+    let memory = MemoryInfo(properties);
+    let request = vk::MemoryRequirements::default()
+        .size(2048)
+        .memory_type_bits(9);
+    assert_eq!(memory.fitting_types(request), 9);
+    assert_eq!(memory.fitting_types(request.size(2049)), 1);
+    for usage in [
+        Usage::VERTEX_BUFFER,
+        Usage::INDEX_BUFFER,
+        Usage::STORAGE_BUFFER,
+    ] {
+        assert_eq!(memory.input_heap(15, usage), Some(3));
+        assert_eq!(memory.input_heap(7, usage), None);
+        assert_eq!(memory.input_heap(15, usage | Usage::TRANSFER_DST), None);
+    }
+    assert_eq!(memory.compatible(7, host()), Some(0));
+    assert_eq!(memory.compatible(6, host()), None);
+    assert_eq!(memory.input_heap(15, Usage::TRANSFER_SRC), None);
+    assert_eq!(memory.input_heap(15, Usage::UNIFORM_BUFFER), None);
 }
 
 pub(crate) struct Buffer {
@@ -64,6 +129,37 @@ impl Buffer {
         data: &[u8],
         usage: vk::BufferUsageFlags,
     ) -> Result<Self, Error> {
+        let mut retry = None;
+        let prefer_local = std::env::var_os("PLUSD_HOST_BUFFERS").is_none();
+        let result = Self::upload_once(device, memory_info, data, usage, prefer_local, &mut retry);
+        if retry.is_some()
+            && matches!(
+                result,
+                Err(Error::Vulkan(
+                    vk::Result::ERROR_OUT_OF_DEVICE_MEMORY | vk::Result::ERROR_MEMORY_MAP_FAILED
+                ))
+            )
+        {
+            // The failed buffer and allocation were dropped before retrying.
+            static NOTICE: std::sync::Once = std::sync::Once::new();
+            NOTICE.call_once(|| {
+                eprintln!(
+                    "PlusD · memoria local agotada o sin mapeo, reintento en memoria del host"
+                )
+            });
+            return Self::upload_once(device, memory_info, data, usage, false, &mut retry);
+        }
+        result
+    }
+
+    fn upload_once(
+        device: &ash::Device,
+        memory_info: MemoryInfo,
+        data: &[u8],
+        usage: vk::BufferUsageFlags,
+        prefer_local: bool,
+        retry: &mut Option<u32>,
+    ) -> Result<Self, Error> {
         let info = vk::BufferCreateInfo::default()
             .size(data.len() as u64)
             .usage(usage);
@@ -75,12 +171,16 @@ impl Buffer {
             memory: vk::DeviceMemory::null(),
         };
         // SAFETY: el buffer se creó en este dispositivo.
-        let requirements = unsafe { device.get_buffer_memory_requirements(raw) };
-        buffer.memory = memory_info.allocate(
-            device,
-            requirements,
-            vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT,
-        )?;
+        let mut requirements = unsafe { device.get_buffer_memory_requirements(raw) };
+        requirements.memory_type_bits = memory_info.fitting_types(requirements);
+        let bits = &mut requirements.memory_type_bits;
+        if let Some(index) = *retry {
+            *bits &= 1 << index;
+        } else if prefer_local && let Some(local) = memory_info.input_heap(*bits, usage) {
+            *retry = memory_info.compatible(*bits & !(1 << local), host());
+            *bits = 1 << local;
+        }
+        buffer.memory = memory_info.allocate(device, requirements, host())?;
         // SAFETY: la asignación cumple size, alignment y memoryTypeBits. No hay trabajo en vuelo.
         unsafe {
             device
@@ -114,7 +214,9 @@ impl Drop for Buffer {
 }
 
 pub(crate) struct FrameImage {
-    device: ash::Device,
+    // Several complete frames can coexist during resize. Keep the large
+    // device dispatch table out of by-value image arrays on the event stack.
+    device: Box<ash::Device>,
     image: vk::Image,
     memory: vk::DeviceMemory,
     pub(crate) view: vk::ImageView,
@@ -188,7 +290,7 @@ impl FrameImage {
         // SAFETY: el formato se comprobó y la extensión procede de la swapchain.
         let image = unsafe { device.create_image(&info, None) }.map_err(Error::Vulkan)?;
         let mut depth = Self {
-            device: device.clone(),
+            device: Box::new(device.clone()),
             image,
             memory: vk::DeviceMemory::null(),
             view: vk::ImageView::null(),

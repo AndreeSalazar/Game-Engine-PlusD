@@ -206,6 +206,26 @@ pub fn run_with_capture_size(
     run_configured(config, fixed_capture, !fixed_capture, false, callback)
 }
 
+pub enum WindowMode {
+    Resizable,
+    /// Exact physical client size with focus and input.
+    Borderless,
+    /// Exact physical size without desktop activation.
+    Capture,
+}
+
+pub fn run_with_mode(
+    config: WindowConfig<'_>,
+    mode: WindowMode,
+    callback: impl FnMut(&Window, Event) -> CallbackResult,
+) -> CallbackResult {
+    match mode {
+        WindowMode::Resizable => run(config, callback),
+        WindowMode::Borderless => run_configured(config, true, true, false, callback),
+        WindowMode::Capture => run_with_capture_size(config, true, callback),
+    }
+}
+
 /// A resizable diagnostic window that must not request desktop activation.
 pub fn run_inactive(
     config: WindowConfig<'_>,
@@ -261,11 +281,21 @@ impl<F: FnMut(&Window, Event) -> CallbackResult> ApplicationHandler for App<'_, 
         let attributes = if self.fixed_capture {
             // A decorated window the size of the monitor gets clamped to
             // the desktop work area on Windows, invalidating exact captures.
-            attributes
+            let mut attributes = attributes
                 .with_inner_size(PhysicalSize::new(width, height))
                 .with_min_inner_size(PhysicalSize::new(width, height))
                 .with_decorations(false)
-                .with_resizable(false)
+                .with_resizable(false);
+            if self.active
+                && let Some(monitor) = event_loop.primary_monitor()
+            {
+                let origin = monitor.position();
+                let screen = monitor.size();
+                let x = origin.x + (screen.width.saturating_sub(width) / 2) as i32;
+                let y = origin.y + (screen.height.saturating_sub(height) / 2) as i32;
+                attributes = attributes.with_position(winit::dpi::PhysicalPosition::new(x, y));
+            }
+            attributes
         } else {
             attributes.with_inner_size(LogicalSize::new(width, height))
         };
