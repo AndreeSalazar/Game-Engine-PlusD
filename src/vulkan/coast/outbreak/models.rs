@@ -240,6 +240,14 @@ pub(super) fn inspect_project(
                 return Err("shell diagnostic violated geometry/state conservation".into());
             }
             result["models"][index]["shell"]["cpu_probe"] = probe;
+            let geometric = super::contact_objects::probe(model);
+            if geometric["contact_found"] != true
+                || geometric["far_control_rejected"] != true
+                || geometric["finite"] != true
+            {
+                return Err("geometric contact fixture did not pass".into());
+            }
+            result["models"][index]["shell"]["geometric_probe"] = geometric;
         }
         let Some((rig, profile)) = model.rig.as_ref().zip(model.ragdoll.as_ref()) else {
             continue;

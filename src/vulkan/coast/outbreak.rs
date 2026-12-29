@@ -1,6 +1,7 @@
 //! Optional short survival encounter in a flat, walkable sector.
 //! The app owns simulation and transforms, Present owns the resident mesh.
 mod behavior;
+mod contact_objects;
 mod fall;
 use behavior::Behavior;
 mod front;
@@ -31,6 +32,10 @@ pub struct Mission {
     ragdoll: Option<fall::Profile>,
     #[serde(default)]
     shell_contract: Option<String>,
+    #[serde(default)]
+    contact_objects: Vec<contact_objects::Spec>,
+    #[serde(default)]
+    persist_shell_debris: bool,
     #[serde(skip)]
     models: Vec<models::Model>,
     #[serde(default)]
@@ -50,6 +55,8 @@ struct Game {
     enemies: Vec<Enemy>,
     fallen: Vec<Enemy>,
     debris: Vec<shell::Debris>,
+    objects: Vec<contact_objects::Object>,
+    persist_shell_debris: bool,
     model_count: usize,
     behaviors: Vec<Behavior>,
     wave: usize,
@@ -168,6 +175,27 @@ impl Mission {
             },
         )?;
         let budget = models::report(&self.models, &self.waves)?;
+        let mut ids = std::collections::BTreeSet::new();
+        let persistence_budget = if self.persist_shell_debris {
+            shell::MAX_DEBRIS_VERTICES as u64
+        } else {
+            0
+        };
+        if self.contact_objects.len() > contact_objects::MAX_OBJECTS
+            || self.contact_objects.iter().any(|o| {
+                !o.valid() || !inside([o.position[0], o.position[2]]) || !ids.insert(&o.id)
+            })
+            || budget["max_batch_vertices"].as_u64().unwrap_or(96000)
+                + 24 * self.contact_objects.len() as u64
+                + persistence_budget
+                > 96000
+            || budget["max_batch_indices"].as_u64().unwrap_or(288000)
+                + 24 * self.contact_objects.len() as u64
+                + persistence_budget
+                > 288000
+        {
+            return Err("invalid or excessive generic contact objects".into());
+        }
         eprintln!(
             "PlusD infected model bank: models={} cpu_bytes={} batch_gpu_bytes_estimate={}",
             budget["model_count"], budget["cpu_model_bytes"], budget["estimated_batch_gpu_bytes"]
@@ -175,6 +203,13 @@ impl Mission {
         let g = &mut self.game;
         g.model_count = self.models.len();
         g.behaviors = self.models.iter().map(|m| m.behavior).collect();
+        g.persist_shell_debris = self.persist_shell_debris;
+        g.objects = self
+            .contact_objects
+            .iter()
+            .cloned()
+            .map(contact_objects::Object::new)
+            .collect();
         // Share one visibility graph between all pursuers.
         for &[x, z, xx, zz] in &coast.obstacles {
             for a in [x - 0.32, xx + 0.32] {
@@ -218,7 +253,9 @@ impl Mission {
     }
 
     pub(super) fn inspect_models(&self) -> Result<serde_json::Value, Box<dyn Error>> {
-        models::inspect_project(&self.models, &self.waves)
+        let mut r = models::inspect_project(&self.models, &self.waves)?;
+        r["contact_objects"] = serde_json::json!({"configured":self.contact_objects.len(),"limit":contact_objects::MAX_OBJECTS,"contact":"sphere vs skinned exterior shell triangles","persist_shell_debris_within_encounter":self.persist_shell_debris,"persistent_vertex_limit":shell::MAX_DEBRIS_VERTICES});
+        Ok(r)
     }
 
     pub(super) fn inspect_front(&mut self) -> Option<serde_json::Value> {
@@ -259,7 +296,14 @@ impl Mission {
             paths: std::mem::take(&mut self.game.paths),
             visible: self.game.visible,
             model_count: self.models.len(),
+            persist_shell_debris: self.persist_shell_debris,
             behaviors: self.models.iter().map(|m| m.behavior).collect(),
+            objects: self
+                .contact_objects
+                .iter()
+                .cloned()
+                .map(contact_objects::Object::new)
+                .collect(),
             ..Game::default()
         };
         if let Some(f) = &mut self.front {
@@ -295,9 +339,8 @@ impl Mission {
             g.clock += STEP;
             if !g.debris.is_empty() {
                 for d in &mut g.debris {
-                    d.step(walls);
+                    g.dirty |= d.step(walls);
                 }
-                g.dirty = true;
             }
             if !g.fallen.is_empty() {
                 g.fallen.retain_mut(|e| {
@@ -309,6 +352,17 @@ impl Mission {
                     }
                     e.fall < 1.65
                 });
+                g.dirty = true;
+            }
+            if !g.objects.is_empty() {
+                contact_objects::advance(
+                    &mut g.objects,
+                    &mut g.enemies,
+                    &mut g.fallen,
+                    &self.models,
+                    walls,
+                    &mut g.debris,
+                );
                 g.dirty = true;
             }
             if self
@@ -426,7 +480,11 @@ impl Mission {
         if let Some(f) = &mut self.front {
             f.upload(g.clock, present)?;
         }
-        if g.enemies.is_empty() && g.fallen.is_empty() && g.debris.is_empty() {
+        if g.enemies.is_empty()
+            && g.fallen.is_empty()
+            && g.debris.is_empty()
+            && g.objects.is_empty()
+        {
             if g.visible {
                 present.release_world_layer(CROWD)?;
             }
@@ -493,6 +551,9 @@ impl Mission {
             for d in &g.debris {
                 d.upload(&mut vertices, &mut indices);
             }
+            for o in &g.objects {
+                o.upload(&mut vertices, &mut indices);
+            }
             present.load_world_layer(CROWD, &vertices, &indices)?;
             g.visible = true;
         }
@@ -508,7 +569,9 @@ impl Game {
 
     fn spawn(&mut self, wave: &[[f32; 3]]) {
         self.fallen.clear();
-        self.debris.clear();
+        if !self.persist_shell_debris {
+            self.debris.clear();
+        }
         self.enemies = wave
             .iter()
             .enumerate()

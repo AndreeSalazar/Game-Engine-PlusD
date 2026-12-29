@@ -14,6 +14,7 @@ type V = [f32; 3];
 type Vertex = [f32; 10];
 const MAX_FRAGMENTS: usize = 24;
 pub(super) const MAX_DEBRIS: usize = 8 * MAX_FRAGMENTS;
+pub(super) const MAX_DEBRIS_VERTICES: usize = 4096;
 #[derive(Deserialize)]
 struct Bank {
     format: String,
@@ -219,6 +220,7 @@ pub(super) struct State {
 }
 #[derive(Clone)]
 pub(super) struct Debris {
+    identity: Option<(usize, String)>,
     vertices: Vec<Vertex>,
     center: V,
     initial: V,
@@ -256,6 +258,7 @@ impl Debris {
             .fold(0.005, f32::max);
         let speed = (0.16 / mass.sqrt()).clamp(0.15, 1.7);
         Self {
+            identity: None,
             vertices,
             center,
             initial: center,
@@ -265,7 +268,15 @@ impl Debris {
             angle: 0.,
         }
     }
-    pub(super) fn step(&mut self, walls: &[Wall]) {
+    pub(super) fn step(&mut self, walls: &[Wall]) -> bool {
+        if self.center[1] <= self.radius + 0.001
+            && len(self.velocity) < 0.07
+            && self.spin.abs() < 0.02
+        {
+            self.velocity = [0.; 3];
+            self.spin = 0.;
+            return false;
+        }
         for _ in 0..4 {
             let dt = STEP / 4.;
             self.velocity[1] -= 9.81 * dt;
@@ -293,6 +304,7 @@ impl Debris {
                 }
             }
         }
+        true
     }
     pub(super) fn upload(&self, v: &mut Vec<Vertex>, i: &mut Vec<u32>) {
         let base = v.len() as u32;
@@ -343,13 +355,6 @@ pub(super) fn contact(
         })
         .map(|(i, _)| i)?;
     let f = &m.shell[nearest];
-    let state = &mut e.shell[nearest];
-    state.wear += 1.;
-    let limit = (f.resistance / 2.4).sqrt().clamp(1., 20.);
-    if state.wear + 1e-6 < limit {
-        return None;
-    }
-    state.detached = true;
     let vertices = f
         .vertices
         .clone()
@@ -359,7 +364,72 @@ pub(super) fn contact(
         })
         .collect();
     let direction = normal([e.pos[0] - source[0], 0., e.pos[1] - source[1]]);
-    debris.push(Debris::new(vertices, direction, f.mass * e.size.powi(3)));
+    surface_contact(e, m, nearest, vertices, direction, 1., debris)
+}
+/// Actual animated, optionally ragdolled, exterior triangles in world coordinates.
+pub(super) fn surface(e: &Enemy, m: &Model, index: usize) -> Option<Vec<Vertex>> {
+    let f = m.shell.get(index)?;
+    let rig = m.rig.as_ref()?;
+    let pose = rig.pose(e);
+    let palette = e
+        .physics
+        .as_ref()
+        .zip(m.ragdoll.as_ref())
+        .map(|(fall, profile)| fall.palette(profile, e));
+    Some(
+        f.vertices
+            .clone()
+            .map(|i| {
+                let p = m.mesh.vertices[i];
+                let mut v = pose.vertex(i);
+                if let Some(palette) = &palette {
+                    v = super::fall::deform(palette, &rig.skin[i], v);
+                }
+                world(e, v, [p[6], p[7], p[8]])
+            })
+            .collect(),
+    )
+}
+/// A generic contact carries the exact tested fragment and sampled triangle positions.
+pub(super) fn surface_contact(
+    e: &mut Enemy,
+    m: &Model,
+    index: usize,
+    vertices: Vec<Vertex>,
+    direction: V,
+    wear: f32,
+    debris: &mut Vec<Debris>,
+) -> Option<String> {
+    let f = m.shell.get(index)?;
+    if debris.iter().map(|d| d.vertices.len()).sum::<usize>() + vertices.len() > MAX_DEBRIS_VERTICES
+        || debris.iter().any(|d| {
+            d.identity
+                .as_ref()
+                .is_some_and(|(actor, id)| *actor == e.encounter_id && id == &f.id)
+        })
+        || !wear.is_finite()
+        || wear <= 0.
+        || debris.len() >= MAX_DEBRIS
+        || vertices.len() != f.vertices.len()
+    {
+        return None;
+    }
+    if e.shell.len() != m.shell.len() {
+        e.shell = vec![State::default(); m.shell.len()];
+    }
+    let state = &mut e.shell[index];
+    if state.detached {
+        return None;
+    }
+    state.wear += wear;
+    let limit = (f.resistance / 2.4).sqrt().clamp(1., 20.);
+    if state.wear + 1e-6 < limit {
+        return None;
+    }
+    state.detached = true;
+    let mut d = Debris::new(vertices, direction, f.mass * e.size.powi(3));
+    d.identity = Some((e.encounter_id, f.id.clone()));
+    debris.push(d);
     Some(f.id.clone())
 }
 pub(super) fn indices(model: &Model, enemy: &Enemy, base: u32, out: &mut Vec<u32>) {
@@ -438,6 +508,29 @@ mod tests {
         a.triangles[0][2] = 2;
         a.bind_vertices_m[2] = a.bind_vertices_m[1];
         assert!(!a.valid());
+    }
+    #[test]
+    fn persistent_fragments_survive_wave_change_but_explicit_default_clears() {
+        let v = vec![
+            [0., 1., 0., 0., 1., 0., 9., 1., 1., 1.],
+            [0.05, 1., 0., 0., 1., 0., 9., 1., 1., 1.],
+            [0., 1.05, 0., 0., 1., 0., 9., 1., 1., 1.],
+        ];
+        let mut d = Debris::new(v, [1., 0., 0.], 0.1);
+        d.identity = Some((0, "piece".into()));
+        let mut game = super::super::Game {
+            persist_shell_debris: true,
+            ..Default::default()
+        };
+        game.debris.push(d);
+        game.wave = 1;
+        game.spawn(&[[0., 0., 1.]]);
+        assert_eq!(game.debris[0].identity, Some((0, "piece".into())));
+        assert_eq!(game.enemies[0].encounter_id, 8);
+        game.persist_shell_debris = false;
+        game.wave = 2;
+        game.spawn(&[[0., 0., 1.]]);
+        assert!(game.debris.is_empty());
     }
     #[test]
     fn debris_floor_and_wall() {
