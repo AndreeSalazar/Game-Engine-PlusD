@@ -7,13 +7,14 @@ layout(binding=0,std430) readonly buffer Header { uint h[]; } header;
 layout(binding=1,std430) readonly buffer Atlas { Group groups[]; } atlas;
 layout(binding=2,std430) buffer Work { uint words[]; } work;
 layout(binding=3,std430) readonly buffer Spatial { uint words[]; } spatial;
+layout(binding=4,std430) readonly buffer Occluders { uint words[]; } optical;
 layout(push_constant) uniform View {
     vec4 eyeAspect; vec4 rightFocal; vec4 upNear; vec4 forwardFar;
     uvec4 control; // phase, expected generation lo/hi, expected index capacity
 } view;
 const uint SIGNATURE=0x3148564cu; // LVH1 little endian
 const uint MAX_GROUPS=4096u;
-const uint STATE_WORDS=36u;
+const uint STATE_WORDS=40u;
 bool finite3(vec3 v){return !any(isnan(v))&&!any(isinf(v));}
 bool finite4(vec4 v){return !any(isnan(v))&&!any(isinf(v));}
 bool admitted(){
@@ -62,6 +63,61 @@ bool spatial_admitted(uint n){
         && spatial.words[5]==n && parents>0u && parents<=n
         && spatial.words[7]==16u && uint(spatial.words.length())==8u+12u*parents+n;
 }
+bool optical_admitted(){
+    if(optical.words.length()<8) return false;
+    uint k=optical.words[5];
+    return optical.words[0]==0x314f564cu&&optical.words[1]==1u
+        &&optical.words[2]==uint(optical.words.length())
+        &&optical.words[3]==view.control.y&&optical.words[4]==view.control.z
+        &&k>0u&&k<=4u&&optical.words[6]==0u&&optical.words[7]==0u
+        &&uint(optical.words.length())==8u+8u*k;
+}
+vec3 corner(vec3 lo,vec3 hi,uint i){
+    return vec3((i&1u)==0u?lo.x:hi.x,(i&2u)==0u?lo.y:hi.y,(i&4u)==0u?lo.z:hi.z);
+}
+bool covers(Group g,uint blocker){
+    vec3 targetLo=g.lo.xyz,targetHi=g.hi.xyz;
+    if(!finite3(targetLo)||!finite3(targetHi)||any(greaterThanEqual(targetLo,targetHi))
+        ||!finite4(view.eyeAspect)||!finite4(view.forwardFar)||!finite4(view.upNear)||view.upNear.w<=0.0) return false;
+    if(abs(dot(view.forwardFar.xyz,view.forwardFar.xyz)-1.0)>0.0001) return false;
+    uint at=8u+8u*blocker;
+    vec3 lo=uintBitsToFloat(uvec3(optical.words[at],optical.words[at+1u],optical.words[at+2u]));
+    vec3 hi=uintBitsToFloat(uvec3(optical.words[at+4u],optical.words[at+5u],optical.words[at+6u]));
+    if(!finite3(lo)||!finite3(hi)||any(greaterThanEqual(lo,hi))) return false;
+    vec3 eye=view.eyeAspect.xyz,f=view.forwardFar.xyz;
+    vec3 scale=max(max(abs(lo),abs(hi)),max(abs(eye),max(abs(targetLo),abs(targetHi))));
+    vec3 pad=max(vec3(0.02),scale*1e-5);
+    lo+=pad;hi-=pad;targetLo-=pad;targetHi+=pad;
+    if(any(greaterThanEqual(lo,hi))||(all(greaterThanEqual(eye,lo))&&all(lessThanEqual(eye,hi))))return false;
+    for(uint c=0u;c<8u;c++){
+        if(dot(corner(lo,hi,c)-eye,f)<=view.upNear.w+0.02) return false;
+    }
+    // All eight target rays must traverse exactly the same shrunken solid,
+    // strictly before the expanded target. No mixed proxy or depth guess.
+    for(uint c=0u;c<8u;c++){
+        vec3 d=corner(targetLo,targetHi,c)-eye;
+        if(dot(d,f)<=view.upNear.w+0.02)return false;
+        float enter=0.0,leave=1.0;
+        for(int a=0;a<3;a++){
+            if(abs(d[a])<1e-6){
+                if(eye[a]<=lo[a]||eye[a]>=hi[a])return false;
+            }else{
+                float u=(lo[a]-eye[a])/d[a],v=(hi[a]-eye[a])/d[a];
+                enter=max(enter,min(u,v));leave=min(leave,max(u,v));
+            }
+        }
+        if(enter<=1e-5||leave>=1.0-1e-5||leave-enter<=1e-5)return false;
+    }
+    return true;
+}
+bool optically_hidden(Group g,uint state,bool trace){
+    if(work.words[state+27u]!=4u||!optical_admitted())return false;
+    for(uint b=0u;b<optical.words[5];b++){
+        if(trace) atomicAdd(work.words[state+36u],1u);
+        if(covers(g,b))return true;
+    }
+    return false;
+}
 void publish_group(uint i,uint n,uint parentCoverage,uint state,bool trace){
     uint off=8u+5u*i;
     for(uint j=0u;j<5u;j++) work.words[off+j]=0u;
@@ -72,6 +128,7 @@ void publish_group(uint i,uint n,uint parentCoverage,uint state,bool trace){
     if(parentCoverage==0u){if(trace) atomicAdd(work.words[state+31u],1u);return;}
     if(parentCoverage==1u){if(trace) atomicAdd(work.words[state+29u],1u);if(coverage(g)==0u)return;}
     else if(trace) atomicAdd(work.words[state+30u],1u);
+    if(optically_hidden(g,state,trace)){if(trace) atomicAdd(work.words[state+37u],1u);return;}
     work.words[off]=count;work.words[off+1u]=1u;work.words[off+2u]=first;
     work.words[off+3u]=0u;work.words[off+4u]=0u;
     uint dst=atomicAdd(work.words[4],1u);
@@ -85,12 +142,12 @@ shared uint clusterCoverage;
 void main(){
     uint i=gl_GlobalInvocationID.x,n=uint(atlas.groups.length());
     uint state=8u+6u*n;
-    if(view.control.x==3u||view.control.x==6u||view.control.x==9u||view.control.x==11u){
-        uint compact=view.control.x==11u?3u:(view.control.x==9u?2u:(view.control.x==6u?1u:0u));
+    if(view.control.x==3u||view.control.x==6u||view.control.x==9u||view.control.x==11u||view.control.x==12u){
+        uint compact=view.control.x==12u?4u:(view.control.x==11u?3u:(view.control.x==9u?2u:(view.control.x==6u?1u:0u)));
         if(i!=0u || n<128u || n>MAX_GROUPS || uint(work.words.length())!=state+STATE_WORDS) return;
         work.words[state]=0u;work.words[state+1u]=1u;work.words[state+2u]=1u;
         work.words[state+4u]=0u;
-        if(!admitted()||(compact>=2u&&!spatial_admitted(n))){
+        if(!admitted()||(compact>=2u&&!spatial_admitted(n))||(compact==4u&&!optical_admitted())){
             work.words[state+3u]=0u;work.words[state+27u]=compact;
             for(uint j=0u;j<state;j++) work.words[j]=0u;
             return;
@@ -116,7 +173,7 @@ void main(){
         work.words[state+26u]=view.control.w;work.words[state+27u]=compact;
         work.words[state+32u]=0u;
         work.words[state+34u]=compact>=2u?1u:0u;
-        if(compact==3u && work.words[state+33u]>0u){
+        if(compact>=3u && work.words[state+33u]>0u){
             work.words[state+33u]--;work.words[state+34u]=0u;work.words[state+35u]++;
         }
         work.words[state]=work.words[state+34u]==1u?spatial.words[6]:(n+63u)/64u;
@@ -125,8 +182,8 @@ void main(){
         publish_group(i,n,1u,state,false);
     } else if(view.control.x==8u||view.control.x==10u){
         if(!admitted()||!spatial_admitted(n)) return;
-        if(work.words[state+27u]==3u&&work.words[state+34u]==0u){
-            if(i<n) publish_group(i,n,1u,state,false);
+        if(work.words[state+27u]>=3u&&work.words[state+34u]==0u){
+            if(i<n) publish_group(i,n,1u,state,view.control.x==10u&&work.words[state+27u]==4u);
             return;
         }
         uint lane=gl_LocalInvocationID.x,k=gl_WorkGroupID.x;
@@ -145,7 +202,8 @@ void main(){
                 parent.range=uvec4(0u,0u,1u,0u);
                 clusterCoverage=coverage(parent);
                 if(trace) atomicAdd(work.words[state+28u],1u);
-                if(work.words[state+27u]==3u)
+                if(clusterCoverage!=0u&&optically_hidden(parent,state,trace)){clusterCoverage=0u;if(trace){atomicAdd(work.words[state+38u],1u);atomicAdd(work.words[state+39u],clusterLength);}}
+                if(work.words[state+27u]>=3u)
                     atomicAdd(work.words[state+32u],1u+(clusterCoverage==1u?clusterLength:0u));
             }
         }
@@ -156,7 +214,7 @@ void main(){
             publish_group(child,n,clusterCoverage,state,trace);
         }
     } else if(view.control.x==1u||view.control.x==4u){
-        if(i!=0u||!admitted()||work.words[state+4u]==1u||(work.words[state+27u]>=2u&&!spatial_admitted(n))) return;
+        if(i!=0u||!admitted()||work.words[state+4u]==1u||(work.words[state+27u]>=2u&&!spatial_admitted(n))||(work.words[state+27u]==4u&&!optical_admitted())) return;
         if(work.words[3]!=0u||work.words[4]>n){
             work.words[3]=2u;work.words[4]=0u;work.words[state+3u]=0u;
             for(uint j=8u;j<8u+6u*n;j++) work.words[j]=0u;
@@ -165,7 +223,7 @@ void main(){
         work.words[3]=1u;
         // Same number of group slots means a measurable query-count proxy,
         // not GPU cycles. Do not use readback to choose the next rebuild.
-        if(work.words[state+27u]==3u && work.words[state+34u]==1u
+        if(work.words[state+27u]>=3u && work.words[state+34u]==1u
             && work.words[state+32u]>n) work.words[state+33u]=8u;
         if(work.words[state]>0u) work.words[state+3u]=1u;
         work.words[0]=(work.words[4]+63u)/64u;

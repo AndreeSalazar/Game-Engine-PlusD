@@ -17,6 +17,47 @@ fn corners(low: [f64; 3], high: [f64; 3]) -> [[f64; 3]; 8] {
     })
 }
 
+pub(crate) fn certified_blockers(vertices: &[[f32; 10]], indices: &[u32]) -> Vec<SolidBox> {
+    let area = |b: &SolidBox| {
+        let d: [f64; 3] = std::array::from_fn(|i| b.high[i] - b.low[i]);
+        d[0] * d[1] + d[1] * d[2] + d[2] * d[0]
+    };
+    let mut out = Vec::with_capacity(5);
+    for indices in indices.as_chunks::<36>().0 {
+        if let Some(b) = SolidBox::certify(vertices, indices) {
+            out.push(b);
+            out.sort_by(|a, b| area(b).total_cmp(&area(a)));
+            out.truncate(4);
+        }
+    }
+    out
+}
+
+pub(crate) fn packet(blockers: &[SolidBox], generation: u64) -> Vec<u32> {
+    if blockers.is_empty() || blockers.len() > 4 || generation == 0 {
+        return vec![0];
+    }
+    let mut out = vec![
+        u32::from_le_bytes(*b"LVO1"),
+        1,
+        (8 + 8 * blockers.len()) as u32,
+        generation as u32,
+        (generation >> 32) as u32,
+        blockers.len() as u32,
+        0,
+        0,
+    ];
+    for b in blockers {
+        let mut words = [0; 8];
+        for i in 0..3 {
+            words[i] = (b.low[i] as f32).to_bits();
+            words[i + 4] = (b.high[i] as f32).to_bits();
+        }
+        out.extend(words);
+    }
+    out
+}
+
 impl SolidBox {
     /// Only accept a closed outward-facing cuboid with two full triangles per face.
     /// The material whitelist is the engine's known opaque, undeformed 9/436 path.

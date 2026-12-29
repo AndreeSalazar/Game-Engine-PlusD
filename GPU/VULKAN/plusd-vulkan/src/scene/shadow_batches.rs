@@ -199,6 +199,7 @@ pub(crate) fn vector_mode() -> u8 {
         Ok("7") => 7,
         Ok("8") => 8,
         Ok("9") => 9,
+        Ok("10") => 10,
         _ => 0,
     }
 }
@@ -229,7 +230,7 @@ fn admitted(
         {
             Some(8)
         }
-        3..=9
+        3..=10
             if static_mesh
                 && fresh_residency
                 && batches.len() >= 128
@@ -377,6 +378,34 @@ fn ranges(batches: &[Batch], camera: &ShadowCameraData) -> Vec<(u32, u32)> {
 }
 
 impl Mesh {
+    pub(crate) fn optical_minimum(
+        &self,
+        camera: &ShadowCameraData,
+        blockers: &[crate::vector_occlusion::SolidBox],
+    ) -> Vec<(u32, u32)> {
+        let eye = std::array::from_fn(|i| f64::from(camera[0][i]));
+        let forward = std::array::from_fn(|i| f64::from(camera[3][i]));
+        let near = f64::from(camera[2][3]);
+        let mut result = Vec::new();
+        for batch in &self.shadow_batches {
+            if batch.visible(camera)
+                && !(batch.bounded
+                    && blockers.iter().any(|b| {
+                        b.covers(
+                            eye,
+                            forward,
+                            near,
+                            batch.lo.map(f64::from),
+                            batch.hi.map(f64::from),
+                        )
+                    }))
+            {
+                append_range(&mut result, batch);
+            }
+        }
+        result
+    }
+
     pub(crate) fn visible_ranges(
         &self,
         camera: &ShadowCameraData,
@@ -386,7 +415,7 @@ impl Mesh {
             return None;
         }
         let available = self.shadow_batches.len();
-        let mut plan = if matches!(vector, 4..=9) {
+        let mut plan = if matches!(vector, 4..=10) {
             self.vector_plan
                 .as_ref()
                 .map(|p| p.borrow_mut())
@@ -409,7 +438,7 @@ impl Mesh {
         {
             return Some(cached);
         }
-        let hierarchical = if matches!(vector, 4..=9) {
+        let hierarchical = if matches!(vector, 4..=10) {
             plan.as_mut()
                 .is_some_and(|p| key.is_some() && p.hierarchical())
         } else {

@@ -142,10 +142,20 @@ impl<W> Present<W> {
                 let expected = mesh
                     .visible_ranges(&camera, 0)
                     .ok_or(Error::Unsupported("LV-GPU no CPU oracle"))?;
-                let (groups, visible, indices, calls) = gpu.diagnostic_idle(&expected.ranges)?;
+                let minimum = gpu
+                    .optical_blockers()
+                    .map(|b| mesh.optical_minimum(&camera, b));
+                let (groups, visible, indices, calls) =
+                    gpu.diagnostic_idle(&expected.ranges, minimum.as_deref())?;
                 eprintln!(
-                    "PlusD LV-GPU final: mesh={} groups={groups} visible={visible} gpu_indices={indices}/{} indirect_calls={calls} cpu_ranges=exact",
-                    mesh.shadow_id, mesh.count
+                    "PlusD LV-GPU final: mesh={} groups={groups} visible={visible} gpu_indices={indices}/{} indirect_calls={calls} cpu_ranges={}",
+                    mesh.shadow_id,
+                    mesh.count,
+                    if minimum.is_some() {
+                        "certified_subset"
+                    } else {
+                        "exact"
+                    }
                 );
             }
         }
