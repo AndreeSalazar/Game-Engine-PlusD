@@ -31,6 +31,24 @@ float filterShadow(sampler2D map, vec2 lightXY, float span, float depth,
         ? nearShadowRadius(map, pixel, nearest, size, texelMetres, depth, depthSlope, bias)
         : 2.0;
     float lit = 0.0, weights = 0.0;
+    bool rectangularPcf = mod(settings.oldLens.y,256.0)>=128.0;
+    // At fixed radius 2, one of the two extreme offsets per axis has zero weight.
+    // All original taps must be interior: clamped duplicates are not discarded.
+    if (rectangularPcf && !variableRadius &&
+        all(greaterThanEqual(nearest-ivec2(2),ivec2(0))) &&
+        all(lessThan(nearest+ivec2(2),size))) {
+        ivec2 first = nearest - ivec2(2) + ivec2(greaterThanEqual(pixel,vec2(nearest)));
+        for (int y=0; y<4; ++y) for (int x=0; x<4; ++x) {
+            ivec2 tap = first + ivec2(x,y);
+            vec2 offset = vec2(tap) - pixel;
+            vec2 tent = max(vec2(0.0), radius-abs(offset));
+            float w = tent.x * tent.y;
+            float receiver = depth + dot(depthSlope, offset*texelMetres);
+            lit += w * step(receiver-bias, texelFetch(map,tap,0).r);
+            weights += w;
+        }
+        return lit / max(weights,0.001);
+    }
     bool exactZeroPcf = mod(settings.oldLens.y,128.0)>=64.0;
     for (int y=-2; y<=2; ++y) for (int x=-2; x<=2; ++x) {
         ivec2 tap = clamp(nearest + ivec2(x,y), ivec2(0), size-1);
