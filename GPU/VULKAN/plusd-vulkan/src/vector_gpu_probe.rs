@@ -10,7 +10,10 @@ const N: usize = 128;
 const ID: u64 = 0x1_0324_0104;
 const CAP: u32 = N as u32 * 3;
 
-struct Resident {
+pub(crate) struct Resident {
+    count: u32,
+    prepared: std::cell::Cell<u32>,
+    diagnostic_camera: std::cell::Cell<Option<[[f32; 4]; 4]>>,
     device: ash::Device,
     header: Buffer,
     atlas: Buffer,
@@ -32,15 +35,32 @@ impl Resident {
                 .raw()
                 .get_physical_device_memory_properties(context.device().physical())
         });
+        Self::create(device, memory, header, groups)
+    }
+
+    pub(crate) fn create(
+        device: &ash::Device,
+        memory: MemoryInfo,
+        header: &[u32],
+        groups: &[[u32; 12]],
+    ) -> Result<Self, Error> {
+        let count =
+            u32::try_from(groups.len()).map_err(|_| Error::Unsupported("LV-GPU group count"))?;
+        if !(128..=4096).contains(&count) {
+            return Err(Error::Unsupported("LV-GPU group count"));
+        }
         let usage = vk::BufferUsageFlags::STORAGE_BUFFER;
         let mut this = Self {
+            count,
+            prepared: std::cell::Cell::new(0),
+            diagnostic_camera: std::cell::Cell::new(None),
             device: device.clone(),
             header: Buffer::upload(device, memory, bytemuck::cast_slice(header), usage)?,
             atlas: Buffer::upload(device, memory, bytemuck::cast_slice(groups), usage)?,
             output: Buffer::upload(
                 device,
                 memory,
-                bytemuck::cast_slice(&vec![0_u32; 8 + 6 * N]),
+                bytemuck::cast_slice(&vec![0_u32; 8 + 6 * groups.len()]),
                 usage | vk::BufferUsageFlags::INDIRECT_BUFFER | vk::BufferUsageFlags::TRANSFER_DST,
             )?,
             layout: vk::DescriptorSetLayout::null(),
@@ -138,21 +158,41 @@ impl Resident {
         Ok(this)
     }
 
-    fn run(&self, context: &Context, camera: [[f32; 4]; 4], id: u64) -> Result<Vec<u32>, Error> {
+    fn record(
+        &self,
+        cmd: vk::CommandBuffer,
+        camera: [[f32; 4]; 4],
+        id: u64,
+        capacity: u32,
+        diagnostic: bool,
+    ) {
         let device = &self.device;
-        let pool = Pool::create(device, context.graphics_queue())?;
-        let cmd = pool.begin()?;
         let mut params = [0_u32; 20];
         for (dst, v) in params[..16].iter_mut().zip(camera.iter().flatten()) {
             *dst = v.to_bits();
         }
         params[17] = id as u32;
         params[18] = (id >> 32) as u32;
-        params[19] = CAP;
+        params[19] = capacity;
         // SAFETY: the queue supports compute, state owns all bound resources, commands
         // have non-overlapping stages and explicit memory dependencies. The only CPU
         // wait/read is diagnostic AFTER the GPU-selected indirect dispatch completes.
         unsafe {
+            device.cmd_pipeline_barrier(
+                cmd,
+                vk::PipelineStageFlags::DRAW_INDIRECT | vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::DependencyFlags::empty(),
+                &[vk::MemoryBarrier::default()
+                    .src_access_mask(
+                        vk::AccessFlags::INDIRECT_COMMAND_READ
+                            | vk::AccessFlags::SHADER_READ
+                            | vk::AccessFlags::SHADER_WRITE,
+                    )
+                    .dst_access_mask(vk::AccessFlags::TRANSFER_WRITE)],
+                &[],
+                &[],
+            );
             device.cmd_fill_buffer(cmd, self.output.raw, 0, vk::WHOLE_SIZE, 0);
             device.cmd_pipeline_barrier(
                 cmd,
@@ -181,7 +221,7 @@ impl Resident {
                 0,
                 bytemuck::cast_slice(&params),
             );
-            device.cmd_dispatch(cmd, (N as u32).div_ceil(64), 1, 1);
+            device.cmd_dispatch(cmd, self.count.div_ceil(64), 1, 1);
             device.cmd_pipeline_barrier(
                 cmd,
                 vk::PipelineStageFlags::COMPUTE_SHADER,
@@ -217,6 +257,24 @@ impl Resident {
                 &[],
                 &[],
             );
+            if !diagnostic {
+                if std::env::var_os("PLUSD_VECTOR_GPU_READBACK").is_some() {
+                    device.cmd_pipeline_barrier(
+                        cmd,
+                        vk::PipelineStageFlags::COMPUTE_SHADER | vk::PipelineStageFlags::TRANSFER,
+                        vk::PipelineStageFlags::HOST,
+                        vk::DependencyFlags::empty(),
+                        &[vk::MemoryBarrier::default()
+                            .src_access_mask(
+                                vk::AccessFlags::SHADER_WRITE | vk::AccessFlags::TRANSFER_WRITE,
+                            )
+                            .dst_access_mask(vk::AccessFlags::HOST_READ)],
+                        &[],
+                        &[],
+                    );
+                }
+                return;
+            }
             params[16] = 2;
             device.cmd_push_constants(
                 cmd,
@@ -239,6 +297,116 @@ impl Resident {
                 &[],
                 &[],
             );
+        }
+    }
+
+    pub(crate) fn prepare_draw(
+        &self,
+        cmd: vk::CommandBuffer,
+        camera: [[f32; 4]; 4],
+        id: u64,
+        capacity: u32,
+        limit: u32,
+    ) {
+        self.prepared.set(0);
+        if limit == 0 {
+            return;
+        }
+        self.record(cmd, camera, id, capacity, false);
+        if std::env::var_os("PLUSD_VECTOR_GPU_READBACK").is_some() {
+            self.diagnostic_camera.set(Some(camera));
+        }
+        self.prepared.set(limit.min(self.count));
+    }
+
+    pub(crate) fn reset_draw(&self) {
+        self.prepared.set(0);
+    }
+
+    pub(crate) fn prepared(&self) -> bool {
+        self.prepared.get() != 0
+    }
+
+    pub(crate) fn diagnostic_camera(&self) -> Option<[[f32; 4]; 4]> {
+        self.diagnostic_camera.get()
+    }
+
+    pub(crate) fn diagnostic_idle(
+        &self,
+        expected: &[(u32, u32)],
+    ) -> Result<(u32, u32, u64, u32), Error> {
+        let mut words = vec![0_u32; 8 + 6 * self.count as usize];
+        self.output
+            .read_idle(bytemuck::cast_slice_mut(&mut words))?;
+        if words[3] != 1 {
+            return Err(Error::Unsupported("LV-GPU draw header/ranges rejected"));
+        }
+        let mut actual: Vec<(u32, u32)> = Vec::new();
+        for i in 0..self.count as usize {
+            let count = words[8 + 5 * i];
+            if count == 0 {
+                continue;
+            }
+            let first = words[10 + 5 * i];
+            if words[9 + 5 * i] != 1 || words[11 + 5 * i] != 0 || words[12 + 5 * i] != 0 {
+                return Err(Error::Unsupported("LV-GPU indirect draw fields"));
+            }
+            if let Some((old_first, old_count)) = actual.last_mut()
+                && *old_first + *old_count == first
+            {
+                *old_count += count;
+            } else {
+                actual.push((first, count));
+            }
+        }
+        if actual != expected {
+            eprintln!("LV-GPU actual {:?} CPU {:?}", actual, expected);
+            return Err(Error::Unsupported(
+                "LV-GPU selection differs from CPU oracle",
+            ));
+        }
+        let indices = (0..self.count as usize)
+            .map(|i| u64::from(words[8 + 5 * i]))
+            .sum();
+        Ok((
+            self.count,
+            words[4],
+            indices,
+            self.count.div_ceil(self.prepared.get().max(1)),
+        ))
+    }
+
+    pub(crate) fn draw(&self, cmd: vk::CommandBuffer) {
+        let limit = self.prepared.get();
+        if limit == 0 {
+            return;
+        }
+        let mut first = 0;
+        // SAFETY: producer and barrier precede the rendering pass, buffer has
+        // INDIRECT_BUFFER usage, every slot has five uints in original order.
+        // The caller binds the mesh's vertex and index buffers before this call.
+        unsafe {
+            while first < self.count {
+                let n = limit.min(self.count - first);
+                self.device.cmd_draw_indexed_indirect(
+                    cmd,
+                    self.output.raw,
+                    32 + u64::from(first) * 20,
+                    n,
+                    20,
+                );
+                first += n;
+            }
+        }
+    }
+
+    fn run(&self, context: &Context, camera: [[f32; 4]; 4], id: u64) -> Result<Vec<u32>, Error> {
+        let device = &self.device;
+        let pool = Pool::create(device, context.graphics_queue())?;
+        let cmd = pool.begin()?;
+        self.record(cmd, camera, id, CAP, true);
+        // SAFETY: diagnostic waits after all recorded compute, no mid-chain readback.
+        unsafe {
             device.end_command_buffer(cmd).map_err(Error::Vulkan)?;
             let commands = [cmd];
             let submit = [vk::SubmitInfo::default().command_buffers(&commands)];
@@ -249,7 +417,7 @@ impl Resident {
                 .queue_wait_idle(context.device().queue())
                 .map_err(Error::Vulkan)?;
         }
-        let mut out = vec![0_u32; 8 + 6 * N];
+        let mut out = vec![0_u32; 8 + 6 * self.count as usize];
         self.output.read_idle(bytemuck::cast_slice_mut(&mut out))?;
         Ok(out)
     }

@@ -525,6 +525,10 @@ fn run() -> Result<(), Box<dyn Error>> {
                         println!("host-port-presented {}", current.frames);
                     }
                     if current.limit != 0 && current.frames >= current.limit {
+                        #[cfg(feature = "vulkan-preview")]
+                        if std::env::var_os("PLUSD_VECTOR_GPU_READBACK").is_some() {
+                            current.present.report_vector_gpu()?;
+                        }
                         let frames = current.frames;
                         if let Some(probe) = &mut pacing {
                             probe.report();

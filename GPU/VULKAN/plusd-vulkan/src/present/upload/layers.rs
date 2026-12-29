@@ -126,6 +126,32 @@ impl<W> Present<W> {
         eyes.stats_after_fence().map(Some)
     }
 
+    /// Diagnostic only, after final frame; never used to select graphics work.
+    pub fn report_vector_gpu(&self) -> Result<(), Error> {
+        let Some(t) = &self.terrain else {
+            return Ok(());
+        };
+        self.sync.wait()?;
+        for mesh in std::iter::once(&t.mesh).chain(t.layers.values()) {
+            if let Some(gpu) = &mesh.vector_gpu
+                && gpu.prepared()
+            {
+                let camera = gpu
+                    .diagnostic_camera()
+                    .ok_or(Error::Unsupported("LV-GPU no diagnostic camera"))?;
+                let expected = mesh
+                    .visible_ranges(&camera, 0)
+                    .ok_or(Error::Unsupported("LV-GPU no CPU oracle"))?;
+                let (groups, visible, indices, calls) = gpu.diagnostic_idle(&expected.ranges)?;
+                eprintln!(
+                    "PlusD LV-GPU final: mesh={} groups={groups} visible={visible} gpu_indices={indices}/{} indirect_calls={calls} cpu_ranges=exact",
+                    mesh.shadow_id, mesh.count
+                );
+            }
+        }
+        Ok(())
+    }
+
     /// Number of uploaded indices in a resident world layer, without a GPU wait.
     pub fn world_layer_indices(&self, id: usize) -> Option<usize> {
         self.terrain

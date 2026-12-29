@@ -194,6 +194,7 @@ pub(crate) fn vector_mode() -> u8 {
         Ok("2") => 2,
         Ok("3") => 3,
         Ok("4") => 4,
+        Ok("5") => 5,
         _ => 0,
     }
 }
@@ -224,7 +225,7 @@ fn admitted(
         {
             Some(8)
         }
-        3 | 4
+        3..=5
             if static_mesh
                 && fresh_residency
                 && batches.len() >= 128
@@ -234,6 +235,38 @@ fn admitted(
         }
         _ => None,
     }
+}
+
+pub(super) fn gpu_atlas(batches: &[Batch], capacity: u32) -> Option<Vec<[u32; 12]>> {
+    if !(128..=4096).contains(&batches.len()) {
+        return None;
+    }
+    let mut next = 0;
+    let mut out = Vec::with_capacity(batches.len());
+    for b in batches {
+        if !b.bounded
+            || b.first != next
+            || b.count == 0
+            || !b.count.is_multiple_of(3)
+            || b.first
+                .checked_add(b.count)
+                .is_none_or(|end| end > capacity)
+            || (0..3).any(|a| !b.lo[a].is_finite() || !b.hi[a].is_finite() || b.lo[a] > b.hi[a])
+        {
+            return None;
+        }
+        next = b.first + b.count;
+        let mut words = [0; 12];
+        for a in 0..3 {
+            words[a] = b.lo[a].to_bits();
+            words[4 + a] = b.hi[a].to_bits();
+        }
+        words[8] = b.first;
+        words[9] = b.count;
+        words[10] = 1;
+        out.push(words);
+    }
+    (next == capacity).then_some(out)
 }
 
 pub(super) fn adaptive_hierarchy(
@@ -349,7 +382,7 @@ impl Mesh {
             return None;
         }
         let available = self.shadow_batches.len();
-        let mut plan = if vector == 4 {
+        let mut plan = if matches!(vector, 4 | 5) {
             self.vector_plan
                 .as_ref()
                 .map(|p| p.borrow_mut())
@@ -372,7 +405,7 @@ impl Mesh {
         {
             return Some(cached);
         }
-        let hierarchical = if vector == 4 {
+        let hierarchical = if matches!(vector, 4 | 5) {
             plan.as_mut()
                 .is_some_and(|p| key.is_some() && p.hierarchical())
         } else {
@@ -536,6 +569,28 @@ mod tests {
             vector_ranges(&nodes, &uncertain, &c).0.first(),
             Some(&(0, 3))
         );
+    }
+
+    #[test]
+    fn gpu_atlas_requires_full_ordered_bounded_index_coverage() {
+        let mut batches: Vec<_> = (0..128)
+            .map(|i| Batch {
+                first: i * 3,
+                count: 3,
+                lo: [0.; 3],
+                hi: [1.; 3],
+                bounded: true,
+            })
+            .collect();
+        let atlas = gpu_atlas(&batches, 384).unwrap();
+        assert_eq!(atlas.len(), 128);
+        assert_eq!(&atlas[127][8..], &[381, 3, 1, 0]);
+        assert!(gpu_atlas(&batches, 387).is_none());
+        batches[1].first = 0;
+        assert!(gpu_atlas(&batches, 384).is_none());
+        batches[1].first = 3;
+        batches[1].bounded = false;
+        assert!(gpu_atlas(&batches, 384).is_none());
     }
 
     #[test]

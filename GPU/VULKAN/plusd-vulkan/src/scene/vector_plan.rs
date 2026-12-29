@@ -41,6 +41,10 @@ impl Header {
         ]))
     }
 
+    pub(super) fn words(self) -> [u32; 12] {
+        self.0
+    }
+
     pub(super) fn valid_for(self, id: u64, indices: u32, leaves: usize, nodes: usize) -> bool {
         Self::new(id, indices, leaves, nodes).is_some_and(|expected| self == expected)
     }

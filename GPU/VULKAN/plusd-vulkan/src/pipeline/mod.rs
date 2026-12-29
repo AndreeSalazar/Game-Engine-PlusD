@@ -588,6 +588,23 @@ impl Pipeline {
                     )
                     .filter(|m| selection.accepts(m));
                 let draw = |mesh: &Mesh| {
+                    if self.vector_lantern == 5
+                        && self.cull_ranges
+                        && self.visibility_trace.is_none()
+                        && let Some(gpu) = &mesh.vector_gpu
+                        && gpu.prepared()
+                    {
+                        self.device
+                            .cmd_bind_vertex_buffers(command, 0, &[mesh.vertices.raw], &[0]);
+                        self.device.cmd_bind_index_buffer(
+                            command,
+                            mesh.indices.raw,
+                            0,
+                            vk::IndexType::UINT32,
+                        );
+                        gpu.draw(command);
+                        return;
+                    }
                     let selection_start = self
                         .visibility_trace
                         .as_ref()

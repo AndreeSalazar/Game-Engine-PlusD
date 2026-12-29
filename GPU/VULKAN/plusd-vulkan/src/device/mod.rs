@@ -44,6 +44,8 @@ pub(crate) struct Device {
     queue: vk::Queue,
     info: Info,
     presentation: bool,
+    #[cfg(feature = "preview")]
+    indirect_limit: u32,
 }
 
 impl Device {
@@ -131,7 +133,30 @@ impl Device {
             .queue_priorities(&priorities)];
         let extension_pointers: Vec<*const std::ffi::c_char> =
             extension_names.iter().map(|name| name.as_ptr()).collect();
-        let mut create_info = vk::DeviceCreateInfo::default().queue_create_infos(&queue_info);
+        // LV-GPU is opt-in; query the chosen queue and feature before enabling multi-draw.
+        let lv_gpu = cfg!(feature = "preview")
+            && std::env::var("PLUSD_VECTOR_LANTERN").as_deref() == Ok("5");
+        let queue_compute =
+            unsafe { raw_instance.get_physical_device_queue_family_properties(physical) }
+                [graphics as usize]
+                .queue_flags
+                .contains(vk::QueueFlags::COMPUTE);
+        #[cfg(feature = "preview")]
+        let properties = unsafe { raw_instance.get_physical_device_properties(physical) };
+        let supported = unsafe { raw_instance.get_physical_device_features(physical) };
+        let multi_draw = lv_gpu && queue_compute && supported.multi_draw_indirect == vk::TRUE;
+        #[cfg(feature = "preview")]
+        let indirect_limit = if !lv_gpu || !queue_compute {
+            0
+        } else if multi_draw {
+            properties.limits.max_draw_indirect_count.max(1)
+        } else {
+            1
+        };
+        let enabled = vk::PhysicalDeviceFeatures::default().multi_draw_indirect(multi_draw);
+        let mut create_info = vk::DeviceCreateInfo::default()
+            .queue_create_infos(&queue_info)
+            .enabled_features(&enabled);
         if presentation {
             create_info = create_info
                 .enabled_extension_names(&extension_pointers)
@@ -151,6 +176,8 @@ impl Device {
             queue,
             info,
             presentation,
+            #[cfg(feature = "preview")]
+            indirect_limit,
         })
     }
 
@@ -164,6 +191,11 @@ impl Device {
 
     pub(crate) fn queue(&self) -> vk::Queue {
         self.queue
+    }
+
+    #[cfg(feature = "preview")]
+    pub(crate) fn indirect_limit(&self) -> u32 {
+        self.indirect_limit
     }
 
     pub(crate) fn graphics_queue(&self) -> u32 {

@@ -440,6 +440,31 @@ impl<W> Present<W> {
             if let Some((_, eyes)) = &t.eyes {
                 eyes.select(command, &cam);
             }
+            let indirect_limit = self._context.device().indirect_limit();
+            if indirect_limit != 0
+                && std::env::var_os("PLUSD_SCENE_UNCULLED").is_none()
+                && std::env::var_os("PLUSD_VECTOR_TRACE").is_none()
+            {
+                let prepare = |mesh: &crate::scene::Mesh, excluded: bool| {
+                    if let Some(gpu) = &mesh.vector_gpu {
+                        if !excluded && mesh.visible && mesh.index_window.is_none() {
+                            gpu.prepare_draw(
+                                command,
+                                cam,
+                                mesh.shadow_id,
+                                mesh.count,
+                                indirect_limit,
+                            );
+                        } else {
+                            gpu.reset_draw();
+                        }
+                    }
+                };
+                prepare(&t.mesh, false);
+                for (id, mesh) in &t.layers {
+                    prepare(mesh, t.eyes.as_ref().is_some_and(|(eye, _)| eye == id));
+                }
+            }
             let cascades = std::array::from_fn::<_, 3, _>(|i| {
                 let forward = if t.world_light.as_ref().is_some_and(|l| !l.authored) {
                     cam[3]

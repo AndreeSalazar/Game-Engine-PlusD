@@ -45,6 +45,7 @@ pub(crate) struct Mesh {
     shadow_batches: Vec<shadow_batches::Batch>,
     vector_nodes: Vec<shadow_batches::VectorNode>,
     vector_plan: Option<Box<std::cell::RefCell<vector_plan::Plan>>>,
+    pub(crate) vector_gpu: Option<Box<crate::vector_gpu_probe::Resident>>,
     pub(crate) shadow_id: u64,
     pub(crate) shadow_reusable: bool,
     pub(crate) shadow_static: bool,
@@ -157,9 +158,47 @@ impl Mesh {
         let shadow_id = NEXT_SHADOW_MESH_ID
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
             .map_err(|_| Error::Unsupported("shadow mesh identity exhausted"))?;
-        let vector_plan = if shadow_batches::vector_mode() == 4 {
+        let vector_plan = if matches!(shadow_batches::vector_mode(), 4 | 5) {
             vector_plan::Header::new(shadow_id, count, shadow_batches.len(), vector_nodes.len())
                 .map(|header| Box::new(std::cell::RefCell::new(vector_plan::Plan::new(header))))
+        } else {
+            None
+        };
+        let vector_gpu = if shadow_batches::vector_mode() == 5
+            && shadow_static
+            && opaque_voxels(vertices, ribbons.1)
+        {
+            match (
+                vector_plan::Header::new(
+                    shadow_id,
+                    count,
+                    shadow_batches.len(),
+                    vector_nodes.len(),
+                ),
+                shadow_batches::gpu_atlas(&shadow_batches, count),
+            ) {
+                (Some(header), Some(atlas)) => match crate::vector_gpu_probe::Resident::create(
+                    device,
+                    memory,
+                    &header.words(),
+                    &atlas,
+                ) {
+                    Ok(gpu) => {
+                        if std::env::var_os("PLUSD_VECTOR_STATS").is_some() {
+                            eprintln!(
+                                "PlusD LV-GPU: resident mesh {shadow_id} {} groups {count} indices",
+                                atlas.len()
+                            );
+                        }
+                        Some(Box::new(gpu))
+                    }
+                    Err(error) => {
+                        eprintln!("PlusD LV-GPU: fallback {error}");
+                        None
+                    }
+                },
+                _ => None,
+            }
         } else {
             None
         };
@@ -184,6 +223,7 @@ impl Mesh {
             shadow_batches,
             vector_nodes,
             vector_plan,
+            vector_gpu,
             shadow_id,
             // Unknown/time-dependent deformations must always draw. Actor poses
             // are checked separately with their exact positive authored clock.
