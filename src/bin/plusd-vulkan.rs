@@ -35,7 +35,11 @@ mod paged_terrain;
 #[path = "../scene_service.rs"]
 mod scene_service;
 
-use std::{error::Error, process::ExitCode};
+use std::{
+    error::Error,
+    process::ExitCode,
+    time::{Duration, Instant},
+};
 
 use plusd_vulkan::{Context, Present};
 use plusd_window::{Event, Window, WindowConfig};
@@ -86,6 +90,8 @@ struct State {
     present: Present<Window>,
     frames: u32,
     limit: u32,
+    next_frame: Option<Instant>,
+    first_frame: Option<Instant>,
     #[cfg(feature = "vulkan-preview")]
     _feed_wakeup: Option<std::sync::mpsc::Sender<()>>,
 }
@@ -286,6 +292,20 @@ fn run() -> Result<(), Box<dyn Error>> {
     let title = "Game PlusD · Vulkan";
     #[cfg(feature = "vulkan-preview")]
     let title = project.map_or(title, |p| p.name.as_str()).to_owned();
+    #[cfg(feature = "vulkan-preview")]
+    let configured_fps = project.map_or(0, |p| p.max_fps);
+    #[cfg(not(feature = "vulkan-preview"))]
+    let configured_fps = 0;
+    let max_fps = match std::env::var("PLUSD_MAX_FPS") {
+        Ok(value) => value.parse::<u16>()?,
+        Err(std::env::VarError::NotPresent) => configured_fps,
+        Err(error) => return Err(error.into()),
+    };
+    if max_fps != 0 && !(15..=240).contains(&max_fps) {
+        return Err("PLUSD_MAX_FPS debe ser 0 o 15..=240".into());
+    }
+    let frame_period = (max_fps != 0).then(|| Duration::from_secs_f64(1.0 / f64::from(max_fps)));
+    eprintln!("PlusD: max_fps={max_fps} (0 = sin limite del motor)");
     let mut state: Option<State> = None;
     plusd_window::run(
         WindowConfig {
@@ -356,6 +376,8 @@ fn run() -> Result<(), Box<dyn Error>> {
                         present,
                         frames: 0,
                         limit,
+                        next_frame: None,
+                        first_frame: None,
                         #[cfg(feature = "vulkan-preview")]
                         _feed_wakeup: feed_wakeup,
                     });
@@ -366,8 +388,18 @@ fn run() -> Result<(), Box<dyn Error>> {
                         return Ok(());
                     };
                     if window.drawable_size().contains(&0) {
+                        current.next_frame = None;
                         return Ok(());
                     }
+                    let frame_start = Instant::now();
+                    if let Some(deadline) = current.next_frame
+                        && frame_start < deadline
+                    {
+                        window.request_redraw_at(deadline);
+                        return Ok(());
+                    }
+                    current.next_frame = frame_period.map(|period| frame_start + period);
+                    current.first_frame.get_or_insert(frame_start);
                     #[cfg(feature = "vulkan-preview")]
                     let drawn = if let Some(receiver) = &command_pipe {
                         if pending.is_none() {
@@ -454,6 +486,15 @@ fn run() -> Result<(), Box<dyn Error>> {
                     }
                     if current.limit != 0 && current.frames >= current.limit {
                         let frames = current.frames;
+                        if let Some(first) = current.first_frame {
+                            let seconds = first.elapsed().as_secs_f64();
+                            if seconds > 0.0 {
+                                println!(
+                                    "PlusD: wall_seconds={seconds:.3} frames_per_second={:.2}",
+                                    f64::from(frames) / seconds
+                                );
+                            }
+                        }
                         state = None;
                         println!("plusd-vulkan: {frames} frames presentados");
                         return Err(Box::new(Done));
@@ -462,7 +503,11 @@ fn run() -> Result<(), Box<dyn Error>> {
                     if feed.is_some() {
                         return Ok(());
                     }
-                    window.request_redraw();
+                    if let Some(deadline) = current.next_frame {
+                        window.request_redraw_at(deadline);
+                    } else {
+                        window.request_redraw();
+                    }
                 }
                 Event::Resized | Event::ScaleFactorChanged => {
                     if let Some(current) = state.as_mut() {

@@ -15,6 +15,8 @@ pub(super) struct Project {
     pub name: String,
     start_scene: PathBuf,
     pub window_size: [u32; 2],
+    #[serde(default)]
+    pub max_fps: u16,
     pub controller: Option<Controller>,
     combat: Option<Combat>,
     #[serde(default)]
@@ -136,6 +138,9 @@ impl Project {
         if !(320..=7680).contains(&w) || !(240..=4320).contains(&h) {
             return Err("Project.json: window_size fuera de 320x240 a 7680x4320".into());
         }
+        if self.max_fps != 0 && !(15..=240).contains(&self.max_fps) {
+            return Err("Project.json: max_fps debe ser 0 o 15..=240".into());
+        }
         if self.controller.is_some_and(|c| !c.valid()) {
             return Err("Project.json: valor de controller fuera de rango".into());
         }
@@ -158,7 +163,7 @@ impl Project {
             "schema":"plusd.host.v1","project":project.name,"sector":project.start_scene,
             "profile":if cfg!(debug_assertions){"debug"}else{"release"},
             "high":matches!(project.surface_quality,SurfaceQuality::High),
-            "load_us":load_us,"scene":report,"gpu_measured":false
+            "load_us":load_us,"scene":report,"gpu_measured":false,"max_fps":project.max_fps
         }))
     }
 
@@ -207,6 +212,8 @@ mod tests {
         for (field, value) in [
             ("format_version", serde_json::json!(2)),
             ("window_size", serde_json::json!([0, 720])),
+            ("max_fps", serde_json::json!(241)),
+            ("max_fps", serde_json::json!(14)),
             ("name", serde_json::json!("\n")),
             ("combat", serde_json::json!({"magazine":0})),
             ("controller", serde_json::json!({"distance":-1})),

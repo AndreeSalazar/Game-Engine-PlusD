@@ -6,6 +6,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
+    time::Instant,
 };
 
 use raw_window_handle::{
@@ -33,6 +34,7 @@ struct NativeWindow {
     pointer: std::sync::Mutex<Option<[f64; 2]>>,
     cursor_captured: AtomicBool,
     exit_requested: AtomicBool,
+    redraw_at: std::sync::Mutex<Option<Instant>>,
 }
 
 impl Window {
@@ -73,6 +75,14 @@ impl Window {
 
     pub fn request_redraw(&self) {
         self.0.window.request_redraw();
+    }
+
+    /// Schedule a redraw without blocking input or spinning the event loop.
+    /// Call from the window callback, on the owning event-loop thread.
+    pub fn request_redraw_at(&self, when: Instant) {
+        if let Ok(mut deadline) = self.0.redraw_at.lock() {
+            *deadline = Some(when);
+        }
     }
 
     /// Exit the event loop after the current window callback returns successfully.
@@ -261,6 +271,7 @@ impl<F: FnMut(&Window, Event) -> CallbackResult> ApplicationHandler for App<'_, 
                 pointer: std::sync::Mutex::new(None),
                 cursor_captured: AtomicBool::new(false),
                 exit_requested: AtomicBool::new(false),
+                redraw_at: std::sync::Mutex::new(None),
             })),
             Err(error) => {
                 self.error = Some(error.into());
@@ -374,6 +385,24 @@ impl<F: FnMut(&Window, Event) -> CallbackResult> ApplicationHandler for App<'_, 
             event_loop.exit();
         } else if request_redraw && !window.drawable_size().contains(&0) {
             window.request_redraw();
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        event_loop.set_control_flow(ControlFlow::Wait);
+        let Some(window) = &self.window else { return };
+        let Ok(mut deadline) = window.0.redraw_at.lock() else {
+            return;
+        };
+        if window.drawable_size().contains(&0) {
+            *deadline = None;
+        } else if let Some(when) = *deadline {
+            if when <= Instant::now() {
+                *deadline = None;
+                window.request_redraw();
+            } else {
+                event_loop.set_control_flow(ControlFlow::WaitUntil(when));
+            }
         }
     }
 
