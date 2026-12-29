@@ -23,7 +23,52 @@ fn pack(shapes: &[Shape]) -> Result<[Shape; MAX_LOCAL_LIGHTS], Error> {
     packed[..shapes.len()].copy_from_slice(shapes);
     Ok(packed)
 }
+pub(super) struct LocalPacket {
+    pub count: f32,
+    pub slots: [Shape; MAX_LOCAL_LIGHTS],
+}
+fn local_packet(
+    lights: &[Shape],
+    shapes: &[Shape],
+) -> Result<(LocalPacket, [Shape; MAX_LOCAL_LIGHTS]), Error> {
+    if lights.len() != shapes.len() {
+        return Err(Error::Unsupported("adaptive light/shape mismatch"));
+    }
+    super::irradiance::pack(&[], &[], lights)?;
+    let shapes = pack(shapes)?;
+    let mut slots = [[[0.; 4]; 2]; MAX_LOCAL_LIGHTS];
+    slots[..lights.len()].copy_from_slice(lights);
+    Ok((
+        LocalPacket {
+            count: lights.len() as f32,
+            slots,
+        },
+        shapes,
+    ))
+}
 impl<W> Present<W> {
+    /// Replace only the local-light slots and aligned emitter shapes in the next
+    /// synchronized frame. An indexed local shadow is deliberately unsupported.
+    pub fn set_adaptive_local_lights(
+        &mut self,
+        lights: &[Shape],
+        shapes: &[Shape],
+    ) -> Result<(), Error> {
+        let (packet, shapes) = local_packet(lights, shapes)?;
+        let t = self
+            .terrain
+            .as_mut()
+            .ok_or(Error::Unsupported("adaptive light without terrain"))?;
+        if t.local_shadow.is_some() {
+            return Err(Error::Unsupported("adaptive light with local shadow"));
+        }
+        t.local_lights_pending = Some(packet);
+        t.area_lights_pending = Some(shapes);
+        // Do not blend history computed with a different light set.
+        t.frame.previous.set(None);
+        Ok(())
+    }
+
     /// One area shape per local-light index: unit normal + half width, unit
     /// tangent + half height. A zero packet preserves the original point emitter.
     pub fn set_area_light_shapes(&mut self, shapes: &[Shape]) -> Result<(), Error> {
@@ -39,6 +84,24 @@ impl<W> Present<W> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn local_packet_updates_aligned_slots_and_zeros_removed_slots() {
+        let light = [[1., 2., 3., 8.], [1., 0.5, 0., 100.]];
+        let shape = [[0., -1., 0., 2.], [1., 0., 0., 1.]];
+        let (p, s) = local_packet(&[light], &[shape]).unwrap();
+        assert_eq!(p.count, 1.);
+        assert_eq!(p.slots[0], light);
+        assert_eq!(s[0], shape);
+        assert_eq!(p.slots[1], [[0.; 4]; 2]);
+        assert_eq!(s[1], [[0.; 4]; 2]);
+        let (p, s) = local_packet(&[], &[]).unwrap();
+        assert_eq!(p.count, 0.);
+        assert_eq!(p.slots, [[[0.; 4]; 2]; MAX_LOCAL_LIGHTS]);
+        assert_eq!(s, [[[0.; 4]; 2]; MAX_LOCAL_LIGHTS]);
+        assert!(local_packet(&[light], &[]).is_err());
+        let bad = [[0., 0., 0., 65.], [1., 1., 1., 100.]];
+        assert!(local_packet(&[bad], &[shape]).is_err());
+    }
     #[test]
     fn validates_rectangle_and_preserves_legacy_point_slots() {
         let area = [[0., -1., 0., 2.], [1., 0., 0., 1.]];

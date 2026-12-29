@@ -3,6 +3,8 @@ mod authored_camera;
 pub mod daylight;
 mod grass;
 mod inspection;
+mod local_lights;
+use local_lights::{AreaShape, ScenePointLight};
 mod outbreak;
 mod palms;
 mod probe_bake;
@@ -64,6 +66,8 @@ pub struct Coast {
     irradiance_occluders: Vec<[[f32; 3]; 2]>,
     #[serde(skip, default)]
     local_lights: Vec<ScenePointLight>,
+    #[serde(skip)]
+    adaptive_lights: Option<local_lights::Adaptive>,
     #[serde(default)]
     world_life: Option<world_life::Recipe>,
     #[serde(skip)]
@@ -80,68 +84,6 @@ struct SceneProbe {
     direction: [f32; 3],
     strength: f32,
     tint: Option<[f32; 3]>,
-}
-
-#[derive(Deserialize)]
-struct ScenePointLight {
-    position: [f32; 3],
-    radius: f32,
-    color: [f32; 3],
-    lumens: f32,
-    shadow: Option<LightShadow>,
-    area: Option<AreaShape>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct AreaShape {
-    #[serde(default)]
-    shape: AreaKind,
-    direction: [f32; 3],
-    right: [f32; 3],
-    size: [f32; 2],
-}
-#[derive(Default, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum AreaKind {
-    #[default]
-    Rectangle,
-    Disk,
-    Ellipse,
-}
-impl AreaShape {
-    fn packet(&self) -> [[f32; 4]; 2] {
-        let [x, y, z] = self.direction;
-        let [rx, ry, rz] = self.right;
-        let sign = if matches!(self.shape, AreaKind::Rectangle) {
-            1.0
-        } else {
-            -1.0
-        };
-        [
-            [x, y, z, self.size[0] * 0.5 * sign],
-            [rx, ry, rz, self.size[1] * 0.5],
-        ]
-    }
-    fn valid(&self) -> bool {
-        let dot = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f32>();
-        self.direction
-            .iter()
-            .chain(&self.right)
-            .all(|v| v.is_finite())
-            && self.size.iter().all(|v| (0.01..=128.0).contains(v))
-            && (!matches!(self.shape, AreaKind::Disk)
-                || (self.size[0] - self.size[1]).abs() < 0.0001)
-            && (0.99..=1.01).contains(&dot(self.direction, self.direction))
-            && (0.99..=1.01).contains(&dot(self.right, self.right))
-            && dot(self.direction, self.right).abs() <= 0.005
-    }
-}
-
-#[derive(Deserialize)]
-struct LightShadow {
-    direction: [f32; 3],
-    half_angle_degrees: f32,
 }
 
 #[derive(Clone, Deserialize)]
@@ -321,40 +263,8 @@ impl Coast {
         {
             return Err("iluminación del sector inválida".into());
         }
-        let lights_path = path.with_extension("lights.json");
-        if lights_path.exists() {
-            let directory = path
-                .canonicalize()?
-                .parent()
-                .ok_or("escena sin directorio")?
-                .to_owned();
-            let file = lights_path.canonicalize()?;
-            if !file.starts_with(&directory) {
-                return Err("archivo de luces fuera del sector".into());
-            }
-            let mut lights = Vec::new();
-            File::open(file)?.take(65_537).read_to_end(&mut lights)?;
-            if lights.len() > 65_536 {
-                return Err("archivo de luces demasiado grande".into());
-            }
-            coast.local_lights = serde_json::from_slice(&lights)?;
-            if coast.local_lights.len() > 8
-                || coast.local_lights.iter().any(|light| {
-                    !light.radius.is_finite()
-                        || light.radius <= 0.0
-                        || !light.lumens.is_finite()
-                        || light.lumens < 0.0
-                        || light
-                            .area
-                            .as_ref()
-                            .is_some_and(|a| !a.valid() || light.shadow.is_some())
-                        || !light.position.iter().all(|v| v.is_finite())
-                        || !light.color.iter().all(|v| v.is_finite() && *v >= 0.0)
-                })
-            {
-                return Err("luces locales inválidas".into());
-            }
-        }
+        (coast.local_lights, coast.adaptive_lights) =
+            local_lights::load(path, coast.actor_position)?;
         if let Some(name) = &coast.prop_file {
             if coast.props.is_some()
                 || std::path::Path::new(name)

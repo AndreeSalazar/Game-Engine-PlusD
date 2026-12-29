@@ -624,6 +624,7 @@ impl<W> Present<W> {
             _ray_geometry: ray_geometry,
             previous_pose,
             area_lights_pending: None,
+            local_lights_pending: None,
             _material_maps: maps,
             mesh,
             depth,

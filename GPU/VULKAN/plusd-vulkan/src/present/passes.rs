@@ -238,6 +238,31 @@ impl<W> Present<W> {
                     );
                 }
             }
+            if let Some(packet) = t.local_lights_pending.take() {
+                let count_offset = 14 * 4_u64;
+                let slot_offset = (crate::pipeline::LOCAL_LIGHT_WORD * 4) as u64;
+                let bytes = bytemuck::cast_slice(&packet.slots);
+                let barriers = [
+                    dependency[0].offset(count_offset).size(4),
+                    dependency[0].offset(slot_offset).size(bytes.len() as u64),
+                ];
+                // SAFETY: frame fence completed prior reads; both ranges are
+                // aligned and inside the same live scene uniform buffer.
+                unsafe {
+                    self.device.cmd_update_buffer(
+                        command,
+                        buffer,
+                        count_offset,
+                        bytemuck::bytes_of(&packet.count),
+                    );
+                    self.device
+                        .cmd_update_buffer(command, buffer, slot_offset, bytes);
+                    self.device.cmd_pipeline_barrier2(
+                        command,
+                        &vk::DependencyInfo::default().buffer_memory_barriers(&barriers),
+                    );
+                }
+            }
             if let Some(shapes) = t.area_lights_pending.take() {
                 let offset = crate::pipeline::SCENE_UNIFORM_BYTES as u64;
                 let bytes = bytemuck::cast_slice(&shapes);

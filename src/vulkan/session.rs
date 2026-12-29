@@ -187,6 +187,7 @@ impl Session {
             self.view()
         };
         if let Some(c) = &mut self.coast {
+            c.update_lights(view.basis, present)?;
             c.listen_world_life(view.basis[0], view.basis[1], replay.is_some());
             let pos = [view.basis[0][0], view.basis[0][2]];
             let forecast = core::array::from_fn(|i| pos[i] + self.velocity[i] * 2.0);
