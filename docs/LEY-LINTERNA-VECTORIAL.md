@@ -1,0 +1,52 @@
+# Ley de Ingeniería Maestra: Linterna Vectorial (LV 0.1)
+**Autor y dirección:** Eddi Andreé Salazar Matos | **Proyecto:** Game Engine PlusD / VOID WORLD | **Fecha:** 29 de diciembre de 2026.
+**Estado:** contrato experimental. Primer nivel implementado; recuperación óptica completa y promoción pendientes.
+**Maqueta aprobada:** https://plusd-linterna-vectorial.appealingswift9.chatgpt.site
+
+## Ley fundamental
+Lo que la cámara no necesita representar no tiene por qué dibujarse. Su ausencia visual nunca constituye inexistencia física, narrativa ni óptica. Blender determina la identidad, los materiales y las propiedades; PlusD decide el trabajo necesario según evidencia actual, no por sectores rígidos ni desactivación del mundo.
+
+## Jerarquía de autoridad
+| Nivel | Responsabilidad | Prohibición |
+|---|---|---|
+| H0 Mundo soberano | Identidad, posición, física, animación, IA, historia, tiempo. | La cámara no puede borrar, pausar ni alterar la simulación. |
+| H1 Atlas espacial | IDs generacionales, límites, nodos padres/hijos, referencias a geometría, materiales y residencia SSD/RAM/VRAM. | Un punto es un índice, no una prueba de visibilidad; un padre contiene sus hijos. |
+| H2 Director de cámara | Pose, lente, alcance, resolución, velocidad angular, cambio de plano. Genera volumen y haces de consulta. | No depende de zonas manuales. No altera el alcance artístico aprobado. |
+| H3 Recuperador vectorial | Traversal jerárquico, prueba de planos, haces con profundidad, visibilidad demostrada y estado incierto. | Un rayo que no intersecta el centro no justifica descartar una superficie. |
+| H4 Guardia de reserva | Predice giro/movimiento, prepara nodos cercanos y destinos TP con presupuesto; conserva datos vigentes. | Reserva no equivale a dibujar. No libera recursos en vuelo ni comparte historial incompatible. |
+| H5 Ejecutor GPU | Lista de rangos verificados, indirect draw futuro, LOD explícito, material, instancia. | No debe gastar trabajo primario en nodos demostrablemente ocultos. |
+| H6 Consultas independientes | Luz, BVH, reflejos, transmisión, sombras, audio y física por sus propios dominios. | Nunca usar el conjunto de la cámara principal como universo de rayos. |
+
+## Reglas LV
+- LV01 Identidad: cada nodo referenciará versión y grupo de geometría; los cambios de pose, fractura, escala o streaming invalidan límites e historial.
+- LV02 Contención: cada AABB padre encierra a todos sus hijos, incluido margen de deformación comprobado. Desconocido = parcial, nunca rechazo.
+- LV03 Principio de exclusión: para planos p=(n,d), rechazo solo si max(n·x+d)<0 en toda la caja conservadora; aceptación integral cuando min>=0 para todos. Si cruzan el plano o hay incertidumbre, descender. Sin usar solo el centro.
+- LV04 Recuperación óptica: los haces son una búsqueda espacial de candidatos. Para descartar por oclusión debe demostrarse cobertura completa de la proyección y profundidad conservadora por opacos actuales. Los rayos aislados son señales de prioridad, nunca pruebas de ausencia. Usar Hi-Z con intervalos válidos, considerar transparencia, huecos y recortes alpha.
+- LV05 Estado: LATENTE -> RESERVA -> CANDIDATO -> VISIBLE. Fuera del volumen o demostrablemente oculto => no dibujar pase primario; incertidumbre => candidato. VISIBLE puede volver a RESERVA; ninguna transición elimina su identidad.
+- LV06 Tiempo: pose y lente por frame; margen adaptativo de anticipación según velocidad angular y latencia I/O medida. Cortes/TP/destrucción invalidan consultas temporales. Sin agujeros ni aparición tardía tras girar 180°.
+- LV07 Memoria: precarga SSD asíncrona, RAM de referencia, VRAM residente por presupuesto y uso, no cargar todo permanentemente. La cámara solicita; el gestor de recursos concede, prioriza y retira tras vallas Vulkan. C07 objetivo inicial <=10 GiB de 12 GB; no sacrificar calidad sin preset explícito.
+- LV08 Óptica: luces y reflejos fuera de campo siguen existiendo incluso si no dibujan en raster principal; sombras y BVH conservan casters/receptores necesarios. Reflejos tienen cámara propia.
+- LV09 Rendimiento: CPU prepara grupos; GPU procesa listas, luego se evaluará indirect draw/compute y Hi-Z. Medir ambos costes; no sumar FPS de bancos ni presumir que más jerarquía siempre es mejor. Comparar frente a ruta plana y sin recorte.
+- LV10 Soberanía y promoción: arquitectura modular, flags reversibles, límites explícitos, evidencias, sin promoción automática; no romper master ni exportar como producto final sin pasar todas las puertas relevantes del EXAMEN CINE.
+
+## Fases y responsabilidades
+| Versión | Entrega | Estado |
+|---|---|---|
+| LV 0.1 | Jerarquía binaria de rangos ya creados, AABB conservadora, recorrido iterativo con escape, aceptación/rechazo de subárboles, orden de dibujo intacto. Flag PLUSD_VECTOR_LANTERN=1 exclusivo de color no planar, no de sombras. | Implementada en banco; 43/43 pruebas, Clippy; GPU A/B pendiente. |
+| LV 0.2 | Agrupación espacial real independiente del orden de exportación, identidad estable, límites para dinámicos y métricas de nodos/triángulos/draws. | Pendiente |
+| LV 0.3 | Haces volumétricos, oclusión conservadora Hi-Z (sin ocluir por vidrio/recortes no probados), invalidación por giros y cambios de profundidad. | Pendiente |
+| LV 0.4 | Reserva predictiva, residencia RAM/VRAM, streaming SSD y retirada por valla; TP anticipado. | Pendiente |
+| LV 0.5 | Listas indirectas y presupuesto GPU, pruebas en escenas heterogéneas y entidades gigantes. | Pendiente |
+| LV 1.0 | Promoción únicamente tras examen CINE, sin excepciones ocultas. | Pendiente |
+
+## Examen de Linterna
+1. Geometría: mismo conjunto ordenado de rangos respecto al frustum plano para rotaciones y traslaciones, incluyendo titan cruzando el borde, cámara dentro, lente variable, proyección inválida, animación de límite desconocido. Comprobar todos los estados conservadores.
+2. Prueba sintética 0.1: 128 hojas (64 fuera, 64 completamente dentro), tres pruebas jerárquicas (raíz, dos hijos) frente a 128 planas, mismo resultado. 97,66% menos consultas SOLO en ese banco sintético, no en toda la escena ni en FPS. Giro de 360 muestras coincide con lista plana.
+3. Oclusión: objeto fino, ranura, cristal, partículas, movimiento, apertura de puerta, fractura, luces fuera de pantalla, reflejos y sombras. Nunca faltar pixel válido por descartar una celda. Comparar A/B contra PLUSD_SCENE_UNCULLED y estado flat, con mismo encuadre, 720p/1080p, sin alterar exposición.
+4. Temporales: giro lento/rápido, recorrido de estación, tren TP, manos S17, encuentro, puerto/titán. No estelas, desapariciones falsas, zombis congelados, salto de cámara o caída de iluminación.
+5. Recursos: contar nodos visitados/candidatos/recuperados/retirados, índices/draws emitidos, ms CPU y GPU, RAM/VRAM máximas, bytes leídos por SSD y fallos de residencia. El porcentaje de nodos no es el porcentaje de FPS.
+6. Rendimiento: A/B alternado 3x3600 intervalos tras 120 calientes en RTX 3060 a 1080p; C06 (p95<=16,67 ms; p99<=20 ms; sin regresión); objetivo estricto 60 FPS y diez minutos variados. Registrar diferencias y no promocionar si los costes superan el beneficio.
+7. Compatibilidad: fallback plano/unculled, proyección de luz independiente, no uso de RT propietario obligatorio. AMD futuro solo al verificar hardware.
+
+## Alcance comprobado hoy
+El primer nivel trabaja con rangos ya residentes: no prepara streaming, no emite aún rayos de oclusión ni garantiza reducción de triángulos frente al frustum plano. Evita recorrer hojas cuando un padre completamente dentro o fuera permite decidir como bloque. El test diagonal anterior y las pruebas de 360 giros son oráculos de la selección, no certificación visual. El usuario aprobó la interpretación en la maqueta, no todavía el algoritmo final en producción.

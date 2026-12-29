@@ -1,5 +1,6 @@
 use ash::vk;
 mod shadow_batches;
+pub(crate) use shadow_batches::vector_enabled;
 use std::sync::atomic::{AtomicU64, Ordering};
 static NEXT_SHADOW_MESH_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -16,6 +17,7 @@ pub(crate) struct Mesh {
     pub(crate) visible: bool,
     pub(crate) vertex_count: usize,
     shadow_batches: Vec<shadow_batches::Batch>,
+    vector_nodes: Vec<shadow_batches::VectorNode>,
     pub(crate) shadow_id: u64,
     pub(crate) shadow_reusable: bool,
     pub(crate) shadow_static: bool,
@@ -96,6 +98,11 @@ impl Mesh {
         // The immutable ranges serve both camera and light-space draws.
         let shadow_batches =
             shadow_batches::build(vertices, indices, shadow_batches::configured_size()?);
+        let vector_nodes = if shadow_batches::vector_enabled() {
+            shadow_batches::hierarchy(&shadow_batches)
+        } else {
+            Vec::new()
+        };
         Ok(Self {
             atlas_only: opaque_voxels(vertices, ribbons.1),
             vertices: Buffer::upload(
@@ -115,6 +122,7 @@ impl Mesh {
             visible: true,
             vertex_count: vertices.len(),
             shadow_batches,
+            vector_nodes,
             shadow_id: NEXT_SHADOW_MESH_ID
                 .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
                 .map_err(|_| Error::Unsupported("shadow mesh identity exhausted"))?,

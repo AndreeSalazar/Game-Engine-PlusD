@@ -98,10 +98,21 @@ pub(super) fn build(
         Vec::new()
     }
 }
+#[derive(PartialEq, Eq)]
+enum Coverage {
+    Outside,
+    Partial,
+    Inside,
+}
+
 impl Batch {
     fn visible(&self, camera: &ShadowCameraData) -> bool {
+        self.coverage(camera) != Coverage::Outside
+    }
+
+    fn coverage(&self, camera: &ShadowCameraData) -> Coverage {
         if !self.bounded || camera.iter().flatten().any(|v| !v.is_finite()) {
-            return true;
+            return Coverage::Partial;
         }
         // Compute conservative intervals in light space; no center-only test.
         // Padding accounts for the GPU's f32 position/projection arithmetic.
@@ -131,54 +142,149 @@ impl Batch {
         let far = f64::from(camera[3][3]);
         let near = f64::from(camera[2][3]).max(0.0);
         if zmax < near || zmin > far {
-            return false;
+            return Coverage::Outside;
         }
+        let mut fully_inside = zmin >= near && zmax <= far;
         if camera[2][3] < 0.0 {
             let radius = f64::from(camera[1][3]);
-            return !(xmin > radius || xmax < -radius || ymin > radius || ymax < -radius);
+            return if xmin > radius || xmax < -radius || ymin > radius || ymax < -radius {
+                Coverage::Outside
+            } else if fully_inside
+                && xmin >= -radius
+                && xmax <= radius
+                && ymin >= -radius
+                && ymax <= radius
+            {
+                Coverage::Inside
+            } else {
+                Coverage::Partial
+            };
         }
         // Test each actual side plane, preserving the correlation between
         // depth and lateral position. Never reject a box crossing a plane.
         let aspect = f64::from(camera[0][3]);
         let focal = f64::from(camera[1][3]);
         if !(aspect.is_finite() && aspect > 0.0 && focal.is_finite() && focal > 0.0) {
-            return true;
+            return Coverage::Partial;
         }
         for (axis, scale) in [(1, aspect / focal), (2, 1.0 / focal)] {
             for sign in [-1.0, 1.0] {
                 let normal: [f64; 3] = std::array::from_fn(|i| {
                     scale * f64::from(camera[3][i]) + sign * f64::from(camera[axis][i])
                 });
-                let support: f64 = (0..3)
-                    .map(|i| center[i] * normal[i] + half[i] * normal[i].abs())
-                    .sum();
-                if support < 0.0 {
-                    return false;
+                let middle: f64 = (0..3).map(|i| center[i] * normal[i]).sum();
+                let radius: f64 = (0..3).map(|i| half[i] * normal[i].abs()).sum();
+                if middle + radius < 0.0 {
+                    return Coverage::Outside;
                 }
+                fully_inside &= middle - radius >= 0.0;
             }
         }
-        true
+        if fully_inside {
+            Coverage::Inside
+        } else {
+            Coverage::Partial
+        }
     }
+}
+
+pub(crate) fn vector_enabled() -> bool {
+    std::env::var("PLUSD_VECTOR_LANTERN").as_deref() == Ok("1")
+}
+
+// First level of the Vector Lantern: immutable aggregate bounds in draw order.
+// A parent can reject the entire subtree; uncertain children keep their parent
+// open. The escape index makes traversal iterative, with no draw reordering.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct VectorNode {
+    bound: Batch,
+    escape: usize,
+    leaf: bool,
+}
+
+pub(super) fn hierarchy(batches: &[Batch]) -> Vec<VectorNode> {
+    fn build(batches: &[Batch], nodes: &mut Vec<VectorNode>) {
+        let i = nodes.len();
+        let mut bound = batches[0];
+        for b in &batches[1..] {
+            for axis in 0..3 {
+                bound.lo[axis] = bound.lo[axis].min(b.lo[axis]);
+                bound.hi[axis] = bound.hi[axis].max(b.hi[axis]);
+            }
+            bound.count += b.count;
+            bound.bounded &= b.bounded;
+        }
+        let leaf = batches.len() <= 1;
+        nodes.push(VectorNode {
+            bound,
+            escape: 0,
+            leaf,
+        });
+        if !leaf {
+            let mid = batches.len() / 2;
+            build(&batches[..mid], nodes);
+            build(&batches[mid..], nodes);
+        }
+        nodes[i].escape = nodes.len();
+    }
+    let mut nodes = Vec::new();
+    if !batches.is_empty() {
+        build(batches, &mut nodes);
+    }
+    nodes
+}
+
+fn append_range(result: &mut Vec<(u32, u32)>, batch: &Batch) {
+    if let Some((first, count)) = result.last_mut()
+        && *first + *count == batch.first
+    {
+        *count += batch.count;
+    } else {
+        result.push((batch.first, batch.count));
+    }
+}
+
+fn vector_ranges(nodes: &[VectorNode], camera: &ShadowCameraData) -> (Vec<(u32, u32)>, usize) {
+    let mut result = Vec::new();
+    let mut i = 0;
+    let mut tested = 0;
+    while let Some(node) = nodes.get(i) {
+        tested += 1;
+        match node.bound.coverage(camera) {
+            Coverage::Outside => i = node.escape,
+            Coverage::Inside => {
+                append_range(&mut result, &node.bound);
+                i = node.escape;
+            }
+            Coverage::Partial => {
+                if node.leaf {
+                    append_range(&mut result, &node.bound);
+                }
+                i += 1;
+            }
+        }
+    }
+    (result, tested)
 }
 
 fn ranges(batches: &[Batch], camera: &ShadowCameraData) -> Vec<(u32, u32)> {
     let mut result: Vec<(u32, u32)> = Vec::new();
     for batch in batches.iter().filter(|batch| batch.visible(camera)) {
-        if let Some((first, count)) = result.last_mut()
-            && *first + *count == batch.first
-        {
-            *count += batch.count;
-        } else {
-            result.push((batch.first, batch.count));
-        }
+        append_range(&mut result, batch);
     }
     result
 }
 
 impl Mesh {
-    pub(crate) fn visible_ranges(&self, camera: &ShadowCameraData) -> Option<Vec<(u32, u32)>> {
+    pub(crate) fn visible_ranges(
+        &self,
+        camera: &ShadowCameraData,
+        vector: bool,
+    ) -> Option<Vec<(u32, u32)>> {
         if self.shadow_batches.is_empty() || self.index_window.is_some() {
             None
+        } else if vector && !self.vector_nodes.is_empty() {
+            Some(vector_ranges(&self.vector_nodes, camera).0)
         } else {
             Some(ranges(&self.shadow_batches, camera))
         }
@@ -261,6 +367,43 @@ mod tests {
         };
         let batches = [b(0, 0.), b(3, 0.), b(6, 9.), b(9, 0.)];
         assert_eq!(ranges(&batches, &camera(true)), vec![(0, 6), (9, 3)]);
+    }
+
+    #[test]
+    fn vector_hierarchy_matches_flat_draw_order_and_skips_subtrees() {
+        let batches: Vec<_> = (0..128)
+            .map(|i| {
+                let x = if i < 64 { 40.0 + i as f32 } else { 0.0 };
+                Batch {
+                    first: i * 3,
+                    count: 3,
+                    lo: [x, -0.2, 1.],
+                    hi: [x + 0.1, 0.2, 2.],
+                    bounded: true,
+                }
+            })
+            .collect();
+        let nodes = hierarchy(&batches);
+        let c = camera(false);
+        let (actual, tested) = vector_ranges(&nodes, &c);
+        assert_eq!(actual, ranges(&batches, &c));
+        // The left half is skipped as a single node; no individual leaf tested.
+        assert!(!nodes[1].bound.visible(&c));
+        assert_eq!(nodes[1].escape, 128);
+        assert_eq!(tested, 3); // root, outside left, fully inside right
+        for angle in 0..360 {
+            let a = (angle as f32).to_radians();
+            let mut c = camera(false);
+            c[1] = [a.cos(), 0., a.sin(), 1.];
+            c[3] = [-a.sin(), 0., a.cos(), 200.];
+            assert_eq!(vector_ranges(&nodes, &c).0, ranges(&batches, &c));
+        }
+        let mut uncertain = batches;
+        uncertain[0].bounded = false;
+        let nodes = hierarchy(&uncertain);
+        assert!(!nodes[0].bound.bounded);
+        assert_eq!(vector_ranges(&nodes, &c).0, ranges(&uncertain, &c));
+        assert_eq!(vector_ranges(&nodes, &c).0.first(), Some(&(0, 3)));
     }
 
     #[test]

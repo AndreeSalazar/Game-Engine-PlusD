@@ -31,6 +31,7 @@ pub(crate) struct Pipeline {
     atlas: Option<vk::Pipeline>,
     pub(crate) format: vk::Format,
     cull_ranges: bool,
+    vector_lantern: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -435,6 +436,7 @@ impl Pipeline {
             atlas: pipelines.get(2).copied(),
             format,
             cull_ranges,
+            vector_lantern: terrain && !shadows && !planar && crate::scene::vector_enabled(),
         })
     }
 
@@ -583,7 +585,7 @@ impl Pipeline {
                         vk::IndexType::UINT32,
                     );
                     if self.cull_ranges
-                        && let Some(ranges) = mesh.visible_ranges(camera)
+                        && let Some(ranges) = mesh.visible_ranges(camera, self.vector_lantern)
                     {
                         for (first, count) in ranges {
                             self.device.cmd_draw_indexed(command, count, 1, first, 0, 0);
