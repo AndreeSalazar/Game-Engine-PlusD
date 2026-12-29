@@ -75,3 +75,8 @@ S17 1080p captura modo 2 vs plano del banco previo: 100% RGB idéntico, diferenc
 
 ## LV 0.1.2: contrato de ciclo de vida
 Modo 3 (optativo): mínimo 128 rangos, todos acotados, contrato de malla estática y primera residencia identificada por ID de capa; si reemplaza capa existente, vuelve a ruta plana sin formar jerarquía. La capa temporal puede volver a ser candidata al crear una nueva residencia, pero no reconstruir en cada actualización. 43 pruebas de backend y Clippy del binario; prueba de regresión fuerza rechazo de 51 rangos y de capa reemplazada. Modo 0/1/2 preservados. No confundir primer alta con garantía de persistencia indefinida: verificar con diagnóstico y medir antes de promoción.
+
+
+### Piloto físico LV 0.1.2
+Encuentro a 1080p, 0/3/3/0, 240 intervalos: FPS 68,28;72,25 / 69,90;63,20; p95 17,584;16,766 / 17,337;17,854 ms; sobre 60 Hz 56/480 / 118/480. Diagnóstico 24 frames: una sola jerarquía de 295 rangos/127 nodos en lugar de la principal más las doce construcciones repetidas observadas en modo 2; sin VUID ni error de validación en el registro. Se confirmó la reducción de reconstrucciones, no una mejora robusta en FPS. 159/159 binario, 43/43 backend, Clippy binario aprobado. Evidencia LV-012-GPU.
+Decisión: amarillo; mantener modo 0 como estándar. No insistir en el tamaño de hoja sin instrumentar trabajo real. Siguiente fase: medir visitas/consultas y rangos por pase sin sincronización GPU; agrupar por localidad espacial de origen preservando orden; diseñar un recuperador que ahorre draw/triángulos ocultos mediante profundidad y haz conservador, además de ahorrar CPU. A/B con recorrido idéntico y GPU estable antes de promoción.
