@@ -31,11 +31,14 @@ float filterShadow(sampler2D map, vec2 lightXY, float span, float depth,
         ? nearShadowRadius(map, pixel, nearest, size, texelMetres, depth, depthSlope, bias)
         : 2.0;
     float lit = 0.0, weights = 0.0;
+    bool exactZeroPcf = mod(settings.oldLens.y,128.0)>=64.0;
     for (int y=-2; y<=2; ++y) for (int x=-2; x<=2; ++x) {
         ivec2 tap = clamp(nearest + ivec2(x,y), ivec2(0), size-1);
         vec2 offset = vec2(tap) - pixel;
         vec2 tent = max(vec2(0.0), radius-abs(offset));
         float w = tent.x * tent.y;
+        // Exact zero has no contribution to either nonnegative accumulator.
+        if (exactZeroPcf && w == 0.0) continue;
         float receiver = depth + dot(depthSlope, offset*texelMetres);
         lit += w * step(receiver-bias, texelFetch(map,tap,0).r);
         weights += w;

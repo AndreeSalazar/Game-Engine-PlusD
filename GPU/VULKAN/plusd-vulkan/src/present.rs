@@ -325,6 +325,8 @@ pub struct Present<W> {
     #[cfg(feature = "preview")]
     compose_exact_sun: bool,
     #[cfg(feature = "preview")]
+    compose_exact_pcf: bool,
+    #[cfg(feature = "preview")]
     cpu_shadow_prep: bool,
     #[cfg(feature = "preview")]
     shadow_prepared: Option<shadow_prepare::PreparedShadow>,
@@ -430,6 +432,8 @@ impl<W> Present<W> {
             },
             #[cfg(feature = "preview")]
             compose_exact_sun: std::env::var("PLUSD_COMPOSE_EXACT_SUN").as_deref() == Ok("1"),
+            #[cfg(feature = "preview")]
+            compose_exact_pcf: std::env::var("PLUSD_COMPOSE_EXACT_PCF").as_deref() == Ok("1"),
             #[cfg(feature = "preview")]
             cpu_shadow_prep: std::env::var("PLUSD_CPU_SHADOW_PREP").as_deref() == Ok("1"),
             #[cfg(feature = "preview")]

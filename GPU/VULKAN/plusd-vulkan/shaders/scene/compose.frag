@@ -253,7 +253,7 @@ vec3 winterSky(vec3 ray,vec3 up,vec3 sun,vec3 right){
 void main(){
  ivec2 pixel=ivec2(gl_FragCoord.xy), size=textureSize(sceneHDR,0);
  float legacyFlags=mod(settings.oldLens.y,8.0);
- bool exactSun=settings.oldLens.y>=32.0;
+ bool exactSun=mod(settings.oldLens.y,64.0)>=32.0;
  if(legacyFlags>=2.0){
      vec3 motion=texelFetch(sceneHDR,pixel,0).a==438.0?vec3(0):texelFetch(sceneMotion,pixel,0).xyz;
      float layer=texelFetch(sceneHDR,pixel,0).a;
