@@ -10,6 +10,80 @@ pub(super) struct Rig {
     frames: usize,
     count: usize,
     keys: Vec<Pose>,
+    human_palette: Option<PaletteScale>,
+}
+
+struct PaletteScale {
+    weighted_bones: usize,
+    min_column: f32,
+    max_column: f32,
+    min_normalized_volume: f32,
+}
+impl PaletteScale {
+    fn report(&self) -> serde_json::Value {
+        serde_json::json!({"guard":"human_v1","weighted_bones":self.weighted_bones,
+            "min_column_norm":self.min_column,"max_column_norm":self.max_column,
+            "min_normalized_volume":self.min_normalized_volume})
+    }
+}
+/// Human-scale authored rigs: reject gross unit mismatches on the weighted
+/// deformation matrices before allocating/interpolating all skinned poses.
+/// Unweighted controls and the legacy/ragdoll paths keep their old behavior.
+fn validate_human_palette(
+    matrices: &[f32],
+    skin: &[[(usize, f32); 4]],
+    bones: usize,
+    frames: usize,
+) -> Result<PaletteScale, &'static str> {
+    let mut used = [false; 256];
+    for weights in skin {
+        for &(id, w) in weights {
+            if w > 0. {
+                used[id] = true;
+            }
+        }
+    }
+    let mut stats = PaletteScale {
+        weighted_bones: used[..bones].iter().filter(|&&v| v).count(),
+        min_column: f32::INFINITY,
+        max_column: 0.,
+        min_normalized_volume: 1.,
+    };
+    for (key, palette) in matrices.chunks_exact(12 * bones).enumerate() {
+        for (bone, m) in palette
+            .as_chunks::<12>()
+            .0
+            .iter()
+            .enumerate()
+            .filter(|(id, _)| used[*id])
+        {
+            let norm: [f32; 3] = std::array::from_fn(|c| m[c].hypot(m[c + 4]).hypot(m[c + 8]));
+            if norm.iter().any(|v| !(0.5..=2.0).contains(v)) {
+                eprintln!(
+                    "VZR1 human palette rejected: clip={} frame={} bone={bone} column_norms={norm:?}",
+                    key / frames,
+                    key % frames
+                );
+                return Err("weighted VZR1 bone scale outside 0.5..=2.0; inspect bind/world units");
+            }
+            let determinant = m[0] * (m[5] * m[10] - m[6] * m[9])
+                - m[1] * (m[4] * m[10] - m[6] * m[8])
+                + m[2] * (m[4] * m[9] - m[5] * m[8]);
+            let volume = determinant.abs() / (norm[0] * norm[1] * norm[2]);
+            if !(0.1..=1.001).contains(&volume) {
+                eprintln!(
+                    "VZR1 human palette rejected: clip={} frame={} bone={bone} normalized_volume={volume}",
+                    key / frames,
+                    key % frames
+                );
+                return Err("weighted VZR1 bone axes nearly collinear");
+            }
+            stats.min_column = stats.min_column.min(norm[0]).min(norm[1]).min(norm[2]);
+            stats.max_column = stats.max_column.max(norm[0]).max(norm[1]).max(norm[2]);
+            stats.min_normalized_volume = stats.min_normalized_volume.min(volume);
+        }
+    }
+    Ok(stats)
 }
 
 fn word(b: &[u8], offset: usize) -> usize {
@@ -23,6 +97,7 @@ impl Rig {
         vertices: &[[f32; 9]],
         profile: Option<&super::fall::Profile>,
         max_bytes: usize,
+        strict_human_palette: bool,
     ) -> Result<Self, Box<dyn Error>> {
         let path = dir.join(name).canonicalize()?;
         if !path.starts_with(dir) {
@@ -30,18 +105,22 @@ impl Rig {
         }
         let mut data = Vec::new();
         File::open(path)?.take(4_000_001).read_to_end(&mut data)?;
-        Ok(Self::with_profile(&data, vertices, profile, max_bytes)?)
+        Ok(
+            Self::with_profile(&data, vertices, profile, max_bytes, strict_human_palette)
+                .map_err(|e| format!("VZR1 {name}: {e}"))?,
+        )
     }
 
     #[cfg(test)]
     fn decode(b: &[u8], vertices: &[[f32; 9]]) -> Result<Self, &'static str> {
-        Self::with_profile(b, vertices, None, usize::MAX)
+        Self::with_profile(b, vertices, None, usize::MAX, false)
     }
     fn with_profile(
         b: &[u8],
         vertices: &[[f32; 9]],
         profile: Option<&super::fall::Profile>,
         max_bytes: usize,
+        strict_human_palette: bool,
     ) -> Result<Self, &'static str> {
         if b.len() < 16 || b.len() > 4_000_000 || &b[..4] != b"VZR1" {
             return Err("cabecera VZR1 inválida");
@@ -81,6 +160,11 @@ impl Rig {
         if matrices.iter().any(|v| !v.is_finite() || v.abs() > 16.) {
             return Err("matriz de pose inválida");
         }
+        let human_palette = if strict_human_palette {
+            Some(validate_human_palette(&matrices, &skin, bones, frames)?)
+        } else {
+            None
+        };
         if profile.is_some_and(|p| !p.valid(bones)) {
             return Err("perfil ragdoll inválido");
         }
@@ -128,13 +212,14 @@ impl Rig {
             frames,
             count,
             keys,
+            human_palette,
         })
     }
     pub(super) fn bytes(&self) -> usize {
         std::mem::size_of_val(self.skin.as_slice()) + std::mem::size_of_val(self.keys.as_slice())
     }
     pub(super) fn report(&self) -> serde_json::Value {
-        serde_json::json!({"format":"VZR1","bones":self.bones,"frames_per_clip":self.frames,"clips":4,"cpu_bytes":self.bytes()})
+        serde_json::json!({"format":"VZR1","bones":self.bones,"frames_per_clip":self.frames,"clips":4,"cpu_bytes":self.bytes(),"weighted_palette":self.human_palette.as_ref().map(PaletteScale::report)})
     }
     fn sample(&self, clip: usize, t: f32) -> Sample<'_> {
         let f = t.clamp(0., 1.) * (self.frames - 1) as f32;
@@ -211,10 +296,30 @@ mod tests {
                 }
             }
         }
-        assert!(Rig::with_profile(&b, &v, None, 0).is_err());
+        assert!(Rig::with_profile(&b, &v, None, 0, false).is_err());
         let rig = Rig::decode(&b, &v).unwrap();
-        assert!(Rig::with_profile(&b, &v, None, rig.bytes() - 1).is_err());
-        assert!(Rig::with_profile(&b, &v, None, rig.bytes()).is_ok());
+        assert!(Rig::with_profile(&b, &v, None, rig.bytes() - 1, false).is_err());
+        assert!(Rig::with_profile(&b, &v, None, rig.bytes(), false).is_ok());
+        let guarded = Rig::with_profile(&b, &v, None, rig.bytes(), true).unwrap();
+        assert_eq!(guarded.human_palette.as_ref().unwrap().weighted_bones, 2);
+        let mut collapsed = b.clone();
+        for matrix in collapsed[36..].chunks_exact_mut(48) {
+            for diagonal in [0, 5, 10] {
+                matrix[diagonal * 4..diagonal * 4 + 4].copy_from_slice(&0.218_f32.to_le_bytes());
+            }
+        }
+        // The malformed export was numerically finite and old decoding accepted it.
+        assert!(Rig::decode(&collapsed, &v).is_ok());
+        assert!(Rig::with_profile(&collapsed, &v, None, rig.bytes(), true).is_err());
+        let mut unused = b.clone();
+        unused[24..28].copy_from_slice(&65535_u32.to_le_bytes()); // only bone 0 has nonzero weight
+        for matrix in unused[36..].chunks_exact_mut(96) {
+            for diagonal in [0, 5, 10] {
+                matrix[48 + diagonal * 4..48 + diagonal * 4 + 4]
+                    .copy_from_slice(&0.218_f32.to_le_bytes());
+            }
+        }
+        assert!(Rig::with_profile(&unused, &v, None, rig.bytes(), true).is_ok());
         let p = rig.sample(0, 0.5).get(0);
         assert!((p[0] - 0.25).abs() < 0.001);
         assert_eq!(p[4], 1.);

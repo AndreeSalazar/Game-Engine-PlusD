@@ -92,3 +92,34 @@ estima 5,247,488 bytes de geometria GPU para el lote conservador mayor, pero
 no demuestra consumo GPU ni que el encuentro completo se haya ejecutado.
 Evidencia local separada bajo No incluye/Infected-Models-01; no se incluyen
 assets privados ni resultados de arte en el repositorio del motor.
+## Guardia semantica de matrices humanas `human_v1`
+
+Una tabla VZR1 numericamente finita puede llevar escalas de escena no canceladas
+al exportar desde Blender y colapsar un cuerpo. El banco opt-in de multiples
+modelos y el CLI `--inspect-infected` (incluso con un solo par) exigen que en
+los cuatro clips y todas las muestras, las tres columnas lineales de cada
+hueso con algun peso de piel no nulo tengan norma entre 0.5 y 2.0. Exigen
+ademas volumen absoluto normalizado de la base >=0.1 para rechazar ejes casi
+colineales, sin imponer ortogonalidad exacta ni prohibir escalas artisticas
+moderadas. Se comprueba antes de reservar toda la tabla de poses. El error
+registra clip/muestra/hueso y normas/volumen; `weighted_palette` del reporte
+informa rango medido, huesos ponderados y volumen minimo. Controles sin pesos
+no participan. Los encuentros legados de un unico modelo y el ragdoll antiguo
+conservan admision previa, sin guardia estricta (campo null).
+
+Esta es una barrera contra errores graves de unidades o degeneracion, no valida
+el gesto artistico ni equivale a comparar cada vertice con Blender. La prueba
+regresiva demuestra que un VZR1 con escala 0.218 era finito y admisible en el
+lector legado, ahora es rechazado por la guardia; un rig unitario se acepta y
+un control no ponderado no causa falso rechazo. El exportador debe conservar
+ademas su prueba independiente de posiciones deformadas en las cuatro pistas.
+### Comprobacion del guardia CPU
+
+12 pruebas del carril outbreak aprobadas, incluidas la regresion 0.218,
+la compatibilidad con lectura legada y pesos nulos; Clippy del bin Vulkan
+correcto. Inspector debug: tres rigs con escala de unidad erronea 0.218
+rechazados individualmente con exit 1 en clip 0/frame 0/hueso 0. Los tres
+rigs reexportados y dos originales unitarios aprobados; normas ponderadas
+reexportadas entre 0.999975 y 1.000007, volumen minimo >0.999999. Esta
+comprobacion no mide render ni compara posiciones con el autor. Evidencia
+local ScaleGuard; el Release global requiere integrar los carriles en paralelo.

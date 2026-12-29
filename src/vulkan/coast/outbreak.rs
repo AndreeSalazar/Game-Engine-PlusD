@@ -148,6 +148,7 @@ impl Mission {
             self.animation.as_deref(),
             &self.variants,
             self.ragdoll.as_ref(),
+            false,
         )?;
         let budget = models::report(&self.models, &self.waves)?;
         eprintln!(

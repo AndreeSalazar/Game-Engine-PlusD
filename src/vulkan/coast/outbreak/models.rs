@@ -52,6 +52,7 @@ pub(super) fn load(
     animation: Option<&str>,
     variants: &[Variant],
     profile: Option<&fall::Profile>,
+    explicit_human_check: bool,
 ) -> Result<Vec<Model>, Box<dyn Error>> {
     let multiple = !variants.is_empty();
     if variants.len() >= MAX_MODELS || (multiple && (animation.is_none() || profile.is_some())) {
@@ -98,7 +99,14 @@ pub(super) fn load(
             if multiple && !animation_paths.insert(file) {
                 return Err("rig repetido: exportar un rig por malla".into());
             }
-            let r = rig::Rig::read(dir, name, &mesh.vertices, profile, CPU_BYTES - total)?;
+            let r = rig::Rig::read(
+                dir,
+                name,
+                &mesh.vertices,
+                profile,
+                CPU_BYTES - total,
+                multiple || explicit_human_check,
+            )?;
             total += r.bytes();
             Some(r)
         } else {
@@ -197,7 +205,7 @@ pub(super) fn inspect(
         })
         .collect::<Vec<_>>();
     let dir = dir.canonicalize()?;
-    let all = load(&dir, &names[0], Some(&names[1]), &variants, None)?;
+    let all = load(&dir, &names[0], Some(&names[1]), &variants, None, true)?;
     report(&all, &[])
 }
 
