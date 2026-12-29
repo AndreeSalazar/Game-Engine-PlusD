@@ -71,6 +71,7 @@ pub(super) fn validate_uncapped(
             "PLUSD_VK_MEMORY_TRACE",
             "PLUSD_VK_BUDGET_TRACE",
             "PLUSD_VK_FENCE_TRACE",
+            "PLUSD_CPU_SHADOW_PREP_QA",
             "PLUSD_VECTOR_STATS",
             "PLUSD_LV_LIFECYCLE_QA",
         ]

@@ -1,3 +1,5 @@
+mod prepared;
+pub(crate) use prepared::PreparedRanges;
 mod palette;
 mod visibility_trace;
 use palette::PaletteSet;
@@ -521,6 +523,33 @@ impl Pipeline {
         terrain: Option<SceneDraw<'_>>,
         selection: CasterSelection,
     ) {
+        self.draw_selected_prepared(
+            command,
+            extent,
+            walk,
+            compose_params,
+            daylight,
+            terrain,
+            selection,
+            None,
+        );
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "existing caster contract plus immutable frame-local ranges"
+    )]
+    pub(crate) fn draw_selected_prepared(
+        &self,
+        command: vk::CommandBuffer,
+        extent: vk::Extent2D,
+        walk: &[f32; 7],
+        compose_params: &[f32; 27],
+        daylight: &[u32; 5],
+        terrain: Option<SceneDraw<'_>>,
+        selection: CasterSelection,
+        prepared: Option<&PreparedRanges>,
+    ) {
         let viewport = vk::Viewport::default()
             .width(extent.width as f32)
             .height(extent.height as f32)
@@ -609,15 +638,22 @@ impl Pipeline {
                         .visibility_trace
                         .as_ref()
                         .map(|_| std::time::Instant::now());
-                    let selected = if self.cull_ranges {
-                        mesh.visible_ranges(camera, self.vector_lantern)
+                    let computed;
+                    let selected = if let Some(cached) = prepared.and_then(|p| p.get(camera, mesh))
+                    {
+                        cached.as_ref()
                     } else {
-                        None
+                        computed = if self.cull_ranges {
+                            mesh.visible_ranges(camera, self.vector_lantern)
+                        } else {
+                            None
+                        };
+                        computed.as_ref()
                     };
                     if let (Some(trace), Some(start)) = (&self.visibility_trace, selection_start) {
                         let elapsed = start.elapsed();
                         let mut counter = trace.get();
-                        counter.record(mesh, selected.as_ref(), elapsed);
+                        counter.record(mesh, selected, elapsed);
                         trace.set(counter);
                     }
                     self.device

@@ -36,6 +36,8 @@ mod shadow;
 #[cfg(feature = "preview")]
 mod shadow_cache;
 #[cfg(feature = "preview")]
+mod shadow_prepare;
+#[cfg(feature = "preview")]
 pub use local_shadow::LocalSpotShadow;
 #[cfg(feature = "preview")]
 mod timer;
@@ -323,6 +325,10 @@ pub struct Present<W> {
     #[cfg(feature = "preview")]
     compose_exact_sun: bool,
     #[cfg(feature = "preview")]
+    cpu_shadow_prep: bool,
+    #[cfg(feature = "preview")]
+    shadow_prepared: Option<shadow_prepare::PreparedShadow>,
+    #[cfg(feature = "preview")]
     show_scene_motion: u8,
     #[cfg(feature = "preview")]
     material_view: u32,
@@ -424,6 +430,10 @@ impl<W> Present<W> {
             },
             #[cfg(feature = "preview")]
             compose_exact_sun: std::env::var("PLUSD_COMPOSE_EXACT_SUN").as_deref() == Ok("1"),
+            #[cfg(feature = "preview")]
+            cpu_shadow_prep: std::env::var("PLUSD_CPU_SHADOW_PREP").as_deref() == Ok("1"),
+            #[cfg(feature = "preview")]
+            shadow_prepared: None,
             #[cfg(feature = "preview")]
             show_scene_motion: match std::env::var("PLUSD_VK_MOSTRAR_MOVIMIENTO").as_deref() {
                 Ok("actor") => 2,
@@ -566,6 +576,14 @@ impl<W> Present<W> {
             return Err(Error::Unsupported(
                 "dibujar terreno sin malla y cámara compatibles",
             ));
+        }
+        #[cfg(feature = "preview")]
+        {
+            self.shadow_prepared = if self.cpu_shadow_prep && !clear_only {
+                self.prepare_shadows(camera)
+            } else {
+                None
+            };
         }
         self.sync.wait()?;
         #[cfg(feature = "preview")]

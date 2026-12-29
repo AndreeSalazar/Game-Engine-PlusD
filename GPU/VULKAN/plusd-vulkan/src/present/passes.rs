@@ -21,6 +21,10 @@ impl<W> Present<W> {
         attachment: vk::RenderingAttachmentInfo<'_>,
         info: vk::RenderingInfo<'_>,
     ) {
+        let prepared = self
+            .shadow_prepared
+            .take()
+            .filter(|p| camera.is_some_and(|cam| p.matches(cam, self.daylight)));
         let mut compose_params = [0.0; 27];
         if let (Some(t), Some(cam)) = (self.terrain.as_mut(), camera) {
             // The camera basis is an orthonormal transform, not a projection
@@ -48,27 +52,9 @@ impl<W> Present<W> {
                 t.frame.previous_geometry.prepare_history(command);
             }
             let previous = t.frame.previous.replace(Some(signature));
-            let sun = if self.daylight[0] == 0 {
-                [-0.44, 0.29, -0.85]
-            } else {
-                let v = self.daylight[0].to_le_bytes();
-                [0, 1, 2].map(|i| f32::from(v[i]) / 127.5 - 1.0)
-            };
-            let normalize = |v: [f32; 3]| {
-                let len = v[0].hypot(v[1]).hypot(v[2]);
-                v.map(|x| x / len)
-            };
-            let sun = normalize(sun);
-            let right = if sun[0].hypot(sun[2]) > 0.001 {
-                normalize([sun[2], 0.0, -sun[0]])
-            } else {
-                [1.0, 0.0, 0.0]
-            };
-            let up = [
-                sun[1] * right[2] - sun[2] * right[1],
-                sun[2] * right[0] - sun[0] * right[2],
-                sun[0] * right[1] - sun[1] * right[0],
-            ];
+            let (sun, right, up) = prepared
+                .as_ref()
+                .map_or_else(|| super::shadow_prepare::basis(self.daylight), |p| p.basis);
             let view_axis = |v: [f32; 3]| {
                 let dot = |r: usize| cam[r][0] * v[0] + cam[r][1] * v[1] + cam[r][2] * v[2];
                 [dot(1), -dot(2), dot(3)]
@@ -478,14 +464,10 @@ impl<W> Present<W> {
                     prepare(mesh, t.eyes.as_ref().is_some_and(|(eye, _)| eye == id));
                 }
             }
-            let cascades = std::array::from_fn::<_, 3, _>(|i| {
-                let forward = if t.world_light.as_ref().is_some_and(|l| !l.authored) {
-                    cam[3]
-                } else {
-                    [0.; 4]
-                };
-                super::shadow::camera(cam[0], sun, right, up, i, forward)
-            });
+            let cascades = prepared.as_ref().map_or_else(
+                || super::shadow_prepare::cascades(t, cam, sun, right, up),
+                |p| p.cascades,
+            );
             let mut receiver = cascades.map(|(_, packet)| packet);
             let rays = t.world_light.as_ref().and_then(|layer| layer.rays.as_ref());
             receiver[0][3] = f32::from(t.world_light.as_ref().is_some_and(|l| !l.authored));
@@ -627,7 +609,7 @@ impl<W> Present<W> {
                     unsafe {
                         self.device.cmd_begin_rendering(command, &shadow_info);
                     }
-                    t.shadow_pipeline.draw_selected(
+                    t.shadow_pipeline.draw_selected_prepared(
                         command,
                         shadow_size,
                         &self.actor_walk,
@@ -635,6 +617,7 @@ impl<W> Present<W> {
                         &self.daylight,
                         Some((&t.mesh, &light_cam, &t.layers, f32::NEG_INFINITY, None)),
                         selection,
+                        prepared.as_ref().and_then(|p| p.pass(index)),
                     );
                     unsafe {
                         self.device.cmd_end_rendering(command);
