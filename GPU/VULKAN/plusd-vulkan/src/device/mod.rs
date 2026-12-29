@@ -135,7 +135,10 @@ impl Device {
             extension_names.iter().map(|name| name.as_ptr()).collect();
         // LV-GPU is opt-in; query the chosen queue and feature before enabling multi-draw.
         let lv_gpu = cfg!(feature = "preview")
-            && std::env::var("PLUSD_VECTOR_LANTERN").as_deref() == Ok("5");
+            && matches!(
+                std::env::var("PLUSD_VECTOR_LANTERN").as_deref(),
+                Ok("5" | "6")
+            );
         let queue_compute =
             unsafe { raw_instance.get_physical_device_queue_family_properties(physical) }
                 [graphics as usize]

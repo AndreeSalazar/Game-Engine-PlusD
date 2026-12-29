@@ -7,6 +7,7 @@ use crate::{
 use ash::vk;
 const SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/vector-lantern.comp.spv"));
 const N: usize = 128;
+const STATE_WORDS: usize = 28;
 const ID: u64 = 0x1_0324_0104;
 const CAP: u32 = N as u32 * 3;
 
@@ -60,7 +61,7 @@ impl Resident {
             output: Buffer::upload(
                 device,
                 memory,
-                bytemuck::cast_slice(&vec![0_u32; 8 + 6 * groups.len()]),
+                bytemuck::cast_slice(&vec![0_u32; 8 + 6 * groups.len() + STATE_WORDS]),
                 usage | vk::BufferUsageFlags::INDIRECT_BUFFER | vk::BufferUsageFlags::TRANSFER_DST,
             )?,
             layout: vk::DescriptorSetLayout::null(),
@@ -165,6 +166,7 @@ impl Resident {
         id: u64,
         capacity: u32,
         diagnostic: bool,
+        remembered: bool,
     ) {
         let device = &self.device;
         let mut params = [0_u32; 20];
@@ -178,33 +180,55 @@ impl Resident {
         // have non-overlapping stages and explicit memory dependencies. The only CPU
         // wait/read is diagnostic AFTER the GPU-selected indirect dispatch completes.
         unsafe {
-            device.cmd_pipeline_barrier(
-                cmd,
-                vk::PipelineStageFlags::DRAW_INDIRECT | vk::PipelineStageFlags::COMPUTE_SHADER,
-                vk::PipelineStageFlags::TRANSFER,
-                vk::DependencyFlags::empty(),
-                &[vk::MemoryBarrier::default()
-                    .src_access_mask(
-                        vk::AccessFlags::INDIRECT_COMMAND_READ
-                            | vk::AccessFlags::SHADER_READ
-                            | vk::AccessFlags::SHADER_WRITE,
-                    )
-                    .dst_access_mask(vk::AccessFlags::TRANSFER_WRITE)],
-                &[],
-                &[],
-            );
-            device.cmd_fill_buffer(cmd, self.output.raw, 0, vk::WHOLE_SIZE, 0);
-            device.cmd_pipeline_barrier(
-                cmd,
-                vk::PipelineStageFlags::TRANSFER,
-                vk::PipelineStageFlags::COMPUTE_SHADER,
-                vk::DependencyFlags::empty(),
-                &[vk::MemoryBarrier::default()
-                    .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
-                    .dst_access_mask(vk::AccessFlags::SHADER_READ | vk::AccessFlags::SHADER_WRITE)],
-                &[],
-                &[],
-            );
+            if remembered {
+                device.cmd_pipeline_barrier(
+                    cmd,
+                    vk::PipelineStageFlags::DRAW_INDIRECT | vk::PipelineStageFlags::COMPUTE_SHADER,
+                    vk::PipelineStageFlags::COMPUTE_SHADER,
+                    vk::DependencyFlags::empty(),
+                    &[vk::MemoryBarrier::default()
+                        .src_access_mask(
+                            vk::AccessFlags::INDIRECT_COMMAND_READ
+                                | vk::AccessFlags::SHADER_READ
+                                | vk::AccessFlags::SHADER_WRITE,
+                        )
+                        .dst_access_mask(
+                            vk::AccessFlags::SHADER_READ | vk::AccessFlags::SHADER_WRITE,
+                        )],
+                    &[],
+                    &[],
+                );
+            } else {
+                device.cmd_pipeline_barrier(
+                    cmd,
+                    vk::PipelineStageFlags::DRAW_INDIRECT | vk::PipelineStageFlags::COMPUTE_SHADER,
+                    vk::PipelineStageFlags::TRANSFER,
+                    vk::DependencyFlags::empty(),
+                    &[vk::MemoryBarrier::default()
+                        .src_access_mask(
+                            vk::AccessFlags::INDIRECT_COMMAND_READ
+                                | vk::AccessFlags::SHADER_READ
+                                | vk::AccessFlags::SHADER_WRITE,
+                        )
+                        .dst_access_mask(vk::AccessFlags::TRANSFER_WRITE)],
+                    &[],
+                    &[],
+                );
+                device.cmd_fill_buffer(cmd, self.output.raw, 0, vk::WHOLE_SIZE, 0);
+                device.cmd_pipeline_barrier(
+                    cmd,
+                    vk::PipelineStageFlags::TRANSFER,
+                    vk::PipelineStageFlags::COMPUTE_SHADER,
+                    vk::DependencyFlags::empty(),
+                    &[vk::MemoryBarrier::default()
+                        .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
+                        .dst_access_mask(
+                            vk::AccessFlags::SHADER_READ | vk::AccessFlags::SHADER_WRITE,
+                        )],
+                    &[],
+                    &[],
+                );
+            }
             device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, self.pipeline);
             device.cmd_bind_descriptor_sets(
                 cmd,
@@ -214,14 +238,54 @@ impl Resident {
                 &[self.set],
                 &[],
             );
-            device.cmd_push_constants(
-                cmd,
-                self.pipeline_layout,
-                vk::ShaderStageFlags::COMPUTE,
-                0,
-                bytemuck::cast_slice(&params),
-            );
-            device.cmd_dispatch(cmd, self.count.div_ceil(64), 1, 1);
+            if remembered {
+                params[16] = 3;
+                device.cmd_push_constants(
+                    cmd,
+                    self.pipeline_layout,
+                    vk::ShaderStageFlags::COMPUTE,
+                    0,
+                    bytemuck::cast_slice(&params),
+                );
+                device.cmd_dispatch(cmd, 1, 1, 1);
+                device.cmd_pipeline_barrier(
+                    cmd,
+                    vk::PipelineStageFlags::COMPUTE_SHADER,
+                    vk::PipelineStageFlags::DRAW_INDIRECT | vk::PipelineStageFlags::COMPUTE_SHADER,
+                    vk::DependencyFlags::empty(),
+                    &[vk::MemoryBarrier::default()
+                        .src_access_mask(vk::AccessFlags::SHADER_WRITE)
+                        .dst_access_mask(
+                            vk::AccessFlags::INDIRECT_COMMAND_READ
+                                | vk::AccessFlags::SHADER_READ
+                                | vk::AccessFlags::SHADER_WRITE,
+                        )],
+                    &[],
+                    &[],
+                );
+                params[16] = 0;
+                device.cmd_push_constants(
+                    cmd,
+                    self.pipeline_layout,
+                    vk::ShaderStageFlags::COMPUTE,
+                    0,
+                    bytemuck::cast_slice(&params),
+                );
+                device.cmd_dispatch_indirect(
+                    cmd,
+                    self.output.raw,
+                    u64::from(8 + 6 * self.count) * 4,
+                );
+            } else {
+                device.cmd_push_constants(
+                    cmd,
+                    self.pipeline_layout,
+                    vk::ShaderStageFlags::COMPUTE,
+                    0,
+                    bytemuck::cast_slice(&params),
+                );
+                device.cmd_dispatch(cmd, self.count.div_ceil(64), 1, 1);
+            }
             device.cmd_pipeline_barrier(
                 cmd,
                 vk::PipelineStageFlags::COMPUTE_SHADER,
@@ -312,7 +376,14 @@ impl Resident {
         if limit == 0 {
             return;
         }
-        self.record(cmd, camera, id, capacity, false);
+        self.record(
+            cmd,
+            camera,
+            id,
+            capacity,
+            false,
+            crate::scene::vector_mode() == 6,
+        );
         if std::env::var_os("PLUSD_VECTOR_GPU_READBACK").is_some() {
             self.diagnostic_camera.set(Some(camera));
         }
@@ -335,9 +406,19 @@ impl Resident {
         &self,
         expected: &[(u32, u32)],
     ) -> Result<(u32, u32, u64, u32), Error> {
-        let mut words = vec![0_u32; 8 + 6 * self.count as usize];
+        let mut words = vec![0_u32; 8 + 6 * self.count as usize + STATE_WORDS];
         self.output
             .read_idle(bytemuck::cast_slice_mut(&mut words))?;
+        let state = 8 + 6 * self.count as usize;
+        if crate::scene::vector_mode() == 6 {
+            eprintln!(
+                "PlusD LV-GPU memory: checks={} rebuilds={} reuse={} producer_groups_last={}",
+                words[state + 5] + words[state + 6],
+                words[state + 5],
+                words[state + 6],
+                words[state]
+            );
+        }
         if words[3] != 1 {
             return Err(Error::Unsupported("LV-GPU draw header/ranges rejected"));
         }
@@ -400,11 +481,17 @@ impl Resident {
         }
     }
 
-    fn run(&self, context: &Context, camera: [[f32; 4]; 4], id: u64) -> Result<Vec<u32>, Error> {
+    fn run(
+        &self,
+        context: &Context,
+        camera: [[f32; 4]; 4],
+        id: u64,
+        remembered: bool,
+    ) -> Result<Vec<u32>, Error> {
         let device = &self.device;
         let pool = Pool::create(device, context.graphics_queue())?;
         let cmd = pool.begin()?;
-        self.record(cmd, camera, id, CAP, true);
+        self.record(cmd, camera, id, CAP, true, remembered);
         // SAFETY: diagnostic waits after all recorded compute, no mid-chain readback.
         unsafe {
             device.end_command_buffer(cmd).map_err(Error::Vulkan)?;
@@ -417,7 +504,7 @@ impl Resident {
                 .queue_wait_idle(context.device().queue())
                 .map_err(Error::Vulkan)?;
         }
-        let mut out = vec![0_u32; 8 + 6 * self.count as usize];
+        let mut out = vec![0_u32; 8 + 6 * self.count as usize + STATE_WORDS];
         self.output.read_idle(bytemuck::cast_slice_mut(&mut out))?;
         Ok(out)
     }
@@ -524,19 +611,53 @@ pub fn run() -> Result<String, Error> {
         [0., 1., 0., 0.1],
         [0., 0., -1., 40.],
     ];
-    check(&resident.run(&context, forward, ID)?, 0..64)?;
-    check(&resident.run(&context, right, ID)?, 64..128)?;
-    check(&resident.run(&context, back, ID)?, 0..0)?;
+    check(&resident.run(&context, forward, ID, false)?, 0..64)?;
+    check(&resident.run(&context, right, ID, false)?, 64..128)?;
+    check(&resident.run(&context, back, ID, false)?, 0..0)?;
     if resident
-        .run(&context, forward, ID + 1)?
+        .run(&context, forward, ID + 1, false)?
         .iter()
         .any(|&v| v != 0)
     {
         return Err(Error::Unsupported("LV-GPU stale generation accepted"));
     }
+    let memory = Resident::new(&context, &h, &groups)?;
+    let state = 8 + 6 * N;
+    for (camera, expected, rebuild, reuse, dispatch) in [
+        (forward, 0..64, 1, 0, 2),
+        (forward, 0..64, 1, 1, 0),
+        (right, 64..128, 2, 1, 2),
+        (right, 64..128, 2, 2, 0),
+        (back, 0..0, 3, 2, 2),
+        (back, 0..0, 3, 3, 0),
+    ] {
+        let out = memory.run(&context, camera, ID, true)?;
+        check(&out, expected)?;
+        if out[state] != dispatch
+            || out[state + 5] != rebuild
+            || out[state + 6] != reuse
+            || out[state + 3] != 1
+        {
+            eprintln!("LV-GPU memory state {:?}", &out[state..state + 8]);
+            return Err(Error::Unsupported(
+                "LV-GPU resident key did not reuse/rebuild",
+            ));
+        }
+    }
+    let stale = memory.run(&context, back, ID + 1, true)?;
+    if stale[..state].iter().any(|&v| v != 0) || stale[state] != 0 || stale[state + 3] != 0 {
+        return Err(Error::Unsupported(
+            "LV-GPU cached generation survived invalidation",
+        ));
+    }
+    let restored = memory.run(&context, back, ID, true)?;
+    check(&restored, 0..0)?;
+    if restored[state] != 2 || restored[state + 5] != 4 {
+        return Err(Error::Unsupported("LV-GPU did not recover after denial"));
+    }
     let truncated = Resident::new(&context, &h[..1], &groups)?;
     if truncated
-        .run(&context, forward, ID)?
+        .run(&context, forward, ID, false)?
         .iter()
         .any(|&v| v != 0)
     {
@@ -545,12 +666,12 @@ pub fn run() -> Result<String, Error> {
     let mut broken = groups;
     broken[0][9] = CAP + 3;
     let malformed = Resident::new(&context, &h, &broken)?;
-    let rejected = malformed.run(&context, forward, ID)?;
+    let rejected = malformed.run(&context, forward, ID, false)?;
     if rejected[3] != 2 || rejected.iter().enumerate().any(|(i, &v)| i != 3 && v != 0) {
         return Err(Error::Unsupported("LV-GPU malformed packet accepted"));
     }
     Ok(format!(
-        "LV-GPU {}: 128 groups, forward 64, right 64, reverse 0; 3 resident runs reused header+atlas, stale/truncated/malformed rejected; GPU indirect consumer matched exact counts and ordered slots. No draws yet.",
+        "LV-GPU {}: 128 groups, forward 64, right 64, reverse 0; 3 resident runs reused header+atlas, stale/truncated/malformed rejected; GPU indirect consumer matched exact counts and ordered slots. Resident GPU key: 3 reuses with zero producer groups, 4 rebuilds including recovery after denial.",
         context.summary()
     ))
 }
