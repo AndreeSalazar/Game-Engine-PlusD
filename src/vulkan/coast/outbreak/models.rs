@@ -19,11 +19,13 @@ pub(super) struct Variant {
     pub animation: String,
     #[serde(default)]
     pub behavior: Option<Behavior>,
+    pub ragdoll: Option<fall::Profile>,
 }
 pub(super) struct Model {
     pub mesh: Props,
     pub rig: Option<rig::Rig>,
     pub behavior: Behavior,
+    pub ragdoll: Option<fall::Profile>,
     mesh_name: String,
     animation_name: Option<String>,
 }
@@ -46,7 +48,9 @@ fn mesh_bytes(mesh: &Props) -> usize {
 }
 impl Model {
     fn bytes(&self) -> usize {
-        mesh_bytes(&self.mesh) + self.rig.as_ref().map_or(0, rig::Rig::bytes)
+        mesh_bytes(&self.mesh)
+            + self.rig.as_ref().map_or(0, rig::Rig::bytes)
+            + self.ragdoll.as_ref().map_or(0, fall::Profile::bytes)
     }
 }
 pub(super) fn load(
@@ -59,8 +63,8 @@ pub(super) fn load(
     explicit_human_check: bool,
 ) -> Result<Vec<Model>, Box<dyn Error>> {
     let multiple = !variants.is_empty();
-    if variants.len() >= MAX_MODELS || (multiple && (animation.is_none() || profile.is_some())) {
-        return Err("multi-rig: maximo 4 modelos rigged, sin ragdoll compartido".into());
+    if variants.len() >= MAX_MODELS || (multiple && animation.is_none()) {
+        return Err("multi-rig: maximo 4 modelos rigged".into());
     }
     if animation.is_none() && profile.is_some() {
         return Err("ragdoll requiere esqueleto".into());
@@ -69,12 +73,15 @@ pub(super) fn load(
     let mut total = 0;
     let mut mesh_paths = BTreeSet::new();
     let mut animation_paths = BTreeSet::new();
-    for (mesh_name, animation_name, authored_behavior) in
-        std::iter::once((mesh, animation, base_behavior)).chain(
-            variants
-                .iter()
-                .map(|v| (v.mesh.as_str(), Some(v.animation.as_str()), v.behavior)),
-        )
+    for (mesh_name, animation_name, authored_behavior, profile) in
+        std::iter::once((mesh, animation, base_behavior, profile)).chain(variants.iter().map(|v| {
+            (
+                v.mesh.as_str(),
+                Some(v.animation.as_str()),
+                v.behavior,
+                v.ragdoll.as_ref(),
+            )
+        }))
     {
         let behavior = authored_behavior.unwrap_or_default();
         if !behavior.valid() || (authored_behavior.is_some() && animation_name.is_none()) {
@@ -100,7 +107,7 @@ pub(super) fn load(
         {
             return Err("malla de infectado invalida".into());
         }
-        total += mesh_bytes(&mesh);
+        total += mesh_bytes(&mesh) + profile.map_or(0, fall::Profile::bytes);
         if total > CPU_BYTES {
             return Err("presupuesto CPU de infectados excedido".into());
         }
@@ -126,6 +133,7 @@ pub(super) fn load(
             mesh,
             rig,
             behavior,
+            ragdoll: profile.cloned(),
             mesh_name: mesh_name.to_owned(),
             animation_name: animation_name.map(str::to_owned),
         });
@@ -183,12 +191,35 @@ pub(super) fn report(
     // Present packs 17 f32 per vertex; old and replacement meshes may coexist.
     let one = vertices * 17 * 4 + indices * 4;
     Ok(serde_json::json!({
-        "model_count":models.len(),"cpu_model_bytes":bytes,"cpu_model_byte_limit":CPU_BYTES,
+        "model_count":models.len(),"max_active_ragdoll_nodes":8*64,"max_active_ragdoll_links":8*256,"cpu_model_bytes":bytes,"cpu_model_byte_limit":CPU_BYTES,
         "max_batch_vertices":vertices,"max_batch_indices":indices,"estimated_batch_gpu_bytes":one,
         "estimated_two_batches_gpu_bytes":2*one,"gpu_measured":false,
-        "models":models.iter().map(|m|serde_json::json!({"mesh":m.mesh_name,"animation":m.animation_name,"vertices":m.mesh.vertices.len(),"triangles":m.mesh.indices.len()/3,"cpu_bytes":m.bytes(),"rig":m.rig.as_ref().map(rig::Rig::report),"behavior":m.behavior})).collect::<Vec<_>>(),
+        "models":models.iter().map(|m|serde_json::json!({"mesh":m.mesh_name,"animation":m.animation_name,"vertices":m.mesh.vertices.len(),"triangles":m.mesh.indices.len()/3,"cpu_bytes":m.bytes(),"rig":m.rig.as_ref().map(rig::Rig::report),"behavior":m.behavior,"ragdoll":m.ragdoll.as_ref().map(fall::Profile::report)})).collect::<Vec<_>>(),
         "wave_model_indices":waves.iter().enumerate().map(|(w,wave)|(0..wave.len()).map(|n|select(w,n,models.len())).collect::<Vec<_>>()).collect::<Vec<_>>()
     }))
+}
+
+/// Reproducible isolated floor/column test, never runs during normal loading.
+pub(super) fn inspect_project(
+    models: &[Model],
+    waves: &[Vec<[f32; 3]>],
+) -> Result<serde_json::Value, Box<dyn Error>> {
+    let mut result = report(models, waves)?;
+    for (index, model) in models.iter().enumerate() {
+        let Some((rig, profile)) = model.rig.as_ref().zip(model.ragdoll.as_ref()) else {
+            continue;
+        };
+        let mut game = super::Game::default();
+        game.spawn(&[[0., 0., 1.]]);
+        let enemy = &mut game.enemies[0];
+        enemy.stride = 0.3;
+        enemy.attack = 0.32;
+        enemy.blend = 0.5;
+        let pose = rig.pose(enemy);
+        result["models"][index]["ragdoll"]["cpu_probe"] =
+            profile.probe(enemy, &pose, rig.skin.len(), models.len() > 1);
+    }
+    Ok(result)
 }
 
 pub(super) fn inspect(
@@ -214,6 +245,7 @@ pub(super) fn inspect(
             mesh: p[0].clone(),
             animation: p[1].clone(),
             behavior: None,
+            ragdoll: None,
         })
         .collect::<Vec<_>>();
     let dir = dir.canonicalize()?;

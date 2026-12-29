@@ -208,7 +208,7 @@ impl Mission {
     }
 
     pub(super) fn inspect_models(&self) -> Result<serde_json::Value, Box<dyn Error>> {
-        models::report(&self.models, &self.waves)
+        models::inspect_project(&self.models, &self.waves)
     }
 
     pub(super) fn inspect_front(&mut self) -> Option<serde_json::Value> {
@@ -323,18 +323,32 @@ impl Mission {
             let before = g.fallen.len();
             let animated = self.models.first().is_some_and(|m| m.rig.is_some());
             g.fight(player, yaw, walls, self.rules, animated);
-            if let Some(profile) = &self.ragdoll {
-                for e in &mut g.fallen[before..] {
-                    let Some(rig) = self.models.get(e.model).and_then(|m| m.rig.as_ref()) else {
-                        continue;
-                    };
-                    let mut live = e.clone();
-                    live.health = 1;
+            for e in &mut g.fallen[before..] {
+                let Some((rig, profile)) = self
+                    .models
+                    .get(e.model)
+                    .and_then(|m| m.rig.as_ref().zip(m.ragdoll.as_ref()))
+                else {
+                    continue;
+                };
+                let mut live = e.clone();
+                live.health = 1;
+                if self.models.len() == 1 {
                     live.recoil = 0.;
-                    e.physics = profile.start(&live, &rig.pose(&live), rig.skin.len(), player);
-                    if e.physics.is_some() {
-                        eprintln!("PlusD · ragdoll · {} articulaciones", profile.anchors.len());
-                    }
+                }
+                e.physics = profile.start(
+                    &live,
+                    &rig.pose(&live),
+                    rig.skin.len(),
+                    player,
+                    self.models.len() > 1,
+                );
+                if e.physics.is_some() {
+                    eprintln!(
+                        "PlusD ragdoll: model={} anchors={}",
+                        e.model,
+                        profile.anchors.len()
+                    );
                 }
             }
             g.dirty = true;
@@ -413,7 +427,7 @@ impl Mission {
                 let palette = e
                     .physics
                     .as_ref()
-                    .zip(self.ragdoll.as_ref())
+                    .zip(model.ragdoll.as_ref())
                     .map(|(fall, profile)| fall.palette(profile, e));
                 for (index, &[x, y, z, nx, ny, nz, r, v, b]) in mesh.vertices.iter().enumerate() {
                     let [x, up, z, nx, ny, nz] = if let Some(p) = &pose {
@@ -548,12 +562,12 @@ impl Game {
             if let Some(e) = target {
                 e.hit = true;
                 e.health -= 1;
-                e.recoil = 0.27;
                 if animated && e.health == 0 {
                     let mut body = e.clone();
                     body.hit = false;
                     self.fallen.push(body);
                 }
+                e.recoil = 0.27;
             }
             self.enemies.retain(|e| e.health > 0);
             if self.enemies.is_empty() {

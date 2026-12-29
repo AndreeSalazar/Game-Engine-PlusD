@@ -29,8 +29,8 @@ Las posiciones son solo ejemplo para un plano de laboratorio, deben adaptarse
 al mapa y no ocupar obstaculos. Se exige world_walk, movimiento del actor y
 posiciones de spawn/exit accesibles. No incluir `front`, `pickup`, `ragdoll`
 ni `world_life` si se desea una prueba independiente del prologo y de los
-experimentos fisicos. Ragdoll compartido no se admite con variantes (los perfiles
-dependen de correspondencia de articulaciones); animacion de caida funciona.
+experimentos fisicos. No se comparte ragdoll entre variantes: cada perfil corresponde a su propio rig.
+Si no se declara perfil, funciona la animacion de caida.
 Las rutas de la lista multi-rig son relativas al directorio de la escena, sin
 traversals ni referencias externas/simbolicas que escapen la carpeta. Una malla
 o un rig repetidos se rechazan en la lista. ID de modelo conserva asignacion
@@ -173,3 +173,46 @@ proyecto con tres perfiles devuelve los coeficientes declarados, rechaza
 velocidad 0 con exit 1 y conserva 1/1/1 y salud null en los tres modelos de
 la receta original sin perfiles. Release global no recompilado durante los
 carriles concurrentes del renderer.
+## Caida fisica propia por modelo (opt-in)
+
+El `outbreak.ragdoll` pertenece solamente al modelo principal; cada elemento
+`outbreak.variants[]` puede incluir su propio `ragdoll`. Si falta, sigue usando
+el cuarto clip VZR1 de caida sin simulacion fisica. Ejemplo didactico de dos
+huesos (cada rig real necesita su numero exacto de segmentos):
+
+```json
+{"anchors":[[0,[0,1,0],0.1],[1,[0,1.5,0],0.1]],
+ "links":[[0,1]],"segments":[[0,1],[0,1]],"impulse_scale":0.65}
+```
+
+Cada ancla contiene indice de hueso, centro bind en unidades de la malla Y arriba,
+y radio. De 2 a 64 anclas, 1 a 256 enlaces, un segmento por hueso. Los perfiles
+son validados con su VZR1 y no se heredan. Con varios modelos, se mantiene la
+comprobacion de matrices ponderadas y se rechazan enlaces/segmentos degenerados
+(con longitud local fuera de 0.002..8) en cada muestra de los cuatro clips. Al
+iniciar se comprueba tambien la pose interpolada; si falla se conserva el clip
+normal. El cuerpo conserva pose viva (incluida reaccion previa en modo multi),
+y se deforma con las articulaciones propias de su modelo. El viejo encuentro
+de un solo modelo conserva el comportamiento previo al omitir los campos nuevos.
+
+`impulse_scale` es multiplicador opt-in 0.5..1.5 de velocidad inicial de cada
+nodo; 1.0 por defecto, no representa masa real ni altera dano o IA. La gravedad,
+masas iguales, arrastre y solver existentes quedan intactos. La simulacion usa
+cuatro subpasos 60 Hz por tick de juego 15 Hz, hasta 1.65 s, plano de suelo y
+columnas verticales preexistentes. No es ragdoll general de edificios, ni tiene
+colision entre cadaveres, restricciones angulares completas o rotura de tejidos.
+Hasta ocho cuerpos dentro de la oleada, 512 nodos y 2048 enlaces como cotas
+conservadoras; se elimina el anterior lote al avanzar de oleada. Memoria de
+perfiles y anclas de poses contabilizada junto a los modelos existentes.
+
+`--inspect-project <directorio>` expone en `scene.infected_models.models[]`
+el resumen `ragdoll` (null si no tiene perfil), y `ragdoll.cpu_probe.runs`:
+dos pruebas aisladas de impulso en X/Z, con pose fija mezclada, suelo y columna.
+Muestra 0..1.5s cada .25s del centroide, finitud, minimo margen al suelo y
+maxima penetracion de pared (despues del primer paso). Esto no ejecuta combate
+ni render, no es medicion GPU y no demuestra colisiones en la escena real.
+
+Pruebas enfocadas: guardia 0.218 activa con perfil ragdoll, rechazo de anclas
+coincidentes, impulso 0.5 vs 1.5 sobre dos nodos (distancia distinta), suelo,
+columna, finitud y deformacion. El resultado de contenido y capturas corresponde
+al carril de juego.

@@ -135,6 +135,9 @@ impl Rig {
         {
             return Err("tamaño de animación inválido");
         }
+        if profile.is_some_and(|p| !p.valid(bones)) {
+            return Err("perfil ragdoll invalido");
+        }
         let pose_count = count + profile.map_or(0, |p| p.anchors.len());
         let resident = count * std::mem::size_of::<[(usize, f32); 4]>()
             + pose_count * 4 * frames * std::mem::size_of::<Pose>();
@@ -165,9 +168,6 @@ impl Rig {
         } else {
             None
         };
-        if profile.is_some_and(|p| !p.valid(bones)) {
-            return Err("perfil ragdoll inválido");
-        }
         let count = count + profile.map_or(0, |p| p.anchors.len());
         let mut keys = Vec::with_capacity(count * 4 * frames);
         for palette in matrices.chunks_exact(12 * bones) {
@@ -199,6 +199,11 @@ impl Rig {
                         }
                     }
                     keys.push(point);
+                }
+                if strict_human_palette
+                    && !profile.valid_pose(&keys[keys.len() - profile.anchors.len()..])
+                {
+                    return Err("ragdoll: link o segmento degenerado en pose");
                 }
             }
         }
@@ -233,8 +238,16 @@ impl Rig {
     }
     pub(super) fn pose(&self, e: &Enemy) -> Blend<'_> {
         let walk = self.sample(0, e.stride);
-        let (clip, t, mix) = if e.physics.is_some() {
-            (1, e.attack / 0.94, e.blend)
+        let (clip, t, mix) = if let Some(fall) = &e.physics {
+            if fall.live_recoil > 0. {
+                (
+                    2,
+                    1. - fall.live_recoil / 0.27,
+                    (fall.live_recoil / 0.12).min(1.),
+                )
+            } else {
+                (1, e.attack / 0.94, e.blend)
+            }
         } else if e.health == 0 {
             (3, e.fall / 0.78, (e.fall / 0.16).min(1.))
         } else if e.recoil > 0. {
@@ -320,6 +333,51 @@ mod tests {
             }
         }
         assert!(Rig::with_profile(&unused, &v, None, rig.bytes(), true).is_ok());
+        let profile: super::super::fall::Profile = serde_json::from_value(serde_json::json!({
+            "anchors":[[0,[0.,1.,0.],0.1],[1,[0.,1.5,0.],0.1]],"links":[[0,1]],"segments":[[0,1],[0,1]],"impulse_scale":0.5
+        })).unwrap();
+        let profile2: super::super::fall::Profile = serde_json::from_value(serde_json::json!({
+            "anchors":[[0,[0.,1.,0.],0.1],[1,[0.,1.5,0.],0.1]],"links":[[0,1]],"segments":[[0,1],[0,1]],"impulse_scale":1.5
+        })).unwrap();
+        let bad: super::super::fall::Profile = serde_json::from_value(serde_json::json!({
+            "anchors":[[0,[0.,1.,0.],0.1],[0,[0.,1.,0.],0.1]],"links":[[0,1]],"segments":[[0,1],[0,1]]
+        })).unwrap();
+        assert!(Rig::with_profile(&b, &v, Some(&bad), usize::MAX, true).is_err());
+        assert!(Rig::with_profile(&collapsed, &v, Some(&profile), usize::MAX, true).is_err());
+        let rig_a = Rig::with_profile(&b, &v, Some(&profile), usize::MAX, true).unwrap();
+        let rig_b = Rig::with_profile(&b, &v, Some(&profile2), usize::MAX, true).unwrap();
+        let mut game = super::super::Game::default();
+        game.spawn(&[[0., 0., 1.]]);
+        let e = &game.enemies[0];
+        let mut a = profile
+            .start(e, &rig_a.pose(e), 1, [-2., 0.], true)
+            .unwrap();
+        let mut bfall = profile2
+            .start(e, &rig_b.pose(e), 1, [-2., 0.], true)
+            .unwrap();
+        assert_eq!(a.body.points(), bfall.body.points());
+        for _ in 0..10 {
+            a.body.step(&[]);
+            bfall.body.step(&[]);
+        }
+        assert!(bfall.body.points()[0][0] > a.body.points()[0][0] + 0.05);
+        for _ in 0..90 {
+            for body in [&mut a, &mut bfall] {
+                body.body.step(&[[1., -2., 2., 2.]]);
+                assert!(
+                    body.body
+                        .points()
+                        .iter()
+                        .all(|p| p.iter().all(|v| v.is_finite()) && p[1] >= 0.1 && p[0] <= 0.901)
+                );
+            }
+        }
+        let palette = a.palette(&profile, e);
+        assert!(
+            super::super::fall::deform(&palette, &rig_a.skin[0], rig_a.pose(e).vertex(0))
+                .iter()
+                .all(|v| v.is_finite())
+        );
         let p = rig.sample(0, 0.5).get(0);
         assert!((p[0] - 0.25).abs() < 0.001);
         assert_eq!(p[4], 1.);
