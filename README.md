@@ -14,7 +14,7 @@ Construir un motor modular que reciba escenas, assets y lógica de juego mediant
 
 La meta inicial no es “tener todos los gráficos de un AAA”. Es completar una escena jugable pequeña —casa, costa, muelle, protagonista y NPC— con controles, interacción, iluminación de día y noche, materiales coherentes y mediciones reproducibles. Ese corte da una base reutilizable para los juegos que se creen después.
 
-**Examen de rendimiento:** [CINE / UNCAPPED FPS](docs/EXAMEN-CINE-PLUSD.md) exige demostrar el máximo sostenible de PlusD con calidad visual intacta, y por separado 60 FPS estables. [Plan de Linterna Vectorial](docs/PLAN-LV-GPU.md) define las puertas hasta 1.0; ambas pruebas globales siguen pendientes.
+**Examen de rendimiento:** [CINE / UNCAPPED FPS](docs/EXAMEN-CINE-PLUSD.md) exige demostrar el máximo sostenible de PlusD con calidad visual intacta, 60 FPS estables y **EXTREME LOAD**, la preparación extrema del mundo hasta que es realmente jugable, por separado. [Plan de Linterna Vectorial](docs/PLAN-LV-GPU.md) define las puertas hasta 1.0; los tres exámenes globales siguen pendientes.
 
 ### Principios
 
