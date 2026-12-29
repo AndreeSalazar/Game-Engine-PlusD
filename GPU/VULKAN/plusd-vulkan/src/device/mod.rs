@@ -139,7 +139,7 @@ impl Device {
         let lv_gpu = cfg!(feature = "preview")
             && matches!(
                 std::env::var("PLUSD_VECTOR_LANTERN").as_deref(),
-                Ok("5" | "6" | "7")
+                Ok("5" | "6" | "7" | "8" | "9")
             );
         let queue_compute =
             unsafe { raw_instance.get_physical_device_queue_family_properties(physical) }
@@ -161,7 +161,10 @@ impl Device {
         let want_count = lv_gpu
             && multi_draw
             && info.api >= vk::API_VERSION_1_2
-            && std::env::var("PLUSD_VECTOR_LANTERN").as_deref() == Ok("7");
+            && matches!(
+                std::env::var("PLUSD_VECTOR_LANTERN").as_deref(),
+                Ok("7" | "8" | "9")
+            );
         let mut supported12 = vk::PhysicalDeviceVulkan12Features::default();
         if want_count {
             // SAFETY: query structure is live and belongs to the selected physical adapter.

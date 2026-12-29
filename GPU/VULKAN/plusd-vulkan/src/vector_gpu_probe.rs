@@ -7,12 +7,14 @@ use crate::{
 use ash::vk;
 const SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/vector-lantern.comp.spv"));
 const N: usize = 128;
-const STATE_WORDS: usize = 28;
+const STATE_WORDS: usize = 36;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RecordingMode {
     Direct,
     Remembered,
     Compact,
+    Spatial,
+    SpatialAdaptive,
 }
 
 const ID: u64 = 0x1_0324_0104;
@@ -26,6 +28,8 @@ pub(crate) struct Resident {
     device: ash::Device,
     header: Buffer,
     atlas: Buffer,
+    spatial: Buffer,
+    spatial_valid: bool,
     output: Buffer,
     layout: vk::DescriptorSetLayout,
     pool: vk::DescriptorPool,
@@ -44,7 +48,7 @@ impl Resident {
                 .raw()
                 .get_physical_device_memory_properties(context.device().physical())
         });
-        Self::create(device, memory, header, groups)
+        Self::create_impl(device, memory, header, groups, true)
     }
 
     pub(crate) fn create(
@@ -53,12 +57,37 @@ impl Resident {
         header: &[u32],
         groups: &[[u32; 12]],
     ) -> Result<Self, Error> {
+        Self::create_impl(
+            device,
+            memory,
+            header,
+            groups,
+            matches!(crate::scene::vector_mode(), 8 | 9),
+        )
+    }
+    fn create_impl(
+        device: &ash::Device,
+        memory: MemoryInfo,
+        header: &[u32],
+        groups: &[[u32; 12]],
+        spatial_requested: bool,
+    ) -> Result<Self, Error> {
         let count =
             u32::try_from(groups.len()).map_err(|_| Error::Unsupported("LV-GPU group count"))?;
         if !(128..=4096).contains(&count) {
             return Err(Error::Unsupported("LV-GPU group count"));
         }
         let usage = vk::BufferUsageFlags::STORAGE_BUFFER;
+        let spatial = if spatial_requested && header.len() == 12 {
+            crate::vector_gpu_spatial::build(
+                groups,
+                u64::from(header[4]) | (u64::from(header[5]) << 32),
+            )
+        } else {
+            None
+        };
+        let spatial_valid = spatial.is_some();
+        let spatial = spatial.unwrap_or_else(|| vec![0]);
         let mut this = Self {
             count,
             prepared: std::cell::Cell::new(0),
@@ -67,6 +96,8 @@ impl Resident {
             device: device.clone(),
             header: Buffer::upload(device, memory, bytemuck::cast_slice(header), usage)?,
             atlas: Buffer::upload(device, memory, bytemuck::cast_slice(groups), usage)?,
+            spatial: Buffer::upload(device, memory, bytemuck::cast_slice(&spatial), usage)?,
+            spatial_valid,
             output: Buffer::upload(
                 device,
                 memory,
@@ -79,7 +110,7 @@ impl Resident {
             pipeline_layout: vk::PipelineLayout::null(),
             pipeline: vk::Pipeline::null(),
         };
-        let bindings = [0, 1, 2].map(|i| {
+        let bindings = [0, 1, 2, 3].map(|i| {
             vk::DescriptorSetLayoutBinding::default()
                 .binding(i)
                 .descriptor_count(1)
@@ -88,7 +119,7 @@ impl Resident {
         });
         let pool_sizes = [vk::DescriptorPoolSize::default()
             .ty(vk::DescriptorType::STORAGE_BUFFER)
-            .descriptor_count(3)];
+            .descriptor_count(4)];
         let push = [vk::PushConstantRange::default()
             .stage_flags(vk::ShaderStageFlags::COMPUTE)
             .size(80)];
@@ -117,12 +148,18 @@ impl Resident {
                         .set_layouts(&layouts),
                 )
                 .map_err(Error::Vulkan)?[0];
-            let infos = [this.header.raw, this.atlas.raw, this.output.raw].map(|b| {
+            let infos = [
+                this.header.raw,
+                this.atlas.raw,
+                this.output.raw,
+                this.spatial.raw,
+            ]
+            .map(|b| {
                 [vk::DescriptorBufferInfo::default()
                     .buffer(b)
                     .range(vk::WHOLE_SIZE)]
             });
-            let writes = std::array::from_fn::<_, 3, _>(|i| {
+            let writes = std::array::from_fn::<_, 4, _>(|i| {
                 vk::WriteDescriptorSet::default()
                     .dst_set(this.set)
                     .dst_binding(i as u32)
@@ -249,7 +286,12 @@ impl Resident {
                 &[],
             );
             if remembered {
-                params[16] = if mode == RecordingMode::Compact { 6 } else { 3 };
+                params[16] = match mode {
+                    RecordingMode::Spatial => 9,
+                    RecordingMode::SpatialAdaptive => 11,
+                    RecordingMode::Compact => 6,
+                    _ => 3,
+                };
                 device.cmd_push_constants(
                     cmd,
                     self.pipeline_layout,
@@ -273,7 +315,18 @@ impl Resident {
                     &[],
                     &[],
                 );
-                params[16] = 0;
+                params[16] = if matches!(
+                    mode,
+                    RecordingMode::Spatial | RecordingMode::SpatialAdaptive
+                ) {
+                    if diagnostic || std::env::var_os("PLUSD_VECTOR_GPU_READBACK").is_some() {
+                        10
+                    } else {
+                        8
+                    }
+                } else {
+                    0
+                };
                 device.cmd_push_constants(
                     cmd,
                     self.pipeline_layout,
@@ -307,7 +360,14 @@ impl Resident {
                 &[],
                 &[],
             );
-            params[16] = if mode == RecordingMode::Compact { 4 } else { 1 };
+            params[16] = if matches!(
+                mode,
+                RecordingMode::Compact | RecordingMode::Spatial | RecordingMode::SpatialAdaptive
+            ) {
+                4
+            } else {
+                1
+            };
             device.cmd_push_constants(
                 cmd,
                 self.pipeline_layout,
@@ -349,7 +409,14 @@ impl Resident {
                 }
                 return;
             }
-            params[16] = if mode == RecordingMode::Compact { 5 } else { 2 };
+            params[16] = if matches!(
+                mode,
+                RecordingMode::Compact | RecordingMode::Spatial | RecordingMode::SpatialAdaptive
+            ) {
+                5
+            } else {
+                2
+            };
             device.cmd_push_constants(
                 cmd,
                 self.pipeline_layout,
@@ -388,11 +455,20 @@ impl Resident {
             return;
         }
         let mode = match crate::scene::vector_mode() {
-            7 if supports_count && limit >= self.count => RecordingMode::Compact,
-            6 | 7 => RecordingMode::Remembered,
+            9 if supports_count && limit >= self.count && self.spatial_valid => {
+                RecordingMode::SpatialAdaptive
+            }
+            8 if supports_count && limit >= self.count && self.spatial_valid => {
+                RecordingMode::Spatial
+            }
+            7..=9 if supports_count && limit >= self.count => RecordingMode::Compact,
+            6..=9 => RecordingMode::Remembered,
             _ => RecordingMode::Direct,
         };
-        self.compacted.set(mode == RecordingMode::Compact);
+        self.compacted.set(matches!(
+            mode,
+            RecordingMode::Compact | RecordingMode::Spatial | RecordingMode::SpatialAdaptive
+        ));
         self.record(cmd, camera, id, capacity, false, mode);
         if std::env::var_os("PLUSD_VECTOR_GPU_READBACK").is_some() {
             self.diagnostic_camera.set(Some(camera));
@@ -420,7 +496,7 @@ impl Resident {
         self.output
             .read_idle(bytemuck::cast_slice_mut(&mut words))?;
         let state = 8 + 6 * self.count as usize;
-        if matches!(crate::scene::vector_mode(), 6 | 7) {
+        if matches!(crate::scene::vector_mode(), 6..=9) {
             eprintln!(
                 "PlusD LV-GPU memory: checks={} rebuilds={} reuse={} producer_groups_last={}",
                 words[state + 5] + words[state + 6],
@@ -455,6 +531,24 @@ impl Resident {
             return Err(Error::Unsupported(
                 "LV-GPU selection differs from CPU oracle",
             ));
+        }
+        if words[state + 27] >= 2 {
+            eprintln!(
+                "PlusD LV-GPU spatial: parent_tests={} leaf_tests={} accepted_by_parent={} rejected_by_parent={}",
+                words[state + 28],
+                words[state + 29],
+                words[state + 30],
+                words[state + 31]
+            );
+        }
+        if words[state + 27] == 3 {
+            eprintln!(
+                "PlusD LV-GPU spatial adaptive: flat_rebuilds={} cost_last={} cooldown={} route_spatial={}",
+                words[state + 35],
+                words[state + 32],
+                words[state + 33],
+                words[state + 34]
+            );
         }
         if self.compacted.get() {
             if words[7] as usize != actual.len() {
@@ -743,6 +837,65 @@ pub fn run() -> Result<String, Error> {
     {
         return Err(Error::Unsupported("LV-GPU compact merged disjoint ranges"));
     }
+    let spatial = Resident::new(&context, &h, &alternate)?;
+    let data = spatial.run_mode(&context, forward, ID, RecordingMode::Spatial)?;
+    if data[..8] != [1, 1, 1, 1, 64, 64, 192, 64]
+        || data[state + 28] != 8
+        || data[state + 29] != 0
+        || data[state + 30] != 64
+        || data[state + 31] != 64
+        || (0..64).any(|i| data[8 + 5 * i..13 + 5 * i] != [3, 1, (6 * i) as u32, 0, 0])
+    {
+        eprintln!(
+            "LV spatial prefix {:?} state {:?}",
+            &data[..8],
+            &data[state + 28..]
+        );
+        return Err(Error::Unsupported("LV-GPU spatial parent or ordered slots"));
+    }
+    let reuse = spatial.run_mode(&context, forward, ID, RecordingMode::Spatial)?;
+    if reuse[state] != 0
+        || reuse[state + 28] != 8
+        || reuse[state + 29] != 0
+        || reuse[..8] != data[..8]
+    {
+        return Err(Error::Unsupported(
+            "LV-GPU spatial memory reused incorrectly",
+        ));
+    }
+    let partial: Vec<_> = (0..N)
+        .map(|i| {
+            let mut g = group(i);
+            g[0] = (-20f32).to_bits();
+            g[4] = 20f32.to_bits();
+            g
+        })
+        .collect();
+    let adaptive = Resident::new(&context, &h, &partial)?;
+    let initial = adaptive.run_mode(&context, forward, ID, RecordingMode::SpatialAdaptive)?;
+    if initial[state + 32] != 136
+        || initial[state + 33] != 8
+        || initial[state + 34] != 1
+        || initial[..8] != [1, 1, 1, 1, 128, 1, 384, 1]
+    {
+        return Err(Error::Unsupported(
+            "LV-GPU expensive spatial route not rejected",
+        ));
+    }
+    let mut changed = forward;
+    changed[0][0] = 0.1;
+    let flat = adaptive.run_mode(&context, changed, ID, RecordingMode::SpatialAdaptive)?;
+    if flat[state + 35] != 1
+        || flat[state + 33] != 7
+        || flat[state + 34] != 0
+        || flat[..8] != initial[..8]
+    {
+        return Err(Error::Unsupported("LV-GPU did not choose flat path"));
+    }
+    let flat_reused = adaptive.run_mode(&context, changed, ID, RecordingMode::SpatialAdaptive)?;
+    if flat_reused[state] != 0 || flat_reused[state + 35] != 1 || flat_reused[state + 33] != 7 {
+        return Err(Error::Unsupported("LV-GPU flat path reuse"));
+    }
     let truncated = Resident::new(&context, &h[..1], &groups)?;
     if truncated
         .run(&context, forward, ID, false)?
@@ -759,7 +912,7 @@ pub fn run() -> Result<String, Error> {
         return Err(Error::Unsupported("LV-GPU malformed packet accepted"));
     }
     Ok(format!(
-        "LV-GPU {}: 128 groups, forward 64, right 64, reverse 0; 3 resident runs reused header+atlas, stale/truncated/malformed rejected; GPU indirect consumer matched exact counts and ordered slots. Resident GPU key: 3 reuses with zero producer groups, 4 rebuilds including recovery after denial. Compact GPU counts 64 adjacent groups -> 1 command; 64 disjoint groups -> 64.",
+        "LV-GPU {}: 128 groups, forward 64, right 64, reverse 0; 3 resident runs reused header+atlas, stale/truncated/malformed rejected; GPU indirect consumer matched exact counts and ordered slots. Resident GPU key: 3 reuses with zero producer groups, 4 rebuilds including recovery after denial. Compact GPU counts 64 adjacent groups -> 1 command; 64 disjoint groups -> 64. Spatial atlas: 128 groups, 8 parent tests, 0 leaf tests, 64 accepted and 64 rejected in grouped bank. Adaptive spatial: 136 tests vs128 groups triggers GPU-only flat fallback; identical commands, cooldown preserved on exact reuse.",
         context.summary()
     ))
 }

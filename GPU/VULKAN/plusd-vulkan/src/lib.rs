@@ -31,6 +31,8 @@ mod swapchain;
 #[cfg(feature = "preview")]
 pub mod vector_gpu_probe;
 #[cfg(feature = "preview")]
+mod vector_gpu_spatial;
+#[cfg(feature = "preview")]
 pub mod vector_occlusion;
 
 pub use context::{Context, ContextOptions, validation_from_env};
