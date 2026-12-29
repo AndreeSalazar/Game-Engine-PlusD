@@ -201,6 +201,7 @@ pub(crate) fn vector_mode() -> u8 {
         Ok("9") => 9,
         Ok("10") => 10,
         Ok("11") => 11,
+        Ok("12") => 12,
         _ => 0,
     }
 }
@@ -231,7 +232,7 @@ fn admitted(
         {
             Some(8)
         }
-        3..=11
+        3..=12
             if static_mesh
                 && fresh_residency
                 && batches.len() >= 128
@@ -416,7 +417,7 @@ impl Mesh {
             return None;
         }
         let available = self.shadow_batches.len();
-        let mut plan = if matches!(vector, 4..=11) {
+        let mut plan = if matches!(vector, 4..=12) {
             self.vector_plan
                 .as_ref()
                 .map(|p| p.borrow_mut())
@@ -439,7 +440,7 @@ impl Mesh {
         {
             return Some(cached);
         }
-        let hierarchical = if matches!(vector, 4..=11) {
+        let hierarchical = if matches!(vector, 4..=12) {
             plan.as_mut()
                 .is_some_and(|p| key.is_some() && p.hierarchical())
         } else {

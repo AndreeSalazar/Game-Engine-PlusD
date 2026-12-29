@@ -16,6 +16,7 @@ impl<W> Present<W> {
         let mesh = Mesh::new(&self.device, terrain.memory, vertices, indices, (0, 0))?;
         self.sync.wait()?;
         terrain.mesh = mesh;
+        terrain.refresh_optical_ground();
         terrain.frame.previous.set(None);
         Ok(())
     }
@@ -63,6 +64,7 @@ impl<W> Present<W> {
         self.sync.wait()?;
         let next = terrain.static_ground[index].take().expect("checked slot");
         let previous = std::mem::replace(&mut terrain.mesh, next);
+        terrain.refresh_optical_ground();
         if let Some(old) = terrain.active_static_ground.replace(index) {
             terrain.static_ground[old] = Some(previous);
         }
@@ -137,6 +139,7 @@ impl<W> Present<W> {
         }
         let active = terrain.static_props[index].take().expect("checked slot");
         terrain.layers.insert(SLOT, active);
+        terrain.refresh_optical_layer(SLOT);
         terrain.active_static_props = Some(index);
         terrain.frame.previous.set(None);
         Ok(())

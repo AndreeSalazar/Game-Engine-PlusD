@@ -58,7 +58,7 @@ impl Resident {
             memory,
             header,
             groups,
-            matches!(crate::scene::vector_mode(), 8..=11),
+            matches!(crate::scene::vector_mode(), 8..=12),
             blockers,
         )
     }
@@ -528,7 +528,7 @@ impl Resident {
             return;
         }
         let mode = match crate::scene::vector_mode() {
-            10 | 11
+            10..=12
                 if supports_count
                     && limit >= self.count
                     && self.spatial_valid
@@ -536,14 +536,14 @@ impl Resident {
             {
                 RecordingMode::Optical
             }
-            9..=11 if supports_count && limit >= self.count && self.spatial_valid => {
+            9..=12 if supports_count && limit >= self.count && self.spatial_valid => {
                 RecordingMode::SpatialAdaptive
             }
             8 if supports_count && limit >= self.count && self.spatial_valid => {
                 RecordingMode::Spatial
             }
-            7..=11 if supports_count && limit >= self.count => RecordingMode::Compact,
-            6..=11 => RecordingMode::Remembered,
+            7..=12 if supports_count && limit >= self.count => RecordingMode::Compact,
+            6..=12 => RecordingMode::Remembered,
             _ => RecordingMode::Direct,
         };
         self.compacted.set(matches!(
@@ -588,7 +588,7 @@ impl Resident {
         self.output
             .read_idle(bytemuck::cast_slice_mut(&mut words))?;
         let state = 8 + 6 * self.count as usize;
-        if matches!(crate::scene::vector_mode(), 6..=11) {
+        if matches!(crate::scene::vector_mode(), 6..=12) {
             eprintln!(
                 "PlusD LV-GPU memory: checks={} rebuilds={} reuse={} producer_groups_last={}",
                 words[state + 5] + words[state + 6],

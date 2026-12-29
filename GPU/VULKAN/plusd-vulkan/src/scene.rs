@@ -166,13 +166,13 @@ impl Mesh {
         let shadow_id = NEXT_SHADOW_MESH_ID
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
             .map_err(|_| Error::Unsupported("shadow mesh identity exhausted"))?;
-        let vector_plan = if matches!(shadow_batches::vector_mode(), 4..=11) {
+        let vector_plan = if matches!(shadow_batches::vector_mode(), 4..=12) {
             vector_plan::Header::new(shadow_id, count, shadow_batches.len(), vector_nodes.len())
                 .map(|header| Box::new(std::cell::RefCell::new(vector_plan::Plan::new(header))))
         } else {
             None
         };
-        let vector_gpu = if matches!(shadow_batches::vector_mode(), 5..=11)
+        let vector_gpu = if matches!(shadow_batches::vector_mode(), 5..=12)
             && shadow_static
             && opaque_voxels(vertices, ribbons.1)
         {
@@ -217,7 +217,7 @@ impl Mesh {
         };
         // Cross-mesh v0.6.1: only whole, fresh, small static opaque sources.
         // Small sources never use GPU visibility and are rendered directly.
-        let optical_source = if shadow_batches::vector_mode() == 11
+        let optical_source = if matches!(shadow_batches::vector_mode(), 11 | 12)
             && fresh_residency
             && shadow_static
             && opaque_voxels(vertices, ribbons.1)

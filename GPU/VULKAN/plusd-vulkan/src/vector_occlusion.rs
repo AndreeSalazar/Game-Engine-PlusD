@@ -1,6 +1,9 @@
 //! Conservative optical recovery oracle for explicitly certified solid cuboids.
 //! A generic mesh AABB is NOT a blocker. No GPU commands occur here.
 
+mod graph;
+pub(crate) use graph::SourceGraph;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SolidBox {
     low: [f64; 3],
@@ -18,14 +21,10 @@ fn corners(low: [f64; 3], high: [f64; 3]) -> [[f64; 3]; 8] {
 }
 
 pub(crate) fn largest(blockers: impl IntoIterator<Item = SolidBox>) -> Vec<SolidBox> {
-    let area = |b: &SolidBox| {
-        let d: [f64; 3] = std::array::from_fn(|i| b.high[i] - b.low[i]);
-        d[0] * d[1] + d[1] * d[2] + d[2] * d[0]
-    };
     let mut out = Vec::with_capacity(5);
     for b in blockers {
         out.push(b);
-        out.sort_by(|a, b| area(b).total_cmp(&area(a)));
+        out.sort_by(|a, b| b.area().total_cmp(&a.area()));
         out.truncate(4);
     }
     out
@@ -68,6 +67,11 @@ pub(crate) fn packet(blockers: &[SolidBox], generation: u64) -> Vec<u32> {
 }
 
 impl SolidBox {
+    fn area(self) -> f64 {
+        let d: [f64; 3] = std::array::from_fn(|i| self.high[i] - self.low[i]);
+        d[0] * d[1] + d[1] * d[2] + d[2] * d[0]
+    }
+
     /// Only accept a closed outward-facing cuboid with two full triangles per face.
     /// The material whitelist is the engine's known opaque, undeformed 9/436 path.
     /// Arbitrary bounding boxes, alpha materials, missing or duplicate triangles fail.

@@ -579,6 +579,11 @@ impl<W> Present<W> {
         self.terrain = Some(Box::new(Terrain {
             layers: Default::default(),
             retired: Default::default(),
+            optical_graph: (crate::scene::vector_mode() == 12).then(|| {
+                let mut graph = crate::vector_occlusion::SourceGraph::default();
+                graph.update(None, mesh.optical_source());
+                graph
+            }),
             world_light: None,
             static_ground: Default::default(),
             active_static_ground: None,

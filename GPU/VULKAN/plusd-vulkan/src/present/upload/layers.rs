@@ -51,6 +51,7 @@ impl<W> Present<W> {
             .get_mut(&id)
             .ok_or(Error::Unsupported("unknown layer"))?;
         layer.visible = visible;
+        terrain.refresh_optical_layer(id);
         Ok(())
     }
 
@@ -81,6 +82,7 @@ impl<W> Present<W> {
             return Err(Error::Unsupported("invalid index window"));
         }
         layer.index_window = Some((first, count));
+        terrain.refresh_optical_layer(id);
         Ok(())
     }
 
@@ -113,7 +115,12 @@ impl<W> Present<W> {
         }
         let next = super::super::eyes::Eyes::new(&self.device, t.memory, &t.previous_pose, bounds)?;
         self.sync.wait()?;
+        let previous = t.eyes.as_ref().map(|(eye, _)| *eye);
         t.eyes = Some((id, next));
+        if let Some(old) = previous.filter(|old| *old != id) {
+            t.refresh_optical_layer(old);
+        }
+        t.refresh_optical_layer(id);
         Ok(())
     }
 
@@ -132,6 +139,12 @@ impl<W> Present<W> {
             return Ok(());
         };
         self.sync.wait()?;
+        if let Some(graph) = &t.optical_graph {
+            if graph.selected() != t.optical_scan() {
+                return Err(Error::Unsupported("LV-GRAPH source oracle mismatch"));
+            }
+            graph.report();
+        }
         for mesh in std::iter::once(&t.mesh).chain(t.layers.values()) {
             if let Some(gpu) = &mesh.vector_gpu
                 && gpu.prepared()

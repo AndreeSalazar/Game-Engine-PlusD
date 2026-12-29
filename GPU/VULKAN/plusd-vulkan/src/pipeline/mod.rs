@@ -588,7 +588,7 @@ impl Pipeline {
                     )
                     .filter(|m| selection.accepts(m));
                 let draw = |mesh: &Mesh| {
-                    if matches!(self.vector_lantern, 5..=11)
+                    if matches!(self.vector_lantern, 5..=12)
                         && self.cull_ranges
                         && self.visibility_trace.is_none()
                         && let Some(gpu) = &mesh.vector_gpu

@@ -57,6 +57,7 @@ impl Terrain {
             Some(mesh) => self.layers.insert(id, mesh),
             None => self.layers.remove(&id),
         };
+        self.refresh_optical_layer(id);
         if let Some(mesh) = old
             && defer
         {

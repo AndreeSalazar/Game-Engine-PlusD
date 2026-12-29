@@ -21,14 +21,14 @@ impl Lifecycle {
             || frames != FRAMES
             || !matches!(
                 std::env::var("PLUSD_VECTOR_LANTERN").as_deref(),
-                Ok("9" | "11")
+                Ok("9" | "11" | "12")
             )
             || std::env::var_os("PLUSD_VECTOR_GPU_READBACK").is_none()
             || std::env::var_os("PLUSD_VK_ENTRADA_FIJA").is_none()
             || !output.is_dir()
             || output.read_dir()?.next().is_some()
         {
-            return Err("LV lifecycle QA requires the explicit fixture, 108 frames, mode 9/11, fixed input, readback and an empty output directory".into());
+            return Err("LV lifecycle QA requires the explicit fixture, 108 frames, mode 9/11/12, fixed input, readback and an empty output directory".into());
         }
         Ok(Some(Self {
             output,

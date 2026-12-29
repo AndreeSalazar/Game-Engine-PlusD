@@ -17,6 +17,8 @@ mod eyes;
 mod graph;
 #[cfg(feature = "preview")]
 mod irradiance;
+#[cfg(feature = "preview")]
+mod optical_graph;
 mod record;
 #[cfg(feature = "preview")]
 mod transfer;
@@ -72,6 +74,7 @@ use crate::{
 struct Terrain {
     layers: std::collections::BTreeMap<usize, Mesh>,
     retired: retire::Retired,
+    optical_graph: Option<crate::vector_occlusion::SourceGraph>,
     world_light: Option<world_light::Layer>,
     static_ground: [Option<Mesh>; 2],
     active_static_ground: Option<usize>,
