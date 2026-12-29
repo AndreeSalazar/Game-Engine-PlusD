@@ -16,6 +16,7 @@ const vec2 ring[8]=vec2[](vec2(1,0),vec2(0.707,0.707),vec2(0,1),vec2(-0.707,0.70
 #include "../water/reflejo-pantalla.glsl"
 #include "../post/ssr.frag"
 #include "../post/curva-filmica.glsl"
+#include "../post/night-vision.glsl"
 
 bool traceSurface(vec3 origin,vec3 direction,float scale,ivec2 size,float stepSize,out ivec2 hit) {
     float previousGap=-1.0;
@@ -531,6 +532,8 @@ void main(){
         color*=k/maxCh;
     }
  }else if(((settings.lightDir>>24)&3u)==2u) color=filmicAces(color);
+ float nightVision=fract(settings.oldLens.y)*4.0;
+ if(settings.materialView==0.0 && nightVision>0.0) color=neuronalNightVision(color,nightVision);
  if(probeData.refugeRoute[1].z>0.5)
      color=composeRefugeMap(color,gl_FragCoord.xy,vec2(size));
  result=vec4(color,1);

@@ -28,6 +28,12 @@ pub(super) struct Project {
     graphics: Settings,
     #[serde(skip)]
     effective: Option<Effective>,
+    #[serde(default)]
+    pub(crate) night_vision: bool,
+    #[serde(skip)]
+    pub(crate) night_vision_initial: bool,
+    #[serde(skip)]
+    pub(crate) night_vision_toggle_frame: Option<u32>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -170,7 +176,7 @@ impl Project {
             "schema":"plusd.host.v1","project":project.name,"sector":project.start_scene,
             "profile":if cfg!(debug_assertions){"debug"}else{"release"},
             "high":matches!(project.surface_quality,SurfaceQuality::High),
-            "load_us":load_us,"scene":report,"gpu_measured":false,"max_fps":project.max_fps,"graphics":project.graphics()
+            "load_us":load_us,"scene":report,"gpu_measured":false,"max_fps":project.max_fps,"graphics":project.graphics(),"night_vision":{"available":project.night_vision,"active":project.night_vision_initial,"toggle_frame":project.night_vision_toggle_frame}
         }))
     }
 
@@ -203,6 +209,14 @@ impl Project {
         project.max_fps = effective.max_fps;
         project.surface_quality = effective.surface_quality;
         project.effective = Some(effective);
+        project.night_vision_initial = crate::night_vision::initial(
+            project.night_vision,
+            std::env::var("PLUSD_NIGHT_VISION"),
+        )?;
+        project.night_vision_toggle_frame = crate::night_vision::toggle_frame(
+            project.night_vision,
+            std::env::var("PLUSD_NIGHT_VISION_TOGGLE_FRAME"),
+        )?;
         let path = paths::asset_path(&root, &project.start_scene)?;
         let mut scene = Coast::load_with_surfaces(
             &path,
@@ -228,6 +242,12 @@ impl Project {
             project.start_scene.display()
         );
         eprintln!("PlusD: graphics={}", serde_json::to_string(&effective)?);
+        if project.night_vision {
+            eprintln!(
+                "PlusD: Neuronal Web | vision nocturna inicial={} [M]",
+                project.night_vision_initial
+            );
+        }
         Ok((project, scene))
     }
 }

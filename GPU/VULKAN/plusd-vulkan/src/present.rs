@@ -312,6 +312,8 @@ pub struct Present<W> {
     #[cfg(feature = "preview")]
     planar_reflections: bool,
     #[cfg(feature = "preview")]
+    night_vision_amount: f32,
+    #[cfg(feature = "preview")]
     daylight: [u32; 5],
     #[cfg(feature = "preview")]
     terrain: Option<Box<Terrain>>,
@@ -384,6 +386,8 @@ impl<W> Present<W> {
             #[cfg(feature = "preview")]
             planar_reflections: true,
             #[cfg(feature = "preview")]
+            night_vision_amount: 0.0,
+            #[cfg(feature = "preview")]
             replay: std::env::var_os("PLUSD_COMPARAR_PASEO").is_some(),
             #[cfg(feature = "preview")]
             skip_static_history: std::env::var_os("PLUSD_HISTORIAL_ESTATICO").is_none(),
@@ -432,6 +436,16 @@ impl<W> Present<W> {
     #[cfg(feature = "preview")]
     pub fn set_planar_reflections(&mut self, enabled: bool) {
         self.planar_reflections = enabled;
+    }
+
+    /// Visible-color composition only; no change to lights, visibility or geometry.
+    #[cfg(feature = "preview")]
+    pub fn set_night_vision_amount(&mut self, amount: f32) {
+        self.night_vision_amount = if amount.is_finite() {
+            amount.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
     }
 
     #[cfg(feature = "preview")]

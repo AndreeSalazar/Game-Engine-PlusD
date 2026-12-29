@@ -700,6 +700,9 @@ impl<W> Present<W> {
             }
             // Slots 23 and 24 provided the scene clocks. Composition reads eye height
             // and the reference plane at these same push-constant offsets.
+            // Flags in this composition word are whole integers. A fraction in [0, 0.25]
+            // carries night-vision amount without expanding the 128-byte push constants.
+            compose_params[22] += 0.25 * self.night_vision_amount;
             compose_params[23] = cam[0][1];
             compose_params[24] = level;
             compose_params[26] = f32::from_bits(pack_direction(view_axis([0.0, 1.0, 0.0])));

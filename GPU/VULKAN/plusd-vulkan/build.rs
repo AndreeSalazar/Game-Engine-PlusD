@@ -55,6 +55,7 @@ fn main() {
     println!("cargo:rerun-if-changed=shaders/scene/world-light.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/oclusion.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/atmosfera.glsl");
+    println!("cargo:rerun-if-changed=shaders/post/night-vision.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/weather-field.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/lluvia.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/niebla.glsl");

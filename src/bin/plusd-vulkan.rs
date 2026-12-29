@@ -44,6 +44,9 @@ use std::{
 use plusd_vulkan::{Context, Present};
 use plusd_window::{Event, Window, WindowConfig};
 #[cfg(feature = "vulkan-preview")]
+#[path = "../vulkan/night_vision.rs"]
+mod night_vision;
+#[cfg(feature = "vulkan-preview")]
 #[path = "../vulkan/project.rs"]
 mod project;
 #[cfg(feature = "vulkan-preview")]

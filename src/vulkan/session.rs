@@ -10,6 +10,7 @@ use std::{error::Error, path::Path, time::Instant};
 
 pub(super) struct Session {
     project: Option<Project>,
+    night_vision: crate::night_vision::NightVision,
     controller: Controller,
     coast: Option<coast::Coast>,
     seed: u32,
@@ -84,6 +85,10 @@ impl Session {
                 }
             });
         session.controller = controller;
+        if let Some(p) = &project {
+            session.night_vision =
+                crate::night_vision::NightVision::new(p.night_vision, p.night_vision_initial);
+        }
         session.project = project;
         session.coast = Some(scene);
         session.reset_camera();
@@ -119,6 +124,7 @@ impl Session {
         window: &Window,
     ) -> Result<(), Box<dyn Error>> {
         present.set_material_view(self.material_view as u32);
+        present.set_night_vision_amount(self.night_vision.amount());
         if let Some(project) = &self.project {
             present.set_planar_reflections(project.graphics().planar_reflections);
         }
@@ -144,6 +150,7 @@ impl Session {
         } else {
             "Game PlusD · Vulkan nativo · WASD: mover · ←/→: girar · ↑/↓: mirar"
         });
+        self.night_vision_title(window);
 
         Ok(())
     }
@@ -155,6 +162,17 @@ impl Session {
         replay: Option<u32>,
     ) -> Result<TerrainView, Box<dyn Error>> {
         let view = if let Some(frames) = replay {
+            if self.night_vision.diagnostic_due(
+                self.project
+                    .as_ref()
+                    .and_then(|p| p.night_vision_toggle_frame),
+                frames,
+            ) {
+                eprintln!("Neuronal Web diagnostic M press at frame={frames}");
+                self.night_vision_event(true, false, window);
+                self.night_vision_event(true, true, window);
+                self.night_vision_event(false, false, window);
+            }
             let mut hz = 60.0;
             if self.project.is_some() {
                 if frames == 0
@@ -186,6 +204,7 @@ impl Session {
         } else {
             self.view()
         };
+        present.set_night_vision_amount(self.night_vision.amount());
         if let Some(c) = &mut self.coast {
             c.update_lights(view.basis, present)?;
             c.listen_world_life(view.basis[0], view.basis[1], replay.is_some());
@@ -214,6 +233,32 @@ impl Session {
         Ok(view)
     }
 
+    fn night_vision_title(&self, window: &Window) {
+        if self.night_vision.available()
+            && let Some(project) = &self.project
+        {
+            let state = if self.night_vision.enabled() {
+                "ON"
+            } else {
+                "OFF"
+            };
+            window.set_title(&format!("{} | Neuronal Web M: {state}", project.name));
+        }
+    }
+
+    fn night_vision_event(&mut self, pressed: bool, repeat: bool, window: &Window) {
+        if self.night_vision.input(pressed, repeat) {
+            eprintln!(
+                "Neuronal Web: vision nocturna {}",
+                if self.night_vision.enabled() {
+                    "ON"
+                } else {
+                    "OFF"
+                }
+            );
+            self.night_vision_title(window);
+        }
+    }
     pub(super) fn click(&mut self) {
         if let Some(m) = self.coast.as_mut().and_then(|c| c.outbreak.as_mut()) {
             m.click();
@@ -228,6 +273,12 @@ impl Session {
         window: &Window,
         present: Option<&mut Present<Window>>,
     ) {
+        if matches!(key, Key::M) && self.night_vision.available() {
+            if std::env::var_os("PLUSD_VK_ENTRADA_FIJA").is_none() {
+                self.night_vision_event(pressed, repeat, window);
+            }
+            return;
+        }
         if self.project.is_none()
             && matches!(key, Key::F6)
             && pressed
@@ -269,6 +320,7 @@ impl Session {
     }
 
     pub(super) fn focus_lost(&mut self) {
+        self.night_vision.focus_lost();
         self.held.fill(false);
         self.hold_pose = false;
         self.velocity = [0.0; 2];
@@ -281,6 +333,7 @@ impl Session {
     pub(super) fn new(seed: u32) -> Self {
         Self {
             project: None,
+            night_vision: Default::default(),
             controller: Controller::walking(),
             coast: None,
             seed,
@@ -348,6 +401,7 @@ impl Session {
     }
 
     fn advance(&mut self, dt: f32) -> TerrainView {
+        self.night_vision.advance(dt);
         if let Some(c) = &mut self.coast {
             c.advance_ambient(dt);
         }
