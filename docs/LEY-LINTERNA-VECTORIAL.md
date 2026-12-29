@@ -137,3 +137,11 @@ Modo 6, optativo. No es compilación ni caché de shaders. La CPU prepara una ve
 
 ## Plan maestro activo
 [PLAN-LV-GPU.md](PLAN-LV-GPU.md) fija las fases, responsables y puertas hasta LV 1.0; aplicar de forma incremental sin promoción prematura.
+
+
+## LV-GPU 0.4 (LV 0.1.8): compactación real de comandos
+PLUSD_VECTOR_LANTERN=7 activa finalizador que fusiona rangos contiguos en GPU en orden original; escritura in-place sólo a posiciones <= origen, borra cola, publica count residente en palabra 7. Nuevo consumidor de sonda lee únicamente comandos compactados, no índices de lista de grupos. El selector sigue validando LVH1, clave residente distingue protocolo compacto. En Vulkan se consulta y habilita drawIndirectCount si perfil Vulkan >=1.2, feature y multiDrawIndirect disponibles, count máximo cubre slots; `vkCmdDrawIndexedIndirectCount` lee count y comandos en el mismo buffer con offsets separados. Si no cumple, LV6 fallback. No cambiar default, no readback normal.
+- Sonda RTX 3060: 64 grupos adyacentes -> 1 comando y 64 separados -> 64; índices intactos, cámara repetida, giro, reversa, rechazo generación/rangos. Exit0 validación sin avisos observados.
+- PlusD real a 240 frames: S17 225 slots -> **1 comando real**, 86.400 índices igual al plano; encuentro 295 slots -> **14 comandos**, 274 grupos visibles/105.156 índices; coincide exactamente con CPU. CPU sólo envía una llamada indirectCount por malla/pase; GPU limita cantidad. Reusos S17 239/240 y encuentro 193/240. S17 720/1080 100% RGB exacto max0; sin VUID ni errores sync registrados. 159+48=207 pruebas, Clippy y compatibilidad sin preview limpia. Evidencia No incluye/GI-Adaptativo-01/LV-GPU-Compact-01.
+- A/B/B/A 1080p, 240 intervalos por toma: S17 plano109,66;107,35 vs LV7 112,55;110,74 FPS; p95 11,344;11,846 vs10,848;11,060ms; fuera2/480 vs0/480. Encuentro plano62,30;72,06 vs LV7 62,41;62,69; p95 18,024;16,955 vs18,003;18,085; fuera137/480 vs244/480. Variabilidad y C06 no aprobada, no promover. La reducción de slots no equivale a reducción de geometría frente al plano CPU ni FPS universal.
+- Siguiente 0.5: atlas espacial jerárquico construido una vez, grupos hijos conservadores, pruebas de padre GPU antes de hojas; mantener slots de origen para el finalizador 0.4. Luego 0.6 oclusión óptica para ahorrar de verdad geometría oculta por paredes. Seguir PLAN-LV-GPU.md.

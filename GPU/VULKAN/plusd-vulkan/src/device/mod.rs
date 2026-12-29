@@ -46,6 +46,8 @@ pub(crate) struct Device {
     presentation: bool,
     #[cfg(feature = "preview")]
     indirect_limit: u32,
+    #[cfg(feature = "preview")]
+    indirect_count: bool,
 }
 
 impl Device {
@@ -137,7 +139,7 @@ impl Device {
         let lv_gpu = cfg!(feature = "preview")
             && matches!(
                 std::env::var("PLUSD_VECTOR_LANTERN").as_deref(),
-                Ok("5" | "6")
+                Ok("5" | "6" | "7")
             );
         let queue_compute =
             unsafe { raw_instance.get_physical_device_queue_family_properties(physical) }
@@ -156,10 +158,28 @@ impl Device {
         } else {
             1
         };
+        let want_count = lv_gpu
+            && multi_draw
+            && info.api >= vk::API_VERSION_1_2
+            && std::env::var("PLUSD_VECTOR_LANTERN").as_deref() == Ok("7");
+        let mut supported12 = vk::PhysicalDeviceVulkan12Features::default();
+        if want_count {
+            // SAFETY: query structure is live and belongs to the selected physical adapter.
+            unsafe {
+                let mut query = vk::PhysicalDeviceFeatures2::default().push_next(&mut supported12);
+                raw_instance.get_physical_device_features2(physical, &mut query);
+            }
+        }
+        let indirect_count = want_count && supported12.draw_indirect_count == vk::TRUE;
+        let mut enabled12 =
+            vk::PhysicalDeviceVulkan12Features::default().draw_indirect_count(indirect_count);
         let enabled = vk::PhysicalDeviceFeatures::default().multi_draw_indirect(multi_draw);
         let mut create_info = vk::DeviceCreateInfo::default()
             .queue_create_infos(&queue_info)
             .enabled_features(&enabled);
+        if indirect_count {
+            create_info = create_info.push_next(&mut enabled12);
+        }
         if presentation {
             create_info = create_info
                 .enabled_extension_names(&extension_pointers)
@@ -181,6 +201,8 @@ impl Device {
             presentation,
             #[cfg(feature = "preview")]
             indirect_limit,
+            #[cfg(feature = "preview")]
+            indirect_count,
         })
     }
 
@@ -196,6 +218,10 @@ impl Device {
         self.queue
     }
 
+    #[cfg(feature = "preview")]
+    pub(crate) fn indirect_count(&self) -> bool {
+        self.indirect_count
+    }
     #[cfg(feature = "preview")]
     pub(crate) fn indirect_limit(&self) -> u32 {
         self.indirect_limit

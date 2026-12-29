@@ -8,12 +8,20 @@ use ash::vk;
 const SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/vector-lantern.comp.spv"));
 const N: usize = 128;
 const STATE_WORDS: usize = 28;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RecordingMode {
+    Direct,
+    Remembered,
+    Compact,
+}
+
 const ID: u64 = 0x1_0324_0104;
 const CAP: u32 = N as u32 * 3;
 
 pub(crate) struct Resident {
     count: u32,
     prepared: std::cell::Cell<u32>,
+    compacted: std::cell::Cell<bool>,
     diagnostic_camera: std::cell::Cell<Option<[[f32; 4]; 4]>>,
     device: ash::Device,
     header: Buffer,
@@ -54,6 +62,7 @@ impl Resident {
         let mut this = Self {
             count,
             prepared: std::cell::Cell::new(0),
+            compacted: std::cell::Cell::new(false),
             diagnostic_camera: std::cell::Cell::new(None),
             device: device.clone(),
             header: Buffer::upload(device, memory, bytemuck::cast_slice(header), usage)?,
@@ -166,8 +175,9 @@ impl Resident {
         id: u64,
         capacity: u32,
         diagnostic: bool,
-        remembered: bool,
+        mode: RecordingMode,
     ) {
+        let remembered = mode != RecordingMode::Direct;
         let device = &self.device;
         let mut params = [0_u32; 20];
         for (dst, v) in params[..16].iter_mut().zip(camera.iter().flatten()) {
@@ -239,7 +249,7 @@ impl Resident {
                 &[],
             );
             if remembered {
-                params[16] = 3;
+                params[16] = if mode == RecordingMode::Compact { 6 } else { 3 };
                 device.cmd_push_constants(
                     cmd,
                     self.pipeline_layout,
@@ -297,7 +307,7 @@ impl Resident {
                 &[],
                 &[],
             );
-            params[16] = 1;
+            params[16] = if mode == RecordingMode::Compact { 4 } else { 1 };
             device.cmd_push_constants(
                 cmd,
                 self.pipeline_layout,
@@ -339,7 +349,7 @@ impl Resident {
                 }
                 return;
             }
-            params[16] = 2;
+            params[16] = if mode == RecordingMode::Compact { 5 } else { 2 };
             device.cmd_push_constants(
                 cmd,
                 self.pipeline_layout,
@@ -371,19 +381,19 @@ impl Resident {
         id: u64,
         capacity: u32,
         limit: u32,
+        supports_count: bool,
     ) {
         self.prepared.set(0);
         if limit == 0 {
             return;
         }
-        self.record(
-            cmd,
-            camera,
-            id,
-            capacity,
-            false,
-            crate::scene::vector_mode() == 6,
-        );
+        let mode = match crate::scene::vector_mode() {
+            7 if supports_count && limit >= self.count => RecordingMode::Compact,
+            6 | 7 => RecordingMode::Remembered,
+            _ => RecordingMode::Direct,
+        };
+        self.compacted.set(mode == RecordingMode::Compact);
+        self.record(cmd, camera, id, capacity, false, mode);
         if std::env::var_os("PLUSD_VECTOR_GPU_READBACK").is_some() {
             self.diagnostic_camera.set(Some(camera));
         }
@@ -410,7 +420,7 @@ impl Resident {
         self.output
             .read_idle(bytemuck::cast_slice_mut(&mut words))?;
         let state = 8 + 6 * self.count as usize;
-        if crate::scene::vector_mode() == 6 {
+        if matches!(crate::scene::vector_mode(), 6 | 7) {
             eprintln!(
                 "PlusD LV-GPU memory: checks={} rebuilds={} reuse={} producer_groups_last={}",
                 words[state + 5] + words[state + 6],
@@ -446,6 +456,15 @@ impl Resident {
                 "LV-GPU selection differs from CPU oracle",
             ));
         }
+        if self.compacted.get() {
+            if words[7] as usize != actual.len() {
+                return Err(Error::Unsupported("LV-GPU compact draw count"));
+            }
+            eprintln!(
+                "PlusD LV-GPU compact: slots={} real_commands={} mode=resident_count",
+                self.count, words[7]
+            );
+        }
         let indices = (0..self.count as usize)
             .map(|i| u64::from(words[8 + 5 * i]))
             .sum();
@@ -460,6 +479,22 @@ impl Resident {
     pub(crate) fn draw(&self, cmd: vk::CommandBuffer) {
         let limit = self.prepared.get();
         if limit == 0 {
+            return;
+        }
+        if self.compacted.get() {
+            // SAFETY: the selected device enabled drawIndirectCount and multiDrawIndirect;
+            // count and draw buffer ranges were bounded to self.count by the producer.
+            unsafe {
+                self.device.cmd_draw_indexed_indirect_count(
+                    cmd,
+                    self.output.raw,
+                    32,
+                    self.output.raw,
+                    28,
+                    self.count,
+                    20,
+                );
+            }
             return;
         }
         let mut first = 0;
@@ -488,10 +523,29 @@ impl Resident {
         id: u64,
         remembered: bool,
     ) -> Result<Vec<u32>, Error> {
+        self.run_mode(
+            context,
+            camera,
+            id,
+            if remembered {
+                RecordingMode::Remembered
+            } else {
+                RecordingMode::Direct
+            },
+        )
+    }
+
+    fn run_mode(
+        &self,
+        context: &Context,
+        camera: [[f32; 4]; 4],
+        id: u64,
+        mode: RecordingMode,
+    ) -> Result<Vec<u32>, Error> {
         let device = &self.device;
         let pool = Pool::create(device, context.graphics_queue())?;
         let cmd = pool.begin()?;
-        self.record(cmd, camera, id, CAP, true, remembered);
+        self.record(cmd, camera, id, CAP, true, mode);
         // SAFETY: diagnostic waits after all recorded compute, no mid-chain readback.
         unsafe {
             device.end_command_buffer(cmd).map_err(Error::Vulkan)?;
@@ -655,6 +709,40 @@ pub fn run() -> Result<String, Error> {
     if restored[state] != 2 || restored[state + 5] != 4 {
         return Err(Error::Unsupported("LV-GPU did not recover after denial"));
     }
+    let compact = Resident::new(&context, &h, &groups)?;
+    for (camera, first, amount, visible) in [
+        (forward, 0u32, 192u32, 64u32),
+        (forward, 0, 192, 64),
+        (right, 192, 192, 64),
+        (back, 0, 0, 0),
+    ] {
+        let out = compact.run_mode(&context, camera, ID, RecordingMode::Compact)?;
+        let calls = u32::from(amount != 0);
+        if out[..8] != [calls, 1, 1, 1, visible, calls, amount, calls]
+            || (amount != 0 && out[8..13] != [amount, 1, first, 0, 0])
+            || out[(8 + 5 * calls as usize)..8 + 5 * N]
+                .iter()
+                .any(|&v| v != 0)
+        {
+            eprintln!("LV compact prefix {:?}", &out[..13]);
+            return Err(Error::Unsupported("LV-GPU compact ordered draw mismatch"));
+        }
+    }
+    // Interleaved group positions require 64 disjoint commands, not one merged range.
+    let alternate: Vec<_> = (0..N)
+        .map(|i| {
+            let mut g = group(if i % 2 == 0 { 0 } else { 64 });
+            g[8] = i as u32 * 3;
+            g
+        })
+        .collect();
+    let separate = Resident::new(&context, &h, &alternate)?;
+    let out = separate.run_mode(&context, forward, ID, RecordingMode::Compact)?;
+    if out[..8] != [1, 1, 1, 1, 64, 64, 192, 64]
+        || (0..64).any(|i| out[8 + 5 * i..13 + 5 * i] != [3, 1, (6 * i) as u32, 0, 0])
+    {
+        return Err(Error::Unsupported("LV-GPU compact merged disjoint ranges"));
+    }
     let truncated = Resident::new(&context, &h[..1], &groups)?;
     if truncated
         .run(&context, forward, ID, false)?
@@ -671,7 +759,7 @@ pub fn run() -> Result<String, Error> {
         return Err(Error::Unsupported("LV-GPU malformed packet accepted"));
     }
     Ok(format!(
-        "LV-GPU {}: 128 groups, forward 64, right 64, reverse 0; 3 resident runs reused header+atlas, stale/truncated/malformed rejected; GPU indirect consumer matched exact counts and ordered slots. Resident GPU key: 3 reuses with zero producer groups, 4 rebuilds including recovery after denial.",
+        "LV-GPU {}: 128 groups, forward 64, right 64, reverse 0; 3 resident runs reused header+atlas, stale/truncated/malformed rejected; GPU indirect consumer matched exact counts and ordered slots. Resident GPU key: 3 reuses with zero producer groups, 4 rebuilds including recovery after denial. Compact GPU counts 64 adjacent groups -> 1 command; 64 disjoint groups -> 64.",
         context.summary()
     ))
 }

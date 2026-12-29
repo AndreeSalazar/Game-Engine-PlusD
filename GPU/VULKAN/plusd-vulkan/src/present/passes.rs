@@ -441,6 +441,7 @@ impl<W> Present<W> {
                 eyes.select(command, &cam);
             }
             let indirect_limit = self._context.device().indirect_limit();
+            let indirect_count = self._context.device().indirect_count();
             if indirect_limit != 0
                 && std::env::var_os("PLUSD_SCENE_UNCULLED").is_none()
                 && std::env::var_os("PLUSD_VECTOR_TRACE").is_none()
@@ -454,6 +455,7 @@ impl<W> Present<W> {
                                 mesh.shadow_id,
                                 mesh.count,
                                 indirect_limit,
+                                indirect_count,
                             );
                         } else {
                             gpu.reset_draw();
