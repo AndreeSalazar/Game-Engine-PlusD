@@ -31,6 +31,21 @@ pub(crate) struct Pipeline {
     cull_ranges: bool,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum CasterSelection {
+    All,
+    StaticOnly,
+    DynamicOnly,
+}
+impl CasterSelection {
+    fn accepts(self, m: &Mesh) -> bool {
+        match self {
+            Self::All => true,
+            Self::StaticOnly => m.shadow_static,
+            Self::DynamicOnly => !m.shadow_static,
+        }
+    }
+}
 type SceneDraw<'a> = (
     &'a Mesh,
     &'a [[f32; 4]; 4],
@@ -430,6 +445,31 @@ impl Pipeline {
         daylight: &[u32; 5],
         terrain: Option<SceneDraw<'_>>,
     ) {
+        self.draw_selected(
+            command,
+            extent,
+            walk,
+            compose_params,
+            daylight,
+            terrain,
+            CasterSelection::All,
+        );
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "existing draw contract plus explicit caster selection"
+    )]
+    pub(crate) fn draw_selected(
+        &self,
+        command: vk::CommandBuffer,
+        extent: vk::Extent2D,
+        walk: &[f32; 7],
+        compose_params: &[f32; 27],
+        daylight: &[u32; 5],
+        terrain: Option<SceneDraw<'_>>,
+        selection: CasterSelection,
+    ) {
         let viewport = vk::Viewport::default()
             .width(extent.width as f32)
             .height(extent.height as f32)
@@ -488,12 +528,15 @@ impl Pipeline {
                         &[],
                     );
                 }
-                for mesh in std::iter::once(mesh).chain(
-                    layers
-                        .iter()
-                        .filter(|(id, layer)| layer.visible && Some(**id) != indirect_layer)
-                        .map(|(_, m)| m),
-                ) {
+                for mesh in std::iter::once(mesh)
+                    .chain(
+                        layers
+                            .iter()
+                            .filter(|(id, layer)| layer.visible && Some(**id) != indirect_layer)
+                            .map(|(_, m)| m),
+                    )
+                    .filter(|m| selection.accepts(m))
+                {
                     self.device
                         .cmd_bind_vertex_buffers(command, 0, &[mesh.vertices.raw], &[0]);
                     self.device.cmd_bind_index_buffer(

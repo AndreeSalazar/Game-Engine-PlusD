@@ -1,5 +1,7 @@
 use ash::vk;
 mod shadow_batches;
+use std::sync::atomic::{AtomicU64, Ordering};
+static NEXT_SHADOW_MESH_ID: AtomicU64 = AtomicU64::new(1);
 
 use crate::{
     Error,
@@ -14,6 +16,9 @@ pub(crate) struct Mesh {
     pub(crate) visible: bool,
     pub(crate) vertex_count: usize,
     shadow_batches: Vec<shadow_batches::Batch>,
+    pub(crate) shadow_id: u64,
+    pub(crate) shadow_reusable: bool,
+    pub(crate) shadow_static: bool,
 }
 
 impl Mesh {
@@ -82,6 +87,37 @@ impl Mesh {
             visible: true,
             vertex_count: vertices.len(),
             shadow_batches,
+            shadow_id: NEXT_SHADOW_MESH_ID
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
+                .map_err(|_| Error::Unsupported("shadow mesh identity exhausted"))?,
+            // Unknown/time-dependent deformations must always draw. Actor poses
+            // are checked separately with their exact positive authored clock.
+            shadow_static: ribbons.1 == 0
+                && vertices.iter().all(|v| {
+                    matches!(
+                        v[6],
+                        0.0 | 1.0 | 2.0 | 7.0 | 8.0 | 9.0 | 11.0 | 436.0 | 437.0 | 438.0
+                    )
+                }),
+            shadow_reusable: ribbons.1 == 0
+                && vertices.iter().all(|v| {
+                    matches!(
+                        v[6],
+                        0.0 | 1.0
+                            | 2.0
+                            | 3.0
+                            | 4.0
+                            | 5.0
+                            | 6.0
+                            | 7.0
+                            | 8.0
+                            | 9.0
+                            | 11.0
+                            | 436.0
+                            | 437.0
+                            | 438.0
+                    )
+                }),
         })
     }
 }

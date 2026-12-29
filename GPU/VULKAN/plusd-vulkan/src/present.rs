@@ -22,6 +22,8 @@ mod passes;
 #[cfg(feature = "preview")]
 mod shadow;
 #[cfg(feature = "preview")]
+mod shadow_cache;
+#[cfg(feature = "preview")]
 pub use local_shadow::LocalSpotShadow;
 #[cfg(feature = "preview")]
 mod timer;
@@ -189,6 +191,13 @@ struct SceneFrame {
     history: FrameImage,
     previous_geometry: FrameImage,
     shadow: [FrameImage; 3],
+    shadow_stamp: Option<shadow_cache::Stamp>,
+    shadow_reuse: bool,
+    shadow_counts: [u64; 2],
+    static_depth: Option<[FrameImage; 3]>,
+    static_stamps: [Option<shadow_cache::StaticStamp>; 3],
+    static_observed: [Option<shadow_cache::StaticStamp>; 3],
+    static_counts: [u64; 2],
     previous: std::cell::Cell<Option<passes::FrameHistory>>,
 }
 #[cfg(feature = "preview")]
@@ -211,11 +220,20 @@ impl SceneFrame {
         let light = FrameImage::new(device, memory, extent, HDR)?;
         let history = FrameImage::new(device, memory, extent, HDR)?;
         let previous_geometry = FrameImage::new(device, memory, extent, HDR)?;
-        let shadow = [
-            FrameImage::new(device, memory, shadow::extent(0), DEPTH_FORMAT)?,
-            FrameImage::new(device, memory, shadow::extent(1), DEPTH_FORMAT)?,
-            FrameImage::new(device, memory, shadow::extent(2), DEPTH_FORMAT)?,
-        ];
+        let split = std::env::var_os("PLUSD_SHADOW_STATIC_SPLIT").is_some();
+        let make_shadow = |i| {
+            if split {
+                FrameImage::shadow_transfer(device, memory, shadow::extent(i))
+            } else {
+                FrameImage::new(device, memory, shadow::extent(i), DEPTH_FORMAT)
+            }
+        };
+        let shadow = [make_shadow(0)?, make_shadow(1)?, make_shadow(2)?];
+        let static_depth = if split {
+            Some([make_shadow(0)?, make_shadow(1)?, make_shadow(2)?])
+        } else {
+            None
+        };
         let compose = Pipeline::new_composition(
             device,
             format,
@@ -246,6 +264,13 @@ impl SceneFrame {
             planar,
             history,
             shadow,
+            shadow_stamp: None,
+            shadow_reuse: std::env::var_os("PLUSD_SHADOW_CACHE").is_some(),
+            shadow_counts: [0; 2],
+            static_depth,
+            static_stamps: Default::default(),
+            static_observed: Default::default(),
+            static_counts: [0; 2],
             previous_geometry,
             previous: std::cell::Cell::new(None),
         })

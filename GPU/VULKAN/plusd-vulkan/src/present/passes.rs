@@ -438,6 +438,10 @@ impl<W> Present<W> {
             }
             // All casters use the same geometry/deformation path. The optional
             // perspective target is owned by terrain, independent of resize.
+            let static_candidates: [Option<super::shadow_cache::StaticStamp>; 3] =
+                std::array::from_fn(|i| {
+                    super::shadow_cache::StaticStamp::for_cascade(t, cascades[i].0, self.daylight)
+                });
             let directional = t
                 .frame
                 .shadow
@@ -449,35 +453,115 @@ impl<W> Present<W> {
                 .as_ref()
                 .map(|target| (&target.image, super::local_shadow::EXTENT, target.camera));
             let has_spot = spot.is_some();
-            for (index, (shadow, shadow_size, light_cam)) in directional.chain(spot).enumerate() {
-                if index == 3
-                    && let Some(timer) = &self.timer
+            let stamp = super::shadow_cache::Stamp::for_scene(
+                t,
+                cascades.map(|(cam, _)| cam),
+                self.actor_walk,
+                self.daylight,
+            );
+            let reused = stamp.is_some() && t.frame.shadow_stamp == stamp;
+            // Frame owns the images; recreation resets its stamp. Any replaced
+            // mesh receives a new identity. Dynamic/time-dependent inputs fall back.
+            t.frame.shadow_stamp = stamp;
+            if t.frame.shadow_reuse {
+                t.frame.shadow_counts[usize::from(reused)] += 1;
+                let total = t.frame.shadow_counts.iter().sum::<u64>();
+                if total.is_multiple_of(60) {
+                    eprintln!(
+                        "PlusD shadow cache: {} redraws, {} exact hits",
+                        t.frame.shadow_counts[0], t.frame.shadow_counts[1]
+                    );
+                }
+            }
+            if !reused {
+                for (index, (shadow, shadow_size, light_cam)) in directional.chain(spot).enumerate()
                 {
-                    timer.mark(command, 1);
+                    if index == 3
+                        && let Some(timer) = &self.timer
+                    {
+                        timer.mark(command, 1);
+                    }
+                    use crate::pipeline::CasterSelection;
+                    let mut selection = CasterSelection::All;
+                    // When the light camera keeps changing, draw normally. Only
+                    // build a copyable map after observing a stable key twice.
+                    let settled = index < 3
+                        && static_candidates[index].is_some()
+                        && t.frame.static_observed[index] == static_candidates[index];
+                    if index < 3 {
+                        t.frame.static_observed[index] = static_candidates[index].clone();
+                    }
+                    let attachment = if settled
+                        && let Some(candidate) = &static_candidates[index]
+                        && let Some(static_maps) = &t.frame.static_depth
+                    {
+                        let static_map = &static_maps[index];
+                        let hit = t.frame.static_stamps[index].as_ref() == Some(candidate);
+                        t.frame.static_counts[usize::from(hit)] += 1;
+                        if !hit {
+                            let static_attachment = static_map.attachment(command);
+                            let static_info = vk::RenderingInfo::default()
+                                .layer_count(1)
+                                .render_area(vk::Rect2D::default().extent(shadow_size))
+                                .depth_attachment(&static_attachment);
+                            // SAFETY: static map owns the same depth format and extent.
+                            unsafe {
+                                self.device.cmd_begin_rendering(command, &static_info);
+                            }
+                            t.shadow_pipeline.draw_selected(
+                                command,
+                                shadow_size,
+                                &self.actor_walk,
+                                &compose_params,
+                                &self.daylight,
+                                Some((&t.mesh, &light_cam, &t.layers, f32::NEG_INFINITY, None)),
+                                CasterSelection::StaticOnly,
+                            );
+                            unsafe {
+                                self.device.cmd_end_rendering(command);
+                            }
+                            static_map.prepare_static_depth_copy(command);
+                            t.frame.static_stamps[index] = Some(candidate.clone());
+                        }
+                        selection = CasterSelection::DynamicOnly;
+                        shadow.copy_static_depth(command, static_map, shadow_size)
+                    } else {
+                        if index < 3 {
+                            t.frame.static_stamps[index] = None;
+                        }
+                        shadow.attachment(command)
+                    };
+                    let shadow_info = vk::RenderingInfo::default()
+                        .layer_count(1)
+                        .render_area(vk::Rect2D {
+                            offset: vk::Offset2D::default(),
+                            extent: shadow_size,
+                        })
+                        .depth_attachment(&attachment);
+                    unsafe {
+                        self.device.cmd_begin_rendering(command, &shadow_info);
+                    }
+                    t.shadow_pipeline.draw_selected(
+                        command,
+                        shadow_size,
+                        &self.actor_walk,
+                        &compose_params,
+                        &self.daylight,
+                        Some((&t.mesh, &light_cam, &t.layers, f32::NEG_INFINITY, None)),
+                        selection,
+                    );
+                    unsafe {
+                        self.device.cmd_end_rendering(command);
+                    }
+                    shadow.sample_shadow(command);
                 }
-                let attachment = shadow.attachment(command);
-                let shadow_info = vk::RenderingInfo::default()
-                    .layer_count(1)
-                    .render_area(vk::Rect2D {
-                        offset: vk::Offset2D::default(),
-                        extent: shadow_size,
-                    })
-                    .depth_attachment(&attachment);
-                unsafe {
-                    self.device.cmd_begin_rendering(command, &shadow_info);
-                }
-                t.shadow_pipeline.draw(
-                    command,
-                    shadow_size,
-                    &self.actor_walk,
-                    &compose_params,
-                    &self.daylight,
-                    Some((&t.mesh, &light_cam, &t.layers, f32::NEG_INFINITY, None)),
+            }
+            let total_static = t.frame.static_counts.iter().sum::<u64>();
+            if !reused && total_static > 0 && total_static.is_multiple_of(180) {
+                eprintln!(
+                    "PlusD static shadow cache: {} redraws, {} exact cascade hits",
+                    t.frame.static_counts[0], t.frame.static_counts[1]
                 );
-                unsafe {
-                    self.device.cmd_end_rendering(command);
-                }
-                shadow.sample_shadow(command);
             }
             if let Some(timer) = &self.timer {
                 if !has_spot {

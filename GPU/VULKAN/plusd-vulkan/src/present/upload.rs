@@ -185,6 +185,9 @@ impl<W> Present<W> {
         // SAFETY: the old caster may be in flight; retire it after the device is idle.
         unsafe { self.device.device_wait_idle() }.map_err(Error::Vulkan)?;
         terrain.shadow_pipeline = pipeline;
+        terrain.frame.shadow_stamp = None;
+        terrain.frame.static_stamps = Default::default();
+        terrain.frame.static_observed = Default::default();
         Ok(())
     }
 

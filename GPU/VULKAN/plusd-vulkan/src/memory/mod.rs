@@ -144,6 +144,25 @@ impl FrameImage {
         Self::allocate_image(device, memory, extent, format, usage, aspect, 1)
     }
 
+    pub(crate) fn shadow_transfer(
+        device: &ash::Device,
+        memory: MemoryInfo,
+        extent: vk::Extent2D,
+    ) -> Result<Self, Error> {
+        Self::allocate_image(
+            device,
+            memory,
+            extent,
+            DEPTH_FORMAT,
+            vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT
+                | vk::ImageUsageFlags::SAMPLED
+                | vk::ImageUsageFlags::TRANSFER_SRC
+                | vk::ImageUsageFlags::TRANSFER_DST,
+            vk::ImageAspectFlags::DEPTH,
+            1,
+        )
+    }
+
     fn allocate_image(
         device: &ash::Device,
         memory: MemoryInfo,
@@ -425,6 +444,98 @@ impl FrameImage {
         let dependency = vk::DependencyInfo::default().image_memory_barriers(&barriers);
         // SAFETY: the image and command buffer are live, and this runs outside rendering.
         unsafe { self.device.cmd_pipeline_barrier2(cmd, &dependency) };
+    }
+
+    /// After rendering the static depth image, leave it in transfer-source layout.
+    pub(crate) fn prepare_static_depth_copy(&self, command: vk::CommandBuffer) {
+        let barrier = vk::ImageMemoryBarrier2::default()
+            .old_layout(vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL)
+            .new_layout(vk::ImageLayout::TRANSFER_SRC_OPTIMAL)
+            .src_stage_mask(
+                vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS
+                    | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS,
+            )
+            .src_access_mask(vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE)
+            .dst_stage_mask(vk::PipelineStageFlags2::TRANSFER)
+            .dst_access_mask(vk::AccessFlags2::TRANSFER_READ)
+            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .image(self.image)
+            .subresource_range(depth_range());
+        // SAFETY: static depth was rendered in this command buffer and is transfer capable.
+        unsafe {
+            self.device.cmd_pipeline_barrier2(
+                command,
+                &vk::DependencyInfo::default().image_memory_barriers(&[barrier]),
+            );
+        }
+    }
+    /// Discard previous combined depth, copy exact static depth, and LOAD it for dynamic casters.
+    pub(crate) fn copy_static_depth(
+        &self,
+        command: vk::CommandBuffer,
+        source: &Self,
+        extent: vk::Extent2D,
+    ) -> vk::RenderingAttachmentInfo<'static> {
+        let barrier = vk::ImageMemoryBarrier2::default()
+            .old_layout(vk::ImageLayout::UNDEFINED)
+            .new_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
+            .src_stage_mask(vk::PipelineStageFlags2::NONE)
+            .dst_stage_mask(vk::PipelineStageFlags2::TRANSFER)
+            .dst_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
+            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .image(self.image)
+            .subresource_range(depth_range());
+        let layers = vk::ImageSubresourceLayers::default()
+            .aspect_mask(vk::ImageAspectFlags::DEPTH)
+            .layer_count(1);
+        let copy = vk::ImageCopy::default()
+            .src_subresource(layers)
+            .dst_subresource(layers)
+            .extent(vk::Extent3D {
+                width: extent.width,
+                height: extent.height,
+                depth: 1,
+            });
+        let ready = barrier
+            .old_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
+            .new_layout(vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL)
+            .src_stage_mask(vk::PipelineStageFlags2::TRANSFER)
+            .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
+            .dst_stage_mask(
+                vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS
+                    | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS,
+            )
+            .dst_access_mask(
+                vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ
+                    | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE,
+            );
+        // SAFETY: both directional images have equal format and extent, the source has
+        // completed static depth and is in TRANSFER_SRC, and the previous frame fence has completed.
+        unsafe {
+            self.device.cmd_pipeline_barrier2(
+                command,
+                &vk::DependencyInfo::default().image_memory_barriers(&[barrier]),
+            );
+            self.device.cmd_copy_image(
+                command,
+                source.image,
+                vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                self.image,
+                vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                &[copy],
+            );
+            self.device.cmd_pipeline_barrier2(
+                command,
+                &vk::DependencyInfo::default().image_memory_barriers(&[ready]),
+            );
+        }
+        vk::RenderingAttachmentInfo::default()
+            .image_view(self.view)
+            .image_layout(vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL)
+            .load_op(vk::AttachmentLoadOp::LOAD)
+            .store_op(vk::AttachmentStoreOp::STORE)
     }
 
     pub(crate) fn sample_shadow(&self, command: vk::CommandBuffer) {
