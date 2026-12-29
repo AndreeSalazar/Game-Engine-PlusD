@@ -152,11 +152,98 @@ pub(super) fn world(vertices: &[[f32; 10]], indices: &[u32]) -> Result<Vec<u32>,
     Ok(pack(tris, 1))
 }
 
+/// One static authored ray group with explicit PBR fields and emitter CDF.
+pub(super) fn world_authored(
+    vertices: &[[f32; 10]],
+    indices: &[u32],
+    pbr: &[[f32; 3]],
+    samples: u32,
+) -> Result<Vec<u32>, Error> {
+    if vertices.len() != pbr.len()
+        || indices.is_empty()
+        || !indices.len().is_multiple_of(3)
+        || indices.len() / 3 > MAX_TRIANGLES
+        || !matches!(samples, 0 | 1 | 2 | 4 | 8)
+    {
+        return Err(Error::Unsupported("presupuesto grupo CINE"));
+    }
+    let mut tris = Vec::with_capacity(indices.len() / 3);
+    for ids in indices.as_chunks::<3>().0 {
+        let mut v = [[0.; 10]; 3];
+        let mut m = [[0.; 3]; 3];
+        for ((dst, mat), &id) in v.iter_mut().zip(m.iter_mut()).zip(ids) {
+            *dst = *vertices
+                .get(id as usize)
+                .ok_or(Error::Unsupported("indice CINE"))?;
+            *mat = *pbr.get(id as usize).ok_or(Error::Unsupported("PBR CINE"))?;
+            if !matches!(dst[6], 438.0 | 436.0 | 9.0)
+                || dst.iter().any(|x| !x.is_finite() || x.abs() > 1e5)
+                || dst[7..].iter().any(|x| !(0.0..=16.0).contains(x))
+                || mat.iter().any(|x| !(0.0..=1.0).contains(x))
+            {
+                return Err(Error::Unsupported("atributos de grupo CINE"));
+            }
+        }
+        if v.iter().any(|x| x[6] != v[0][6]) || (v[0][6] == 438.0 && m.iter().any(|x| *x != m[0])) {
+            return Err(Error::Unsupported("material mixto CINE"));
+        }
+        tris.push(Triangle {
+            xyz: v.map(|x| [x[0], x[1], x[2]]),
+            uv: [[m[0][0], m[0][1]], [m[0][2], 0.], [0.; 2]],
+            slot: v[0][6],
+            tint: std::array::from_fn(|i| (v[0][7 + i] + v[1][7 + i] + v[2][7 + i]) / 3.),
+        });
+    }
+    let mut packet = pack(tris, 2);
+    let base = HEADER + packet[3] as usize * NODE;
+    let mut entries = Vec::new();
+    let mut total = 0.0f64;
+    for i in 0..packet[4] as usize {
+        let at = base + i * TRI;
+        if f32::from_bits(packet[at + 15]) != 436.0 {
+            continue;
+        }
+        let a = std::array::from_fn::<_, 3, _>(|j| f64::from(f32::from_bits(packet[at + j])));
+        let u = std::array::from_fn::<_, 3, _>(|j| {
+            f64::from(f32::from_bits(packet[at + 3 + j])) - a[j]
+        });
+        let v = std::array::from_fn::<_, 3, _>(|j| {
+            f64::from(f32::from_bits(packet[at + 6 + j])) - a[j]
+        });
+        let cross = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
+        let area = 0.5 * cross.iter().map(|x| x * x).sum::<f64>().sqrt();
+        let lum = [0.2126, 0.7152, 0.0722]
+            .iter()
+            .enumerate()
+            .map(|(j, w)| w * f64::from(f32::from_bits(packet[at + 16 + j])))
+            .sum::<f64>();
+        let weight = area * lum;
+        if weight > 0.0 {
+            total += weight;
+            entries.push((i as u32, total));
+        }
+    }
+    if total <= 0.0 || !total.is_finite() {
+        return Err(Error::Unsupported("sin emisores CINE"));
+    }
+    packet[6] = entries.len() as u32;
+    packet[7] = packet.len() as u32;
+    packet[8] = samples;
+    for (i, cdf) in entries {
+        packet.extend([i, ((cdf / total) as f32).to_bits()]);
+    }
+    Ok(packet)
+}
+
 fn pack(mut tris: Vec<Triangle>, kind: u32) -> Vec<u32> {
     let mut nodes = Vec::new();
     // Only the world uses surface-area splits. Keep viewer packet order stable.
     // Fall back to median after 24 splits to bound recursion on skewed meshes.
-    node(&mut tris, 0, &mut nodes, if kind == 1 { 24 } else { 0 });
+    node(&mut tris, 0, &mut nodes, if kind != 0 { 24 } else { 0 });
     let mut packet = vec![
         0,
         0,
@@ -204,6 +291,37 @@ mod tests {
         }
         v[0][6] = 436.;
         assert_eq!(world(&v, &ids).unwrap(), p);
+    }
+
+    #[test]
+    fn authored_cine_packet_preserves_pbr_and_emitter_distribution() {
+        let v = [
+            [0., 0., 0., 0., 1., 0., 438., 0.4, 0.5, 0.6],
+            [1., 0., 0., 0., 1., 0., 438., 0.4, 0.5, 0.6],
+            [0., 0., 1., 0., 1., 0., 438., 0.4, 0.5, 0.6],
+            [0., 1., 0., 0., -1., 0., 436., 1., 2., 4.],
+            [1., 1., 0., 0., -1., 0., 436., 1., 2., 4.],
+            [0., 1., 1., 0., -1., 0., 436., 1., 2., 4.],
+        ];
+        let m = [[0.2, 0.3, 0.04]; 6];
+        let packet = world_authored(&v, &[0, 1, 2, 3, 4, 5], &m, 2).unwrap();
+        assert_eq!(packet[5], 2);
+        assert_eq!(packet[6], 1);
+        assert_eq!(packet[8], 2);
+        let base = HEADER + packet[3] as usize * NODE;
+        let offset = packet[7] as usize;
+        let light = base + packet[offset] as usize * TRI;
+        assert_eq!(f32::from_bits(packet[light + 15]), 436.);
+        assert_eq!(f32::from_bits(packet[offset + 1]), 1.);
+        let authored = (0..2)
+            .map(|i| base + i * TRI)
+            .find(|&at| f32::from_bits(packet[at + 15]) == 438.)
+            .unwrap();
+        assert_eq!(f32::from_bits(packet[authored + 9]), 0.2);
+        assert_eq!(f32::from_bits(packet[authored + 10]), 0.3);
+        assert_eq!(f32::from_bits(packet[authored + 11]), 0.04);
+        assert!(world_authored(&v, &[0, 1, 2], &m, 1).is_err());
+        assert!(world_authored(&v, &[0, 1, 2, 3, 4, 5], &m, 3).is_err());
     }
 
     #[test]

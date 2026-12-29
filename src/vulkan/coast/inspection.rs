@@ -129,6 +129,7 @@ mod tests {
             resident: false,
             irradiance_from_mesh: false,
             ambient: None,
+            cine_ray_group: false,
         };
         let mut bytes = b"ASH1".to_vec();
         for n in [3_u32, 3] {

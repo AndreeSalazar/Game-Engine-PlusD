@@ -52,6 +52,7 @@ fn main() {
         println!("cargo:rerun-if-changed=shaders/scene/materials/{material}");
     }
     println!("cargo:rerun-if-changed=shaders/scene/software-ray.glsl");
+    println!("cargo:rerun-if-changed=shaders/scene/cine-emission.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/world-light.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/oclusion.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/atmosfera.glsl");

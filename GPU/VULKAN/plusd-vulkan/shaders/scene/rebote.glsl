@@ -115,6 +115,9 @@ vec3 sceneBounce(ivec2 pixel, ivec2 size, vec3 receiver, vec3 normal, float scal
             }
             vec4 source=texelFetch(sceneHDR,tap,0);
             if (source.a<0.0 || source.a==2.0) continue;
+            // Existing emissive screen proxy is replaced on authored receivers
+            // when the static CINE transport group is explicitly active.
+            if(light.shadowCascades[2].w>.5 && authored && source.a==436.0) continue;
             // A moving body is a poor proxy for a stationary diffuse emitter.
             if (source.a>=3.0 && source.a<=6.0) continue;
             // Authored spill already gives these emissives a world-space

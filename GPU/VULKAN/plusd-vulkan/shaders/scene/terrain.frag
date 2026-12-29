@@ -108,6 +108,7 @@ float dielectricSpec(vec3 n, vec3 view, vec3 sun, float roughness) {
 #include "materials/nieve.glsl"
 #ifdef PLUSD_SOFTWARE_RT
 #include "software-ray.glsl"
+#include "cine-emission.glsl"
 #endif
 #include "materials/props-nieves.glsl"
 #include "materials/world-atlas.glsl"
@@ -192,6 +193,10 @@ void main() {
         float graze=pow(1.0-clamp(dot(n,v),0.0,1.0),5.0);
         vec3 skySpec=environment*mix(f0,vec3(1.0),graze)*(1.0-roughness)*0.48;
         sceneLight.rgb=diffuse*skyLight()*hemispheric+skySpec;
+#ifdef PLUSD_SOFTWARE_RT
+        // Opt-in geometric emitter estimator, not a screen-space lookup.
+        sceneLight.rgb+=cineEmitterLight(p,n,diffuse);
+#endif
         localDirect=sampleLocalLightsWithF0(p,n,v,diffuse,roughness,false,1.0,f0);
         color=sceneLight.rgb+localDirect+key;
         sceneLight.rgb+=localDirect;

@@ -441,7 +441,7 @@ impl<W> Present<W> {
                 eyes.select(command, &cam);
             }
             let cascades = std::array::from_fn::<_, 3, _>(|i| {
-                let forward = if t.world_light.is_some() {
+                let forward = if t.world_light.as_ref().is_some_and(|l| !l.authored) {
                     cam[3]
                 } else {
                     [0.; 4]
@@ -450,8 +450,15 @@ impl<W> Present<W> {
             });
             let mut receiver = cascades.map(|(_, packet)| packet);
             let rays = t.world_light.as_ref().and_then(|layer| layer.rays.as_ref());
-            receiver[0][3] = f32::from(t.world_light.is_some());
-            receiver[1][3] = f32::from(rays.is_some());
+            receiver[0][3] = f32::from(t.world_light.as_ref().is_some_and(|l| !l.authored));
+            receiver[1][3] =
+                f32::from(rays.is_some() && t.world_light.as_ref().is_some_and(|l| !l.authored));
+            receiver[2][3] = f32::from(
+                rays.is_some()
+                    && t.world_light
+                        .as_ref()
+                        .is_some_and(|l| l.authored && l.emission_samples > 0),
+            );
             let offset = (crate::pipeline::SHADOW_OFFSET_WORD * 4) as u64;
             let bytes = bytemuck::cast_slice(&receiver);
             let barrier = [dependency[0].offset(offset).size(bytes.len() as u64)];
