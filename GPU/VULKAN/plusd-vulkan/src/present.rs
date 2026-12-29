@@ -333,6 +333,8 @@ pub struct Present<W> {
     #[cfg(feature = "preview")]
     compose_ao: u8,
     #[cfg(feature = "preview")]
+    compose_bounce_zero: bool,
+    #[cfg(feature = "preview")]
     cpu_shadow_prep: bool,
     #[cfg(feature = "preview")]
     shadow_prepared: Option<shadow_prepare::PreparedShadow>,
@@ -442,6 +444,8 @@ impl<W> Present<W> {
             compose_exact_pcf: std::env::var("PLUSD_COMPOSE_EXACT_PCF").as_deref() == Ok("1"),
             #[cfg(feature = "preview")]
             compose_pcf_rect: std::env::var("PLUSD_COMPOSE_PCF_RECT").as_deref() == Ok("1"),
+            #[cfg(feature = "preview")]
+            compose_bounce_zero: std::env::var("PLUSD_COMPOSE_BOUNCE_ZERO").as_deref() == Ok("1"),
             #[cfg(feature = "preview")]
             compose_ao: match std::env::var("PLUSD_COMPOSE_AO").as_deref() {
                 Ok("1") => 1,

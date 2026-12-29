@@ -755,6 +755,7 @@ impl<W> Present<W> {
             // Candidate bits 11-12; avoid quantising fractional night-vision state.
             if self.night_vision_amount == 0.0 {
                 compose_params[22] += 2048.0 * f32::from(self.compose_ao);
+                compose_params[22] += 8192.0 * f32::from(self.compose_bounce_zero);
             }
             compose_params[23] = cam[0][1];
             compose_params[24] = level;

@@ -59,6 +59,7 @@ vec3 sceneBounce(ivec2 pixel, ivec2 size, vec3 receiver, vec3 normal, float scal
     float bounceFlags=mod(settings.oldLens.y,32.0);
     bool adaptive=bounceFlags>=8.0;
     bool earlyAdaptive=bounceFlags>=16.0;
+    bool exactZero=mod(settings.oldLens.y,16384.0)>=8192.0;
     float discardedBound=0.0;
     const float maxDiscardedBound=0.0015;
     // Ambient RGB is a proxy for the receiving material response.
@@ -68,6 +69,7 @@ vec3 sceneBounce(ivec2 pixel, ivec2 size, vec3 receiver, vec3 normal, float scal
         clamp(materialAmbient/max(light.sky*0.38,vec3(0.075)),0.0,0.92);
     float receiverScale=max(reflectance.r,max(reflectance.g,reflectance.b))*mix(0.55,1.0,ao)*0.25;
     if(adaptive && receiverScale<=0.0) return vec3(0.0);
+    if(exactZero && all(equal(reflectance,vec3(0.0)))) return vec3(0.0);
     // Break up the eight copies of a bright light that a fixed ring creates.
     float phase=6.2831853*fract(52.982*fract(dot(vec2(pixel),vec2(.06711056,.00583715))));
     vec2 rot=vec2(cos(phase),sin(phase));
@@ -146,8 +148,9 @@ vec3 sceneBounce(ivec2 pixel, ivec2 size, vec3 receiver, vec3 normal, float scal
             if(world && band==1 && visibility>0.){
                 // Reject light leaking through a thin foreground occluder.
                 vec3 mid=.5*(receiver+emitter);
-                visibility*=min(screenBounceVisibility(receiver,mid,scale,size),
-                                screenBounceVisibility(mid,emitter,scale,size));
+                float firstHalf=screenBounceVisibility(receiver,mid,scale,size);
+                if(exactZero && firstHalf==0.0) continue;
+                visibility*=min(firstHalf,screenBounceVisibility(mid,emitter,scale,size));
             }
             if (visibility<=0.0) continue;
             vec4 layers=texelFetch(sceneLight,tap,0);
@@ -162,7 +165,10 @@ vec3 sceneBounce(ivec2 pixel, ivec2 size, vec3 receiver, vec3 normal, float scal
                 radiance=min(max(radiance-layers.rgb*layers.a,vec3(0.0)),vec3(0.18))*0.55;
             } else {
                 vec3 ambient=min(layers.rgb,radiance);
-                radiance=ambient+(radiance-ambient)*emitterSun(emitter,light);
+                vec3 direct=radiance-ambient;
+                // A finite zero direct lobe cannot consume an emitter shadow sample.
+                if(exactZero && all(equal(direct,vec3(0.0)))) radiance=ambient;
+                else radiance=ambient+direct*emitterSun(emitter,light);
             }
 
             float weight=visibility*receive*facing*reach;
