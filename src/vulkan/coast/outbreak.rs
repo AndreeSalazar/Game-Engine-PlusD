@@ -2,8 +2,9 @@
 //! The app owns simulation and transforms, Present owns the resident mesh.
 mod fall;
 mod front;
+mod models;
 mod rig;
-use super::{Coast, Props, read_actor};
+use super::Coast;
 use crate::project::Combat;
 use plusd_vulkan::Present;
 use plusd_window::{Key, Window};
@@ -12,7 +13,7 @@ use std::{error::Error, path::Path};
 
 type Point = [f32; 2];
 type Wall = [f32; 4];
-const CROWD: usize = 34; // 0..32 sector layers, then grass and palms.
+const CROWD: usize = 258; // 0..256 sector layers, then grass and palms; front is 259.
 const STEP: f32 = 1.0 / 15.0;
 
 #[derive(Deserialize)]
@@ -20,17 +21,17 @@ pub struct Mission {
     front: Option<front::Front>,
     mesh: String,
     animation: Option<String>,
+    #[serde(default)]
+    variants: Vec<models::Variant>,
     ragdoll: Option<fall::Profile>,
     #[serde(skip)]
-    rig: Option<rig::Rig>,
+    models: Vec<models::Model>,
     #[serde(default)]
     title: Option<String>,
     #[serde(default)]
     pickup: Option<Point>,
     waves: Vec<Vec<[f32; 3]>>,
     exit: Point,
-    #[serde(skip)]
-    source: Option<Props>,
     #[serde(skip)]
     game: Game,
     #[serde(skip)]
@@ -41,6 +42,7 @@ pub struct Mission {
 struct Game {
     enemies: Vec<Enemy>,
     fallen: Vec<Enemy>,
+    model_count: usize,
     wave: usize,
     life: u8,
     ammo: u8,
@@ -63,6 +65,7 @@ struct Game {
 
 #[derive(Clone)]
 struct Enemy {
+    model: usize,
     pos: Point,
     size: f32,
     angle: f32,
@@ -101,6 +104,15 @@ fn clear(a: Point, b: Point, walls: &[Wall], radius: f32) -> bool {
     })
 }
 
+impl Coast {
+    pub(crate) fn inspect_infected(
+        directory: &Path,
+        args: impl Iterator<Item = std::ffi::OsString>,
+    ) -> Result<serde_json::Value, Box<dyn Error>> {
+        models::inspect(directory, args)
+    }
+}
+
 impl Mission {
     pub(super) fn initialize(&mut self, path: &Path, coast: &Coast) -> Result<(), Box<dyn Error>> {
         let inside = |p: Point| {
@@ -130,38 +142,20 @@ impl Mission {
             .parent()
             .ok_or("sector sin carpeta")?
             .to_owned();
-        let file = directory.join(&self.mesh).canonicalize()?;
-        if !file.starts_with(&directory) || file.metadata()?.len() > 1_000_000 {
-            return Err("ruta o tamaño de infectado inválido".into());
-        }
-        let mesh = read_actor(&file)?;
-        if mesh.vertices.len() > 12000
-            || mesh.indices.len() > 36000
-            || mesh.material_uv.is_some()
-            || mesh
-                .indices
-                .iter()
-                .any(|&i| i as usize >= mesh.vertices.len())
-            || mesh
-                .vertices
-                .iter()
-                .flatten()
-                .any(|x| !x.is_finite() || x.abs() > 16.0)
-        {
-            return Err("malla de infectado inválida".into());
-        }
-        if let Some(name) = &self.animation {
-            self.rig = Some(rig::Rig::read(
-                &directory,
-                name,
-                &mesh.vertices,
-                self.ragdoll.as_ref(),
-            )?);
-        } else if self.ragdoll.is_some() {
-            return Err("ragdoll requiere esqueleto".into());
-        }
-        self.source = Some(mesh);
+        self.models = models::load(
+            &directory,
+            &self.mesh,
+            self.animation.as_deref(),
+            &self.variants,
+            self.ragdoll.as_ref(),
+        )?;
+        let budget = models::report(&self.models, &self.waves)?;
+        eprintln!(
+            "PlusD infected model bank: models={} cpu_bytes={} batch_gpu_bytes_estimate={}",
+            budget["model_count"], budget["cpu_model_bytes"], budget["estimated_batch_gpu_bytes"]
+        );
         let g = &mut self.game;
+        g.model_count = self.models.len();
         // Share one visibility graph between all pursuers.
         for &[x, z, xx, zz] in &coast.obstacles {
             for a in [x - 0.32, xx + 0.32] {
@@ -204,6 +198,10 @@ impl Mission {
         self.front.is_some()
     }
 
+    pub(super) fn inspect_models(&self) -> Result<serde_json::Value, Box<dyn Error>> {
+        models::report(&self.models, &self.waves)
+    }
+
     pub(super) fn inspect_front(&mut self) -> Option<serde_json::Value> {
         self.front.as_mut().map(front::Front::profile)
     }
@@ -241,6 +239,7 @@ impl Mission {
             ammo: self.rules.magazine,
             paths: std::mem::take(&mut self.game.paths),
             visible: self.game.visible,
+            model_count: self.models.len(),
             ..Game::default()
         };
         if let Some(f) = &mut self.front {
@@ -312,9 +311,13 @@ impl Mission {
                 continue;
             }
             let before = g.fallen.len();
-            g.fight(player, yaw, walls, self.rules, self.rig.is_some());
-            if let (Some(profile), Some(rig)) = (&self.ragdoll, &self.rig) {
+            let animated = self.models.first().is_some_and(|m| m.rig.is_some());
+            g.fight(player, yaw, walls, self.rules, animated);
+            if let Some(profile) = &self.ragdoll {
                 for e in &mut g.fallen[before..] {
+                    let Some(rig) = self.models.get(e.model).and_then(|m| m.rig.as_ref()) else {
+                        continue;
+                    };
                     let mut live = e.clone();
                     live.health = 1;
                     live.recoil = 0.;
@@ -376,15 +379,27 @@ impl Mission {
             }
             g.visible = false;
         } else {
-            let mesh = self.source.as_ref().ok_or("falta malla de horda")?;
-            let count = g.enemies.len() + g.fallen.len();
-            let mut vertices = Vec::with_capacity(mesh.vertices.len() * count);
-            let mut indices = Vec::with_capacity(mesh.indices.len() * count);
+            let (mut nv, mut ni) = (0, 0);
+            for e in g.enemies.iter().chain(&g.fallen) {
+                let model = self
+                    .models
+                    .get(e.model)
+                    .ok_or("modelo de infectado inexistente")?;
+                nv += model.mesh.vertices.len();
+                ni += model.mesh.indices.len();
+            }
+            let mut vertices = Vec::with_capacity(nv);
+            let mut indices = Vec::with_capacity(ni);
             for (i, e) in g.enemies.iter().chain(&g.fallen).enumerate() {
+                let model = self
+                    .models
+                    .get(e.model)
+                    .ok_or("modelo de infectado inexistente")?;
+                let mesh = &model.mesh;
                 let base = vertices.len() as u32;
                 let (s, c) = e.angle.sin_cos();
                 let phase = g.clock * 8.0 + i as f32;
-                let pose = self.rig.as_ref().map(|rig| rig.pose(e));
+                let pose = model.rig.as_ref().map(|rig| rig.pose(e));
                 let palette = e
                     .physics
                     .as_ref()
@@ -393,7 +408,7 @@ impl Mission {
                 for (index, &[x, y, z, nx, ny, nz, r, v, b]) in mesh.vertices.iter().enumerate() {
                     let [x, up, z, nx, ny, nz] = if let Some(p) = &pose {
                         let vertex = p.vertex(index);
-                        if let (Some(t), Some(rig)) = (&palette, &self.rig) {
+                        if let (Some(t), Some(rig)) = (&palette, &model.rig) {
                             fall::deform(t, &rig.skin[index], vertex)
                         } else {
                             vertex
@@ -441,6 +456,7 @@ impl Game {
             .iter()
             .enumerate()
             .map(|(i, &[x, z, size])| Enemy {
+                model: models::select(self.wave, i, self.model_count),
                 pos: [x, z],
                 size,
                 angle: std::f32::consts::PI,
@@ -593,6 +609,37 @@ mod tests {
         Coast::load(&file).unwrap()
     }
 
+    #[test]
+    fn model_identity_survives_fall_and_changes_only_on_spawn() {
+        let mut g = Game {
+            life: 100,
+            ammo: 30,
+            model_count: 3,
+            wave: 1,
+            ..Game::default()
+        };
+        g.spawn(&[[0., -0.8, 1.], [2., -2., 1.], [-2., -2., 1.]]);
+        assert_eq!(
+            g.enemies.iter().map(|e| e.model).collect::<Vec<_>>(),
+            [1, 2, 0]
+        );
+        g.enemies[0].health = 1;
+        g.single = true;
+        g.fight([0., 0.], 0., &[], Combat::default(), true);
+        assert_eq!(g.fallen[0].model, 1);
+        assert_eq!(
+            g.enemies.iter().map(|e| e.model).collect::<Vec<_>>(),
+            [2, 0]
+        );
+        g.wave = 2;
+        g.spawn(&[[0., -0.8, 1.], [2., -2., 1.], [-2., -2., 1.]]);
+        assert!(g.fallen.is_empty());
+        assert_eq!(
+            g.enemies.iter().map(|e| e.model).collect::<Vec<_>>(),
+            [2, 0, 1]
+        );
+        assert_eq!(CROWD, 258);
+    }
     #[test]
     fn rigged_enemies_commit_damage_only_at_reach_and_fall_out_of_play() {
         let mut g = Game {

@@ -126,6 +126,19 @@ fn run() -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "vulkan-preview")]
     if std::env::args_os()
         .nth(1)
+        .is_some_and(|v| v == "--inspect-infected")
+    {
+        let mut args = std::env::args_os().skip(2);
+        let directory = args
+            .next()
+            .ok_or("inspect-infected requiere directorio y pares ASH1 VZR1")?;
+        let report = coast::Coast::inspect_infected(std::path::Path::new(&directory), args)?;
+        println!("{report}");
+        return Ok(());
+    }
+    #[cfg(feature = "vulkan-preview")]
+    if std::env::args_os()
+        .nth(1)
         .is_some_and(|v| v == "--visor-glb")
     {
         return nieves::view_glb(std::env::args_os().skip(2));

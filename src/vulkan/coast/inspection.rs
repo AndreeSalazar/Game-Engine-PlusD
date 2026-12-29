@@ -75,6 +75,11 @@ impl Coast {
             p.color_atlas.as_ref().map_or(0, Vec::len)
                 + p.surface_atlas.as_ref().map_or(0, Vec::len)
         });
+        let infected_models = self
+            .outbreak
+            .as_ref()
+            .map(|m| m.inspect_models())
+            .transpose()?;
         let front = self.outbreak.as_mut().and_then(|m| m.inspect_front());
         let life = self
             .world_life
@@ -102,7 +107,7 @@ impl Coast {
             .transpose()?;
         Ok(
             json!({"world_life":life,"layers":layers,"layer_geometry_bytes":total,"atlas_bytes":atlas,
-              "lights":self.local_lights.len(),"light_pool":self.adaptive_lights.as_ref().map_or(self.local_lights.len(), |a|a.count()),"adaptive_lights":self.adaptive_lights.is_some(),"probes":self.irradiance_probes.len(),"front":front,"ambient_layers":self.layers.iter().filter(|l| l.ambient.is_some()).count(),"ambient_triangles_per_sample":self.layers.iter().filter_map(|l| l.ambient.as_ref()).map(|c| u64::from(c.indices_per_frame/3)).sum::<u64>()}),
+              "lights":self.local_lights.len(),"light_pool":self.adaptive_lights.as_ref().map_or(self.local_lights.len(), |a|a.count()),"adaptive_lights":self.adaptive_lights.is_some(),"probes":self.irradiance_probes.len(),"front":front,"infected_models":infected_models,"ambient_layers":self.layers.iter().filter(|l| l.ambient.is_some()).count(),"ambient_triangles_per_sample":self.layers.iter().filter_map(|l| l.ambient.as_ref()).map(|c| u64::from(c.indices_per_frame/3)).sum::<u64>()}),
         )
     }
 }

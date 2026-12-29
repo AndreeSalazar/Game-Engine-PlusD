@@ -6,6 +6,7 @@ use std::{error::Error, fs::File, io::Read, path::Path};
 type Pose = [f32; 6];
 pub(super) struct Rig {
     pub(super) skin: Vec<[(usize, f32); 4]>,
+    bones: usize,
     frames: usize,
     count: usize,
     keys: Vec<Pose>,
@@ -21,6 +22,7 @@ impl Rig {
         name: &str,
         vertices: &[[f32; 9]],
         profile: Option<&super::fall::Profile>,
+        max_bytes: usize,
     ) -> Result<Self, Box<dyn Error>> {
         let path = dir.join(name).canonicalize()?;
         if !path.starts_with(dir) {
@@ -28,17 +30,18 @@ impl Rig {
         }
         let mut data = Vec::new();
         File::open(path)?.take(4_000_001).read_to_end(&mut data)?;
-        Ok(Self::with_profile(&data, vertices, profile)?)
+        Ok(Self::with_profile(&data, vertices, profile, max_bytes)?)
     }
 
     #[cfg(test)]
     fn decode(b: &[u8], vertices: &[[f32; 9]]) -> Result<Self, &'static str> {
-        Self::with_profile(b, vertices, None)
+        Self::with_profile(b, vertices, None, usize::MAX)
     }
     fn with_profile(
         b: &[u8],
         vertices: &[[f32; 9]],
         profile: Option<&super::fall::Profile>,
+        max_bytes: usize,
     ) -> Result<Self, &'static str> {
         if b.len() < 16 || b.len() > 4_000_000 || &b[..4] != b"VZR1" {
             return Err("cabecera VZR1 inválida");
@@ -52,6 +55,12 @@ impl Rig {
             || b.len() != 16 + 20 * count + 4 * frames * bones * 48
         {
             return Err("tamaño de animación inválido");
+        }
+        let pose_count = count + profile.map_or(0, |p| p.anchors.len());
+        let resident = count * std::mem::size_of::<[(usize, f32); 4]>()
+            + pose_count * 4 * frames * std::mem::size_of::<Pose>();
+        if resident > max_bytes {
+            return Err("presupuesto residente de rig excedido");
         }
         let mut skin = Vec::with_capacity(count);
         for row in b[16..16 + count * 20].as_chunks::<20>().0 {
@@ -115,10 +124,17 @@ impl Rig {
         );
         Ok(Self {
             skin,
+            bones,
             frames,
             count,
             keys,
         })
+    }
+    pub(super) fn bytes(&self) -> usize {
+        std::mem::size_of_val(self.skin.as_slice()) + std::mem::size_of_val(self.keys.as_slice())
+    }
+    pub(super) fn report(&self) -> serde_json::Value {
+        serde_json::json!({"format":"VZR1","bones":self.bones,"frames_per_clip":self.frames,"clips":4,"cpu_bytes":self.bytes()})
     }
     fn sample(&self, clip: usize, t: f32) -> Sample<'_> {
         let f = t.clamp(0., 1.) * (self.frames - 1) as f32;
@@ -195,7 +211,10 @@ mod tests {
                 }
             }
         }
+        assert!(Rig::with_profile(&b, &v, None, 0).is_err());
         let rig = Rig::decode(&b, &v).unwrap();
+        assert!(Rig::with_profile(&b, &v, None, rig.bytes() - 1).is_err());
+        assert!(Rig::with_profile(&b, &v, None, rig.bytes()).is_ok());
         let p = rig.sample(0, 0.5).get(0);
         assert!((p[0] - 0.25).abs() < 0.001);
         assert_eq!(p[4], 1.);
