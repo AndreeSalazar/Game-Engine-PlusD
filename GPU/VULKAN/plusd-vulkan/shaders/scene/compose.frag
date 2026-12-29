@@ -254,6 +254,8 @@ void main(){
  ivec2 pixel=ivec2(gl_FragCoord.xy), size=textureSize(sceneHDR,0);
  float legacyFlags=mod(settings.oldLens.y,8.0);
  bool exactSun=mod(settings.oldLens.y,64.0)>=32.0;
+ // Only the explicit, fenced profile command can select a nonzero family.
+ int profileFamily=int(floor(settings.oldLens.y/256.0));
  if(legacyFlags>=2.0){
      vec3 motion=texelFetch(sceneHDR,pixel,0).a==438.0?vec3(0):texelFetch(sceneMotion,pixel,0).xyz;
      float layer=texelFetch(sceneHDR,pixel,0).a;
@@ -381,16 +383,16 @@ void main(){
  }
  float sunVisibility=1.0;
  float thinEdge=0.0;
- if(effects) color=resolveEdges(pixel,size,scene,center.w,thinEdge);
+ if(effects && profileFamily!=4) color=resolveEdges(pixel,size,scene,center.w,thinEdge);
  // Dynamic inputs come from the previous wind or skinned pose.
  bool historySurface=staticSurface(scene.a) || scene.a==10.0 || (scene.a>=3.0 && scene.a<=6.0) || film<0.;
  // Wet reflection history is independent of generic static-surface TAA.
  float used=0.;
  bool historyEnabled=legacyFlags<0.5 || thinSurface(scene.a) || film<0.;
- if(effects && historyEnabled && historySurface && center.w>0.0 && settings.historyValid>0.5){
+ if(effects && profileFamily!=4 && historyEnabled && historySurface && center.w>0.0 && settings.historyValid>0.5){
      color=resolveHistory(pixel,size,scene,center,position,color,thinEdge,scale,used);
  }
- if(effects && center.w>0.0 && (!exactSun || water)){
+ if(effects && profileFamily!=3 && center.w>0.0 && (!exactSun || water)){
     vec3 lightRight=vec3(settings.rightX,settings.rightY,settings.rightZ);
     sunVisibility=shadowVisibility(position,center.xyz,sun,lightRight,probeData.shadowCascade);
     if(water){
@@ -429,7 +431,7 @@ void main(){
  if(water && effects) color+=(reflectionEnvironment-waterLight.rgb)*waterLight.a;
  // Apply short-range shadows and ambient visibility to opaque surfaces.
  if((effects || bounceView) && opaque){
-    if(!exactSun && dot(center.xyz,sun)>0.0 && traceSurface(position+center.xyz*0.045,sun,scale,size,0.09,hit))
+    if(profileFamily!=3 && !exactSun && dot(center.xyz,sun)>0.0 && traceSurface(position+center.xyz*0.045,sun,scale,size,0.09,hit))
         sunVisibility*=0.76;
     vec4 light=texelFetch(sceneLight,pixel,0);
     vec4 ambient=unpackUnorm4x8(settings.skyAmbient);
@@ -442,12 +444,12 @@ void main(){
     // skin diffusion. If both consumers are absent, even a full PCF/trace
     // cannot alter composition. Water, reflected emitters and diagnostic
     // shadow view still use their original paths. No tolerance/threshold.
-    if(exactSun && (any(notEqual(direct,vec3(0.0))) || (scene.a==4.0 && settings.materialView!=5.0))){
+    if(profileFamily!=3 && exactSun && (any(notEqual(direct,vec3(0.0))) || (scene.a==4.0 && settings.materialView!=5.0))){
         if(effects) sunVisibility=shadowVisibility(position,center.xyz,sun,keyRight,probeData.shadowCascade);
         if(sunVisibility!=0.0 && dot(center.xyz,sun)>0.0 &&
            traceSurface(position+center.xyz*0.045,sun,scale,size,0.09,hit)) sunVisibility*=0.76;
     }
-    float visibility=settings.materialView==14.0?1.0:
+    float visibility=(profileFamily==1 || settings.materialView==14.0)?1.0:
         materialAmbientVisibility(pixel,size,position,center.xyz,scale,scene.a,room,worldPracticals);
     color=airlight+indirect*visibility+direct*sunVisibility;
     if(scene.a==4.0 && settings.materialView!=5.0){
@@ -456,7 +458,7 @@ void main(){
         vec3 diffusion=skinDiffusion(pixel,size,center,diffuse,scale,specularColor);
         color+=diffusion*mix(visibility,sunVisibility,0.55);
     }
-    if(settings.materialView!=10.0 && (bounceView || (!worldPracticals && room<0.999))){
+    if(profileFamily!=2 && settings.materialView!=10.0 && (bounceView || (!worldPracticals && room<0.999))){
         vec3 lightRight=vec3(settings.rightX,settings.rightY,settings.rightZ);
         BounceLight lighting=BounceLight(sun,lightRight,worldUp,skyTint,solar,eyeHeight,sea,worldPracticals,probeData.shadowCascade);
         vec3 bounce=sceneBounce(pixel,size,position,center.xyz,scale,light.rgb,visibility,lighting);
@@ -525,7 +527,7 @@ void main(){
  bool refugeDisplay=probeData.winterSkyCamera[2].w>0.5;
  float exposure=exp2(settings.exposure-(refugeDisplay?0.08:0.0));
  color=max(color*exposure,vec3(0));
- if(effects && probeData.serviceLights[0].y<0.5) color+=(refugeDisplay?0.076:0.12)*bloomHalo(pixel,size,exposure,refugeDisplay,
+ if(effects && profileFamily!=5 && probeData.serviceLights[0].y<0.5) color+=(refugeDisplay?0.076:0.12)*bloomHalo(pixel,size,exposure,refugeDisplay,
                           refugeDisplay && refugeStudioDetail() && refugeStudioReady());
  // The luminance shoulder protects white snow from clipping without clipping
  // RGB channels independently. Keep warm practicals warm and cool only near-neutrals.

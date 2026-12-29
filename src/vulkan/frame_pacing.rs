@@ -46,11 +46,39 @@ impl Exam {
     }
 }
 
+fn validate_compose_profile(mode: Option<&str>, family: &str) -> Result<(), &'static str> {
+    if mode != Some("profile") {
+        return Err("PLUSD_COMPOSE_PROFILE requiere UNCAPPED profile; no mide FPS ni calidad");
+    }
+    if !matches!(family, "ao" | "bounce" | "sun" | "history_edges" | "bloom") {
+        return Err("PLUSD_COMPOSE_PROFILE familia desconocida");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn compose_profile_excludes_production_and_measurement() {
+    for family in ["ao", "bounce", "sun", "history_edges", "bloom"] {
+        assert!(validate_compose_profile(Some("profile"), family).is_ok());
+        for mode in [None, Some("measure"), Some("validate")] {
+            assert!(validate_compose_profile(mode, family).is_err());
+        }
+    }
+    assert!(validate_compose_profile(Some("profile"), "unknown").is_err());
+}
+
 pub(super) fn validate_uncapped(
     max_fps: u16,
     limit: u32,
     pacing: bool,
 ) -> Result<(), &'static str> {
+    if let Ok(family) = std::env::var("PLUSD_COMPOSE_PROFILE") {
+        validate_compose_profile(
+            std::env::var("PLUSD_UNCAPPED_EXAM").as_deref().ok(),
+            &family,
+        )?;
+    }
     let mode = match std::env::var("PLUSD_UNCAPPED_EXAM") {
         Err(std::env::VarError::NotPresent) => return Ok(()),
         Ok(s) if s == "measure" => Exam::Measure,

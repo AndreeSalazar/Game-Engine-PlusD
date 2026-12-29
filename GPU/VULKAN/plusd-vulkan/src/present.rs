@@ -326,7 +326,10 @@ pub struct Present<W> {
     compose_exact_sun: bool,
     #[cfg(feature = "preview")]
     compose_exact_pcf: bool,
+    #[cfg(feature = "preview")]
     compose_pcf_rect: bool,
+    #[cfg(feature = "preview")]
+    compose_profile: u8,
     #[cfg(feature = "preview")]
     cpu_shadow_prep: bool,
     #[cfg(feature = "preview")]
@@ -435,7 +438,23 @@ impl<W> Present<W> {
             compose_exact_sun: std::env::var("PLUSD_COMPOSE_EXACT_SUN").as_deref() == Ok("1"),
             #[cfg(feature = "preview")]
             compose_exact_pcf: std::env::var("PLUSD_COMPOSE_EXACT_PCF").as_deref() == Ok("1"),
+            #[cfg(feature = "preview")]
             compose_pcf_rect: std::env::var("PLUSD_COMPOSE_PCF_RECT").as_deref() == Ok("1"),
+            #[cfg(feature = "preview")]
+            compose_profile: if std::env::var("PLUSD_UNCAPPED_EXAM").as_deref() == Ok("profile")
+                && std::env::var_os("PLUSD_GPU_TIMINGS").is_some()
+            {
+                match std::env::var("PLUSD_COMPOSE_PROFILE").as_deref() {
+                    Ok("ao") => 1,
+                    Ok("bounce") => 2,
+                    Ok("sun") => 3,
+                    Ok("history_edges") => 4,
+                    Ok("bloom") => 5,
+                    _ => 0,
+                }
+            } else {
+                0
+            },
             #[cfg(feature = "preview")]
             cpu_shadow_prep: std::env::var("PLUSD_CPU_SHADOW_PREP").as_deref() == Ok("1"),
             #[cfg(feature = "preview")]
