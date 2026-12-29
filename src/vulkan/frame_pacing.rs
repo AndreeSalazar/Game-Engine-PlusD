@@ -68,6 +68,8 @@ pub(super) fn validate_uncapped(
             "PLUSD_VK_SECUENCIA",
             "PLUSD_VECTOR_GPU_READBACK",
             "PLUSD_VECTOR_TRACE",
+            "PLUSD_VK_MEMORY_TRACE",
+            "PLUSD_VK_BUDGET_TRACE",
             "PLUSD_VECTOR_STATS",
             "PLUSD_LV_LIFECYCLE_QA",
         ]

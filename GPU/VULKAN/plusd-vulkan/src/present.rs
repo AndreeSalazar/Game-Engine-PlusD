@@ -11,6 +11,7 @@
 mod ambient;
 #[cfg(feature = "preview")]
 mod area_lights;
+mod budget;
 #[cfg(feature = "preview")]
 mod eyes;
 #[cfg(feature = "preview")]
@@ -304,6 +305,7 @@ pub struct Present<W> {
     swapchain: Swapchain,
     surface: Surface,
     size: [u32; 2],
+    budget_trace: Option<budget::BudgetTrace>,
     #[cfg(feature = "preview")]
     pipeline: Pipeline,
     #[cfg(feature = "preview")]
@@ -358,6 +360,10 @@ impl<W> Present<W> {
         let entry = context.instance().entry();
         let device = context.device().raw();
         let physical = context.device().physical();
+        let mut budget_trace = budget::BudgetTrace::new(context.device().memory_budget());
+        if let Some(trace) = &mut budget_trace {
+            trace.phase(instance, physical, device, "open");
+        }
         let handle = window
             .window_handle()
             .map_err(|_| Error::Unsupported("el handle de ventana"))?;
@@ -380,6 +386,9 @@ impl<W> Present<W> {
         let sync = Sync::create(device, swapchain.image_count())?;
         #[cfg(feature = "preview")]
         let pipeline = Pipeline::new(device, swapchain.format(), None, &[], None)?;
+        if let Some(trace) = &mut budget_trace {
+            trace.phase(instance, physical, device, "ready");
+        }
         Ok(Self {
             device: device.clone(),
             instance: instance.clone(),
@@ -390,6 +399,7 @@ impl<W> Present<W> {
             swapchain,
             surface,
             size,
+            budget_trace,
             #[cfg(feature = "preview")]
             pipeline,
             #[cfg(feature = "preview")]
@@ -560,6 +570,9 @@ impl<W> Present<W> {
         self.sync.wait()?;
         #[cfg(feature = "preview")]
         self.collect_retired();
+        if let Some(trace) = &mut self.budget_trace {
+            trace.before(&self.instance, self.physical, &self.device);
+        }
         #[cfg(feature = "preview")]
         if self.timing_pending
             && let Some(timer) = &mut self.timer
@@ -605,6 +618,9 @@ impl<W> Present<W> {
                 .queue_submit2(self.queue, &[submit], self.sync.in_flight())
         }
         .map_err(Error::Vulkan)?;
+        if let Some(trace) = &mut self.budget_trace {
+            trace.submitted();
+        }
 
         #[cfg(feature = "preview")]
         {
@@ -619,6 +635,9 @@ impl<W> Present<W> {
         // SAFETY: la swapchain y la cola pertenecen al dispositivo; el índice
         // salió de `acquire_next_image` en este mismo cuadro.
         let presented = unsafe { self.swapchain.loader().queue_present(self.queue, &present) };
+        if let Some(trace) = &mut self.budget_trace {
+            trace.after(&self.instance, self.physical, &self.device);
+        }
         classify_present(suboptimal, presented)
     }
 
@@ -648,6 +667,9 @@ impl<W> Present<W> {
         // SAFETY: se espera a que no quede trabajo en vuelo antes de retirar la
         // swapchain anterior.
         unsafe { self.device.device_wait_idle() }.map_err(Error::Vulkan)?;
+        if let Some(trace) = &mut self.budget_trace {
+            trace.phase(&self.instance, self.physical, &self.device, "before_resize");
+        }
         let next = Swapchain::create(
             &self.instance,
             &self.device,
@@ -682,6 +704,9 @@ impl<W> Present<W> {
         // aquí la destruye junto con sus vistas, ya sin trabajo en vuelo.
         self.swapchain = next;
         self.sync = Sync::create(&self.device, self.swapchain.image_count())?;
+        if let Some(trace) = &mut self.budget_trace {
+            trace.phase(&self.instance, self.physical, &self.device, "after_resize");
+        }
         Ok(())
     }
 
@@ -703,7 +728,11 @@ impl<W> Drop for Present<W> {
     fn drop(&mut self) {
         // SAFETY: se espera a que el dispositivo termine antes de destruir
         // semáforos, pool, vistas y swapchain, en ese orden de campos.
-        unsafe { self.device.device_wait_idle() }.ok();
+        if unsafe { self.device.device_wait_idle() }.is_ok()
+            && let Some(trace) = &mut self.budget_trace
+        {
+            trace.phase(&self.instance, self.physical, &self.device, "closing_idle");
+        }
     }
 }
 

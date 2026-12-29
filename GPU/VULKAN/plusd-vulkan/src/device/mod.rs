@@ -44,6 +44,7 @@ pub(crate) struct Device {
     queue: vk::Queue,
     info: Info,
     presentation: bool,
+    memory_budget: bool,
     #[cfg(feature = "preview")]
     indirect_limit: u32,
     #[cfg(feature = "preview")]
@@ -94,6 +95,7 @@ impl Device {
             });
         };
 
+        let mut memory_budget = false;
         let mut extension_names: Vec<&std::ffi::CStr> = Vec::new();
         let mut features = vk::PhysicalDeviceVulkan13Features::default();
         if presentation {
@@ -123,6 +125,19 @@ impl Device {
                 return Err(Error::Unsupported("shader demote to helper invocation"));
             }
             extension_names.push(vk::KHR_SWAPCHAIN_NAME);
+            if std::env::var_os("PLUSD_VK_BUDGET_TRACE").is_some() {
+                memory_budget = info.api >= vk::API_VERSION_1_1
+                    && available.iter().any(|extension| {
+                        extension
+                            .extension_name_as_c_str()
+                            .is_ok_and(|name| name == vk::EXT_MEMORY_BUDGET_NAME)
+                    });
+                if memory_budget {
+                    extension_names.push(vk::EXT_MEMORY_BUDGET_NAME);
+                } else {
+                    eprintln!("PlusD budget trace: VK_EXT_memory_budget unavailable");
+                }
+            }
             features = vk::PhysicalDeviceVulkan13Features::default()
                 .dynamic_rendering(true)
                 .synchronization2(true)
@@ -202,6 +217,7 @@ impl Device {
             queue,
             info,
             presentation,
+            memory_budget,
             #[cfg(feature = "preview")]
             indirect_limit,
             #[cfg(feature = "preview")]
@@ -239,6 +255,10 @@ impl Device {
     }
 
     /// `true` si el dispositivo se abrió con swapchain y dynamic rendering.
+    pub(crate) fn memory_budget(&self) -> bool {
+        self.memory_budget
+    }
+
     pub(crate) fn presentation(&self) -> bool {
         self.presentation
     }
