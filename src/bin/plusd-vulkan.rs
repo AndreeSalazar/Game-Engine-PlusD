@@ -326,6 +326,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     if max_fps != 0 && !(15..=240).contains(&max_fps) {
         return Err("PLUSD_MAX_FPS debe ser 0 o 15..=240".into());
     }
+    frame_pacing::validate_uncapped(max_fps, limit, pacing.is_some())?;
     let frame_period = (max_fps != 0).then(|| Duration::from_secs_f64(1.0 / f64::from(max_fps)));
     eprintln!("PlusD: max_fps={max_fps} (0 = sin limite del motor)");
     let mut state: Option<State> = None;

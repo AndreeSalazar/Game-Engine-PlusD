@@ -5,6 +5,83 @@ use std::time::{Duration, Instant};
 const WARMUP: u32 = 120;
 const MAX: u32 = 100_000;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Exam {
+    Measure,
+    Profile,
+    Validate,
+}
+
+struct ExamInputs {
+    max_fps: u16,
+    limit: u32,
+    pacing: bool,
+    fixed_input: bool,
+    capture_or_trace: bool,
+    validation: bool,
+    gpu_timings: bool,
+}
+
+impl Exam {
+    fn check(self, i: ExamInputs) -> Result<(), &'static str> {
+        if i.max_fps != 0 || !(1..=MAX).contains(&i.limit) || !i.fixed_input || i.capture_or_trace {
+            return Err(
+                "UNCAPPED requiere cap=0, cuadros acotados, entrada fija y sin captura/readback/trace",
+            );
+        }
+        match self {
+            Self::Measure
+                if i.pacing && i.limit >= WARMUP + 2 && !i.validation && !i.gpu_timings =>
+            {
+                Ok(())
+            }
+            Self::Profile
+                if i.pacing && i.limit >= WARMUP + 2 && !i.validation && i.gpu_timings =>
+            {
+                Ok(())
+            }
+            Self::Validate if i.validation && !i.gpu_timings => Ok(()),
+            _ => Err("UNCAPPED measure/profile/validate requieren instrumentación separada"),
+        }
+    }
+}
+
+pub(super) fn validate_uncapped(
+    max_fps: u16,
+    limit: u32,
+    pacing: bool,
+) -> Result<(), &'static str> {
+    let mode = match std::env::var("PLUSD_UNCAPPED_EXAM") {
+        Err(std::env::VarError::NotPresent) => return Ok(()),
+        Ok(s) if s == "measure" => Exam::Measure,
+        Ok(s) if s == "profile" => Exam::Profile,
+        Ok(s) if s == "validate" => Exam::Validate,
+        _ => return Err("PLUSD_UNCAPPED_EXAM admite measure, profile o validate"),
+    };
+    mode.check(ExamInputs {
+        max_fps,
+        limit,
+        pacing,
+        fixed_input: std::env::var_os("PLUSD_VK_ENTRADA_FIJA").is_some(),
+        capture_or_trace: [
+            "PLUSD_VK_CAPTURA_PNG",
+            "PLUSD_VK_SECUENCIA",
+            "PLUSD_VECTOR_GPU_READBACK",
+            "PLUSD_VECTOR_TRACE",
+            "PLUSD_VECTOR_STATS",
+            "PLUSD_LV_LIFECYCLE_QA",
+        ]
+        .iter()
+        .any(|v| std::env::var_os(v).is_some()),
+        validation: std::env::var_os("PLUSD_VK_VALIDATION").is_some(),
+        gpu_timings: std::env::var_os("PLUSD_GPU_TIMINGS").is_some(),
+    })?;
+    eprintln!(
+        "PlusD UNCAPPED exam={mode:?} engine_cap={max_fps} frame_limit={limit}; only Measure counts for FPS"
+    );
+    Ok(())
+}
+
 pub(super) struct Probe {
     last: Option<Instant>,
     warmup: u32,
@@ -110,6 +187,86 @@ fn percentile_ms(sorted: &[Duration], percent: usize) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn uncapped_rejects_cap_capture_and_mixed_instrumentation() {
+        let inputs = || ExamInputs {
+            max_fps: 0,
+            limit: 3721,
+            pacing: true,
+            fixed_input: true,
+            capture_or_trace: false,
+            validation: false,
+            gpu_timings: false,
+        };
+        assert!(Exam::Measure.check(inputs()).is_ok());
+        assert!(
+            Exam::Measure
+                .check(ExamInputs {
+                    max_fps: 60,
+                    ..inputs()
+                })
+                .is_err()
+        );
+        assert!(
+            Exam::Measure
+                .check(ExamInputs {
+                    capture_or_trace: true,
+                    ..inputs()
+                })
+                .is_err()
+        );
+        assert!(
+            Exam::Measure
+                .check(ExamInputs {
+                    validation: true,
+                    ..inputs()
+                })
+                .is_err()
+        );
+        assert!(
+            Exam::Measure
+                .check(ExamInputs {
+                    gpu_timings: true,
+                    ..inputs()
+                })
+                .is_err()
+        );
+        assert!(
+            Exam::Measure
+                .check(ExamInputs {
+                    fixed_input: false,
+                    ..inputs()
+                })
+                .is_err()
+        );
+        assert!(
+            Exam::Measure
+                .check(ExamInputs {
+                    limit: 120,
+                    ..inputs()
+                })
+                .is_err()
+        );
+        assert!(
+            Exam::Profile
+                .check(ExamInputs {
+                    gpu_timings: true,
+                    ..inputs()
+                })
+                .is_ok()
+        );
+        assert!(
+            Exam::Validate
+                .check(ExamInputs {
+                    validation: true,
+                    limit: 24,
+                    pacing: false,
+                    ..inputs()
+                })
+                .is_ok()
+        );
+    }
 
     #[test]
     fn skip_loading_and_bound_sampling() {
