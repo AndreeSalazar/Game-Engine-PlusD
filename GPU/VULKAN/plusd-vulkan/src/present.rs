@@ -314,6 +314,8 @@ pub struct Present<W> {
     #[cfg(feature = "preview")]
     skip_static_history: bool,
     #[cfg(feature = "preview")]
+    adaptive_bounce: u8,
+    #[cfg(feature = "preview")]
     show_scene_motion: u8,
     #[cfg(feature = "preview")]
     material_view: u32,
@@ -399,6 +401,12 @@ impl<W> Present<W> {
             replay: std::env::var_os("PLUSD_COMPARAR_PASEO").is_some(),
             #[cfg(feature = "preview")]
             skip_static_history: std::env::var_os("PLUSD_HISTORIAL_ESTATICO").is_none(),
+            #[cfg(feature = "preview")]
+            adaptive_bounce: match std::env::var("PLUSD_ADAPTIVE_BOUNCE").as_deref() {
+                Ok("1") => 1,
+                Ok("2") => 2,
+                _ => 0,
+            },
             #[cfg(feature = "preview")]
             show_scene_motion: match std::env::var("PLUSD_VK_MOSTRAR_MOVIMIENTO").as_deref() {
                 Ok("actor") => 2,

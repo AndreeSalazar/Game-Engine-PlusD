@@ -54,6 +54,19 @@ vec3 sceneBounce(ivec2 pixel, ivec2 size, vec3 receiver, vec3 normal, float scal
     vec2 screenCenter=0.5*vec2(size);
     vec3 flux=vec3(0.0);
     bool world=light.shadowCascades[0].w>.5;
+    // Experimental bounded adaptive sampling. Conservative absolute error in
+    // linear RGB, relative to the existing one-bounce screen estimator.
+    bool adaptive=settings.oldLens.y>=8.0;
+    bool earlyAdaptive=settings.oldLens.y>=16.0;
+    float discardedBound=0.0;
+    const float maxDiscardedBound=0.0015;
+    // Ambient RGB is a proxy for the receiving material response.
+    vec4 authoredMaterial=texelFetch(sceneMotion,pixel,0);
+    bool authored=texelFetch(sceneHDR,pixel,0).a==438.0 && authoredMaterial.w<-.5;
+    vec3 reflectance=authored?clamp(authoredMaterial.rgb,0.0,1.0):
+        clamp(materialAmbient/max(light.sky*0.38,vec3(0.075)),0.0,0.92);
+    float receiverScale=max(reflectance.r,max(reflectance.g,reflectance.b))*mix(0.55,1.0,ao)*0.25;
+    if(adaptive && receiverScale<=0.0) return vec3(0.0);
     // Break up the eight copies of a bright light that a fixed ring creates.
     float phase=6.2831853*fract(52.982*fract(dot(vec2(pixel),vec2(.06711056,.00583715))));
     vec2 rot=vec2(cos(phase),sin(phase));
@@ -86,6 +99,20 @@ vec3 sceneBounce(ivec2 pixel, ivec2 size, vec3 receiver, vec3 normal, float scal
             vec3 travel=between/distance;
             float receive=max(dot(normal,travel)-0.025,0.0);
             if (receive<=0.0) continue;
+            float reach=1.0-smoothstep(radius*0.42,radius,distance);
+            // Mode 2 can reject before fetching source colour/material. By
+            // Cauchy–Schwarz, dot(sourceNormal,-travel) <= |sourceNormal|.
+            // Use the larger of both possible normals (water and geometry).
+            // The 1.001 margin accounts for finite precision of normalized travel.
+            if(earlyAdaptive){
+                float facingUpper=1.001*max(length(surface.xyz),length(light.worldUp));
+                float earlyBound=1.65*receive*facingUpper*reach*support*
+                    (band==0?0.48:0.64)*max(receiverScale,0.0);
+                if(discardedBound+earlyBound<=maxDiscardedBound){
+                    discardedBound+=earlyBound;
+                    continue;
+                }
+            }
             vec4 source=texelFetch(sceneHDR,tap,0);
             if (source.a<0.0 || source.a==2.0) continue;
             // A moving body is a poor proxy for a stationary diffuse emitter.
@@ -100,6 +127,17 @@ vec3 sceneBounce(ivec2 pixel, ivec2 size, vec3 receiver, vec3 normal, float scal
             if (source.a==6.0 || source.a==10.0) facing=abs(facing);
             if (facing<=0.03) continue;
 
+            // The source radiance is clamped below. Both screen visibility and
+            // extra occlusion taps have upper bound 1. The same receiver/band
+            // scaling is applied after the loop, so the cumulative discarded
+            // bound also bounds each output RGB component.
+            float radianceCap=world && source.a==436.?1.65:.85;
+            float contributionBound=radianceCap*receive*facing*reach*support*
+                (band==0?0.48:0.64)*max(receiverScale,0.0);
+            if(adaptive && discardedBound+contributionBound<=maxDiscardedBound){
+                discardedBound+=contributionBound;
+                continue;
+            }
             float visibility=screenBounceVisibility(receiver,emitter,scale,size);
             if(world && band==1 && visibility>0.){
                 // Reject light leaking through a thin foreground occluder.
@@ -123,7 +161,6 @@ vec3 sceneBounce(ivec2 pixel, ivec2 size, vec3 receiver, vec3 normal, float scal
                 radiance=ambient+(radiance-ambient)*emitterSun(emitter,light);
             }
 
-            float reach=1.0-smoothstep(radius*0.42,radius,distance);
             float weight=visibility*receive*facing*reach;
             if(world){
                 // Suppress wet specular feedback and preserve emissive hue
@@ -137,10 +174,6 @@ vec3 sceneBounce(ivec2 pixel, ivec2 size, vec3 receiver, vec3 normal, float scal
         flux+=sum*support*(band==0?0.48:0.64);
     }
 
-    // Ambient RGB is a proxy for the receiving material response.
-    vec4 authoredMaterial=texelFetch(sceneMotion,pixel,0);
-    bool authored=texelFetch(sceneHDR,pixel,0).a==438.0 && authoredMaterial.w<-.5;
-    vec3 reflectance=authored?clamp(authoredMaterial.rgb,0.0,1.0):
-        clamp(materialAmbient/max(light.sky*0.38,vec3(0.075)),0.0,0.92);
+    // Receiver reflectance was evaluated before the sampling budget.
     return flux*reflectance*mix(0.55,1.0,ao)*0.25;
 }

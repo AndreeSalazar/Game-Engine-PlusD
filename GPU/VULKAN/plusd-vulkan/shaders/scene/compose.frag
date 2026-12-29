@@ -252,13 +252,14 @@ vec3 winterSky(vec3 ray,vec3 up,vec3 sun,vec3 right){
 
 void main(){
  ivec2 pixel=ivec2(gl_FragCoord.xy), size=textureSize(sceneHDR,0);
- if(settings.oldLens.y>=2.0){
+ float legacyFlags=mod(settings.oldLens.y,8.0);
+ if(legacyFlags>=2.0){
      vec3 motion=texelFetch(sceneHDR,pixel,0).a==438.0?vec3(0):texelFetch(sceneMotion,pixel,0).xyz;
      float layer=texelFetch(sceneHDR,pixel,0).a;
      if(layer==1.0) motion=vec3(0.0);
-     if(settings.oldLens.y>=6.0) {
+     if(legacyFlags>=6.0) {
          if(layer!=6.0) motion=vec3(0.0);
-     } else if(settings.oldLens.y>=4.0 && !(layer>=3.0 && layer<=6.0)) {
+     } else if(legacyFlags>=4.0 && !(layer>=3.0 && layer<=6.0)) {
          motion=vec3(0.0);
      }
      result=vec4(clamp(abs(motion)*450.0,0.0,1.0),1.0);
@@ -384,7 +385,7 @@ void main(){
  bool historySurface=staticSurface(scene.a) || scene.a==10.0 || (scene.a>=3.0 && scene.a<=6.0) || film<0.;
  // Wet reflection history is independent of generic static-surface TAA.
  float used=0.;
- bool historyEnabled=settings.oldLens.y<0.5 || thinSurface(scene.a) || film<0.;
+ bool historyEnabled=legacyFlags<0.5 || thinSurface(scene.a) || film<0.;
  if(effects && historyEnabled && historySurface && center.w>0.0 && settings.historyValid>0.5){
      color=resolveHistory(pixel,size,scene,center,position,color,thinEdge,scale,used);
  }

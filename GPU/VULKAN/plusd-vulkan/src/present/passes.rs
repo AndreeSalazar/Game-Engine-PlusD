@@ -715,6 +715,8 @@ impl<W> Present<W> {
             // Flags in this composition word are whole integers. A fraction in [0, 0.25]
             // carries night-vision amount without expanding the 128-byte push constants.
             compose_params[22] += 0.25 * self.night_vision_amount;
+            // Bits 3–4 belong only to composition; lower bits retain debugger and history settings.
+            compose_params[22] += 8.0 * f32::from(self.adaptive_bounce);
             compose_params[23] = cam[0][1];
             compose_params[24] = level;
             compose_params[26] = f32::from_bits(pack_direction(view_axis([0.0, 1.0, 0.0])));
