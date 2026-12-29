@@ -90,9 +90,10 @@ float characterSmithG1(float cosine, float alphaSquared) {
 vec3 characterGGX(vec3 normal, vec3 viewDirection, vec3 lightDirection,
                   float roughness, vec3 f0) {
     float nDotL = max(dot(normal, lightDirection), 0.0);
-    float nDotV = max(dot(normal, viewDirection), 1e-4);
-    if (nDotL <= 0.0) return vec3(0.0);
+    float nDotV = dot(normal, viewDirection);
+    if (nDotL <= 0.0 || nDotV <= 0.0 || length(viewDirection + lightDirection) <= 1e-4) return vec3(0.0);
 
+    nDotV = max(nDotV, 1e-4);
     vec3 halfDirection = normalize(viewDirection + lightDirection);
     float nDotH = max(dot(normal, halfDirection), 0.0);
     float vDotH = max(dot(viewDirection, halfDirection), 0.0);
@@ -109,8 +110,9 @@ vec3 characterGGX(vec3 normal, vec3 viewDirection, vec3 lightDirection,
 float characterSkinSpecularMask(vec3 normal, vec3 viewDirection,
                                 vec3 lightDirection, float roughness) {
     float nDotL = max(dot(normal, lightDirection), 0.0);
-    float nDotV = max(dot(normal, viewDirection), 1e-4);
-    if (nDotL <= 0.0) return 0.0;
+    float nDotV = dot(normal, viewDirection);
+    if (nDotL <= 0.0 || nDotV <= 0.0 || length(viewDirection + lightDirection) <= 1e-4) return 0.0;
+    nDotV = max(nDotV, 1e-4);
     vec3 halfDirection = normalize(viewDirection + lightDirection);
     float nDotH = max(dot(normal, halfDirection), 0.0);
     float vDotH = max(dot(viewDirection, halfDirection), 0.0);
