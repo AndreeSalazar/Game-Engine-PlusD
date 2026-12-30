@@ -43,6 +43,10 @@ mod paged_terrain;
 #[path = "../scene_service.rs"]
 mod scene_service;
 
+#[cfg(feature = "vulkan-preview")]
+#[path = "../vulkan/rvs_exam.rs"]
+mod rvs_exam;
+
 use std::{
     error::Error,
     process::ExitCode,
@@ -123,6 +127,14 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
+    #[cfg(feature = "vulkan-preview")]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|v| v == "--rvs-exam")
+    {
+        println!("{}", rvs_exam::run()?);
+        return Ok(());
+    }
     #[cfg(feature = "vulkan-preview")]
     if std::env::args_os()
         .nth(1)

@@ -123,3 +123,7 @@ Ver [H4-VRS01](H4-VRS01.md): 2x2 estático solo planar, 144 capturas, reducción
 ### H4-VRS02: attachment regional artístico
 
 Ver [H4-VRS02](H4-VRS02.md): 1046 coarse/994 full con guarda y revocación, 126 capturas, 4 KiB más rastreados. Ahorro local; falta clasificación dinámica y examen en humo/deformaciones.
+
+### H5-RVS01: jerarquia LV y reconstruccion visual selectiva
+
+Ver [H5-RVS01](H5-RVS01.md): crate Rust independiente, oraculo CPU exacto en fixture sintetico, integracion GPU pendiente. Raster predeterminado.

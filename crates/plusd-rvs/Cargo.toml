@@ -1,0 +1,9 @@
+[package]
+name = "plusd-rvs"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Reconstruccion Visual Selectiva, contrato LV y oraculo espacial"
+
+[lints]
+workspace = true
