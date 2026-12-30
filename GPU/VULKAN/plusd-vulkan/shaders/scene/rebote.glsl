@@ -1,6 +1,8 @@
 // Private per-fragment diagnostic state, never atomics or persistent memory.
 uint bounceAuditMode=0u;
 uint bounceAuditCount=0u;
+uint bounceAuditStableGeometry=0u;
+uint bounceAuditStableHdr=0u;
 uint bounceAuditSource=0u;
 bool bounceAuditReceiver=false;
 
@@ -196,6 +198,15 @@ vec3 sceneBounce(ivec2 pixel, ivec2 size, vec3 receiver, vec3 normal, float scal
             // Record only taps that reach the source-radiance evaluation.
             if(bounceAuditMode>0u){
                 bounceAuditCount++;
+                // Same-pixel temporal ceiling, not a reuse certificate: sceneLight,
+                // camera bits and shadow epochs are NOT compared in this diagnostic.
+                if(bounceAuditMode==18u && settings.historyValid>0.5){
+                    if(all(equal(floatBitsToUint(surface),floatBitsToUint(texelFetch(previousGeometry,tap,0))))){
+                        bounceAuditStableGeometry++;
+                        if(all(equal(floatBitsToUint(source),floatBitsToUint(texelFetch(historyHDR,tap,0)))))
+                            bounceAuditStableHdr++;
+                    }
+                }
                 if(bounceAuditMode==uint(band*8+i+1))
                     bounceAuditSource=1u+uint(tap.y)*uint(size.x)+uint(tap.x);
             }

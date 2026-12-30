@@ -526,7 +526,7 @@ impl<W> Present<W> {
         let compose_coverage = std::env::var("PLUSD_COMPOSE_COVERAGE")
             .ok()
             .and_then(|value| value.parse::<u8>().ok())
-            .filter(|mode| (1..=17).contains(mode))
+            .filter(|mode| (1..=18).contains(mode))
             .unwrap_or(0);
         #[cfg(feature = "preview")]
         if compose_coverage != 0 {

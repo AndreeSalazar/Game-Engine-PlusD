@@ -496,7 +496,9 @@ void main(){
  if(bounceAuditMode>0u){
     bool eligible=center.w>0.0 && scene.a>=0.0 && scene.a!=2.0 &&
         !(scene.a>=3.0 && scene.a<=6.0);
-    uvec3 bytes=bounceAuditMode==17u?
+    uvec3 bytes=bounceAuditMode==18u?
+        15u*uvec3(bounceAuditCount,bounceAuditStableGeometry,bounceAuditStableHdr):
+        bounceAuditMode==17u?
         uvec3(bounceAuditCount*15u,eligible?255u:0u,bounceAuditReceiver?255u:0u):
         uvec3(bounceAuditSource&255u,(bounceAuditSource>>8u)&255u,(bounceAuditSource>>16u)&255u);
     result=vec4(bounceAuditBytes(bytes),1.0);

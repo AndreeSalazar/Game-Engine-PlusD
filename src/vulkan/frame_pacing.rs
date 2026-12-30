@@ -69,10 +69,10 @@ fn compose_profile_excludes_production_and_measurement() {
 }
 
 fn validate_coverage(mode: &str, frames: u32, capture: bool, fixed: bool, exam: bool) -> Result<(), &'static str> {
-    if !mode.parse::<u8>().is_ok_and(|value| (1..=17).contains(&value))
+    if !mode.parse::<u8>().is_ok_and(|value| (1..=18).contains(&value))
         || !(1..=120).contains(&frames) || !capture || !fixed || exam
     {
-        return Err("PLUSD_COMPOSE_COVERAGE requiere 1..17, captura PNG, entrada fija, 1..120 cuadros, sin UNCAPPED");
+        return Err("PLUSD_COMPOSE_COVERAGE requiere 1..18, captura PNG, entrada fija, 1..120 cuadros, sin UNCAPPED");
     }
     Ok(())
 }
@@ -80,7 +80,7 @@ fn validate_coverage(mode: &str, frames: u32, capture: bool, fixed: bool, exam: 
 #[cfg(test)]
 #[test]
 fn coverage_requires_bounded_capture() {
-    for mode in ["1", "16", "17"] {
+    for mode in ["1", "16", "17", "18"] {
         assert!(validate_coverage(mode, 24, true, true, false).is_ok());
         assert!(validate_coverage(mode, 24, true, true, true).is_err());
         assert!(validate_coverage(mode, 24, false, true, false).is_err());
@@ -88,7 +88,7 @@ fn coverage_requires_bounded_capture() {
         assert!(validate_coverage(mode, 121, true, true, false).is_err());
     }
     assert!(validate_coverage("0", 24, true, true, false).is_err());
-    assert!(validate_coverage("18", 24, true, true, false).is_err());
+    assert!(validate_coverage("19", 24, true, true, false).is_err());
 }
 
 pub(super) fn validate_uncapped(
