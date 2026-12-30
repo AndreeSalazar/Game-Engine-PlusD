@@ -14,6 +14,8 @@
 //! Presenta un cuadro de color sólido y, con la feature `preview`, un triángulo
 //! de diagnóstico con los shaders GLSL compilados en el build.
 
+#[cfg(feature = "preview")]
+pub mod cine_path_filter;
 mod command;
 mod context;
 mod core;

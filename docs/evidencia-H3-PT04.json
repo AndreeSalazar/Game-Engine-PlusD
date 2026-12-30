@@ -1,0 +1,54 @@
+{
+  "stage": "H3-PT04",
+  "gpu": "RTX 3060",
+  "status": "yellow_isolated_compute",
+  "backend_cpu_tests": 70,
+  "app_cpu_tests": 165,
+  "ignored": 1,
+  "validation_requested": true,
+  "sync_validation_requested": true,
+  "initial_output_denied": true,
+  "native_result": {
+    "synthetic": {
+      "shape": [
+        13,
+        9
+      ],
+      "max_abs_diff": 1.1920928955078125E-07,
+      "mean_abs_diff": 3.120328528893879E-08,
+      "p99_abs_diff": 1.1920928955078125E-07,
+      "native_background_zero": true,
+      "output_sha256": "17115cdf97ccac8d83d920c844f79e7100b1f071ef2111f8ececf88849e49aa4",
+      "log": "CINE_PATH_FILTER 13x9 bytes=1872 GPU_MS=[0.005568, 0.004096, 0.004096] total=0.013760"
+    },
+    "actual": {
+      "shape": [
+        1280,
+        720
+      ],
+      "max_abs_diff": 1.862645149230957E-08,
+      "mean_abs_diff": 6.630262450180169E-10,
+      "p99_abs_diff": 5.587935447692871E-09,
+      "native_background_zero": true,
+      "output_sha256": "a305acd711670bab5acebcad5777a914415095bf0a87c7e33fa167425077880c",
+      "log": "CINE_PATH_FILTER 1280x720 bytes=14745600 GPU_MS=[0.17091199999999998, 0.173056, 0.757952] total=1.101920",
+      "aa_exact": true,
+      "repeat_log": "CINE_PATH_FILTER 1280x720 bytes=14745600 GPU_MS=[0.16841599999999998, 0.171008, 0.227328] total=0.566752",
+      "repeat_sha256": "a305acd711670bab5acebcad5777a914415095bf0a87c7e33fa167425077880c",
+      "raw_gradient": {
+        "pairs": 1277362,
+        "mean_abs_gradient": 0.010325120761990547,
+        "p95_abs_gradient": 0.05110714212059975
+      },
+      "gpu_gradient": {
+        "pairs": 1277362,
+        "mean_abs_gradient": 0.0005253636045381427,
+        "p95_abs_gradient": 0.0013563986867666245
+      },
+      "mean_signal": 0.010355575010180473,
+      "logical_buffer_bytes": 58982400
+    },
+    "scope": "isolated compute on real captured guides, not live render composition or FPS"
+  },
+  "master_release_sha": "ACE8870D18D9C9EAEE873325A45209F41F67A20068285FB759E09E1669E1333D"
+}

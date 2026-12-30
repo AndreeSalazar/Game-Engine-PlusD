@@ -1,0 +1,33 @@
+#version 450
+// RT-REC-01: three ping-pong passes over secondary radiance only.
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430,binding=0) readonly buffer Source {vec4 light[];} src;
+layout(std430,binding=1) writeonly buffer Destination {vec4 light[];} dst;
+layout(std430,binding=2) readonly buffer Geometry {vec4 normalDepth[];} geo;
+layout(std430,binding=3) readonly buffer Material {vec4 diffuseValid[];} mat;
+layout(push_constant) uniform Params {uint width;uint height;uint stride;} pc;
+void main(){
+    uvec2 p=gl_GlobalInvocationID.xy;
+    if(p.x>=pc.width || p.y>=pc.height) return;
+    uint i=p.y*pc.width+p.x;
+    vec4 m=mat.diffuseValid[i];
+    if(m.w<0.5){dst.light[i]=vec4(0);return;}
+    vec4 g=geo.normalDepth[i];
+    vec3 sum=src.light[i].rgb;
+    float weight=1.;
+    for(int dy=-1;dy<=1;dy++) for(int dx=-1;dx<=1;dx++){
+        if(dx==0 && dy==0) continue;
+        ivec2 q=ivec2(p)+ivec2(dx,dy)*int(pc.stride);
+        if(any(lessThan(q,ivec2(0))) || any(greaterThanEqual(q,ivec2(pc.width,pc.height)))) continue;
+        uint j=uint(q.y)*pc.width+uint(q.x);
+        vec4 mj=mat.diffuseValid[j], gj=geo.normalDepth[j];
+        vec3 delta=abs(m.rgb-mj.rgb);
+        if(mj.w<.5 || dot(g.xyz,gj.xyz)<.95 ||
+            abs(g.w-gj.w)>max(.035,.03*g.w) ||
+            max(max(delta.x,delta.y),delta.z)>.045) continue;
+        float w=(dx!=0 && dy!=0)? .5:.75;
+        sum+=src.light[j].rgb*w;
+        weight+=w;
+    }
+    dst.light[i]=vec4(sum/weight,0.);
+}

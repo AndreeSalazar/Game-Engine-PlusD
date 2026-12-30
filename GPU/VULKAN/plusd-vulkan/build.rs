@@ -81,6 +81,7 @@ fn main() {
     println!("cargo:rerun-if-changed=shaders/scene/materials/winter-wind.glsl");
     for shader in [
         "eyes.comp",
+        "cine-path-filter.comp",
         "snow.vert",
         "snow.frag",
         "compose.vert",
