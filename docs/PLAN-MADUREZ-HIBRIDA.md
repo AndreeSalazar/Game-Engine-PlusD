@@ -100,3 +100,6 @@ Ver [H3-PT06](H3-PT06.md): dos candidatos optativos, fusion ahorra 7.5 MiB pero 
 
 ### H3-PT07: examen temporal y perfilado
 Ver [H3-PT07](H3-PT07.md): mismo punto de vista exacto antes/despues de cortes, residuo de movimiento ROI -80.24%, timestamps separados 720p/1080p. Prioridad siguiente composicion del delta de radiancia.
+
+### H3-PT08: delta compacto y temporal 1080p
+Ver [H3-PT08](H3-PT08.md): candidato +2.19% FPS, Compose -1.0554 ms observado, memoria igual, 108 capturas temporales. Verde local; falta escena real y examen integral antes de master.

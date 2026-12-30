@@ -73,6 +73,7 @@ enum Flavor {
     Snow,
     Composition,
     CineFilterPass,
+    CineDeltaPass,
 }
 
 impl Pipeline {
@@ -183,6 +184,23 @@ impl Pipeline {
         )
     }
 
+    pub(crate) fn new_cine_delta_pass(
+        device: &ash::Device,
+        format: vk::Format,
+        images: &[vk::ImageView],
+        probe: &crate::memory::Buffer,
+    ) -> Result<Self, Error> {
+        Self::create(
+            device,
+            format,
+            None,
+            images,
+            Some(probe),
+            None,
+            Flavor::CineDeltaPass,
+        )
+    }
+
     pub(crate) fn new_snow(
         device: &ash::Device,
         format: vk::Format,
@@ -268,7 +286,10 @@ impl Pipeline {
         let external_image = post && matches!(images.len(), 1 | 2);
         let palette = if terrain || post {
             // Composition: 0..9 frame images, 10 probe, 11..12 point cache and hint.
-            let probe_binding = if matches!(flavor, Flavor::Composition | Flavor::CineFilterPass) {
+            let probe_binding = if matches!(
+                flavor,
+                Flavor::Composition | Flavor::CineFilterPass | Flavor::CineDeltaPass
+            ) {
                 if images.len() != COMPOSITION_IMAGES || buffer.is_some() || previous_pose.is_none()
                 {
                     return Err(Error::Unsupported("contrato de composición Vulkan"));
@@ -316,10 +337,14 @@ impl Pipeline {
                 include_bytes!(concat!(env!("OUT_DIR"), "/external-overlay.frag.spv"))
             } else if external_image {
                 include_bytes!(concat!(env!("OUT_DIR"), "/external.frag.spv"))
+            } else if flavor == Flavor::CineDeltaPass {
+                include_bytes!(concat!(env!("OUT_DIR"), "/cine-path-delta.frag.spv"))
             } else if flavor == Flavor::CineFilterPass && crate::cine_path_filter::frame_fast() {
                 include_bytes!(concat!(env!("OUT_DIR"), "/cine-path-fast.frag.spv"))
             } else if flavor == Flavor::CineFilterPass {
                 include_bytes!(concat!(env!("OUT_DIR"), "/cine-path-filter.frag.spv"))
+            } else if post && crate::cine_path_filter::frame_delta() {
+                include_bytes!(concat!(env!("OUT_DIR"), "/compose-path-delta.frag.spv"))
             } else if post && crate::cine_path_filter::frame_fast() {
                 include_bytes!(concat!(env!("OUT_DIR"), "/compose-path-fast.frag.spv"))
             } else if post && filter_frame {

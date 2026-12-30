@@ -35,6 +35,17 @@ pub(crate) fn frame_fast() -> bool {
     })
 }
 
+/// Compact precomputed delta. Independent of the rejected fast/fused experiments.
+pub(crate) fn frame_delta() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        frame_enabled()
+            && !frame_fused()
+            && !frame_fast()
+            && std::env::var("PLUSD_CINE_FILTER_DELTA").as_deref() == Ok("1")
+    })
+}
+
 struct Handles {
     device: ash::Device,
     layout: vk::DescriptorSetLayout,

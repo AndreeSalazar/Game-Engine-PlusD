@@ -208,6 +208,31 @@ fn main() {
     run(Command::new(tool(&format!("spirv-val{suffix}")))
         .args(["--target-env", &target])
         .arg(&fast_compose));
+    let delta_pass = Path::new(&out).join("cine-path-delta.frag.spv");
+    run(Command::new(tool(&format!("glslc{suffix}")))
+        .args([
+            &glsl_target,
+            "-DPLUSD_CINE_DELTA_PASS=1",
+            "shaders/scene/cine-path-filter.frag",
+            "-o",
+        ])
+        .arg(&delta_pass));
+    run(Command::new(tool(&format!("spirv-val{suffix}")))
+        .args(["--target-env", &target])
+        .arg(&delta_pass));
+    let delta_compose = Path::new(&out).join("compose-path-delta.frag.spv");
+    run(Command::new(tool(&format!("glslc{suffix}")))
+        .args([
+            &glsl_target,
+            "-DPLUSD_CINE_FILTER=1",
+            "-DPLUSD_CINE_DELTA=1",
+            "shaders/scene/compose.frag",
+            "-o",
+        ])
+        .arg(&delta_compose));
+    run(Command::new(tool(&format!("spirv-val{suffix}")))
+        .args(["--target-env", &target])
+        .arg(&delta_compose));
     // Additional MRT variants are opt-in. Existing shader binaries stay unchanged.
     for (name, flags) in [
         ("terrain-filter.frag.spv", vec![]),

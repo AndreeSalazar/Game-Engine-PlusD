@@ -3,6 +3,9 @@
 layout(binding=1) uniform sampler2D geometry;
 layout(binding=7) uniform sampler2D material;
 layout(binding=11) uniform sampler2D signal;
+#ifdef PLUSD_CINE_DELTA_PASS
+layout(binding=12) uniform sampler2D rawSignal;
+#endif
 layout(push_constant) uniform Filter {layout(offset=84) float stride;} pc;
 layout(location=0) out vec4 result;
 void main(){
@@ -25,5 +28,13 @@ void main(){
   float w=(dx!=0 && dy!=0)?.5:.75;
   sum+=s.rgb*w;weight+=w;
  }
+#ifdef PLUSD_CINE_DELTA_PASS
+ // Preserve the previous final RGBA16F rounding before subtraction.
+ // The signed difference itself is packed as RGBA16F once for all consumers.
+ vec3 f=sum/weight;
+ vec3 rounded=vec3(unpackHalf2x16(packHalf2x16(f.xy)),unpackHalf2x16(packHalf2x16(vec2(f.z,0.))).x);
+ result=vec4(rounded-texelFetch(rawSignal,p,0).rgb,1.);
+#else
  result=vec4(sum/weight,1.);
+#endif
 }

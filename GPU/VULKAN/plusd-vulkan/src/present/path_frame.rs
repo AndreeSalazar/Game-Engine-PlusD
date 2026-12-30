@@ -47,7 +47,15 @@ impl PathFrame {
             inputs.extend([source, views[0]]);
             Pipeline::new_cine_filter_pass(device, HDR, &inputs, probe)
         };
-        let pass = [make(raw.view)?, make(filtered.view)?, make(scratch.view)?];
+        let last = if crate::cine_path_filter::frame_delta() {
+            let mut inputs = views.to_vec();
+            inputs.extend([scratch.view, raw.view]);
+            eprintln!("CINE_PATH_FRAME compact signed delta");
+            Pipeline::new_cine_delta_pass(device, HDR, &inputs, probe)?
+        } else {
+            make(scratch.view)?
+        };
+        let pass = [make(raw.view)?, make(filtered.view)?, last];
         if crate::cine_path_filter::frame_fast() {
             eprintln!("CINE_PATH_FRAME fast ordered stencil");
         }

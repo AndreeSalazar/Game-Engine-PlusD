@@ -16,9 +16,14 @@ layout(location=0) out vec4 result;
 #ifdef PLUSD_CINE_FILTER
 vec3 pathDelta(ivec2 p){
     if(settings.materialView!=0.) return vec3(0.);
+#ifdef PLUSD_CINE_DELTA
+    // Background/non-receivers are cleared to zero by the final producer.
+    return texelFetch(radiancePointCache,p,0).rgb;
+#else
     vec4 raw=texelFetch(radianceTileHint,p,0);
     if(raw.a<.5) return vec3(0.);
     return texelFetch(radiancePointCache,p,0).rgb-raw.rgb;
+#endif
 }
 vec4 pathScene(ivec2 p){vec4 v=texelFetch(sceneHDR,p,0);
 #ifdef PLUSD_CINE_FAST
