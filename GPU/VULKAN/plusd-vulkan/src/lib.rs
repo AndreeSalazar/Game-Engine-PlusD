@@ -41,7 +41,8 @@ pub use device::Info;
 pub use present::Present;
 #[cfg(feature = "preview")]
 pub use present::{
-    EyeStats, FractureBurst, LocalSpotShadow, WinterContact, WinterLook, WorldBurst, storm_slots,
+    EyeStats, FractureBurst, LocalSpotShadow, SmokeTrail, WinterContact, WinterLook, WorldBurst,
+    storm_slots,
 };
 #[cfg(feature = "preview")]
 pub use scene::TerrainView;

@@ -619,6 +619,7 @@ impl<W> Present<W> {
             eye_torch: [0.0; 4],
             fracture_burst: None,
             world_bursts: [None; 8],
+            smoke_trail: None,
             snow_load: 1,
             winter_air: [0.0; 2],
             winter_clouds: [0.0; 4],

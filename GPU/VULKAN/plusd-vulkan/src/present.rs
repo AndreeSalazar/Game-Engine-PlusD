@@ -111,6 +111,7 @@ struct Terrain {
     eye_torch: [f32; 4],
     fracture_burst: Option<FractureBurst>,
     world_bursts: [Option<WorldBurst>; 8],
+    smoke_trail: Option<SmokeTrail>,
     snow_load: u32,
     winter_air: [f32; 2],
     winter_clouds: [f32; 4],
@@ -153,6 +154,29 @@ pub struct WorldBurst {
     pub scale: f32,
     pub flavor: u8, // 0 dust/grit, 1 spray, 2 wind, 3 pressure ring
 }
+/// Persistent procedural trail: one world-space source and a bounded GPU history.
+#[cfg(feature = "preview")]
+#[derive(Clone, Copy, Debug)]
+pub struct SmokeTrail {
+    pub origin: [f32; 3],
+    pub radius: f32,
+    pub seconds: f32,
+    pub strength: f32,
+    pub probe_lighting: bool,
+}
+#[cfg(feature = "preview")]
+impl SmokeTrail {
+    pub const INSTANCES: u32 = 48;
+    pub fn valid(self) -> bool {
+        self.origin
+            .iter()
+            .all(|v| v.is_finite() && v.abs() <= 1.0e6)
+            && (0.05..=16.0).contains(&self.radius)
+            && (0.0..4.0).contains(&self.seconds)
+            && (0.0..=1.0).contains(&self.strength)
+    }
+}
+
 #[cfg(feature = "preview")]
 impl FractureBurst {
     pub const CANDIDATES: u32 = 224;
@@ -409,13 +433,17 @@ impl<W> Present<W> {
         #[cfg(feature = "preview")]
         if compose_coverage != 0 {
             let extent = swapchain.extent();
-            if !matches!(swapchain.format(), vk::Format::B8G8R8A8_SRGB | vk::Format::R8G8B8A8_SRGB)
-                || u64::from(extent.width) * u64::from(extent.height) >= (1 << 24)
+            if !matches!(
+                swapchain.format(),
+                vk::Format::B8G8R8A8_SRGB | vk::Format::R8G8B8A8_SRGB
+            ) || u64::from(extent.width) * u64::from(extent.height) >= (1 << 24)
                 || std::env::var_os("PLUSD_VK_CAPTURA_PNG").is_none()
                 || std::env::var_os("PLUSD_VK_ENTRADA_FIJA").is_none()
                 || std::env::var_os("PLUSD_UNCAPPED_EXAM").is_some()
             {
-                return Err(Error::Unsupported("cobertura requiere captura fija sRGB, sin UNCAPPED"));
+                return Err(Error::Unsupported(
+                    "cobertura requiere captura fija sRGB, sin UNCAPPED",
+                ));
             }
         }
         let pool = Pool::create(device, context.graphics_queue())?;

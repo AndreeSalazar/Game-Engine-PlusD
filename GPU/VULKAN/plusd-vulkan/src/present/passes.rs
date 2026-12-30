@@ -821,6 +821,29 @@ impl<W> Present<W> {
             && self.material_view == 0
             && self.compose_coverage == 0
         {
+            if let Some(trail) = t.smoke_trail {
+                let mut forward = camera[3];
+                forward[3] = trail.seconds;
+                let [x, y, z] = trail.origin;
+                particles.draw_particles(
+                    command,
+                    &[
+                        camera[0],
+                        camera[1],
+                        camera[2],
+                        forward,
+                        [x, y, z, 0.0],
+                        [0.19, 0.20, 0.23, 0.0],
+                        [
+                            trail.radius,
+                            trail.strength,
+                            f32::from(trail.probe_lighting),
+                            -2.0,
+                        ],
+                    ],
+                    super::SmokeTrail::INSTANCES,
+                );
+            }
             for (burst, boot, world) in [
                 (t.fracture_burst, false, None),
                 (t.rubble_snow_burst, false, None),

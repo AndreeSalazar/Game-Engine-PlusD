@@ -22,6 +22,8 @@ pub(super) struct Session {
     walk_weight: f32,
     idle_time: f32,
     authored_elapsed: f32,
+    smoke_trail: Option<plusd_vulkan::SmokeTrail>,
+    smoke_fixed: bool,
     hold_pose: bool,
     material_view: usize,
     velocity: [f32; 2],
@@ -41,6 +43,32 @@ impl Session {
     ) -> Result<Self, Box<dyn Error>> {
         let (project, scene) = Project::open(root, graphics)?;
         let mut session = Self::from_scene(scene, Some(project));
+        if let Ok(raw) = std::env::var("PLUSD_SMOKE_TRAIL") {
+            let parts = raw
+                .split(',')
+                .map(str::trim)
+                .map(str::parse::<f32>)
+                .collect::<Result<Vec<_>, _>>()?;
+            let [x, y, z, radius]: [f32; 4] = parts
+                .try_into()
+                .map_err(|_| "PLUSD_SMOKE_TRAIL requiere x,y,z,radio")?;
+            let fixed = std::env::var("PLUSD_SMOKE_TIME")
+                .ok()
+                .map(|s| s.parse::<f32>())
+                .transpose()?;
+            let trail = plusd_vulkan::SmokeTrail {
+                origin: [x, y, z],
+                radius,
+                seconds: fixed.unwrap_or(0.0),
+                strength: 0.9,
+                probe_lighting: std::env::var("PLUSD_SMOKE_PROBES").as_deref() != Ok("0"),
+            };
+            if !trail.valid() {
+                return Err("PLUSD_SMOKE_TRAIL invalido".into());
+            }
+            session.smoke_fixed = fixed.is_some();
+            session.smoke_trail = Some(trail);
+        }
         if let Ok(stage) = std::env::var("PLUSD_SHADOW_STAGE") {
             session.material_view = crate::shadow_stage(&stage)? as usize;
         }
@@ -215,6 +243,9 @@ impl Session {
                 mission.hud(window);
             }
         }
+        if let Some(trail) = self.smoke_trail {
+            present.set_smoke_trail(Some(trail))?;
+        }
         if let Some(time) = self
             .coast
             .as_ref()
@@ -345,6 +376,8 @@ impl Session {
             walk_weight: 0.0,
             idle_time: 0.0,
             authored_elapsed: 0.0,
+            smoke_trail: None,
+            smoke_fixed: false,
             hold_pose: false,
             material_view: 0,
             velocity: [0.0; 2],
@@ -402,6 +435,11 @@ impl Session {
 
     fn advance(&mut self, dt: f32) -> TerrainView {
         self.night_vision.advance(dt);
+        if !self.smoke_fixed
+            && let Some(trail) = &mut self.smoke_trail
+        {
+            trail.seconds = (trail.seconds + dt.max(0.0)).rem_euclid(4.0);
+        }
         if let Some(c) = &mut self.coast {
             c.advance_ambient(dt);
         }
