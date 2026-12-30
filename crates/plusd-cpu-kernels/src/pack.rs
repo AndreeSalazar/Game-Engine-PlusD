@@ -4,17 +4,13 @@ use std::{
     ops::{Deref, DerefMut},
     time::Instant,
 };
-type Vertex = [f32; 10];
-type Uv = [f32; 3];
-type Packed = [f32; 17];
+pub type Vertex = [f32; 10];
+pub type Uv = [f32; 3];
+pub type Packed = [f32; 17];
 const RETAIN_BYTES: usize = 8 * 1024 * 1024;
 thread_local! {static SCRATCH:RefCell<Vec<Packed>>=const{RefCell::new(Vec::new())};}
-#[cfg(plusd_nasm_win64)]
-unsafe extern "C" {
-    fn plusd_pack_win64(v: *const Vertex, uv: *const Uv, out: *mut Packed, n: usize);
-}
 #[derive(Clone, Copy, Debug)]
-enum Mode {
+pub enum Mode {
     Rust,
     ReuseRust,
     Nasm,
@@ -48,7 +44,7 @@ impl Mode {
 fn nasm_available() -> bool {
     #[cfg(plusd_nasm_win64)]
     {
-        std::is_x86_feature_detected!("avx2")
+        crate::ffi::available()
     }
     #[cfg(not(plusd_nasm_win64))]
     {
@@ -84,36 +80,7 @@ fn rust_into(v: &[Vertex], uv: Option<&[Uv]>, out: &mut [Packed]) {
         }
     }
 }
-#[cfg(plusd_nasm_win64)]
-fn nasm_pack(v: &[Vertex], uv: Option<&[Uv]>, out: &mut Vec<Packed>, reuse: bool) {
-    if reuse {
-        out.resize(v.len(), [0.; 17]);
-        // SAFETY: AVX2 detected by Mode::effective; UV length checked, disjoint borrows,
-        // output resized exactly. Win64 routine writes all 68 bytes per row.
-        unsafe {
-            plusd_pack_win64(
-                v.as_ptr(),
-                uv.map_or(std::ptr::null(), |u| u.as_ptr()),
-                out.as_mut_ptr(),
-                v.len(),
-            );
-        }
-    } else {
-        out.reserve_exact(v.len());
-        // SAFETY: capacity is v.len(), routine initializes every byte; output is not read
-        // before setting length. AVX2 checked, pointers nonaliasing and UV length valid.
-        unsafe {
-            plusd_pack_win64(
-                v.as_ptr(),
-                uv.map_or(std::ptr::null(), |u| u.as_ptr()),
-                out.as_mut_ptr(),
-                v.len(),
-            );
-            out.set_len(v.len());
-        }
-    }
-}
-pub(super) struct PackedLease {
+pub struct PackedLease {
     data: Vec<Packed>,
     reuse: bool,
 }
@@ -162,7 +129,9 @@ fn pack_mode(v: &[Vertex], uv: Option<&[Uv]>, requested: Mode) -> PackedLease {
         }
         Mode::Nasm | Mode::ReuseNasm => {
             #[cfg(plusd_nasm_win64)]
-            nasm_pack(v, uv, &mut data, reuse);
+            if !crate::ffi::pack(v, uv, &mut data, reuse) {
+                data = rust_original(v, uv);
+            }
             #[cfg(not(plusd_nasm_win64))]
             {
                 data = rust_original(v, uv);
@@ -171,11 +140,26 @@ fn pack_mode(v: &[Vertex], uv: Option<&[Uv]>, requested: Mode) -> PackedLease {
     }
     PackedLease { data, reuse }
 }
-pub(super) fn pack(v: &[Vertex], uv: Option<&[Uv]>) -> PackedLease {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PackError {
+    UvLength,
+}
+pub fn try_pack_mode(
+    v: &[Vertex],
+    uv: Option<&[Uv]>,
+    mode: Mode,
+) -> Result<PackedLease, PackError> {
+    if uv.is_some_and(|u| u.len() != v.len()) {
+        return Err(PackError::UvLength);
+    }
+    Ok(pack_mode(v, uv, mode))
+}
+pub fn pack(v: &[Vertex], uv: Option<&[Uv]>) -> Result<PackedLease, PackError> {
     let requested = Mode::from_env();
-    let audit = std::env::var_os("PLUSD_CPU_PACK_AUDIT").is_some();
-    let start = audit.then(Instant::now);
-    let out = pack_mode(v, uv, requested);
+    let start = std::env::var_os("PLUSD_CPU_PACK_AUDIT")
+        .is_some()
+        .then(Instant::now);
+    let out = try_pack_mode(v, uv, requested)?;
     if let Some(timer) = start {
         eprintln!(
             "C07_CPU_PACK mode={:?} vertices={} uv={} elapsed_ns={}",
@@ -185,7 +169,14 @@ pub(super) fn pack(v: &[Vertex], uv: Option<&[Uv]>) -> PackedLease {
             timer.elapsed().as_nanos()
         );
     }
-    out
+    Ok(out)
+}
+#[test]
+fn rejects_unequal_uv() {
+    assert!(matches!(
+        try_pack_mode(&[[0.; 10]], Some(&[]), Mode::Nasm),
+        Err(PackError::UvLength)
+    ));
 }
 #[cfg(test)]
 mod tests {

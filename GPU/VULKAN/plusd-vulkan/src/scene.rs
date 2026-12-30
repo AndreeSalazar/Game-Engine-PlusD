@@ -1,5 +1,5 @@
 use ash::vk;
-mod cpu_pack;
+use plusd_cpu_kernels::pack as cpu_pack;
 mod rvs_identity;
 mod shadow_batches;
 mod vector_plan;
@@ -140,7 +140,8 @@ impl Mesh {
         {
             return Err(Error::Unsupported("una malla Vulkan vacía o inválida"));
         }
-        let mut packed = cpu_pack::pack(vertices, material_uv);
+        let mut packed = cpu_pack::pack(vertices, material_uv)
+            .map_err(|_| Error::Unsupported("CPU pack UV length"))?;
         if crate::rvs_live::enabled()
             && ribbons.1 == 0
             && vertices.iter().any(|v| v[6] == 438.)

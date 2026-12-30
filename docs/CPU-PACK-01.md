@@ -1,5 +1,5 @@
 # CPU-PACK-01 — Rust vs NASM AVX2 (2026-12-30)
-Dueño: GPU/VULKAN/plusd-vulkan/src/scene/cpu_pack.rs y pack_win64.asm. Consume 10 f32 por vertice, UV opcional 3 f32; entrega 17 f32 con 4 ceros reservados y UV por defecto -1,-1,0. Existe para medir y reducir preparacion de geometria CPU sin cambiar shader ni driver.
+Dueño: crates/plusd-cpu-kernels/src/pack.rs, ffi.rs y pack_win64.asm (aislamiento posterior, contrato identico). Consume 10 f32 por vertice, UV opcional 3 f32; entrega 17 f32 con 4 ceros reservados y UV por defecto -1,-1,0. Existe para medir y reducir preparacion de geometria CPU sin cambiar shader ni driver.
 
 Kernel NASM Win64 utiliza solo registros volatiles y cargas/almacenamientos exactos no alineados; no lee fuera. Build optativo: cargo build --release --locked --offline --no-default-features --features vulkan-nasm --bin plusd-vulkan. Si no es Windows x64 MSVC, NASM/lib faltan o CPU no tiene AVX2, conserva Rust. PLUSD_CPU_PACK=rust (default), nasm, reuse-rust, reuse-nasm. Reutilizacion temporal por hilo hasta 8 MiB CPU de payload (no VRAM); meshes no retienen scratch. Auditoria PLUSD_CPU_PACK_AUDIT=1. No activar default hasta mas escenas/CPUs.
 

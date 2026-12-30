@@ -1430,6 +1430,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "plusd-cpu-kernels"
+version = "0.1.0"
+
+[[package]]
 name = "plusd-destruction"
 version = "0.1.0"
 dependencies = [
@@ -1517,6 +1521,7 @@ version = "0.1.0"
 dependencies = [
  "ash",
  "bytemuck",
+ "plusd-cpu-kernels",
  "raw-window-handle",
 ]
 

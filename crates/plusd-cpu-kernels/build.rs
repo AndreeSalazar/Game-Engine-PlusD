@@ -1,11 +1,11 @@
 //! Optional NASM Win64 leaf routine; unavailable toolchain keeps Rust portable.
 use std::{env, path::PathBuf, process::Command};
-pub fn configure() {
+fn main() {
     println!("cargo:rustc-check-cfg=cfg(plusd_nasm_win64)");
-    println!("cargo:rerun-if-changed=src/scene/pack_win64.asm");
+    println!("cargo:rerun-if-changed=src/pack_win64.asm");
     println!("cargo:rerun-if-env-changed=PLUSD_MSVC_LIB");
     println!("cargo:rerun-if-env-changed=PLUSD_NASM");
-    if env::var_os("CARGO_FEATURE_CPU_NASM").is_none() {
+    if env::var_os("CARGO_FEATURE_NASM").is_none() {
         return;
     }
     if env::var("TARGET").as_deref() != Ok("x86_64-pc-windows-msvc") {
@@ -24,7 +24,7 @@ pub fn configure() {
         return;
     };
     if !Command::new(nasm)
-        .args(["-f", "win64", "src/scene/pack_win64.asm", "-o"])
+        .args(["-f", "win64", "src/pack_win64.asm", "-o"])
         .arg(&obj)
         .status()
         .is_ok_and(|s| s.success())

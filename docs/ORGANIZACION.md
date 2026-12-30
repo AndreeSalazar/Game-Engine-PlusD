@@ -38,7 +38,7 @@ El [mapa de ejecutables](../src/README.md), las [reglas de GPU](../GPU/README.md
 
 La separación en 3fb1714 creó `plusd-physics` como dueño de `Bounds`, `Impulse` y consultas de contacto. `plusd-destruction` usa y reexporta estos tipos y consume las funciones de barrido/soporte. Son una base matemática compartida, no un acoplamiento entre render, ventana y juego.
 
-La puerta estructural admite exclusivamente `plusd-destruction → plusd-physics`, siempre que el paquete destino sea una hoja sin dependencias. El ejecutable sigue componiendo el resto. Evita duplicar las matemáticas, no cambia el límite de 1000 líneas y no admite ciclos ni nuevas dependencias internas implícitas.
+La puerta estructural admite `plusd-destruction → plusd-physics`, siempre que el paquete destino sea una hoja sin dependencias. El ejecutable sigue componiendo el resto. Evita duplicar las matemáticas, no cambia el límite de 1000 líneas y no admite ciclos ni nuevas dependencias internas implícitas.
 
 ## Responsabilidades de presentación nativa
 
@@ -108,3 +108,6 @@ archivos fantasma. Un duplicado de prueba se puede quitar de `target/` sólo
 cuando la evidencia retenida tenga el mismo SHA-256. Para un archivo fuente
 sin consumidor evidente, primero buscar referencias y ejecutar la prueba que
 podría depender de él.
+
+## Hoja fundacional CPU (30/12/2026)
+plusd-vulkan consume plusd-cpu-kernels, hoja sin dependencias. API Rust segura; el unico puente de ensamblador vive en src/ffi.rs del nuevo crate, excepcion documentada solicitada por el autor. La puerta estructural admite solo esa arista adicional, no otras; el resto conserva unsafe forbid. Ver docs/CPU-KERNEL-RULE.md.

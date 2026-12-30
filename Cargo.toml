@@ -19,6 +19,7 @@ members = [
     "crates/plusd-shadow",
     "crates/plusd-rvs",
     "crates/plusd-loading",
+    "crates/plusd-cpu-kernels",
 ]
 resolver = "3"
 
