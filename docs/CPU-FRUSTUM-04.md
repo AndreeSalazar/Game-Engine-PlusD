@@ -1,0 +1,11 @@
+# CPU-FRUSTUM-04 - Reutilizacion de planos y NASM AVX (2026-12-30)
+
+N04 fase numerica, no activacion runtime. Que hace: clasifica AABB contra cuatro planos laterales en paralelo; lo que consume son planos f64 precalculados, centro/radio conservador y CPU AVX2. Entrega Outside/Partial/Inside sin alterar la lista ni el orden. La profundidad conserva Rust y las camaras ortograficas/invalidas usan el oraculo. NASM usa solo registros volatiles del ABI Win64 (sin FMA, sin memoria mutable ni driver). El candidato vive en tools/validation/cpu-pack, no en el renderer ni en el crate productivo.
+
+Oraculo: se extrae literalmente el impl Batch de shadow_batches.rs en el momento de la prueba. Se leen 28 ASH2 del banco Loading-05, 14,028 AABB de 128 triangulos locales (geometria estatica de prueba, no reconstruccion del runtime). Se agregan 1,025 casos adversariales y 363 camaras, incluyendo invalidez, ortografica, extremos y rotacion. 5,464,239 clasificaciones por compilacion, igualdad exacta ternaria Legacy/Rust preparado/NASM, 0 divergencias. No se mide escena completa ni oclusion GPU.
+
+Ryzen 5 5600X Windows, rustc 1.99.1, NASM 3.02, opt-level=3, seis rondas alternadas con igual digest. Mediana ns/AABB para x86-64: Legacy 14.9425, Rust preparado 10.9125, NASM 10.1045. Para target-cpu=native: Legacy 13.7085, Rust preparado 10.6985, NASM 9.9675. Ahorro nativo aproximado 27.3% frente a legacy y 6.8% frente a Rust preparado. La mayor ganancia se debe a reutilizar planos, no a NASM. No incluye costo de seleccionar mallas/rangos ni promesa FPS.
+
+Reproducir: tools/validation/cpu-pack/frustum_run.ps1 -Assets "No incluye/Loading-05/Cohort/QA-Loading-Corridor/Assets" -Output "No incluye/CPU-FRUSTUM-03". Evidencia local CPU-FRUSTUM-02: native.csv CA377869936483BFDF724BA31386FC2E7F39E115ABC87979AEF1D18889F2AC58, x86-64.csv B912405E5A51A8CE1E637C233E5F281BC1B9DEC6C5C9E6E76DFB7BA9A12D2D25.
+
+Siguiente puerta N04: integrar candidato optativo en la hoja CPU, validar orden/rangos con el renderer (incluyendo LV y GPU culling), A/B de camara en movimiento e imagen; medir p95 CPU sin instrumentacion por AABB. No preceder la jerarquia con trabajo redundante. El runtime oficial y Release de master permanecen intactos.
