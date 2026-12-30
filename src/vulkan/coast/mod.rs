@@ -283,6 +283,7 @@ impl Coast {
                 |s| match (s, std::env::var("PLUSD_CINE_INDIRECT").as_deref()) {
                     (1 | 2 | 4 | 8, Ok("1")) => s | 16,
                     (1 | 2 | 4 | 8, Ok("2")) => s | 32,
+                    (1 | 2 | 4 | 8, Ok("3")) => s | 48,
                     _ => s,
                 },
             );

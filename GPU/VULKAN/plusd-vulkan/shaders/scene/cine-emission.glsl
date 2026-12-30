@@ -69,6 +69,42 @@ vec3 cineEmitterIntegral(vec3 p,vec3 n,vec3 diffuse,uint samples,uint seedOffset
     return sum/float(samples);
 }
 
+// Experimental PT subset: two coherent cosine paths, at most two diffuse
+// secondary hits per path, one explicit light sample per hit. No specular,
+// transmission or temporal accumulation. Keep the original 0/1/2 modes.
+vec3 cinePathDiffuse(vec3 p,vec3 n,vec3 diffuse){
+    vec3 sum=vec3(0.);
+    for(uint path=0u;path<2u;++path){
+        vec3 origin=p,normal=n,throughput=diffuse;
+        for(uint depth=0u;depth<2u;++depth){
+            if(max(throughput.r,max(throughput.g,throughput.b))<.001) break;
+            vec3 t=normalize(cross(abs(normal.y)<.95?vec3(0.,1.,0.):vec3(1.,0.,0.),normal));
+            vec3 b=cross(normal,t);
+            uint seed=271u+path*79u+depth*31u;
+            float u=depth==0u?(float(path)+cineRandom(vec3(0.),seed))*.5:cineRandom(vec3(0.),seed);
+            float phi=6.2831853*cineRandom(vec3(0.),seed+1u);
+            vec3 ray=normalize(t*(sqrt(u)*cos(phi))+b*(sqrt(u)*sin(phi))+normal*sqrt(1.-u));
+            uint tri;vec2 bary;
+            if(!swrtFinite(origin+normal*.004,ray,false,12.,384,tri,bary))break;
+            float kind=uintBitsToFloat(swrt.words[tri+15u]);
+            // Explicit next-event estimation covers emission; don't count it twice.
+            if(kind!=438. && kind!=9.)break;
+            vec3 a=swrtVec(tri),e=swrtVec(tri+3u)-a,f=swrtVec(tri+6u)-a;
+            vec3 hitN=cross(e,f);
+            if(dot(hitN,hitN)<1e-14)break;
+            hitN=normalize(hitN);
+            if(dot(hitN,ray)>0.)hitN=-hitN;
+            vec3 hit=a+bary.x*e+bary.y*f;
+            float metal=kind==438.?clamp(uintBitsToFloat(swrt.words[tri+10u]),0.,1.):0.;
+            vec3 material=clamp(swrtVec(tri+16u),0.,1.)*(1.-metal);
+            sum+=throughput*cineEmitterIntegral(hit,hitN,material,1u,seed+7u,true);
+            throughput*=material;
+            origin=hit;normal=hitN;
+        }
+    }
+    return sum*.5;
+}
+
 // The primary receiver samples a diffuse hemisphere, hits real geometry in
 // the static BVH, then evaluates an emissive next-event sample from that hit.
 // One indirect diffuse bounce only; emissive hits are excluded here because
@@ -76,6 +112,7 @@ vec3 cineEmitterIntegral(vec3 p,vec3 n,vec3 diffuse,uint samples,uint seedOffset
 vec3 cineDiffuseBounce(vec3 p,vec3 n,vec3 diffuse) {
     if(!swrtEnabled()||swrt.words[5]!=2u||(swrt.words[8]&48u)==0u)return vec3(0.);
     if(max(diffuse.r,max(diffuse.g,diffuse.b))<0.02)return vec3(0.);
+    if((swrt.words[8]&48u)==48u)return cinePathDiffuse(p,n,diffuse);
     vec3 t=normalize(cross(abs(n.y)<0.95?vec3(0.,1.,0.):vec3(1.,0.,0.),n));
     vec3 b=cross(n,t);
     vec3 sum=vec3(0.);
