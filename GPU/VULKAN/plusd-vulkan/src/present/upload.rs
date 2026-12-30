@@ -529,11 +529,12 @@ impl<W> Present<W> {
         );
         let mut extended_uniform = scene_uniform.to_vec();
         extended_uniform.resize(crate::pipeline::SCENE_BUFFER_BYTES / 4, 0.0);
-        let previous_pose = crate::memory::Buffer::upload(
+        let previous_pose = crate::memory::Buffer::upload_scene_uniform(
             &self.device,
             memory,
+            &self.pool,
+            self.queue,
             bytemuck::cast_slice(&extended_uniform),
-            vk::BufferUsageFlags::UNIFORM_BUFFER | vk::BufferUsageFlags::TRANSFER_DST,
         )?;
         let frame = SceneFrame::new(
             &self.device,
@@ -543,6 +544,8 @@ impl<W> Present<W> {
             planar_enabled,
             polished,
             &previous_pose,
+            &self.pool,
+            self.queue,
         )?;
         let pipeline = if let Some(ray_geometry) = &ray_geometry {
             Pipeline::new_software_ray(
@@ -579,6 +582,11 @@ impl<W> Present<W> {
         self.terrain = Some(Box::new(Terrain {
             layers: Default::default(),
             retired: Default::default(),
+            optical_graph: (crate::scene::vector_mode() == 12).then(|| {
+                let mut graph = crate::vector_occlusion::SourceGraph::default();
+                graph.update(None, mesh.optical_source());
+                graph
+            }),
             world_light: None,
             static_ground: Default::default(),
             active_static_ground: None,
@@ -614,6 +622,7 @@ impl<W> Present<W> {
             eye_torch: [0.0; 4],
             fracture_burst: None,
             world_bursts: [None; 8],
+            smoke_trail: None,
             snow_load: 1,
             winter_air: [0.0; 2],
             winter_clouds: [0.0; 4],

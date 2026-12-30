@@ -1,5 +1,7 @@
 use ash::vk;
 mod shadow_batches;
+mod vector_plan;
+pub(crate) use shadow_batches::vector_mode;
 use std::sync::atomic::{AtomicU64, Ordering};
 static NEXT_SHADOW_MESH_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -7,6 +9,31 @@ use crate::{
     Error,
     memory::{Buffer, MemoryInfo},
 };
+
+#[derive(Clone)]
+pub(crate) enum VisibilityRanges {
+    Direct(Vec<(u32, u32)>),
+    Resident(std::sync::Arc<[(u32, u32)]>),
+}
+
+impl std::ops::Deref for VisibilityRanges {
+    type Target = [(u32, u32)];
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Direct(v) => v,
+            Self::Resident(v) => v,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct VisibilitySelection {
+    pub ranges: VisibilityRanges,
+    pub tested: usize,
+    pub available: usize,
+    pub hierarchical: bool,
+    pub reused: bool,
+}
 
 pub(crate) struct Mesh {
     pub(crate) vertices: Buffer,
@@ -16,6 +43,10 @@ pub(crate) struct Mesh {
     pub(crate) visible: bool,
     pub(crate) vertex_count: usize,
     shadow_batches: Vec<shadow_batches::Batch>,
+    vector_nodes: Vec<shadow_batches::VectorNode>,
+    vector_plan: Option<Box<std::cell::RefCell<vector_plan::Plan>>>,
+    pub(crate) vector_gpu: Option<Box<crate::vector_gpu_probe::Resident>>,
+    optical_source: Vec<crate::vector_occlusion::SolidBox>,
     pub(crate) shadow_id: u64,
     pub(crate) shadow_reusable: bool,
     pub(crate) shadow_static: bool,
@@ -49,6 +80,13 @@ fn voxel_depth_requires_a_wholly_opaque_mesh() {
 }
 
 impl Mesh {
+    pub(crate) fn optical_source(&self) -> &[crate::vector_occlusion::SolidBox] {
+        if self.visible && self.index_window.is_none() && self.shadow_static {
+            &self.optical_source
+        } else {
+            &[]
+        }
+    }
     pub(crate) fn new(
         device: &ash::Device,
         memory: MemoryInfo,
@@ -66,6 +104,26 @@ impl Mesh {
         material_uv: Option<&[[f32; 3]]>,
         indices: &[u32],
         ribbons: (usize, usize),
+    ) -> Result<Self, Error> {
+        Self::new_with_uv_residency(
+            device,
+            memory,
+            vertices,
+            material_uv,
+            indices,
+            ribbons,
+            true,
+        )
+    }
+
+    pub(crate) fn new_with_uv_residency(
+        device: &ash::Device,
+        memory: MemoryInfo,
+        vertices: &[[f32; 10]],
+        material_uv: Option<&[[f32; 3]]>,
+        indices: &[u32],
+        ribbons: (usize, usize),
+        fresh_residency: bool,
     ) -> Result<Self, Error> {
         let count = u32::try_from(indices.len())
             .map_err(|_| Error::Unsupported("el tamaño de la malla"))?;
@@ -96,7 +154,83 @@ impl Mesh {
         // The immutable ranges serve both camera and light-space draws.
         let shadow_batches =
             shadow_batches::build(vertices, indices, shadow_batches::configured_size()?);
+        let shadow_static = ribbons.1 == 0
+            && vertices.iter().all(|v| {
+                matches!(
+                    v[6],
+                    0.0 | 1.0 | 2.0 | 7.0 | 8.0 | 9.0 | 11.0 | 436.0 | 437.0 | 438.0
+                )
+            });
+        let vector_nodes =
+            shadow_batches::adaptive_hierarchy(&shadow_batches, shadow_static, fresh_residency);
+        let shadow_id = NEXT_SHADOW_MESH_ID
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
+            .map_err(|_| Error::Unsupported("shadow mesh identity exhausted"))?;
+        let vector_plan = if matches!(shadow_batches::vector_mode(), 4..=12) {
+            vector_plan::Header::new(shadow_id, count, shadow_batches.len(), vector_nodes.len())
+                .map(|header| Box::new(std::cell::RefCell::new(vector_plan::Plan::new(header))))
+        } else {
+            None
+        };
+        let vector_gpu = if matches!(shadow_batches::vector_mode(), 5..=12)
+            && shadow_static
+            && opaque_voxels(vertices, ribbons.1)
+        {
+            match (
+                vector_plan::Header::new(
+                    shadow_id,
+                    count,
+                    shadow_batches.len(),
+                    vector_nodes.len(),
+                ),
+                shadow_batches::gpu_atlas(&shadow_batches, count),
+            ) {
+                (Some(header), Some(atlas)) => match crate::vector_gpu_probe::Resident::create(
+                    device,
+                    memory,
+                    &header.words(),
+                    &atlas,
+                    if shadow_batches::vector_mode() == 10 {
+                        crate::vector_occlusion::certified_blockers(vertices, indices)
+                    } else {
+                        Vec::new()
+                    },
+                ) {
+                    Ok(gpu) => {
+                        if std::env::var_os("PLUSD_VECTOR_STATS").is_some() {
+                            eprintln!(
+                                "PlusD LV-GPU: resident mesh {shadow_id} {} groups {count} indices",
+                                atlas.len()
+                            );
+                        }
+                        Some(Box::new(gpu))
+                    }
+                    Err(error) => {
+                        eprintln!("PlusD LV-GPU: fallback {error}");
+                        None
+                    }
+                },
+                _ => None,
+            }
+        } else {
+            None
+        };
+        // Cross-mesh v0.6.1: only whole, fresh, small static opaque sources.
+        // Small sources never use GPU visibility and are rendered directly.
+        let optical_source = if matches!(shadow_batches::vector_mode(), 11 | 12)
+            && fresh_residency
+            && shadow_static
+            && opaque_voxels(vertices, ribbons.1)
+            && vector_gpu.is_none()
+            && count <= 144
+            && count % 36 == 0
+        {
+            crate::vector_occlusion::certified_blockers(vertices, indices)
+        } else {
+            Vec::new()
+        };
         Ok(Self {
+            optical_source,
             atlas_only: opaque_voxels(vertices, ribbons.1),
             vertices: Buffer::upload(
                 device,
@@ -115,18 +249,13 @@ impl Mesh {
             visible: true,
             vertex_count: vertices.len(),
             shadow_batches,
-            shadow_id: NEXT_SHADOW_MESH_ID
-                .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
-                .map_err(|_| Error::Unsupported("shadow mesh identity exhausted"))?,
+            vector_nodes,
+            vector_plan,
+            vector_gpu,
+            shadow_id,
             // Unknown/time-dependent deformations must always draw. Actor poses
             // are checked separately with their exact positive authored clock.
-            shadow_static: ribbons.1 == 0
-                && vertices.iter().all(|v| {
-                    matches!(
-                        v[6],
-                        0.0 | 1.0 | 2.0 | 7.0 | 8.0 | 9.0 | 11.0 | 436.0 | 437.0 | 438.0
-                    )
-                }),
+            shadow_static,
             shadow_reusable: ribbons.1 == 0
                 && vertices.iter().all(|v| {
                     matches!(

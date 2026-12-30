@@ -1,6 +1,6 @@
 # Ley de Ingeniería Maestra: Linterna Vectorial (LV 0.1)
 
-> **Alcance de esta bitácora:** evidencia del laboratorio lab/gi-cine-01, no disponibilidad automática en master. Los interruptores experimentales descritos requieren esa rama de código; consultar [estado y decisiones](LABORATORIO-CINE-2026-12-29.md).
+> **Alcance de esta bitácora:** evidencia histórica del laboratorio lab/gi-cine-01. El código se integra en master como experimental, no como promoción de calidad o rendimiento; consultar [estado y decisiones](LABORATORIO-CINE-2026-12-29.md). Los resultados y modos concretos pertenecen a sus revisiones originales.
 **Autor y dirección:** Eddi Andreé Salazar Matos | **Proyecto:** Game Engine PlusD / VOID WORLD | **Fecha:** 29 de diciembre de 2026.
 **Estado:** contrato experimental. Primer nivel implementado; recuperación óptica completa y promoción pendientes.
 **Maqueta aprobada:** https://plusd-linterna-vectorial.appealingswift9.chatgpt.site

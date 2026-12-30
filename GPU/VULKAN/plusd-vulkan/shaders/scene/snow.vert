@@ -140,6 +140,64 @@ void fractureBurst() {
     burstTint=vec4(snow.shelterMax.xyz,grit?3.0+fibres:(settle?5.0:1.0+fibres));
 }
 
+// A conservative proxy visibility test, not a full volumetric shadow.
+bool trailLightVisible(vec3 origin,vec3 p){
+    vec3 d=p-origin;
+    vec3 inverse=mix(vec3(-1),vec3(1),greaterThanEqual(d,vec3(0)))/max(abs(d),vec3(.00001));
+    for(int i=0;i<min(int(probeData.header.y),16);++i){
+        ProbeBlocker b=probeData.blockers[i];
+        vec3 a=(b.lower.xyz-origin)*inverse,c=(b.upper.xyz-origin)*inverse;
+        vec3 lo=min(a,c),hi=max(a,c);
+        if(min(min(min(hi.x,hi.y),hi.z),.998)>max(max(max(lo.x,lo.y),lo.z),.002)) return false;
+    }
+    return true;
+}
+
+vec3 trailLighting(vec3 p){
+    if(snow.cover.z<.5) return snow.shelterMax.rgb;
+    vec3 rgb=vec3(.055,.08,.12);
+    for(int i=0;i<min(int(probeData.header.z),3);++i){
+        ScenePointLight l=probeData.pointLights[i];
+        vec3 d=l.positionRadius.xyz-p;
+        float d2=dot(d,d),r2=l.positionRadius.w*l.positionRadius.w;
+        float radial=max(0.,1.-d2/max(r2,.001));
+        if(radial<=0. || !trailLightVisible(l.positionRadius.xyz,p)) continue;
+        rgb+=l.colorLumens.rgb*min(.55,l.colorLumens.w*.006)*radial*radial/(1.+.6*d2);
+    }
+    for(int i=0;i<min(int(probeData.header.x),3);++i){
+        IrradianceProbe q=probeData.probes[i];
+        vec3 d=q.positionRadius.xyz-p;
+        float radial=max(0.,1.-dot(d,d)/max(q.positionRadius.w*q.positionRadius.w,.001));
+        if(radial<=0. || !trailLightVisible(q.positionRadius.xyz,p)) continue;
+        rgb+=q.color.rgb*radial*radial*max(q.directionStrength.w,0.)*.65;
+    }
+    return max(rgb,vec3(0.))/(1.+max(rgb.r,max(rgb.g,rgb.b)));
+}
+
+void smokeTrail(){
+    // One moving source; instance index samples its temporal history.
+    float age=float(gl_InstanceIndex)/47.;
+    float t=snow.forwardTime.w-age*3.2;
+    float a=t*1.57079632679;
+    float radius=snow.cover.x;
+    vec3 p=snow.shelterMin.xyz+radius*vec3(.40*cos(a)+.48*age*sin(a*2.+age*5.),
+                          .10*sin(2.*a)+1.48*age,.35*sin(a)+.33*age*cos(a+3.*age));
+    float scale=radius*(.10+.68*pow(age,.72));
+    vec3 delta=p-snow.eyeAspect.xyz;
+    float depth=dot(delta,snow.forwardTime.xyz);
+    if(depth<.28 || depth>180.) return;
+    vec2 pos=vec2(dot(delta,snow.rightFocal.xyz),-dot(delta,snow.upStorm.xyz));
+    uv=corners[gl_VertexIndex];
+    float spin=a*.7+age*7.;
+    vec2 c=mat2(cos(spin),sin(spin),-sin(spin),cos(spin))*(uv*scale*vec2(1.,.82));
+    gl_Position=vec4((pos+c)*snow.rightFocal.w/vec2(snow.eyeAspect.w,1.),depth*.5,depth);
+    viewDepth=depth;
+    style=vec2(snow.cover.y*(.035+.29*sin(3.14159265*age))*(1.-smoothstep(.62,1.,age)),
+               randSnow(uint(gl_InstanceIndex)+41u));
+    // Flat per primitive: no per-fragment light queries. Six vertex invocations per quad.
+    burstTint=vec4(trailLighting(p),7.);
+}
+
 void main(){
     gl_Position=vec4(2,2,0,1);
     uv=vec2(0);
@@ -147,6 +205,7 @@ void main(){
     style=vec2(0);
     burstTint=vec4(0);
     nightGain=1.0-0.68*probeData.winterNight.x;
+    if(snow.cover.w < -1.5){smokeTrail();return;}
     if(snow.upStorm.w<0.0){fractureBurst();return;}
     int perCell=max(2,int(abs(snow.shelterMax.w)));
     int id=gl_InstanceIndex/perCell;

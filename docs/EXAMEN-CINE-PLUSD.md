@@ -1,6 +1,6 @@
 # EXAMEN CINE — Ley de iluminación adaptativa PlusD (v0.1)
 
-> **Alcance de esta bitácora:** evidencia del laboratorio lab/gi-cine-01, no disponibilidad automática en master. Los interruptores experimentales descritos requieren esa rama de código; consultar [estado y decisiones](LABORATORIO-CINE-2026-12-29.md).
+> **Alcance de esta bitácora:** evidencia histórica del laboratorio lab/gi-cine-01. El código se integra en master como experimental, no como promoción de calidad o rendimiento; consultar [estado y decisiones](LABORATORIO-CINE-2026-12-29.md). Los resultados y modos concretos pertenecen a sus revisiones originales.
 **Dirección e ingeniería:** Andreé Salazar.
 **Referencia:** RenderMan como principio de muestreo, ReSTIR como referencia de reutilización; no incorporación de código externo.
 **Estado:** examen de promoción. Una técnica experimental puede aprobar un banco y seguir amarilla para el juego. Nunca se hace pasar una prueba de microescena por toda la producción.

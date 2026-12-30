@@ -1,6 +1,6 @@
 # Carril diagnóstico VRAM-TRACE 0.1
 
-> **Alcance de esta bitácora:** evidencia del laboratorio lab/gi-cine-01, no disponibilidad automática en master. Los interruptores experimentales descritos requieren esa rama de código; consultar [estado y decisiones](LABORATORIO-CINE-2026-12-29.md).
+> **Alcance de esta bitácora:** evidencia histórica del laboratorio lab/gi-cine-01. El código se integra en master como experimental, no como promoción de calidad o rendimiento; consultar [estado y decisiones](LABORATORIO-CINE-2026-12-29.md). Los resultados y modos concretos pertenecen a sus revisiones originales.
 **Semáforo:** amarillo para C07-L global; diagnóstico local comprobado en RTX 3060. No promoción de ruta de render.
 
 - Qué hace: registra orden CPU de asignación, bind, map/unmap, destrucción y free en MemoryInfo, Buffer y FrameImage.

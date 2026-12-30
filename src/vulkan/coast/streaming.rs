@@ -158,6 +158,7 @@ mod tests {
             resident: false,
             irradiance_from_mesh: false,
             ambient: None,
+            cine_ray_group: false,
         }
     }
     #[test]

@@ -1,6 +1,6 @@
 # CINE emisión geométrica 01 — piloto no promovido
 
-> **Alcance de esta bitácora:** evidencia del laboratorio lab/gi-cine-01, no disponibilidad automática en master. Los interruptores experimentales descritos requieren esa rama de código; consultar [estado y decisiones](LABORATORIO-CINE-2026-12-29.md).
+> **Alcance de esta bitácora:** evidencia histórica del laboratorio lab/gi-cine-01. El código se integra en master como experimental, no como promoción de calidad o rendimiento; consultar [estado y decisiones](LABORATORIO-CINE-2026-12-29.md). Los resultados y modos concretos pertenecen a sus revisiones originales.
 **Base:** ba5ad5f en rama lab/gi-cine-01, checkout separado. Master intacto.
 **Propósito:** demostrar iluminación real fuera de pantalla a partir de emisores de geometría y visibilidad BVH, conservando PBR de receptores.
 - Contrato explícito cine_ray_group: todas las capas estáticas, misma residencia, un receptor ASH2 PBR y emisores ASH1. Grupo validado y liberado con sus capas; si falla la creación del paquete, fallback raster y no reintento por frame.

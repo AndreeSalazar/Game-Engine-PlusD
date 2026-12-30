@@ -28,6 +28,12 @@ mod ribbons;
 #[cfg(feature = "preview")]
 mod scene;
 mod swapchain;
+#[cfg(feature = "preview")]
+pub mod vector_gpu_probe;
+#[cfg(feature = "preview")]
+mod vector_gpu_spatial;
+#[cfg(feature = "preview")]
+pub mod vector_occlusion;
 
 pub use context::{Context, ContextOptions, validation_from_env};
 pub use core::{Error, REQUIRED_INSTANCE_EXTENSIONS, api_text, missing_extensions};
@@ -35,7 +41,8 @@ pub use device::Info;
 pub use present::Present;
 #[cfg(feature = "preview")]
 pub use present::{
-    EyeStats, FractureBurst, LocalSpotShadow, WinterContact, WinterLook, WorldBurst, storm_slots,
+    EyeStats, FractureBurst, LocalSpotShadow, SmokeTrail, WinterContact, WinterLook, WorldBurst,
+    storm_slots,
 };
 #[cfg(feature = "preview")]
 pub use scene::TerrainView;

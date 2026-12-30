@@ -1,6 +1,6 @@
 # LV-HISTORY-SHARED-02 - acceso directo con pipeline compartido
 
-> **Alcance de esta bitácora:** evidencia del laboratorio lab/gi-cine-01, no disponibilidad automática en master. Los interruptores experimentales descritos requieren esa rama de código; consultar [estado y decisiones](LABORATORIO-CINE-2026-12-29.md).
+> **Alcance de esta bitácora:** evidencia histórica del laboratorio lab/gi-cine-01. El código se integra en master como experimental, no como promoción de calidad o rendimiento; consultar [estado y decisiones](LABORATORIO-CINE-2026-12-29.md). Los resultados y modos concretos pertenecen a sus revisiones originales.
 29 diciembre 2026. Candidato experimental. Master intacto.
 PLUSD_HISTORY_ALIAS=1 conserva control de dos Pipeline; =2 mantiene
 un Pipeline de composicion y, si hay particulas, un Pipeline de particulas,

@@ -6,6 +6,8 @@ use ash::vk;
 
 pub(super) struct Layer {
     pub(super) id: usize,
+    pub(super) authored: bool,
+    pub(super) emission_samples: u32,
     pub(super) rays: Option<Rays>,
 }
 pub(super) struct Rays {
@@ -49,12 +51,62 @@ impl<W> Present<W> {
         }
         self.sync.wait()?;
         t.frame.previous.set(None);
-        let layer = t.world_light.insert(Layer { id, rays: None });
+        let _ = t.world_light.insert(Layer {
+            id,
+            authored: false,
+            emission_samples: 0,
+            rays: None,
+        });
         if !trace {
             eprintln!("PlusD · luz de mundo · raster");
             return Ok(());
         }
         let packet = software_rt::world(vertices, indices)?;
+        self.install_world_packet(packet)
+    }
+
+    pub fn light_authored_group(
+        &mut self,
+        id: usize,
+        vertices: &[[f32; 10]],
+        indices: &[u32],
+        pbr: &[[f32; 3]],
+        samples: u32,
+    ) -> Result<(), Error> {
+        let packet = software_rt::world_authored(vertices, indices, pbr, samples)?;
+        let t = self
+            .terrain
+            .as_mut()
+            .ok_or(Error::Unsupported("grupo sin escena"))?;
+        if !t.layers.contains_key(&id) || t._ray_geometry.is_some() || t.world_light.is_some() {
+            return Err(Error::Unsupported("grupo CINE no disponible"));
+        }
+        self.sync.wait()?;
+        t.frame.previous.set(None);
+        let _ = t.world_light.insert(Layer {
+            id,
+            authored: true,
+            emission_samples: samples,
+            rays: None,
+        });
+        let result = self.install_world_packet(packet);
+        if result.is_err()
+            && let Some(t) = self.terrain.as_mut()
+        {
+            t.world_light = None;
+        }
+        result
+    }
+
+    fn install_world_packet(&mut self, packet: Vec<u32>) -> Result<(), Error> {
+        let t = self
+            .terrain
+            .as_mut()
+            .ok_or(Error::Unsupported("luz sin escena"))?;
+        let layer = t
+            .world_light
+            .as_mut()
+            .ok_or(Error::Unsupported("luz sin capa"))?;
         let geometry = Buffer::upload(
             &self.device,
             t.memory,
@@ -86,6 +138,14 @@ impl<W> Present<W> {
             pipeline,
             _geometry: geometry,
         });
+        if layer.authored {
+            eprintln!(
+                "PlusD CINE emitter BVH: {} emissive triangles, {} direct samples, indirect mode {}",
+                packet[6],
+                packet[8] & 15,
+                (packet[8] >> 4) & 3
+            );
+        }
         eprintln!(
             "PlusD · luz de mundo · software BVH · {} nodos · {} triángulos · {} bytes",
             packet[3],

@@ -1,5 +1,5 @@
 //! Conservative caster range culling with explicit vertex motion bounds.
-use super::Mesh;
+use super::{Mesh, VisibilityRanges, VisibilitySelection};
 type ShadowCameraData = [[f32; 4]; 4];
 
 // Chosen from the repeatable RTX 3060 Nieves A/B sweep; override for other scenes.
@@ -98,10 +98,21 @@ pub(super) fn build(
         Vec::new()
     }
 }
+#[derive(PartialEq, Eq)]
+enum Coverage {
+    Outside,
+    Partial,
+    Inside,
+}
+
 impl Batch {
     fn visible(&self, camera: &ShadowCameraData) -> bool {
-        if !self.bounded {
-            return true;
+        self.coverage(camera) != Coverage::Outside
+    }
+
+    fn coverage(&self, camera: &ShadowCameraData) -> Coverage {
+        if !self.bounded || camera.iter().flatten().any(|v| !v.is_finite()) {
+            return Coverage::Partial;
         }
         // Compute conservative intervals in light space; no center-only test.
         // Padding accounts for the GPU's f32 position/projection arithmetic.
@@ -131,42 +142,330 @@ impl Batch {
         let far = f64::from(camera[3][3]);
         let near = f64::from(camera[2][3]).max(0.0);
         if zmax < near || zmin > far {
-            return false;
+            return Coverage::Outside;
         }
-        let (xlim, ylim) = if camera[2][3] < 0.0 {
+        let mut fully_inside = zmin >= near && zmax <= far;
+        if camera[2][3] < 0.0 {
             let radius = f64::from(camera[1][3]);
-            (radius, radius)
+            return if xmin > radius || xmax < -radius || ymin > radius || ymax < -radius {
+                Coverage::Outside
+            } else if fully_inside
+                && xmin >= -radius
+                && xmax <= radius
+                && ymin >= -radius
+                && ymax <= radius
+            {
+                Coverage::Inside
+            } else {
+                Coverage::Partial
+            };
+        }
+        // Test each actual side plane, preserving the correlation between
+        // depth and lateral position. Never reject a box crossing a plane.
+        let aspect = f64::from(camera[0][3]);
+        let focal = f64::from(camera[1][3]);
+        if !(aspect.is_finite() && aspect > 0.0 && focal.is_finite() && focal > 0.0) {
+            return Coverage::Partial;
+        }
+        for (axis, scale) in [(1, aspect / focal), (2, 1.0 / focal)] {
+            for sign in [-1.0, 1.0] {
+                let normal: [f64; 3] = std::array::from_fn(|i| {
+                    scale * f64::from(camera[3][i]) + sign * f64::from(camera[axis][i])
+                });
+                let middle: f64 = (0..3).map(|i| center[i] * normal[i]).sum();
+                let radius: f64 = (0..3).map(|i| half[i] * normal[i].abs()).sum();
+                if middle + radius < 0.0 {
+                    return Coverage::Outside;
+                }
+                fully_inside &= middle - radius >= 0.0;
+            }
+        }
+        if fully_inside {
+            Coverage::Inside
         } else {
-            // A perspective frustum widens with z; the largest possible
-            // depth gives a conservative rectangle enclosing this interval.
-            let width = zmax.min(far) / f64::from(camera[1][3]);
-            (width * f64::from(camera[0][3]), width)
-        };
-        !(xmin > xlim || xmax < -xlim || ymin > ylim || ymax < -ylim)
+            Coverage::Partial
+        }
     }
+}
+
+pub(crate) fn vector_mode() -> u8 {
+    match std::env::var("PLUSD_VECTOR_LANTERN").as_deref() {
+        Ok("1") => 1,
+        Ok("2") => 2,
+        Ok("3") => 3,
+        Ok("4") => 4,
+        Ok("5") => 5,
+        Ok("6") => 6,
+        Ok("7") => 7,
+        Ok("8") => 8,
+        Ok("9") => 9,
+        Ok("10") => 10,
+        Ok("11") => 11,
+        Ok("12") => 12,
+        _ => 0,
+    }
+}
+
+// First level of the Vector Lantern: immutable aggregate bounds in draw order.
+// A parent can reject the entire subtree; uncertain children keep their parent
+// open. The escape index makes traversal iterative, with no draw reordering.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct VectorNode {
+    bound: Batch,
+    escape: usize,
+    begin: usize,
+    len: usize,
+}
+
+fn admitted(
+    batches: &[Batch],
+    static_mesh: bool,
+    fresh_residency: bool,
+    mode: u8,
+) -> Option<usize> {
+    match mode {
+        1 => Some(1),
+        2 if static_mesh
+            && batches.len() >= 32
+            && batches.iter().filter(|b| b.bounded).count()
+                >= batches.len() - batches.len() / 8 =>
+        {
+            Some(8)
+        }
+        3..=12
+            if static_mesh
+                && fresh_residency
+                && batches.len() >= 128
+                && batches.iter().all(|b| b.bounded) =>
+        {
+            Some(8)
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn gpu_atlas(batches: &[Batch], capacity: u32) -> Option<Vec<[u32; 12]>> {
+    if !(128..=4096).contains(&batches.len()) {
+        return None;
+    }
+    let mut next = 0;
+    let mut out = Vec::with_capacity(batches.len());
+    for b in batches {
+        if !b.bounded
+            || b.first != next
+            || b.count == 0
+            || !b.count.is_multiple_of(3)
+            || b.first
+                .checked_add(b.count)
+                .is_none_or(|end| end > capacity)
+            || (0..3).any(|a| !b.lo[a].is_finite() || !b.hi[a].is_finite() || b.lo[a] > b.hi[a])
+        {
+            return None;
+        }
+        next = b.first + b.count;
+        let mut words = [0; 12];
+        for a in 0..3 {
+            words[a] = b.lo[a].to_bits();
+            words[4 + a] = b.hi[a].to_bits();
+        }
+        words[8] = b.first;
+        words[9] = b.count;
+        words[10] = 1;
+        out.push(words);
+    }
+    (next == capacity).then_some(out)
+}
+
+pub(super) fn adaptive_hierarchy(
+    batches: &[Batch],
+    static_mesh: bool,
+    fresh_residency: bool,
+) -> Vec<VectorNode> {
+    let mode = vector_mode();
+    let nodes = admitted(batches, static_mesh, fresh_residency, mode)
+        .map_or_else(Vec::new, |leaf| hierarchy(batches, leaf));
+    if !nodes.is_empty() && std::env::var_os("PLUSD_VECTOR_STATS").is_some() {
+        eprintln!(
+            "PlusD LV: mode={mode} leaves={} nodes={} static={static_mesh}",
+            batches.len(),
+            nodes.len()
+        );
+    }
+    nodes
+}
+
+fn hierarchy(batches: &[Batch], leaf_limit: usize) -> Vec<VectorNode> {
+    fn build(batches: &[Batch], nodes: &mut Vec<VectorNode>, begin: usize, leaf_limit: usize) {
+        let i = nodes.len();
+        let mut bound = batches[0];
+        for b in &batches[1..] {
+            for axis in 0..3 {
+                bound.lo[axis] = bound.lo[axis].min(b.lo[axis]);
+                bound.hi[axis] = bound.hi[axis].max(b.hi[axis]);
+            }
+            bound.count += b.count;
+            bound.bounded &= b.bounded;
+        }
+        let leaf = batches.len() <= leaf_limit;
+        nodes.push(VectorNode {
+            bound,
+            escape: 0,
+            begin,
+            len: if leaf { batches.len() } else { 0 },
+        });
+        if !leaf {
+            let mid = batches.len() / 2;
+            build(&batches[..mid], nodes, begin, leaf_limit);
+            build(&batches[mid..], nodes, begin + mid, leaf_limit);
+        }
+        nodes[i].escape = nodes.len();
+    }
+    let mut nodes = Vec::new();
+    if !batches.is_empty() {
+        build(batches, &mut nodes, 0, leaf_limit);
+    }
+    nodes
+}
+
+fn append_range(result: &mut Vec<(u32, u32)>, batch: &Batch) {
+    if let Some((first, count)) = result.last_mut()
+        && *first + *count == batch.first
+    {
+        *count += batch.count;
+    } else {
+        result.push((batch.first, batch.count));
+    }
+}
+
+fn vector_ranges(
+    nodes: &[VectorNode],
+    batches: &[Batch],
+    camera: &ShadowCameraData,
+) -> (Vec<(u32, u32)>, usize) {
+    let mut result = Vec::new();
+    let mut i = 0;
+    let mut tested = 0;
+    while let Some(node) = nodes.get(i) {
+        tested += 1;
+        match node.bound.coverage(camera) {
+            Coverage::Outside => i = node.escape,
+            Coverage::Inside => {
+                append_range(&mut result, &node.bound);
+                i = node.escape;
+            }
+            Coverage::Partial => {
+                if node.len == 1 {
+                    append_range(&mut result, &node.bound);
+                } else if node.len > 1 {
+                    for batch in &batches[node.begin..node.begin + node.len] {
+                        tested += 1;
+                        if batch.visible(camera) {
+                            append_range(&mut result, batch);
+                        }
+                    }
+                }
+                i += 1;
+            }
+        }
+    }
+    (result, tested)
 }
 
 fn ranges(batches: &[Batch], camera: &ShadowCameraData) -> Vec<(u32, u32)> {
     let mut result: Vec<(u32, u32)> = Vec::new();
     for batch in batches.iter().filter(|batch| batch.visible(camera)) {
-        if let Some((first, count)) = result.last_mut()
-            && *first + *count == batch.first
-        {
-            *count += batch.count;
-        } else {
-            result.push((batch.first, batch.count));
-        }
+        append_range(&mut result, batch);
     }
     result
 }
 
 impl Mesh {
-    pub(crate) fn visible_ranges(&self, camera: &ShadowCameraData) -> Option<Vec<(u32, u32)>> {
-        if self.shadow_batches.is_empty() || self.index_window.is_some() {
-            None
-        } else {
-            Some(ranges(&self.shadow_batches, camera))
+    pub(crate) fn optical_minimum(
+        &self,
+        camera: &ShadowCameraData,
+        blockers: &[crate::vector_occlusion::SolidBox],
+    ) -> Vec<(u32, u32)> {
+        let eye = std::array::from_fn(|i| f64::from(camera[0][i]));
+        let forward = std::array::from_fn(|i| f64::from(camera[3][i]));
+        let near = f64::from(camera[2][3]);
+        let mut result = Vec::new();
+        for batch in &self.shadow_batches {
+            if batch.visible(camera)
+                && !(batch.bounded
+                    && blockers.iter().any(|b| {
+                        b.covers(
+                            eye,
+                            forward,
+                            near,
+                            batch.lo.map(f64::from),
+                            batch.hi.map(f64::from),
+                        )
+                    }))
+            {
+                append_range(&mut result, batch);
+            }
         }
+        result
+    }
+
+    pub(crate) fn visible_ranges(
+        &self,
+        camera: &ShadowCameraData,
+        vector: u8,
+    ) -> Option<VisibilitySelection> {
+        if self.shadow_batches.is_empty() || self.index_window.is_some() {
+            return None;
+        }
+        let available = self.shadow_batches.len();
+        let mut plan = if matches!(vector, 4..=12) {
+            self.vector_plan
+                .as_ref()
+                .map(|p| p.borrow_mut())
+                .filter(|p| {
+                    p.header.valid_for(
+                        self.shadow_id,
+                        self.count,
+                        available,
+                        self.vector_nodes.len(),
+                    )
+                })
+        } else {
+            None
+        };
+        let key = plan
+            .as_ref()
+            .and_then(|_| super::vector_plan::camera_key(camera));
+        if let (Some(plan), Some(key)) = (plan.as_ref(), key)
+            && let Some(cached) = plan.cached(key)
+        {
+            return Some(cached);
+        }
+        let hierarchical = if matches!(vector, 4..=12) {
+            plan.as_mut()
+                .is_some_and(|p| key.is_some() && p.hierarchical())
+        } else {
+            vector != 0 && !self.vector_nodes.is_empty()
+        };
+        let (ranges, tested) = if hierarchical {
+            vector_ranges(&self.vector_nodes, &self.shadow_batches, camera)
+        } else {
+            (ranges(&self.shadow_batches, camera), available)
+        };
+        let selection = VisibilitySelection {
+            ranges: if key.is_some() {
+                VisibilityRanges::Resident(ranges.into())
+            } else {
+                VisibilityRanges::Direct(ranges)
+            },
+            tested,
+            available,
+            hierarchical,
+            reused: false,
+        };
+        if let (Some(plan), Some(key)) = (plan.as_mut(), key) {
+            plan.publish(key, &selection);
+        }
+        Some(selection)
     }
 }
 
@@ -215,6 +514,27 @@ mod tests {
     }
 
     #[test]
+    fn diagonal_camera_rejects_correlated_outside_box_and_keeps_crossing() {
+        let mut c = camera(false);
+        let a = std::f32::consts::FRAC_1_SQRT_2;
+        c[1] = [a, 0., a, 1.];
+        c[3] = [-a, 0., a, 20.];
+        let mut b = Batch {
+            first: 0,
+            count: 3,
+            lo: [1., -0.1, 3.],
+            hi: [2., 0.1, 10.],
+            bounded: true,
+        };
+        assert!(!b.visible(&c));
+        b.lo[0] = -0.5;
+        assert!(b.visible(&c));
+        b.lo[0] = 1.;
+        c[1][3] = f32::NAN;
+        assert!(b.visible(&c));
+    }
+
+    #[test]
     fn visible_ranges_are_coalesced_without_reordering() {
         let b = |first, x| Batch {
             first,
@@ -225,6 +545,87 @@ mod tests {
         };
         let batches = [b(0, 0.), b(3, 0.), b(6, 9.), b(9, 0.)];
         assert_eq!(ranges(&batches, &camera(true)), vec![(0, 6), (9, 3)]);
+    }
+
+    #[test]
+    fn vector_hierarchy_matches_flat_draw_order_and_skips_subtrees() {
+        let batches: Vec<_> = (0..128)
+            .map(|i| {
+                let x = if i < 64 { 40.0 + i as f32 } else { 0.0 };
+                Batch {
+                    first: i * 3,
+                    count: 3,
+                    lo: [x, -0.2, 1.],
+                    hi: [x + 0.1, 0.2, 2.],
+                    bounded: true,
+                }
+            })
+            .collect();
+        let nodes = hierarchy(&batches, 1);
+        let c = camera(false);
+        let (actual, tested) = vector_ranges(&nodes, &batches, &c);
+        assert_eq!(actual, ranges(&batches, &c));
+        // The left half is skipped as a single node; no individual leaf tested.
+        assert!(!nodes[1].bound.visible(&c));
+        assert_eq!(nodes[1].escape, 128);
+        assert_eq!(tested, 3); // root, outside left, fully inside right
+        for angle in 0..360 {
+            let a = (angle as f32).to_radians();
+            let mut c = camera(false);
+            c[1] = [a.cos(), 0., a.sin(), 1.];
+            c[3] = [-a.sin(), 0., a.cos(), 200.];
+            assert_eq!(vector_ranges(&nodes, &batches, &c).0, ranges(&batches, &c));
+        }
+        assert_eq!(admitted(&batches, true, true, 2), Some(8));
+        assert_eq!(admitted(&batches, false, true, 2), None);
+        assert_eq!(admitted(&batches[..16], true, true, 2), None);
+        assert_eq!(admitted(&batches, true, true, 0), None);
+        assert_eq!(admitted(&batches, true, true, 3), Some(8));
+        assert_eq!(admitted(&batches, true, false, 3), None);
+        assert_eq!(admitted(&batches[..51], true, true, 3), None);
+        let coarse = hierarchy(&batches, 8);
+        assert_eq!(coarse.len(), 31);
+        for angle in 0..360 {
+            let a = (angle as f32).to_radians();
+            let mut c = camera(false);
+            c[1] = [a.cos(), 0., a.sin(), 1.];
+            c[3] = [-a.sin(), 0., a.cos(), 200.];
+            assert_eq!(vector_ranges(&coarse, &batches, &c).0, ranges(&batches, &c));
+        }
+        let mut uncertain = batches;
+        uncertain[0].bounded = false;
+        let nodes = hierarchy(&uncertain, 1);
+        assert!(!nodes[0].bound.bounded);
+        assert_eq!(
+            vector_ranges(&nodes, &uncertain, &c).0,
+            ranges(&uncertain, &c)
+        );
+        assert_eq!(
+            vector_ranges(&nodes, &uncertain, &c).0.first(),
+            Some(&(0, 3))
+        );
+    }
+
+    #[test]
+    fn gpu_atlas_requires_full_ordered_bounded_index_coverage() {
+        let mut batches: Vec<_> = (0..128)
+            .map(|i| Batch {
+                first: i * 3,
+                count: 3,
+                lo: [0.; 3],
+                hi: [1.; 3],
+                bounded: true,
+            })
+            .collect();
+        let atlas = gpu_atlas(&batches, 384).unwrap();
+        assert_eq!(atlas.len(), 128);
+        assert_eq!(&atlas[127][8..], &[381, 3, 1, 0]);
+        assert!(gpu_atlas(&batches, 387).is_none());
+        batches[1].first = 0;
+        assert!(gpu_atlas(&batches, 384).is_none());
+        batches[1].first = 3;
+        batches[1].bounded = false;
+        assert!(gpu_atlas(&batches, 384).is_none());
     }
 
     #[test]

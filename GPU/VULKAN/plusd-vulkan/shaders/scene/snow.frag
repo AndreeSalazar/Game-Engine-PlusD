@@ -7,10 +7,30 @@ layout(location=3) flat in vec4 burstTint;
 layout(location=4) flat in float nightGain;
 layout(location=0) out vec4 target;
 
+float trailHash(vec2 p){
+    vec3 q=fract(vec3(p.xyx)*.1031);
+    q+=dot(q,q.yzx+33.33);
+    return fract((q.x+q.y)*q.z);
+}
+float trailNoise(vec2 p){
+    vec2 f=fract(p),i=floor(p); f=f*f*(3.-2.*f);
+    return mix(mix(trailHash(i),trailHash(i+vec2(1,0)),f.x),
+               mix(trailHash(i+vec2(0,1)),trailHash(i+vec2(1,1)),f.x),f.y);
+}
+
 void main() {
     float opaqueDepth=texelFetch(geometry,ivec2(gl_FragCoord.xy),0).w;
     float visible=opaqueDepth>0.0?smoothstep(0.04,0.36,opaqueDepth-viewDepth):1.0;
     float r2=dot(uv,uv);
+    if(burstTint.w==7.0){
+        vec2 q=uv*3.5+style.y*18.;
+        float density=mix(trailNoise(q),trailNoise(q*3.1+4.0),.38);
+        float falloff=(1.-smoothstep(.02,.99,r2))*smoothstep(.32,.76,density);
+        float alpha=falloff*visible*style.x;
+        if(alpha<.003) discard;
+        target=vec4(burstTint.rgb*mix(.74,1.22,density)*nightGain,alpha);
+        return;
+    }
     if(burstTint.w>0.0){
         bool grit=burstTint.w>=3.0 && burstTint.w<5.0;
         bool settle=burstTint.w>=5.0;

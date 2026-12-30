@@ -11,12 +11,17 @@
 mod ambient;
 #[cfg(feature = "preview")]
 mod area_lights;
+mod budget;
 #[cfg(feature = "preview")]
 mod eyes;
+#[cfg(feature = "preview")]
+mod frame_resources;
 #[cfg(feature = "preview")]
 mod graph;
 #[cfg(feature = "preview")]
 mod irradiance;
+#[cfg(feature = "preview")]
+mod optical_graph;
 mod record;
 #[cfg(feature = "preview")]
 mod transfer;
@@ -27,11 +32,19 @@ mod local_shadow;
 #[cfg(feature = "preview")]
 mod passes;
 #[cfg(feature = "preview")]
+mod radiance_temporal;
+#[cfg(feature = "preview")]
 mod retire;
+#[cfg(feature = "preview")]
+use radiance_temporal::RadiancePointCache;
 #[cfg(feature = "preview")]
 mod shadow;
 #[cfg(feature = "preview")]
 mod shadow_cache;
+#[cfg(feature = "preview")]
+mod shadow_prepare;
+#[cfg(feature = "preview")]
+mod uniform_audit;
 #[cfg(feature = "preview")]
 pub use local_shadow::LocalSpotShadow;
 #[cfg(feature = "preview")]
@@ -72,6 +85,7 @@ use crate::{
 struct Terrain {
     layers: std::collections::BTreeMap<usize, Mesh>,
     retired: retire::Retired,
+    optical_graph: Option<crate::vector_occlusion::SourceGraph>,
     world_light: Option<world_light::Layer>,
     static_ground: [Option<Mesh>; 2],
     active_static_ground: Option<usize>,
@@ -105,6 +119,7 @@ struct Terrain {
     eye_torch: [f32; 4],
     fracture_burst: Option<FractureBurst>,
     world_bursts: [Option<WorldBurst>; 8],
+    smoke_trail: Option<SmokeTrail>,
     snow_load: u32,
     winter_air: [f32; 2],
     winter_clouds: [f32; 4],
@@ -147,6 +162,29 @@ pub struct WorldBurst {
     pub scale: f32,
     pub flavor: u8, // 0 dust/grit, 1 spray, 2 wind, 3 pressure ring
 }
+/// Persistent procedural trail: one world-space source and a bounded GPU history.
+#[cfg(feature = "preview")]
+#[derive(Clone, Copy, Debug)]
+pub struct SmokeTrail {
+    pub origin: [f32; 3],
+    pub radius: f32,
+    pub seconds: f32,
+    pub strength: f32,
+    pub probe_lighting: bool,
+}
+#[cfg(feature = "preview")]
+impl SmokeTrail {
+    pub const INSTANCES: u32 = 48;
+    pub fn valid(self) -> bool {
+        self.origin
+            .iter()
+            .all(|v| v.is_finite() && v.abs() <= 1.0e6)
+            && (0.05..=16.0).contains(&self.radius)
+            && (0.0..4.0).contains(&self.seconds)
+            && (0.0..=1.0).contains(&self.strength)
+    }
+}
+
 #[cfg(feature = "preview")]
 impl FractureBurst {
     pub const CANDIDATES: u32 = 224;
@@ -193,7 +231,9 @@ impl PlanarTarget {
 #[cfg(feature = "preview")]
 struct SceneFrame {
     compose: Pipeline,
+    radiance_points: Option<RadiancePointCache>,
     snow: Option<Pipeline>,
+    history_alias: Option<frame_resources::HistoryAlias>,
     hdr: FrameImage,
     geometry: FrameImage,
     motion: FrameImage,
@@ -210,82 +250,7 @@ struct SceneFrame {
     static_observed: [Option<shadow_cache::StaticStamp>; 3],
     static_counts: [u64; 2],
     previous: std::cell::Cell<Option<passes::FrameHistory>>,
-}
-#[cfg(feature = "preview")]
-impl SceneFrame {
-    fn new(
-        device: &ash::Device,
-        memory: MemoryInfo,
-        extent: vk::Extent2D,
-        format: vk::Format,
-        planar_enabled: bool,
-        winter_enabled: bool,
-        scene_probe: &crate::memory::Buffer,
-    ) -> Result<Self, Error> {
-        let planar = planar_enabled
-            .then(|| PlanarTarget::new(device, memory, extent))
-            .transpose()?;
-        let hdr = FrameImage::new(device, memory, extent, HDR)?;
-        let geometry = FrameImage::new(device, memory, extent, HDR)?;
-        let motion = FrameImage::new(device, memory, extent, HDR)?;
-        let light = FrameImage::new(device, memory, extent, HDR)?;
-        let history = FrameImage::new(device, memory, extent, HDR)?;
-        let previous_geometry = FrameImage::new(device, memory, extent, HDR)?;
-        let split = std::env::var_os("PLUSD_SHADOW_STATIC_SPLIT").is_some();
-        let make_shadow = |i| {
-            if split {
-                FrameImage::shadow_transfer(device, memory, shadow::extent(i))
-            } else {
-                FrameImage::new(device, memory, shadow::extent(i), DEPTH_FORMAT)
-            }
-        };
-        let shadow = [make_shadow(0)?, make_shadow(1)?, make_shadow(2)?];
-        let static_depth = if split {
-            Some([make_shadow(0)?, make_shadow(1)?, make_shadow(2)?])
-        } else {
-            None
-        };
-        let compose = Pipeline::new_composition(
-            device,
-            format,
-            &[
-                hdr.view,
-                geometry.view,
-                history.view,
-                shadow[0].view, // near
-                shadow[2].view, // far: radius 128
-                shadow[1].view, // mid: radius 64
-                previous_geometry.view,
-                motion.view,
-                light.view,
-                planar.as_ref().map_or(hdr.view, |target| target.color.view),
-            ],
-            scene_probe,
-        )?;
-        let snow = winter_enabled
-            .then(|| Pipeline::new_snow(device, format, geometry.view, scene_probe))
-            .transpose()?;
-        Ok(Self {
-            compose,
-            snow,
-            hdr,
-            geometry,
-            motion,
-            light,
-            planar,
-            history,
-            shadow,
-            shadow_stamp: None,
-            shadow_reuse: std::env::var_os("PLUSD_SHADOW_CACHE").is_some(),
-            shadow_counts: [0; 2],
-            static_depth,
-            static_stamps: Default::default(),
-            static_observed: Default::default(),
-            static_counts: [0; 2],
-            previous_geometry,
-            previous: std::cell::Cell::new(None),
-        })
-    }
+    uniform_audit: uniform_audit::Audit,
 }
 
 type CameraData = [[f32; 4]; 4];
@@ -301,6 +266,7 @@ pub struct Present<W> {
     swapchain: Swapchain,
     surface: Surface,
     size: [u32; 2],
+    budget_trace: Option<budget::BudgetTrace>,
     #[cfg(feature = "preview")]
     pipeline: Pipeline,
     #[cfg(feature = "preview")]
@@ -312,7 +278,29 @@ pub struct Present<W> {
     #[cfg(feature = "preview")]
     replay: bool,
     #[cfg(feature = "preview")]
+    validation_frame: Option<u32>,
+    #[cfg(feature = "preview")]
     skip_static_history: bool,
+    #[cfg(feature = "preview")]
+    adaptive_bounce: u8,
+    #[cfg(feature = "preview")]
+    compose_exact_sun: bool,
+    #[cfg(feature = "preview")]
+    compose_exact_pcf: bool,
+    #[cfg(feature = "preview")]
+    compose_pcf_rect: bool,
+    #[cfg(feature = "preview")]
+    compose_profile: u8,
+    #[cfg(feature = "preview")]
+    compose_ao: u8,
+    #[cfg(feature = "preview")]
+    compose_bounce_zero: bool,
+    #[cfg(feature = "preview")]
+    compose_coverage: u8,
+    #[cfg(feature = "preview")]
+    cpu_shadow_prep: bool,
+    #[cfg(feature = "preview")]
+    shadow_prepared: Option<shadow_prepare::PreparedShadow>,
     #[cfg(feature = "preview")]
     show_scene_motion: u8,
     #[cfg(feature = "preview")]
@@ -351,6 +339,10 @@ impl<W> Present<W> {
         let entry = context.instance().entry();
         let device = context.device().raw();
         let physical = context.device().physical();
+        let mut budget_trace = budget::BudgetTrace::new(context.device().memory_budget());
+        if let Some(trace) = &mut budget_trace {
+            trace.phase(instance, physical, device, "open");
+        }
         let handle = window
             .window_handle()
             .map_err(|_| Error::Unsupported("el handle de ventana"))?;
@@ -369,10 +361,35 @@ impl<W> Present<W> {
             size,
             vk::SwapchainKHR::null(),
         )?;
+        #[cfg(feature = "preview")]
+        let compose_coverage = std::env::var("PLUSD_COMPOSE_COVERAGE")
+            .ok()
+            .and_then(|value| value.parse::<u8>().ok())
+            .filter(|mode| (1..=18).contains(mode))
+            .unwrap_or(0);
+        #[cfg(feature = "preview")]
+        if compose_coverage != 0 {
+            let extent = swapchain.extent();
+            if !matches!(
+                swapchain.format(),
+                vk::Format::B8G8R8A8_SRGB | vk::Format::R8G8B8A8_SRGB
+            ) || u64::from(extent.width) * u64::from(extent.height) >= (1 << 24)
+                || std::env::var_os("PLUSD_VK_CAPTURA_PNG").is_none()
+                || std::env::var_os("PLUSD_VK_ENTRADA_FIJA").is_none()
+                || std::env::var_os("PLUSD_UNCAPPED_EXAM").is_some()
+            {
+                return Err(Error::Unsupported(
+                    "cobertura requiere captura fija sRGB, sin UNCAPPED",
+                ));
+            }
+        }
         let pool = Pool::create(device, context.graphics_queue())?;
         let sync = Sync::create(device, swapchain.image_count())?;
         #[cfg(feature = "preview")]
         let pipeline = Pipeline::new(device, swapchain.format(), None, &[], None)?;
+        if let Some(trace) = &mut budget_trace {
+            trace.phase(instance, physical, device, "ready");
+        }
         Ok(Self {
             device: device.clone(),
             instance: instance.clone(),
@@ -383,6 +400,7 @@ impl<W> Present<W> {
             swapchain,
             surface,
             size,
+            budget_trace,
             #[cfg(feature = "preview")]
             pipeline,
             #[cfg(feature = "preview")]
@@ -398,7 +416,50 @@ impl<W> Present<W> {
             #[cfg(feature = "preview")]
             replay: std::env::var_os("PLUSD_COMPARAR_PASEO").is_some(),
             #[cfg(feature = "preview")]
+            validation_frame: None,
+            #[cfg(feature = "preview")]
             skip_static_history: std::env::var_os("PLUSD_HISTORIAL_ESTATICO").is_none(),
+            #[cfg(feature = "preview")]
+            adaptive_bounce: match std::env::var("PLUSD_ADAPTIVE_BOUNCE").as_deref() {
+                Ok("1") => 1,
+                Ok("2") => 2,
+                _ => 0,
+            },
+            #[cfg(feature = "preview")]
+            compose_exact_sun: std::env::var("PLUSD_COMPOSE_EXACT_SUN").as_deref() == Ok("1"),
+            #[cfg(feature = "preview")]
+            compose_exact_pcf: std::env::var("PLUSD_COMPOSE_EXACT_PCF").as_deref() == Ok("1"),
+            #[cfg(feature = "preview")]
+            compose_pcf_rect: std::env::var("PLUSD_COMPOSE_PCF_RECT").as_deref() == Ok("1"),
+            #[cfg(feature = "preview")]
+            compose_coverage,
+            #[cfg(feature = "preview")]
+            compose_bounce_zero: std::env::var("PLUSD_COMPOSE_BOUNCE_ZERO").as_deref() == Ok("1"),
+            #[cfg(feature = "preview")]
+            compose_ao: match std::env::var("PLUSD_COMPOSE_AO").as_deref() {
+                Ok("1") => 1,
+                Ok("2") => 2,
+                _ => 0,
+            },
+            #[cfg(feature = "preview")]
+            compose_profile: if std::env::var("PLUSD_UNCAPPED_EXAM").as_deref() == Ok("profile")
+                && std::env::var_os("PLUSD_GPU_TIMINGS").is_some()
+            {
+                match std::env::var("PLUSD_COMPOSE_PROFILE").as_deref() {
+                    Ok("ao") => 1,
+                    Ok("bounce") => 2,
+                    Ok("sun") => 3,
+                    Ok("history_edges") => 4,
+                    Ok("bloom") => 5,
+                    _ => 0,
+                }
+            } else {
+                0
+            },
+            #[cfg(feature = "preview")]
+            cpu_shadow_prep: std::env::var("PLUSD_CPU_SHADOW_PREP").as_deref() == Ok("1"),
+            #[cfg(feature = "preview")]
+            shadow_prepared: None,
             #[cfg(feature = "preview")]
             show_scene_motion: match std::env::var("PLUSD_VK_MOSTRAR_MOVIMIENTO").as_deref() {
                 Ok("actor") => 2,
@@ -454,6 +515,13 @@ impl<W> Present<W> {
         } else {
             0.0
         };
+    }
+
+    /// Explicit per-frame clock for deterministic hardware QA only.
+    /// The caller owns the replay state; this does not alter the normal game clock.
+    #[cfg(feature = "preview")]
+    pub fn set_validation_frame(&mut self, frame: Option<u32>) {
+        self.validation_frame = frame;
     }
 
     #[cfg(feature = "preview")]
@@ -542,9 +610,20 @@ impl<W> Present<W> {
                 "dibujar terreno sin malla y cámara compatibles",
             ));
         }
+        #[cfg(feature = "preview")]
+        {
+            self.shadow_prepared = if self.cpu_shadow_prep && !clear_only {
+                self.prepare_shadows(camera)
+            } else {
+                None
+            };
+        }
         self.sync.wait()?;
         #[cfg(feature = "preview")]
-        self.collect_retired();
+        self.collect_retired("frame_wait");
+        if let Some(trace) = &mut self.budget_trace {
+            trace.before(&self.instance, self.physical, &self.device);
+        }
         #[cfg(feature = "preview")]
         if self.timing_pending
             && let Some(timer) = &mut self.timer
@@ -566,10 +645,13 @@ impl<W> Present<W> {
         };
 
         let command = self.pool.begin()?;
+        #[cfg(feature = "preview")]
+        if let Some(t) = &self.terrain {
+            t.frame.begin_submission();
+        }
         self.record(command, image, color, camera, clear_only)?;
         // SAFETY: el command buffer está grabando y pertenece al pool.
         unsafe { self.device.end_command_buffer(command) }.map_err(Error::Vulkan)?;
-
         let wait = [vk::SemaphoreSubmitInfo::default()
             .semaphore(self.sync.image_available())
             .stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)];
@@ -590,7 +672,14 @@ impl<W> Present<W> {
                 .queue_submit2(self.queue, &[submit], self.sync.in_flight())
         }
         .map_err(Error::Vulkan)?;
-
+        self.sync.submitted();
+        #[cfg(feature = "preview")]
+        if let Some(t) = &mut self.terrain {
+            t.frame.commit_submission();
+        }
+        if let Some(trace) = &mut self.budget_trace {
+            trace.submitted();
+        }
         #[cfg(feature = "preview")]
         {
             self.timing_pending = self.timer.is_some() && camera.is_some();
@@ -604,6 +693,9 @@ impl<W> Present<W> {
         // SAFETY: la swapchain y la cola pertenecen al dispositivo; el índice
         // salió de `acquire_next_image` en este mismo cuadro.
         let presented = unsafe { self.swapchain.loader().queue_present(self.queue, &present) };
+        if let Some(trace) = &mut self.budget_trace {
+            trace.after(&self.instance, self.physical, &self.device);
+        }
         classify_present(suboptimal, presented)
     }
 
@@ -632,7 +724,10 @@ impl<W> Present<W> {
         }
         // SAFETY: se espera a que no quede trabajo en vuelo antes de retirar la
         // swapchain anterior.
-        unsafe { self.device.device_wait_idle() }.map_err(Error::Vulkan)?;
+        self.sync.device_idle()?;
+        if let Some(trace) = &mut self.budget_trace {
+            trace.phase(&self.instance, self.physical, &self.device, "before_resize");
+        }
         let next = Swapchain::create(
             &self.instance,
             &self.device,
@@ -652,6 +747,8 @@ impl<W> Present<W> {
                 terrain.planar_pipeline.is_some(),
                 terrain.winter_footprints.is_some() || terrain.frame.snow.is_some(),
                 &terrain.previous_pose,
+                &self.pool,
+                self.queue,
             )?;
             terrain.depth = depth;
             terrain.frame = frame;
@@ -667,6 +764,9 @@ impl<W> Present<W> {
         // aquí la destruye junto con sus vistas, ya sin trabajo en vuelo.
         self.swapchain = next;
         self.sync = Sync::create(&self.device, self.swapchain.image_count())?;
+        if let Some(trace) = &mut self.budget_trace {
+            trace.phase(&self.instance, self.physical, &self.device, "after_resize");
+        }
         Ok(())
     }
 
@@ -688,7 +788,15 @@ impl<W> Drop for Present<W> {
     fn drop(&mut self) {
         // SAFETY: se espera a que el dispositivo termine antes de destruir
         // semáforos, pool, vistas y swapchain, en ese orden de campos.
-        unsafe { self.device.device_wait_idle() }.ok();
+        if self.sync.device_idle().is_ok() {
+            if let Some(trace) = &mut self.budget_trace {
+                trace.phase(&self.instance, self.physical, &self.device, "closing_idle");
+            }
+            #[cfg(feature = "preview")]
+            if self.sync.tracing() {
+                self.collect_retired("closing_idle");
+            }
+        }
     }
 }
 

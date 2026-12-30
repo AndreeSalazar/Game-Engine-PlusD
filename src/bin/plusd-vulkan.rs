@@ -19,6 +19,9 @@ mod frame_pacing;
 #[path = "../vulkan/gpu_batch/mod.rs"]
 mod gpu_batch;
 #[cfg(feature = "vulkan-preview")]
+#[path = "../vulkan/lv_lifecycle_qa.rs"]
+mod lv_lifecycle_qa;
+#[cfg(feature = "vulkan-preview")]
 use plusd_host_port as host_port;
 
 #[cfg(feature = "vulkan-preview")]
@@ -310,6 +313,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "vulkan-preview")]
     let title = project.map_or(title, |p| p.name.as_str()).to_owned();
     #[cfg(feature = "vulkan-preview")]
+    let mut lv_lifecycle = lv_lifecycle_qa::Lifecycle::from_env(&title, limit)?;
+    #[cfg(feature = "vulkan-preview")]
     let configured_fps = project.map_or(0, |p| p.max_fps);
     #[cfg(not(feature = "vulkan-preview"))]
     let configured_fps = 0;
@@ -321,6 +326,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     if max_fps != 0 && !(15..=240).contains(&max_fps) {
         return Err("PLUSD_MAX_FPS debe ser 0 o 15..=240".into());
     }
+    frame_pacing::validate_uncapped(max_fps, limit, pacing.is_some())?;
     let frame_period = (max_fps != 0).then(|| Duration::from_secs_f64(1.0 / f64::from(max_fps)));
     eprintln!("PlusD: max_fps={max_fps} (0 = sin limite del motor)");
     let mut state: Option<State> = None;
@@ -463,11 +469,17 @@ fn run() -> Result<(), Box<dyn Error>> {
                     } else if let Some(frame) = batch {
                         gpu_batch::present(frame, &mut current.present)
                     } else if let Some(session) = &mut session {
-                        let view = session.prepare_frame(
+                        let mut view = session.prepare_frame(
                             &mut current.present,
                             window,
                             replay.then_some(current.frames),
+                            lv_lifecycle.is_some(),
                         )?;
+                        let lifecycle_capture = if let Some(qa) = &mut lv_lifecycle {
+                            qa.prepare(&mut current.present, current.frames, &mut view)?
+                        } else {
+                            None
+                        };
                         if let Some(probe) = &mut pacing {
                             probe.prepared(current.present.take_frame_fence_wait());
                         }
@@ -476,11 +488,13 @@ fn run() -> Result<(), Box<dyn Error>> {
                             .as_ref()
                             .filter(|_| replay && limit <= 900 && current.frames.is_multiple_of(4))
                             .map(|dir| dir.join(format!("toma-{:04}.png", current.frames / 4)));
-                        if let Some(path) = key.as_ref().or_else(|| {
-                            capture
-                                .as_ref()
-                                .filter(|_| current.frames == limit.saturating_sub(1))
-                        }) {
+                        if let Some(path) =
+                            lifecycle_capture.as_ref().or(key.as_ref()).or_else(|| {
+                                capture
+                                    .as_ref()
+                                    .filter(|_| current.frames == limit.saturating_sub(1))
+                            })
+                        {
                             let [w, h] = current.present.extent();
                             match current.present.capture_terrain_rgba(color, view) {
                                 Ok(mut pixels) => {
@@ -509,7 +523,13 @@ fn run() -> Result<(), Box<dyn Error>> {
                     #[cfg(not(feature = "vulkan-preview"))]
                     let drawn = current.present.draw(COLOR);
                     match drawn {
-                        Ok(()) => current.frames = current.frames.saturating_add(1),
+                        Ok(()) => {
+                            #[cfg(feature = "vulkan-preview")]
+                            if let Some(qa) = &lv_lifecycle {
+                                qa.report(&current.present, current.frames)?;
+                            }
+                            current.frames = current.frames.saturating_add(1);
+                        }
                         Err(plusd_vulkan::Error::OutOfDate) => {
                             current.present.recreate()?;
                             window.request_redraw();
@@ -525,6 +545,10 @@ fn run() -> Result<(), Box<dyn Error>> {
                         println!("host-port-presented {}", current.frames);
                     }
                     if current.limit != 0 && current.frames >= current.limit {
+                        #[cfg(feature = "vulkan-preview")]
+                        if std::env::var_os("PLUSD_VECTOR_GPU_READBACK").is_some() {
+                            current.present.report_vector_gpu()?;
+                        }
                         let frames = current.frames;
                         if let Some(probe) = &mut pacing {
                             probe.report();

@@ -135,7 +135,18 @@ impl Swapchain {
         let Some((format, color_space)) = choose_format(&formats) else {
             return Err(Error::Unsupported("un formato de swapchain"));
         };
-        let present_mode = choose_present_mode(&modes);
+        let uncapped_exam = matches!(
+            std::env::var("PLUSD_UNCAPPED_EXAM").as_deref(),
+            Ok("measure" | "profile" | "validate")
+        );
+        let present_mode = choose_present_mode_for(&modes, uncapped_exam);
+        if uncapped_exam {
+            eprintln!(
+                "PlusD UNCAPPED: available={modes:?} chosen={present_mode:?} immediate_supported={} fallback={}",
+                modes.contains(&vk::PresentModeKHR::IMMEDIATE),
+                present_mode != vk::PresentModeKHR::IMMEDIATE
+            );
+        }
         let extent = choose_extent(&capabilities, size);
         if extent.width == 0 || extent.height == 0 {
             return Err(Error::Unsupported(
@@ -317,6 +328,19 @@ pub(crate) fn choose_present_mode(modes: &[vk::PresentModeKHR]) -> vk::PresentMo
     vk::PresentModeKHR::FIFO
 }
 
+/// Opt-in examination only. Never request an unsupported mode, and never
+/// silently change the preference used by ordinary gameplay.
+fn choose_present_mode_for(
+    modes: &[vk::PresentModeKHR],
+    uncapped_exam: bool,
+) -> vk::PresentModeKHR {
+    if uncapped_exam && modes.contains(&vk::PresentModeKHR::IMMEDIATE) {
+        vk::PresentModeKHR::IMMEDIATE
+    } else {
+        choose_present_mode(modes)
+    }
+}
+
 /// Usa el tamaño que fija la superficie; si es `u32::MAX`, acota el deseado.
 pub(crate) fn choose_extent(
     capabilities: &vk::SurfaceCapabilitiesKHR,
@@ -395,6 +419,31 @@ mod tests {
         );
         assert_eq!(
             choose_present_mode(&[vk::PresentModeKHR::IMMEDIATE]),
+            vk::PresentModeKHR::FIFO
+        );
+    }
+
+    #[test]
+    fn uncapped_prefers_supported_immediate_but_preserves_normal_and_fallback() {
+        let modes = [
+            vk::PresentModeKHR::FIFO,
+            vk::PresentModeKHR::MAILBOX,
+            vk::PresentModeKHR::IMMEDIATE,
+        ];
+        assert_eq!(
+            choose_present_mode_for(&modes, false),
+            vk::PresentModeKHR::MAILBOX
+        );
+        assert_eq!(
+            choose_present_mode_for(&modes, true),
+            vk::PresentModeKHR::IMMEDIATE
+        );
+        assert_eq!(
+            choose_present_mode_for(&modes[..2], true),
+            vk::PresentModeKHR::MAILBOX
+        );
+        assert_eq!(
+            choose_present_mode_for(&modes[..1], true),
             vk::PresentModeKHR::FIFO
         );
     }

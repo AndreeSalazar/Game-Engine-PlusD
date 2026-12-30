@@ -1,7 +1,11 @@
+mod prepared;
+pub(crate) use prepared::PreparedRanges;
 mod palette;
+mod visibility_trace;
 use palette::PaletteSet;
-const COMPOSITION_IMAGES: usize = 10;
-const COMPOSITION_PROBE_BINDING: u32 = COMPOSITION_IMAGES as u32;
+use visibility_trace::VisibilityTrace;
+const COMPOSITION_IMAGES: usize = 12;
+const COMPOSITION_PROBE_BINDING: u32 = 10;
 pub(crate) use palette::{
     AREA_LIGHT_BYTES, FOOT_WORD, FRACTURE_PIECES, FRACTURE_WORD, LOCAL_LIGHT_WORD,
     LOCAL_SHADOW_WORD, MAX_LOCAL_LIGHTS, MAX_PROBE_BLOCKERS, MAX_PROBES, PROBE_BLOCKER_WORD,
@@ -23,6 +27,8 @@ const TERRAIN_FRAGMENT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/terrai
 
 pub(crate) struct Pipeline {
     palette: Option<PaletteSet>,
+    history_palette: Option<PaletteSet>,
+    flavor: Flavor,
     start: std::time::Instant,
     device: ash::Device,
     layout: vk::PipelineLayout,
@@ -31,6 +37,8 @@ pub(crate) struct Pipeline {
     atlas: Option<vk::Pipeline>,
     pub(crate) format: vk::Format,
     cull_ranges: bool,
+    vector_lantern: u8,
+    visibility_trace: Option<std::cell::Cell<VisibilityTrace>>,
 }
 
 #[derive(Clone, Copy)]
@@ -155,6 +163,39 @@ impl Pipeline {
         )
     }
 
+    /// A second descriptor set with an identically defined layout. No new
+    /// graphics pipeline, shader modules or frame images are created.
+    pub(crate) fn prepare_history_alternate(
+        &mut self,
+        images: &[vk::ImageView],
+        probe: &crate::memory::Buffer,
+    ) -> Result<(), Error> {
+        let binding = match self.flavor {
+            Flavor::Composition if images.len() == COMPOSITION_IMAGES => COMPOSITION_PROBE_BINDING,
+            Flavor::Snow if images.len() == 1 => 7,
+            _ => return Err(Error::Unsupported("history descriptor contract")),
+        };
+        if self.palette.is_none() || self.history_palette.is_some() {
+            return Err(Error::Unsupported("history descriptor ownership"));
+        }
+        // PaletteSet constructs the exact same binding definitions as create().
+        // There are no immutable samplers or variable-count bindings.
+        self.history_palette = Some(PaletteSet::new(
+            &self.device,
+            None,
+            images,
+            Some(probe),
+            binding,
+            None,
+        )?);
+        Ok(())
+    }
+
+    pub(crate) fn swap_history_palette(&mut self) {
+        assert!(self.palette.is_some() && self.history_palette.is_some());
+        std::mem::swap(&mut self.palette, &mut self.history_palette);
+    }
+
     fn create(
         device: &ash::Device,
         format: vk::Format,
@@ -185,7 +226,7 @@ impl Pipeline {
         let post = !terrain && !images.is_empty();
         let external_image = post && matches!(images.len(), 1 | 2);
         let palette = if terrain || post {
-            // Composition uses 0..9 for frame images and 10 for its probe.
+            // Composition: 0..9 frame images, 10 probe, 11..12 point cache and hint.
             let probe_binding = if flavor == Flavor::Composition {
                 if images.len() != COMPOSITION_IMAGES || buffer.is_some() || previous_pose.is_none()
                 {
@@ -427,6 +468,8 @@ impl Pipeline {
         };
         Ok(Self {
             palette,
+            history_palette: None,
+            flavor,
             start: std::time::Instant::now(),
             device: device.clone(),
             layout,
@@ -435,6 +478,16 @@ impl Pipeline {
             atlas: pipelines.get(2).copied(),
             format,
             cull_ranges,
+            vector_lantern: if terrain && !shadows && !planar {
+                crate::scene::vector_mode()
+            } else {
+                0
+            },
+            visibility_trace: (terrain
+                && !shadows
+                && !planar
+                && std::env::var_os("PLUSD_VECTOR_TRACE").is_some())
+            .then(|| std::cell::Cell::new(VisibilityTrace::default())),
         })
     }
 
@@ -507,6 +560,33 @@ impl Pipeline {
         terrain: Option<SceneDraw<'_>>,
         selection: CasterSelection,
     ) {
+        self.draw_selected_prepared(
+            command,
+            extent,
+            walk,
+            compose_params,
+            daylight,
+            terrain,
+            selection,
+            None,
+        );
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "existing caster contract plus immutable frame-local ranges"
+    )]
+    pub(crate) fn draw_selected_prepared(
+        &self,
+        command: vk::CommandBuffer,
+        extent: vk::Extent2D,
+        walk: &[f32; 7],
+        compose_params: &[f32; 27],
+        daylight: &[u32; 5],
+        terrain: Option<SceneDraw<'_>>,
+        selection: CasterSelection,
+        prepared: Option<&PreparedRanges>,
+    ) {
         let viewport = vk::Viewport::default()
             .width(extent.width as f32)
             .height(extent.height as f32)
@@ -574,6 +654,45 @@ impl Pipeline {
                     )
                     .filter(|m| selection.accepts(m));
                 let draw = |mesh: &Mesh| {
+                    if matches!(self.vector_lantern, 5..=12)
+                        && self.cull_ranges
+                        && self.visibility_trace.is_none()
+                        && let Some(gpu) = &mesh.vector_gpu
+                        && gpu.prepared()
+                    {
+                        self.device
+                            .cmd_bind_vertex_buffers(command, 0, &[mesh.vertices.raw], &[0]);
+                        self.device.cmd_bind_index_buffer(
+                            command,
+                            mesh.indices.raw,
+                            0,
+                            vk::IndexType::UINT32,
+                        );
+                        gpu.draw(command);
+                        return;
+                    }
+                    let selection_start = self
+                        .visibility_trace
+                        .as_ref()
+                        .map(|_| std::time::Instant::now());
+                    let computed;
+                    let selected = if let Some(cached) = prepared.and_then(|p| p.get(camera, mesh))
+                    {
+                        cached.as_ref()
+                    } else {
+                        computed = if self.cull_ranges {
+                            mesh.visible_ranges(camera, self.vector_lantern)
+                        } else {
+                            None
+                        };
+                        computed.as_ref()
+                    };
+                    if let (Some(trace), Some(start)) = (&self.visibility_trace, selection_start) {
+                        let elapsed = start.elapsed();
+                        let mut counter = trace.get();
+                        counter.record(mesh, selected, elapsed);
+                        trace.set(counter);
+                    }
                     self.device
                         .cmd_bind_vertex_buffers(command, 0, &[mesh.vertices.raw], &[0]);
                     self.device.cmd_bind_index_buffer(
@@ -582,10 +701,8 @@ impl Pipeline {
                         0,
                         vk::IndexType::UINT32,
                     );
-                    if self.cull_ranges
-                        && let Some(ranges) = mesh.visible_ranges(camera)
-                    {
-                        for (first, count) in ranges {
+                    if let Some(selected) = selected {
+                        for &(first, count) in selected.ranges.iter() {
                             self.device.cmd_draw_indexed(command, count, 1, first, 0, 0);
                         }
                     } else {
@@ -625,6 +742,11 @@ impl Pipeline {
                         current = pipeline;
                     }
                     draw(m);
+                }
+                if let Some(trace) = &self.visibility_trace {
+                    let mut counter = trace.get();
+                    counter.finish_pass();
+                    trace.set(counter);
                 }
                 // The optional indirect eye draw inherits our original pipeline.
                 if current != self.pipeline {
@@ -677,7 +799,12 @@ impl Pipeline {
                         bytemuck::bytes_of(daylight),
                     );
                 }
-                self.device.cmd_draw(command, 3, 1, 0, 0);
+                if compose_params[5] == 31.0 && self.format == vk::Format::R32G32B32A32_SFLOAT {
+                    self.device
+                        .cmd_draw(command, 6, compose_params[11] as u32, 0, 0);
+                } else {
+                    self.device.cmd_draw(command, 3, 1, 0, 0);
+                }
             }
         }
     }
@@ -685,6 +812,9 @@ impl Pipeline {
 
 impl Drop for Pipeline {
     fn drop(&mut self) {
+        if let Some(trace) = &self.visibility_trace {
+            trace.get().report();
+        }
         // SAFETY: Present espera al dispositivo antes de sustituir o destruir el pipeline.
         unsafe {
             self.device.destroy_pipeline(self.pipeline, None);

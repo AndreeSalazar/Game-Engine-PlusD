@@ -44,6 +44,11 @@ pub(crate) struct Device {
     queue: vk::Queue,
     info: Info,
     presentation: bool,
+    memory_budget: bool,
+    #[cfg(feature = "preview")]
+    indirect_limit: u32,
+    #[cfg(feature = "preview")]
+    indirect_count: bool,
 }
 
 impl Device {
@@ -90,6 +95,7 @@ impl Device {
             });
         };
 
+        let mut memory_budget = false;
         let mut extension_names: Vec<&std::ffi::CStr> = Vec::new();
         let mut features = vk::PhysicalDeviceVulkan13Features::default();
         if presentation {
@@ -119,6 +125,19 @@ impl Device {
                 return Err(Error::Unsupported("shader demote to helper invocation"));
             }
             extension_names.push(vk::KHR_SWAPCHAIN_NAME);
+            if std::env::var_os("PLUSD_VK_BUDGET_TRACE").is_some() {
+                memory_budget = info.api >= vk::API_VERSION_1_1
+                    && available.iter().any(|extension| {
+                        extension
+                            .extension_name_as_c_str()
+                            .is_ok_and(|name| name == vk::EXT_MEMORY_BUDGET_NAME)
+                    });
+                if memory_budget {
+                    extension_names.push(vk::EXT_MEMORY_BUDGET_NAME);
+                } else {
+                    eprintln!("PlusD budget trace: VK_EXT_memory_budget unavailable");
+                }
+            }
             features = vk::PhysicalDeviceVulkan13Features::default()
                 .dynamic_rendering(true)
                 .synchronization2(true)
@@ -131,7 +150,54 @@ impl Device {
             .queue_priorities(&priorities)];
         let extension_pointers: Vec<*const std::ffi::c_char> =
             extension_names.iter().map(|name| name.as_ptr()).collect();
-        let mut create_info = vk::DeviceCreateInfo::default().queue_create_infos(&queue_info);
+        // LV-GPU is opt-in; query the chosen queue and feature before enabling multi-draw.
+        let lv_gpu = cfg!(feature = "preview")
+            && matches!(
+                std::env::var("PLUSD_VECTOR_LANTERN").as_deref(),
+                Ok("5" | "6" | "7" | "8" | "9" | "10" | "11" | "12")
+            );
+        let queue_compute =
+            unsafe { raw_instance.get_physical_device_queue_family_properties(physical) }
+                [graphics as usize]
+                .queue_flags
+                .contains(vk::QueueFlags::COMPUTE);
+        #[cfg(feature = "preview")]
+        let properties = unsafe { raw_instance.get_physical_device_properties(physical) };
+        let supported = unsafe { raw_instance.get_physical_device_features(physical) };
+        let multi_draw = lv_gpu && queue_compute && supported.multi_draw_indirect == vk::TRUE;
+        #[cfg(feature = "preview")]
+        let indirect_limit = if !lv_gpu || !queue_compute {
+            0
+        } else if multi_draw {
+            properties.limits.max_draw_indirect_count.max(1)
+        } else {
+            1
+        };
+        let want_count = lv_gpu
+            && multi_draw
+            && info.api >= vk::API_VERSION_1_2
+            && matches!(
+                std::env::var("PLUSD_VECTOR_LANTERN").as_deref(),
+                Ok("7" | "8" | "9" | "10" | "11" | "12")
+            );
+        let mut supported12 = vk::PhysicalDeviceVulkan12Features::default();
+        if want_count {
+            // SAFETY: query structure is live and belongs to the selected physical adapter.
+            unsafe {
+                let mut query = vk::PhysicalDeviceFeatures2::default().push_next(&mut supported12);
+                raw_instance.get_physical_device_features2(physical, &mut query);
+            }
+        }
+        let indirect_count = want_count && supported12.draw_indirect_count == vk::TRUE;
+        let mut enabled12 =
+            vk::PhysicalDeviceVulkan12Features::default().draw_indirect_count(indirect_count);
+        let enabled = vk::PhysicalDeviceFeatures::default().multi_draw_indirect(multi_draw);
+        let mut create_info = vk::DeviceCreateInfo::default()
+            .queue_create_infos(&queue_info)
+            .enabled_features(&enabled);
+        if indirect_count {
+            create_info = create_info.push_next(&mut enabled12);
+        }
         if presentation {
             create_info = create_info
                 .enabled_extension_names(&extension_pointers)
@@ -151,6 +217,11 @@ impl Device {
             queue,
             info,
             presentation,
+            memory_budget,
+            #[cfg(feature = "preview")]
+            indirect_limit,
+            #[cfg(feature = "preview")]
+            indirect_count,
         })
     }
 
@@ -166,6 +237,15 @@ impl Device {
         self.queue
     }
 
+    #[cfg(feature = "preview")]
+    pub(crate) fn indirect_count(&self) -> bool {
+        self.indirect_count
+    }
+    #[cfg(feature = "preview")]
+    pub(crate) fn indirect_limit(&self) -> u32 {
+        self.indirect_limit
+    }
+
     pub(crate) fn graphics_queue(&self) -> u32 {
         self.graphics
     }
@@ -175,6 +255,10 @@ impl Device {
     }
 
     /// `true` si el dispositivo se abrió con swapchain y dynamic rendering.
+    pub(crate) fn memory_budget(&self) -> bool {
+        self.memory_budget
+    }
+
     pub(crate) fn presentation(&self) -> bool {
         self.presentation
     }

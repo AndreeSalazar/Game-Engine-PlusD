@@ -52,6 +52,7 @@ fn main() {
         println!("cargo:rerun-if-changed=shaders/scene/materials/{material}");
     }
     println!("cargo:rerun-if-changed=shaders/scene/software-ray.glsl");
+    println!("cargo:rerun-if-changed=shaders/scene/cine-emission.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/world-light.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/oclusion.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/atmosfera.glsl");
@@ -102,6 +103,15 @@ fn main() {
             .args(["--target-env", &target])
             .arg(&output));
     }
+    let lv_source = "shaders/scene/vector-lantern.comp";
+    let lv_output = Path::new(&out).join("vector-lantern.comp.spv");
+    println!("cargo:rerun-if-changed={lv_source}");
+    run(Command::new(tool(&format!("glslc{suffix}")))
+        .args(["--target-env=vulkan1.1", lv_source, "-o"])
+        .arg(&lv_output));
+    run(Command::new(tool(&format!("spirv-val{suffix}")))
+        .args(["--target-env", "vulkan1.1"])
+        .arg(&lv_output));
     // Shaders dedicados del caster de sombra (plantilla reutilizable: un modelo nuevo no crea shader nuevo).
     println!("cargo:rerun-if-changed=shaders/scene/materials/prop-atlas.glsl");
     for shader in ["shadow_caster.vert", "shadow_caster.frag", "prop-mask.frag"] {

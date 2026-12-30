@@ -24,13 +24,15 @@ impl<W> Present<W> {
             .terrain
             .as_mut()
             .ok_or(Error::Unsupported("capa sin terreno"))?;
-        let mesh = Mesh::new_with_uv(
+        let fresh_residency = !terrain.layers.contains_key(&id);
+        let mesh = Mesh::new_with_uv_residency(
             &self.device,
             terrain.memory,
             vertices,
             material_uv,
             indices,
             (0, 0),
+            fresh_residency,
         )?;
         terrain.replace_layer(&self.sync, id, Some(mesh))
     }
@@ -49,6 +51,7 @@ impl<W> Present<W> {
             .get_mut(&id)
             .ok_or(Error::Unsupported("unknown layer"))?;
         layer.visible = visible;
+        terrain.refresh_optical_layer(id);
         Ok(())
     }
 
@@ -79,6 +82,7 @@ impl<W> Present<W> {
             return Err(Error::Unsupported("invalid index window"));
         }
         layer.index_window = Some((first, count));
+        terrain.refresh_optical_layer(id);
         Ok(())
     }
 
@@ -111,7 +115,12 @@ impl<W> Present<W> {
         }
         let next = super::super::eyes::Eyes::new(&self.device, t.memory, &t.previous_pose, bounds)?;
         self.sync.wait()?;
+        let previous = t.eyes.as_ref().map(|(eye, _)| *eye);
         t.eyes = Some((id, next));
+        if let Some(old) = previous.filter(|old| *old != id) {
+            t.refresh_optical_layer(old);
+        }
+        t.refresh_optical_layer(id);
         Ok(())
     }
 
@@ -122,6 +131,48 @@ impl<W> Present<W> {
         };
         self.sync.wait()?;
         eyes.stats_after_fence().map(Some)
+    }
+
+    /// Diagnostic only, after final frame; never used to select graphics work.
+    pub fn report_vector_gpu(&self) -> Result<(), Error> {
+        let Some(t) = &self.terrain else {
+            return Ok(());
+        };
+        self.sync.wait()?;
+        if let Some(graph) = &t.optical_graph {
+            if graph.selected() != t.optical_scan() {
+                return Err(Error::Unsupported("LV-GRAPH source oracle mismatch"));
+            }
+            graph.report();
+        }
+        for mesh in std::iter::once(&t.mesh).chain(t.layers.values()) {
+            if let Some(gpu) = &mesh.vector_gpu
+                && gpu.prepared()
+            {
+                let camera = gpu
+                    .diagnostic_camera()
+                    .ok_or(Error::Unsupported("LV-GPU no diagnostic camera"))?;
+                let expected = mesh
+                    .visible_ranges(&camera, 0)
+                    .ok_or(Error::Unsupported("LV-GPU no CPU oracle"))?;
+                let minimum = gpu
+                    .optical_blockers()
+                    .map(|b| mesh.optical_minimum(&camera, &b));
+                let (groups, visible, indices, calls) =
+                    gpu.diagnostic_idle(&expected.ranges, minimum.as_deref())?;
+                eprintln!(
+                    "PlusD LV-GPU final: mesh={} groups={groups} visible={visible} gpu_indices={indices}/{} indirect_calls={calls} cpu_ranges={}",
+                    mesh.shadow_id,
+                    mesh.count,
+                    if minimum.is_some() {
+                        "certified_subset"
+                    } else {
+                        "exact"
+                    }
+                );
+            }
+        }
+        Ok(())
     }
 
     /// Number of uploaded indices in a resident world layer, without a GPU wait.

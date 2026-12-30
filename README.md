@@ -27,10 +27,11 @@ El modo estándar híbrido se conserva como base; Path Tracing adaptativo y Ultr
 ### Laboratorio técnico: qué aprendió PlusD (29 de diciembre de 2026)
 
 El laboratorio cinematográfico y Linterna Vectorial conserva **47 hitos locales**
-de investigación, incluido lo que no produjo una mejora. El código de esos
-experimentos permanece en lab/gi-cine-01; esta consolidación de master
-incorpora su documentación y un analizador independiente, no certifica
-ni habilita los candidatos GPU.
+de investigación, incluido lo que no produjo una mejora, más el hito de reloj
+temporal. Master integra el código del laboratorio (49926fe) con la base de
+Astra; las rutas experimentales conservan sus controles explícitos y no se
+promueven por defecto. El historial original permanece en lab/gi-cine-01.
+Integración técnica no equivale a aprobación global del Examen CINE.
 
 | Línea | Aprendizaje verificado |
 |---|---|

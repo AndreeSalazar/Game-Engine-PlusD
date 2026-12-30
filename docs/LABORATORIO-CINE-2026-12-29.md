@@ -1,6 +1,6 @@
 # PlusD - bitácora consolidada del laboratorio cinematográfico y Linterna Vectorial
 **Autor y dirección:** Eddi Andreé Salazar Matos. Corte de evidencia: 29 de diciembre de 2026.
-**Master de partida:** 269abf3, incluye las mejoras de profundidad voxel, Vulkan y documentación de Astra. **Laboratorio:** lab/gi-cine-01, c49a2b7, 47 commits sobre la base común d690fbf. El código experimental está conservado allí, no fusionado ni habilitado en master. Este documento conserva las decisiones, incluidos los experimentos negativos, sin publicar evidencia privada.
+**Master de partida:** 269abf3, incluye las mejoras de profundidad voxel, Vulkan y documentación de Astra. **Laboratorio:** lab/gi-cine-01, c49a2b7, 47 commits sobre la base común d690fbf. En el corte inicial el código experimental estaba conservado allí sin fusionar. Consultar el seguimiento de integración al final. Este documento conserva las decisiones, incluidos los experimentos negativos, sin publicar evidencia privada.
 
 ## Por qué existe el laboratorio
 Blender es el director de arte; PlusD interpreta y ejecuta en tiempo real. No basta con que una imagen se parezca a cine: el motor debe respetar la vida del mundo, física, animación y luz, sin gastar recursos que no contribuyan. El criterio es reducir coste real sin degradación silenciosa. Mantener el estándar híbrido, rutas de respaldo y Ultra opcional. No hay afirmación de equivalencia con RenderMan, Unreal o Cyberpunk.
@@ -26,7 +26,7 @@ Blender es el director de arte; PlusD interpreta y ejecuta en tiempo real. No ba
 | [Leyes](LEY-DE-INGENIERIA-PLUSD.md) | L10 beneficio medido, L11 reflejo directo, L12 soberanía del tiempo. | Las dos últimas son propuestas documentadas; la corrección QA de reloj aún no implementada. |
 
 ## Estado de promoción
-- Código conservado íntegro en lab/gi-cine-01 (c49a2b7). Master consolida el conocimiento y el analizador independiente de trazas; no activa las rutas GPU experimentales.
+- Corte anterior: código conservado en lab/gi-cine-01 (c49a2b7); master consolidaba conocimiento y analizador de trazas. La integración posterior conserva rutas GPU experimentales sin promoverlas por defecto.
 - 230 pruebas Rust del lab (67 backend + 163 binario) y Clippy limpios en fe29ebf; 1 microbenchmark ignorado. No equivale a aprobación de la combinación con todos los escenarios del juego.
 - [Matriz de madurez](MADUREZ-PLUSD.md): C02 local no es C03 global; C01-C10, C06-U/S y C07-L según alcance. Objetivo mínimo GT 1030 2 GB 720p/30 raster, recomendado RTX 3060 12 GB/Ryzen 5600X 1080p/60; requisitos no anunciados ni garantizados.
 - El hito de reloj de QA: entrada fija no es necesariamente tiempo fijo. El código usa elapsed_seconds fuera de replay; investigar con estado y reloj por número de cuadro, comparar A/A, B/B, A/B, y sólo después promover candidatos.
@@ -90,7 +90,7 @@ RGB exactas (100%, max 0/255), A/A, B/B y A/B de copias vs alias modo2.
 231 pruebas, Clippy limpio. C03 local de geometría/cámara en verde;
 C03 global de juego, 1080p dinámico y C06 siguen pendientes.
 [Contrato, método y evidencia](LV-TEMPORAL-CLOCK-01.md).
-El código sigue en el laboratorio, sin promoción a master.
+El hito se verificó en el laboratorio, sin promoción global.
 
 ### Relación con la base de Astra
 La base de este laboratorio es d690fbf. La mejora de Astra aplica prepass
@@ -102,3 +102,13 @@ registraron 82,66 / 85,63 / 83,04 FPS y p95 16,063 / 15,669 / 16,303 ms,
 235 intervalos tardíos de 10.800. No significa cero tardíos ni aprobado
 el examen completo, ni que los FPS se sumen a nuestros pilotos.
 [Diagnóstico y condiciones de Astra](PROFUNDIDAD-VOXEL.md).
+
+## Integración de ambos worktrees
+GI-Control-d690fbf corresponde a la base de Astra, ya antecesora de master.
+Su archivo Muro.baked.json modificado localmente es producto de pruebas y
+no se incorpora. GI-Adaptativo-01 conserva las 48 revisiones del laboratorio
+hasta 49926fe. La integración conserva ambos historiales, la documentación
+de master y las rutas experimentales opt-in; no elimina los worktrees
+originales ni declara aprobado el examen CINE global. No cambiar el preset
+estable ni anunciar Path Tracing completo. Consulta el documento
+[INTEGRACION-LV-MASTER](INTEGRACION-LV-MASTER.md) para ver las verificaciones.

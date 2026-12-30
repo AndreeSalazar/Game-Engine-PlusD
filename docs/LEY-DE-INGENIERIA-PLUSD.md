@@ -1,6 +1,6 @@
 # Ley de ingeniería de PlusD
 
-> **Alcance de esta bitácora:** evidencia del laboratorio lab/gi-cine-01, no disponibilidad automática en master. Los interruptores experimentales descritos requieren esa rama de código; consultar [estado y decisiones](LABORATORIO-CINE-2026-12-29.md).
+> **Alcance de esta bitácora:** evidencia histórica del laboratorio lab/gi-cine-01. El código se integra en master como experimental, no como promoción de calidad o rendimiento; consultar [estado y decisiones](LABORATORIO-CINE-2026-12-29.md). Los resultados y modos concretos pertenecen a sus revisiones originales.
 
 Aplicación al motor del tratado *Ley de Ingeniería Maestra* de Eddi Andreé Salazar Matos, edición de trabajo del 28 de diciembre de 2026. Referencia metodológica para el juego y sus herramientas. El motor se construye sin ese libro, sin SUPER GRAFO y sin proyectos privados. Las reglas del repositorio siguen en [AGENTS.md](../AGENTS.md).
 

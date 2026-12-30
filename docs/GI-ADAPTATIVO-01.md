@@ -1,6 +1,6 @@
 # GI adaptativa 01 — piloto CINE (NO PROMOCIONADO)
 
-> **Alcance de esta bitácora:** evidencia del laboratorio lab/gi-cine-01, no disponibilidad automática en master. Los interruptores experimentales descritos requieren esa rama de código; consultar [estado y decisiones](LABORATORIO-CINE-2026-12-29.md).
+> **Alcance de esta bitácora:** evidencia histórica del laboratorio lab/gi-cine-01. El código se integra en master como experimental, no como promoción de calidad o rendimiento; consultar [estado y decisiones](LABORATORIO-CINE-2026-12-29.md). Los resultados y modos concretos pertenecen a sus revisiones originales.
 Consume geometría visible, material, radiancia y normales de la estimación existente de rebote de pantalla. Entrega la misma aproximación con límite de error acumulado de 0,0015 HDR lineal por componente. Modo 1 descarta contribuciones después de conocer material/facing; modo 2 prueba el rechazo previo a la lectura de material con límite conservador. El modo por defecto 0 conserva la ruta original. No es un trazador nuevo ni ReSTIR; el historial temporal actual todavía no conserva GI separada.
 
 **Dueños:** rebote.glsl, compose.frag, present.rs y present/passes.rs. Modo experimental PLUSD_ADAPTIVE_BOUNCE=1 o 2. No amplía push constants; preserva bits anteriores y visión nocturna. Revisión base d690fbf, checkout separado. No se instaló ni se cambió el default de producción.

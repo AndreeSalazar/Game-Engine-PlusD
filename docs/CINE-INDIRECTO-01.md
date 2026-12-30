@@ -1,6 +1,6 @@
 # CINE indirecto 01 — prueba de transporte secundario, NO PROMOCIONADO
 
-> **Alcance de esta bitácora:** evidencia del laboratorio lab/gi-cine-01, no disponibilidad automática en master. Los interruptores experimentales descritos requieren esa rama de código; consultar [estado y decisiones](LABORATORIO-CINE-2026-12-29.md).
+> **Alcance de esta bitácora:** evidencia histórica del laboratorio lab/gi-cine-01. El código se integra en master como experimental, no como promoción de calidad o rendimiento; consultar [estado y decisiones](LABORATORIO-CINE-2026-12-29.md). Los resultados y modos concretos pertenecen a sus revisiones originales.
 **Base:** 70311dc en rama experimental lab/gi-cine-01. Master intacto.
 **Propósito:** añadir un rebote difuso real a partir de la superficie primaria PBR, con intersección en el BVH estático y evaluación de un emisor desde la superficie alcanzada. El estimador directo permanece separado conceptualmente, no se denomina Path Tracing completo.
 - PLUSD_CINE_EMISSION=8 activa ocho muestras de emisión directa; PLUSD_CINE_INDIRECT=0 las conserva, 1 usa dos direcciones coseno de hemisferio y un siguiente evento; 2 usa 16 direcciones estratificadas y dos muestras de siguiente evento por hit. El segundo modo es una referencia experimental de calidad, no un presupuesto jugable.

@@ -1,5 +1,6 @@
 mod ambient;
 mod authored_camera;
+mod cine_emission;
 pub mod daylight;
 mod grass;
 mod inspection;
@@ -76,6 +77,10 @@ pub struct Coast {
     stream_cache: Option<streaming::Cache>,
     #[serde(skip)]
     ambient_seconds: f64,
+    #[serde(skip)]
+    cine_samples: Option<u32>,
+    #[serde(skip)]
+    cine_installed: bool,
 }
 #[derive(Clone, Deserialize)]
 struct SceneProbe {
@@ -99,6 +104,8 @@ struct Layer {
     irradiance_from_mesh: bool,
     #[serde(default)]
     ambient: Option<ambient::Clip>,
+    #[serde(default)]
+    cine_ray_group: bool,
 }
 
 #[derive(Deserialize)]
@@ -253,6 +260,18 @@ impl Coast {
             return Err("sector demasiado grande".into());
         }
         let mut coast: Self = serde_json::from_slice(&bytes)?;
+        coast.cine_samples = std::env::var("PLUSD_CINE_EMISSION")
+            .ok()
+            .and_then(|s| s.parse::<u32>().ok())
+            .filter(|s| matches!(s, 0 | 1 | 2 | 4 | 8))
+            .map(
+                |s| match (s, std::env::var("PLUSD_CINE_INDIRECT").as_deref()) {
+                    (1 | 2 | 4 | 8, Ok("1")) => s | 16,
+                    (1 | 2 | 4 | 8, Ok("2")) => s | 32,
+                    _ => s,
+                },
+            );
+        coast.validate_cine_group()?;
         if coast.authored_camera.as_ref().is_some_and(|c| !c.valid())
             || (coast.authored_camera.is_some() && coast.world_walk)
         {
@@ -574,6 +593,7 @@ impl Coast {
                 eprintln!("Paseo · descargar {}", layer.file);
             }
         }
+        self.refresh_cine_group(present)?;
         for (id, layer) in self
             .layers
             .iter_mut()

@@ -21,7 +21,13 @@ impl<W> Present<W> {
         attachment: vk::RenderingAttachmentInfo<'_>,
         info: vk::RenderingInfo<'_>,
     ) {
+        let prepared = self
+            .shadow_prepared
+            .take()
+            .filter(|p| camera.is_some_and(|cam| p.matches(cam, self.daylight)));
         let mut compose_params = [0.0; 27];
+        let mut temporal_key = None;
+        let mut shadow_reused = false;
         if let (Some(t), Some(cam)) = (self.terrain.as_mut(), camera) {
             // The camera basis is an orthonormal transform, not a projection
             // offset. Do not perturb it for TAA until projection jitter and
@@ -31,11 +37,12 @@ impl<W> Present<W> {
                 timer.begin(command);
             }
             // History inputs belong to the preceding frame.
-            let seconds = if self.replay {
-                self.actor_walk[6]
-            } else {
-                self.pipeline.elapsed_seconds()
-            };
+            let seconds = render_seconds(
+                self.validation_frame,
+                self.replay,
+                self.actor_walk[6],
+                || self.pipeline.elapsed_seconds(),
+            );
             let signature = FrameHistory {
                 camera: cam,
                 daylight: self.daylight,
@@ -46,29 +53,17 @@ impl<W> Present<W> {
             if t.frame.previous.get().is_none() {
                 t.frame.history.prepare_history(command);
                 t.frame.previous_geometry.prepare_history(command);
+                if let Some(cache) = &t.frame.radiance_points {
+                    cache.image.prepare_history(command);
+                    if let Some(temporal) = &cache.temporal {
+                        temporal.previous_light.prepare_history(command);
+                    }
+                }
             }
             let previous = t.frame.previous.replace(Some(signature));
-            let sun = if self.daylight[0] == 0 {
-                [-0.44, 0.29, -0.85]
-            } else {
-                let v = self.daylight[0].to_le_bytes();
-                [0, 1, 2].map(|i| f32::from(v[i]) / 127.5 - 1.0)
-            };
-            let normalize = |v: [f32; 3]| {
-                let len = v[0].hypot(v[1]).hypot(v[2]);
-                v.map(|x| x / len)
-            };
-            let sun = normalize(sun);
-            let right = if sun[0].hypot(sun[2]) > 0.001 {
-                normalize([sun[2], 0.0, -sun[0]])
-            } else {
-                [1.0, 0.0, 0.0]
-            };
-            let up = [
-                sun[1] * right[2] - sun[2] * right[1],
-                sun[2] * right[0] - sun[0] * right[2],
-                sun[0] * right[1] - sun[1] * right[0],
-            ];
+            let (sun, right, up) = prepared
+                .as_ref()
+                .map_or_else(|| super::shadow_prepare::basis(self.daylight), |p| p.basis);
             let view_axis = |v: [f32; 3]| {
                 let dot = |r: usize| cam[r][0] * v[0] + cam[r][1] * v[1] + cam[r][2] * v[2];
                 [dot(1), -dot(2), dot(3)]
@@ -133,6 +128,8 @@ impl<W> Present<W> {
                 0.0,
             ];
             let buffer = t.previous_pose.raw;
+            let audit = &t.frame.uniform_audit;
+            let dev = &self.device;
             let dependency = [vk::BufferMemoryBarrier2::default()
                 .src_stage_mask(vk::PipelineStageFlags2::ALL_TRANSFER)
                 .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
@@ -148,12 +145,13 @@ impl<W> Present<W> {
             // SAFETY: the frame fence has completed the last use; the buffer is live and
             // has TRANSFER_DST usage. Both commands are outside rendering.
             unsafe {
-                self.device
-                    .cmd_update_buffer(command, buffer, 0, bytemuck::bytes_of(&pose));
-                self.device.cmd_pipeline_barrier2(
-                    command,
-                    &vk::DependencyInfo::default().buffer_memory_barriers(&dependency),
-                );
+                if audit.needs_write(super::uniform_audit::Slot::Pose, bytemuck::cast(pose)) {
+                    audit.write(dev, command, buffer, 0, bytemuck::bytes_of(&pose));
+                    self.device.cmd_pipeline_barrier2(
+                        command,
+                        &vk::DependencyInfo::default().buffer_memory_barriers(&dependency),
+                    );
+                }
                 // Also expose the world basis and render clock to rainy sectors.
                 // The camera occupies the same four reserved vec4s on every map.
                 if t.winter_footprints.is_none()
@@ -165,12 +163,7 @@ impl<W> Present<W> {
                     for axis in &mut sky[2..] {
                         axis[3] = 0.0;
                     }
-                    self.device.cmd_update_buffer(
-                        command,
-                        buffer,
-                        offset,
-                        bytemuck::bytes_of(&sky),
-                    );
+                    audit.write(dev, command, buffer, offset, bytemuck::bytes_of(&sky));
                     let barrier = [dependency[0].offset(offset).size(80)];
                     self.device.cmd_pipeline_barrier2(
                         command,
@@ -205,15 +198,15 @@ impl<W> Present<W> {
                     packet[mark_end + 3] = t.winter_air[0];
                     packet[mark_end + 4..].copy_from_slice(&t.winter_foot_fill);
                     let bytes = bytemuck::cast_slice(&packet);
-                    self.device
-                        .cmd_update_buffer(command, buffer, offset, bytes);
+                    audit.write(dev, command, buffer, offset, bytes);
                     let sky_offset = (crate::pipeline::WINTER_CLOUD_WORD * 4) as u64;
                     let mut sky_packet = [t.winter_clouds, cam[0], cam[1], cam[2], cam[3]];
                     // The shader uses only the XYZ of these two basis vectors.
                     sky_packet[2][3] = f32::from(t.winter_refuge_finish[0]);
                     sky_packet[3][3] = f32::from(t.winter_refuge_finish[1]);
                     sky_packet[4][3] = f32::from(t.refuge_draft);
-                    self.device.cmd_update_buffer(
+                    audit.write(
+                        dev,
                         command,
                         buffer,
                         sky_offset,
@@ -226,8 +219,7 @@ impl<W> Present<W> {
                         1
                     };
                     let ground_data = bytemuck::cast_slice(&t.winter_ground[..count]);
-                    self.device
-                        .cmd_update_buffer(command, buffer, ground_offset, ground_data);
+                    audit.write(dev, command, buffer, ground_offset, ground_data);
                     let barrier = [
                         dependency[0]
                             .offset(ground_offset)
@@ -252,14 +244,14 @@ impl<W> Present<W> {
                 // SAFETY: frame fence completed prior reads; both ranges are
                 // aligned and inside the same live scene uniform buffer.
                 unsafe {
-                    self.device.cmd_update_buffer(
+                    audit.write(
+                        dev,
                         command,
                         buffer,
                         count_offset,
                         bytemuck::bytes_of(&packet.count),
                     );
-                    self.device
-                        .cmd_update_buffer(command, buffer, slot_offset, bytes);
+                    audit.write(dev, command, buffer, slot_offset, bytes);
                     self.device.cmd_pipeline_barrier2(
                         command,
                         &vk::DependencyInfo::default().buffer_memory_barriers(&barriers),
@@ -276,8 +268,7 @@ impl<W> Present<W> {
                     .dst_stage_mask(vk::PipelineStageFlags2::FRAGMENT_SHADER)];
                 // SAFETY: separate, frame-fenced uniform descriptor range after the scene block.
                 unsafe {
-                    self.device
-                        .cmd_update_buffer(command, buffer, offset, bytes);
+                    audit.write(dev, command, buffer, offset, bytes);
                     self.device.cmd_pipeline_barrier2(
                         command,
                         &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
@@ -300,8 +291,7 @@ impl<W> Present<W> {
                 // SAFETY: this range is reserved for piece translations in the same
                 // frame-synchronized uniform buffer. It is visible to the shadow and scene passes.
                 unsafe {
-                    self.device
-                        .cmd_update_buffer(command, buffer, offset, bytes);
+                    audit.write(dev, command, buffer, offset, bytes);
                     self.device.cmd_pipeline_barrier2(
                         command,
                         &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
@@ -314,12 +304,7 @@ impl<W> Present<W> {
                 let barrier = [dependency[0].offset(offset).size(16)];
                 // SAFETY: this trailing uniform vector belongs to the per-frame light.
                 unsafe {
-                    self.device.cmd_update_buffer(
-                        command,
-                        buffer,
-                        offset,
-                        bytemuck::bytes_of(&lamp),
-                    );
+                    audit.write(dev, command, buffer, offset, bytemuck::bytes_of(&lamp));
                     self.device.cmd_pipeline_barrier2(
                         command,
                         &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
@@ -335,8 +320,7 @@ impl<W> Present<W> {
                     .dst_stage_mask(vk::PipelineStageFlags2::VERTEX_SHADER)];
                 // SAFETY: disjoint reserved UBO range, synchronized by the same frame fence.
                 unsafe {
-                    self.device
-                        .cmd_update_buffer(command, buffer, offset, bytes);
+                    audit.write(dev, command, buffer, offset, bytes);
                     self.device.cmd_pipeline_barrier2(
                         command,
                         &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
@@ -353,8 +337,7 @@ impl<W> Present<W> {
                 // SAFETY: the isolated pose range belongs to the frame-fenced scene buffer.
                 // The same vertex transform is read by the depth, shadow and color passes.
                 unsafe {
-                    self.device
-                        .cmd_update_buffer(command, buffer, offset, bytes);
+                    audit.write(dev, command, buffer, offset, bytes);
                     self.device.cmd_pipeline_barrier2(
                         command,
                         &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
@@ -367,8 +350,7 @@ impl<W> Present<W> {
                 let barrier = [dependency[0].offset(offset).size(bytes.len() as u64)];
                 // SAFETY: the room packet owns the last disjoint range of this frame-fenced uniform.
                 unsafe {
-                    self.device
-                        .cmd_update_buffer(command, buffer, offset, bytes);
+                    audit.write(dev, command, buffer, offset, bytes);
                     self.device.cmd_pipeline_barrier2(
                         command,
                         &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
@@ -381,8 +363,7 @@ impl<W> Present<W> {
                 let barrier = [dependency[0].offset(offset).size(bytes.len() as u64)];
                 // SAFETY: this tail of the frame-fenced buffer is disjoint from the outdoor marks.
                 unsafe {
-                    self.device
-                        .cmd_update_buffer(command, buffer, offset, bytes);
+                    audit.write(dev, command, buffer, offset, bytes);
                     self.device.cmd_pipeline_barrier2(
                         command,
                         &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
@@ -395,8 +376,7 @@ impl<W> Present<W> {
                 let barrier = [dependency[0].offset(offset).size(bytes.len() as u64)];
                 // SAFETY: this UBO tail is reserved for the optional winter cycle.
                 unsafe {
-                    self.device
-                        .cmd_update_buffer(command, buffer, offset, bytes);
+                    audit.write(dev, command, buffer, offset, bytes);
                     self.device.cmd_pipeline_barrier2(
                         command,
                         &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
@@ -412,8 +392,7 @@ impl<W> Present<W> {
                     .dst_stage_mask(vk::PipelineStageFlags2::FRAGMENT_SHADER)];
                 // SAFETY: disjoint space in the scene uniform, synchronized by the frame fence.
                 unsafe {
-                    self.device
-                        .cmd_update_buffer(command, buffer, offset, bytes);
+                    audit.write(dev, command, buffer, offset, bytes);
                     self.device.cmd_pipeline_barrier2(
                         command,
                         &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
@@ -429,8 +408,7 @@ impl<W> Present<W> {
                     .dst_stage_mask(vk::PipelineStageFlags2::FRAGMENT_SHADER)];
                 // SAFETY: the chart packet has a reserved range in this frame-fenced UBO.
                 unsafe {
-                    self.device
-                        .cmd_update_buffer(command, buffer, offset, bytes);
+                    audit.write(dev, command, buffer, offset, bytes);
                     self.device.cmd_pipeline_barrier2(
                         command,
                         &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
@@ -440,30 +418,76 @@ impl<W> Present<W> {
             if let Some((_, eyes)) = &t.eyes {
                 eyes.select(command, &cam);
             }
-            let cascades = std::array::from_fn::<_, 3, _>(|i| {
-                let forward = if t.world_light.is_some() {
-                    cam[3]
-                } else {
-                    [0.; 4]
+            let indirect_limit = self._context.device().indirect_limit();
+            let indirect_count = self._context.device().indirect_count();
+            if indirect_limit != 0
+                && std::env::var_os("PLUSD_SCENE_UNCULLED").is_none()
+                && std::env::var_os("PLUSD_VECTOR_TRACE").is_none()
+            {
+                // Mode 12 borrows an event-maintained top-four packet. The
+                // legacy mode 11 is retained for controlled comparison.
+                let scanned = (crate::scene::vector_mode() == 11).then(|| t.optical_scan());
+                let external = t
+                    .optical_graph
+                    .as_ref()
+                    .map(|g| g.selected())
+                    .or(scanned.as_deref());
+                let prepare = |mesh: &crate::scene::Mesh, excluded: bool| {
+                    if let Some(gpu) = &mesh.vector_gpu {
+                        if !excluded && mesh.visible && mesh.index_window.is_none() {
+                            if let Some(blockers) = external {
+                                gpu.update_optical(command, mesh.shadow_id, blockers);
+                            }
+                            gpu.prepare_draw(
+                                command,
+                                cam,
+                                mesh.shadow_id,
+                                mesh.count,
+                                indirect_limit,
+                                indirect_count,
+                            );
+                        } else {
+                            gpu.reset_draw();
+                        }
+                    }
                 };
-                super::shadow::camera(cam[0], sun, right, up, i, forward)
-            });
+                prepare(&t.mesh, false);
+                for (id, mesh) in &t.layers {
+                    prepare(mesh, t.eyes.as_ref().is_some_and(|(eye, _)| eye == id));
+                }
+            }
+            let cascades = prepared.as_ref().map_or_else(
+                || super::shadow_prepare::cascades(t, cam, sun, right, up),
+                |p| p.cascades,
+            );
             let mut receiver = cascades.map(|(_, packet)| packet);
             let rays = t.world_light.as_ref().and_then(|layer| layer.rays.as_ref());
-            receiver[0][3] = f32::from(t.world_light.is_some());
-            receiver[1][3] = f32::from(rays.is_some());
+            receiver[0][3] = f32::from(t.world_light.as_ref().is_some_and(|l| !l.authored));
+            receiver[1][3] =
+                f32::from(rays.is_some() && t.world_light.as_ref().is_some_and(|l| !l.authored));
+            receiver[2][3] = f32::from(
+                rays.is_some()
+                    && t.world_light
+                        .as_ref()
+                        .is_some_and(|l| l.authored && l.emission_samples > 0),
+            );
             let offset = (crate::pipeline::SHADOW_OFFSET_WORD * 4) as u64;
             let bytes = bytemuck::cast_slice(&receiver);
             let barrier = [dependency[0].offset(offset).size(bytes.len() as u64)];
             // SAFETY: this tail belongs to the frame-fenced uniform buffer.
-            unsafe {
-                self.device
-                    .cmd_update_buffer(command, buffer, offset, bytes);
-                self.device.cmd_pipeline_barrier2(
-                    command,
-                    &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
-                );
+            if audit.needs_write(
+                super::uniform_audit::Slot::Cascades,
+                bytemuck::cast(receiver),
+            ) {
+                unsafe {
+                    audit.write(dev, command, buffer, offset, bytes);
+                    self.device.cmd_pipeline_barrier2(
+                        command,
+                        &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
+                    );
+                }
             }
+            audit.end_frame();
             if let Some(timer) = &self.timer {
                 timer.end(command, Pass::Prepare);
             }
@@ -500,6 +524,20 @@ impl<W> Present<W> {
                 && t.planar_pipeline.is_some()
                 && cam[0][1] > level + 0.02
                 && self.daylight[0] & 0x0400_0000 == 0;
+            if t.frame
+                .radiance_points
+                .as_ref()
+                .is_some_and(|c| c.temporal.is_some())
+            {
+                temporal_key = Some(super::radiance_temporal::Key::new(
+                    cam,
+                    self.daylight,
+                    receiver,
+                    level,
+                    self.compose_bounce_zero,
+                ));
+                shadow_reused = reused;
+            }
             let plan = Plan::new(reused, spot.is_some(), planar, self.material_view);
             // Frame owns the images; recreation resets its stamp. Any replaced
             // mesh receives a new identity. Dynamic/time-dependent inputs fall back.
@@ -582,7 +620,7 @@ impl<W> Present<W> {
                     unsafe {
                         self.device.cmd_begin_rendering(command, &shadow_info);
                     }
-                    t.shadow_pipeline.draw_selected(
+                    t.shadow_pipeline.draw_selected_prepared(
                         command,
                         shadow_size,
                         &self.actor_walk,
@@ -590,6 +628,7 @@ impl<W> Present<W> {
                         &self.daylight,
                         Some((&t.mesh, &light_cam, &t.layers, f32::NEG_INFINITY, None)),
                         selection,
+                        prepared.as_ref().and_then(|p| p.pass(index)),
                     );
                     unsafe {
                         self.device.cmd_end_rendering(command);
@@ -715,10 +754,33 @@ impl<W> Present<W> {
             // Flags in this composition word are whole integers. A fraction in [0, 0.25]
             // carries night-vision amount without expanding the 128-byte push constants.
             compose_params[22] += 0.25 * self.night_vision_amount;
+            // Bits 3–4 belong only to composition; lower bits retain debugger and history settings.
+            compose_params[22] += 8.0 * f32::from(self.adaptive_bounce);
+            // Bit 5 is an independent, opt-in exact composition candidate.
+            compose_params[22] += 32.0 * f32::from(self.compose_exact_sun);
+            // Bit 6 skips only zero-weight PCF taps; night fraction and lower flags remain.
+            compose_params[22] += 64.0 * f32::from(self.compose_exact_pcf);
+            compose_params[22] += 128.0 * f32::from(self.compose_pcf_rect);
+            // Profile only: disable one family for a differential GPU timestamp.
+            compose_params[22] += 256.0 * f32::from(self.compose_profile);
+            // Candidate bits 11-12; avoid quantising fractional night-vision state.
+            if self.night_vision_amount == 0.0 {
+                compose_params[22] += 2048.0 * f32::from(self.compose_ao);
+                compose_params[22] += 8192.0 * f32::from(self.compose_bounce_zero);
+                compose_params[22] += 16384.0 * f32::from(self.compose_coverage);
+            }
             compose_params[23] = cam[0][1];
             compose_params[24] = level;
             compose_params[26] = f32::from_bits(pack_direction(view_axis([0.0, 1.0, 0.0])));
         }
+        self.prepare_radiance(
+            command,
+            attachment,
+            info,
+            &mut compose_params,
+            temporal_key,
+            shadow_reused,
+        );
         // Composition reads the scene, shadows and prior history, and writes the swapchain.
         // SAFETY: el attachment apunta a la vista de la imagen adquirida y el área cabe en ella.
         unsafe { self.device.cmd_begin_rendering(command, &info) };
@@ -737,6 +799,7 @@ impl<W> Present<W> {
             && let (Some(snow), Some(seed)) = (&t.frame.snow, t.winter_snow_seed)
             && t.winter_weather[0] > 0.015
             && self.material_view == 0
+            && self.compose_coverage == 0
         {
             let [mut lower, mut upper] = t.winter_shelter.unwrap_or_default();
             lower[3] = f32::from_bits(seed);
@@ -775,7 +838,31 @@ impl<W> Present<W> {
         if let (Some(t), Some(camera)) = (&self.terrain, camera)
             && let Some(particles) = &t.frame.snow
             && self.material_view == 0
+            && self.compose_coverage == 0
         {
+            if let Some(trail) = t.smoke_trail {
+                let mut forward = camera[3];
+                forward[3] = trail.seconds;
+                let [x, y, z] = trail.origin;
+                particles.draw_particles(
+                    command,
+                    &[
+                        camera[0],
+                        camera[1],
+                        camera[2],
+                        forward,
+                        [x, y, z, 0.0],
+                        [0.19, 0.20, 0.23, 0.0],
+                        [
+                            trail.radius,
+                            trail.strength,
+                            f32::from(trail.probe_lighting),
+                            -2.0,
+                        ],
+                    ],
+                    super::SmokeTrail::INSTANCES,
+                );
+            }
             for (burst, boot, world) in [
                 (t.fracture_burst, false, None),
                 (t.rubble_snow_burst, false, None),
@@ -841,19 +928,28 @@ impl<W> Present<W> {
                 timer.end(command, Pass::Compose);
             }
             t.frame
-                .hdr
-                .save_history(command, &t.frame.history, self.swapchain.extent());
-            t.frame.geometry.save_history(
-                command,
-                &t.frame.previous_geometry,
-                self.swapchain.extent(),
-            );
+                .publish_history(command, self.swapchain.extent(), camera.is_some());
         }
         if self.terrain.is_some()
             && let Some(timer) = &self.timer
         {
             timer.end(command, Pass::History);
         }
+    }
+}
+
+fn render_seconds(
+    frame: Option<u32>,
+    replay: bool,
+    actor_seconds: f32,
+    wall: impl FnOnce() -> f32,
+) -> f32 {
+    if let Some(frame) = frame {
+        frame as f32 / 60.0
+    } else if replay {
+        actor_seconds
+    } else {
+        wall()
     }
 }
 
@@ -880,27 +976,4 @@ fn continuous_view(current: &CameraData, previous: &CameraData) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rejects_camera_teleport_turn_and_lens_cut() {
-        let original = [
-            [0.0, 0.0, 0.0, 0.0],
-            [1.0, 0.0, 0.0, 1.8],
-            [0.0, 1.0, 0.0, 0.0],
-            [0.0, 0.0, 1.0, 0.0],
-        ];
-        let mut moved = original;
-        moved[0][0] = 0.1;
-        assert!(continuous_view(&moved, &original));
-        moved[0][0] = 20.0;
-        assert!(!continuous_view(&moved, &original));
-        moved = original;
-        moved[3] = [1.0, 0.0, 0.0, 0.0];
-        assert!(!continuous_view(&moved, &original));
-        moved = original;
-        moved[1][3] = 3.0;
-        assert!(!continuous_view(&moved, &original));
-    }
-}
+mod tests;

@@ -1,6 +1,6 @@
 # Plan maestro LV-GPU hasta Linterna Vectorial 1.0
 
-> **Alcance de esta bitácora:** evidencia del laboratorio lab/gi-cine-01, no disponibilidad automática en master. Los interruptores experimentales descritos requieren esa rama de código; consultar [estado y decisiones](LABORATORIO-CINE-2026-12-29.md).
+> **Alcance de esta bitácora:** evidencia histórica del laboratorio lab/gi-cine-01. El código se integra en master como experimental, no como promoción de calidad o rendimiento; consultar [estado y decisiones](LABORATORIO-CINE-2026-12-29.md). Los resultados y modos concretos pertenecen a sus revisiones originales.
 **Idea, autor y dirección:** Eddi Andreé Salazar Matos. PlusD / VOID WORLD. 29 de diciembre de 2026.
 **Propósito:** que CPU prepare el entorno, sus contratos y cambios; que GPU decida y ejecute el trabajo gráfico residente sin requerir listados de dibujo enviados por CPU por cuadro. No sustituye Vulkan, ni la simulación del mundo, ni el papel de Blender como director de arte.
 

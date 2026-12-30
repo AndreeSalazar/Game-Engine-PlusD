@@ -638,11 +638,21 @@ mod tests {
 
     #[test]
     fn walkable_nieves_route_reaches_panel_and_returns_to_workbench() {
+        let project = Path::new("projects/Test 3D World/Labs/Nieves");
+        // Always test the shipped scenario. Licensed local Fab imports are
+        // optional; when installed, additionally exercise the same route with them.
+        assert_walkable_route(project, false);
+        if project.join("ProjectSettings/LocalModels.json").is_file() {
+            assert_walkable_route(project, true);
+        }
+    }
+
+    fn assert_walkable_route(project: &Path, fab_local: bool) {
         let scene = Scene::load_variant(
-            Path::new("projects/Test 3D World/Labs/Nieves"),
+            project,
             true,
             false,
-            true,
+            fab_local,
             true,
             super::super::scene::Art {
                 refuge: true,
