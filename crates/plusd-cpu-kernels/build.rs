@@ -1,41 +1,58 @@
-//! Optional NASM Win64 leaf routine; unavailable toolchain keeps Rust portable.
+//! Optional, independently compiled NASM leaf routines on Win64 MSVC.
 use std::{env, path::PathBuf, process::Command};
 fn main() {
-    println!("cargo:rustc-check-cfg=cfg(plusd_nasm_win64)");
-    println!("cargo:rerun-if-changed=src/pack_win64.asm");
+    for (src, cfg) in [
+        ("pack_win64.asm", "plusd_nasm_win64"),
+        ("ash2_win64.asm", "plusd_nasm_ash2_win64"),
+    ] {
+        println!("cargo:rustc-check-cfg=cfg({cfg})");
+        println!("cargo:rerun-if-changed=src/{src}");
+    }
     println!("cargo:rerun-if-env-changed=PLUSD_MSVC_LIB");
     println!("cargo:rerun-if-env-changed=PLUSD_NASM");
     if env::var_os("CARGO_FEATURE_NASM").is_none() {
         return;
     }
     if env::var("TARGET").as_deref() != Ok("x86_64-pc-windows-msvc") {
-        println!("cargo:warning=NASM candidate unavailable on this target; Rust fallback");
+        println!("cargo:warning=NASM unavailable for target; Rust fallback");
         return;
     }
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo OUT_DIR"));
-    let obj = out.join("plusd_pack.obj");
-    let lib = out.join("plusd_pack.lib");
     let nasm = env::var_os("PLUSD_NASM").unwrap_or_else(|| "nasm".into());
-    let lib_exe = env::var_os("PLUSD_MSVC_LIB")
+    let Some(lib_exe) = env::var_os("PLUSD_MSVC_LIB")
         .map(PathBuf::from)
-        .or_else(find_lib);
-    let Some(lib_exe) = lib_exe else {
+        .or_else(find_lib)
+    else {
         println!("cargo:warning=MSVC librarian unavailable; Rust fallback");
         return;
     };
-    if !Command::new(nasm)
-        .args(["-f", "win64", "src/pack_win64.asm", "-o"])
-        .arg(&obj)
-        .status()
-        .is_ok_and(|s| s.success())
-    {
-        println!("cargo:warning=NASM failed or missing; Rust fallback");
+    let mut objects = Vec::new();
+    let mut cfgs = Vec::new();
+    for (source, stem, cfg) in [
+        ("src/pack_win64.asm", "plusd_pack", "plusd_nasm_win64"),
+        ("src/ash2_win64.asm", "plusd_ash2", "plusd_nasm_ash2_win64"),
+    ] {
+        let obj = out.join(format!("{stem}.obj"));
+        if Command::new(&nasm)
+            .args(["-f", "win64", source, "-o"])
+            .arg(&obj)
+            .status()
+            .is_ok_and(|s| s.success())
+        {
+            objects.push(obj);
+            cfgs.push(cfg);
+        } else {
+            println!("cargo:warning={source} unavailable; only its Rust fallback");
+        }
+    }
+    if objects.is_empty() {
         return;
     }
+    let lib = out.join("plusd_cpu_native.lib");
     if !Command::new(lib_exe)
         .arg("/nologo")
         .arg(format!("/OUT:{}", lib.display()))
-        .arg(&obj)
+        .args(&objects)
         .status()
         .is_ok_and(|s| s.success())
     {
@@ -43,8 +60,10 @@ fn main() {
         return;
     }
     println!("cargo:rustc-link-search=native={}", out.display());
-    println!("cargo:rustc-link-lib=static=plusd_pack");
-    println!("cargo:rustc-cfg=plusd_nasm_win64");
+    println!("cargo:rustc-link-lib=static=plusd_cpu_native");
+    for cfg in cfgs {
+        println!("cargo:rustc-cfg={cfg}");
+    }
 }
 fn find_lib() -> Option<PathBuf> {
     let pf = env::var_os("ProgramFiles(x86)")?;

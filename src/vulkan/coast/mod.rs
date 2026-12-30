@@ -1,4 +1,5 @@
 mod ambient;
+mod ash_decode;
 mod authored_camera;
 mod cine_emission;
 pub mod daylight;
@@ -178,35 +179,11 @@ fn read_mesh(path: &Path, with_atlas: bool) -> Result<Props, Box<dyn Error>> {
         return Err("invalid actor file size or dimensions".into());
     }
     let mut reader = std::io::BufReader::new(file);
-    let mut vertices = Vec::with_capacity(nv);
-    let mut material_uv = ash2.then(|| Vec::with_capacity(nv));
-    for _ in 0..nv {
-        let mut bytes = [0u8; 48];
-        reader.read_exact(&mut bytes[..stride])?;
-        let value = |i| f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
-        let vertex: [f32; 9] = core::array::from_fn(&value);
-        if vertex.iter().any(|x| !x.is_finite()) {
-            return Err("ASH: vértice no finito".into());
-        }
-        vertices.push(vertex);
-        if let Some(uv) = &mut material_uv {
-            let coords = [value(9), value(10), value(11)];
-            if coords.iter().any(|x| !x.is_finite()) {
-                return Err("ASH: UV no finita".into());
-            }
-            uv.push(coords);
-        }
-    }
-    let mut indices = Vec::with_capacity(ni);
-    for _ in 0..ni {
-        let mut bytes = [0u8; 4];
-        reader.read_exact(&mut bytes)?;
-        let index = u32::from_le_bytes(bytes);
-        if index as usize >= nv {
-            return Err("ASH: índice fuera de malla".into());
-        }
-        indices.push(index);
-    }
+    let ash_decode::Payload {
+        vertices,
+        uv: material_uv,
+        indices,
+    } = ash_decode::read(&mut reader, nv, ni, ash2)?;
     let (color_atlas, surface_atlas) = if ash2 && with_atlas {
         (
             Some(read_character_atlas(path, "color.rgba")?),

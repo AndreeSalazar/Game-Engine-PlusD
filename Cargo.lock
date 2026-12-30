@@ -522,6 +522,7 @@ dependencies = [
  "plusd-animation",
  "plusd-assets",
  "plusd-audio",
+ "plusd-cpu-kernels",
  "plusd-destruction",
  "plusd-game",
  "plusd-host-port",
@@ -1431,7 +1432,7 @@ dependencies = [
 
 [[package]]
 name = "plusd-cpu-kernels"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "plusd-destruction"
