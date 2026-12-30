@@ -586,9 +586,12 @@ void main(){
                        center.w>0.0?length(position):128.0);
  }
  float rainRate=clamp(float(settings.lightDir>>27)/5.0,0.0,1.0);
- if(settings.materialView==27. || settings.materialView==28. || (effects && film>.12)){
-    vec4 ssr=wetScreen(position,center.xyz,scale,size,sun,keyRight,film);
-    if(settings.materialView==27.){
+ if(settings.materialView==27. || settings.materialView==28. || settings.materialView==47. || settings.materialView==48. || (effects && film>.12)){
+    float atlasFaceHit;
+    bool atlasDiagnostic=settings.materialView==47. || settings.materialView==48.;
+    vec4 ssr=wetScreen(position,center.xyz,scale,size,sun,keyRight,film,atlasDiagnostic,atlasFaceHit);
+    if(settings.materialView==48.){result=vec4(vec3(atlasFaceHit),1.);return;}
+    if(settings.materialView==27. || settings.materialView==47.){
         result=vec4(1.-exp(-ssr.rgb*5.),1.);return;
     }
     if(settings.materialView==28.){

@@ -51,7 +51,8 @@ vec4 worldAir(vec3 ray,vec3 worldRay,float end,vec3 sun,vec3 right,float rain){
 
 // The input HDR history contains the previous primary surface, not a copy
 // of the composed framebuffer. Reproject the reflected hit before shading.
-vec4 wetScreen(vec3 p,vec3 n,float scale,ivec2 size,vec3 sun,vec3 right,float film){
+vec4 wetScreen(vec3 p,vec3 n,float scale,ivec2 size,vec3 sun,vec3 right,float film,bool allowAtlasFace,out float atlasFaceHit){
+    atlasFaceHit=0.;
     if(film<.12 || p.z<.18 || p.z>30.) return vec4(0.);
     vec3 ray=reflect(normalize(p),n);
     ivec2 hit; vec3 q;
@@ -60,7 +61,16 @@ vec4 wetScreen(vec3 p,vec3 n,float scale,ivec2 size,vec3 sun,vec3 right,float fi
     if(distance(q,p)<.22) return vec4(0.);
     vec4 source=texelFetch(sceneHDR,hit,0);
     vec3 normal=texelFetch(geometry,hit,0).xyz;
-    if(source.a==437. || dot(normal,ray)>-.025) return vec4(0.);
+    // An atlas wall shares layer 437 with the wet road. Do not admit
+    // a wet receiver as another reflector; input HDR is pre-composition.
+    if(dot(normal,ray)>-.025) return vec4(0.);
+    if(source.a==437.){
+        if(!allowAtlasFace || abs(texelFetch(sceneLight,hit,0).a)>=.12) return vec4(0.);
+        // Conservative: non-receiving vertical faces only, never the road itself.
+        vec3 up=fogWorldUp(settings.fogUp);
+        if(abs(dot(normal,up))>.35) return vec4(0.);
+        atlasFaceHit=confidence;
+    }
     float reused=0.;
     if(settings.historyValid>.5 &&
        (staticSurface(source.a) || source.a==436.)){

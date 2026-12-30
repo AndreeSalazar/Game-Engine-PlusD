@@ -89,6 +89,8 @@ fn shadow_stage(stage: &str) -> Result<u32, Box<dyn Error>> {
         "volume" => Ok(26),
         "reflections" => Ok(27),
         "history" => Ok(28),
+        "reflections-atlas" => Ok(47),
+        "reflections-atlas-mask" => Ok(48),
         "bounce" => Ok(9),
         "ray-hit" => Ok(29),
         "cine-path-signal" => Ok(32),
