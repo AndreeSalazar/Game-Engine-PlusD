@@ -194,6 +194,17 @@ pub(crate) fn report(directory: &Path) -> Result<Value, Box<dyn Error>> {
     }
     let mut unknown = Vec::new();
     if let Some(o) = v.get("outbreak").filter(|x| x.is_object()) {
+        if let Some(pulse) = o.get("resonance") {
+            for (key, kind) in [
+                ("mesh", Kind::Geometry),
+                ("inhale", Kind::Audio),
+                ("blast", Kind::Audio),
+            ] {
+                if let Some(name) = field(pulse, key) {
+                    b.file(&relative(base, name)?, kind, Demand::Near, &[scene])?;
+                }
+            }
+        }
         if let Some(mesh) = field(o, "mesh") {
             actor(
                 &mut b,

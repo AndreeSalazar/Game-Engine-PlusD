@@ -235,8 +235,25 @@ impl Session {
                     self.held[0] = frames < 11;
                     self.held[1] = (503..529).contains(&frames);
                 }
-                if matches!(frames, 362 | 380 | 398) {
+                let study = std::env::var("PLUSD_VK_ENCUENTRO").as_deref() == Ok("pulse-study")
+                    && std::env::var("PLUSD_PULSE_PRACTICE").as_deref() == Ok("1");
+                if study {
+                    self.held.fill(false);
+                    hz = 120.;
+                    self.held[3] = frames < 86;
+                    if frames == 120
+                        && let Some(m) = self.coast.as_mut().and_then(|c| c.outbreak.as_mut())
+                    {
+                        m.input(Key::B, true);
+                    }
+                } else if matches!(frames, 362 | 380 | 398) {
                     self.click();
+                }
+                if frames == 866
+                    && std::env::var("PLUSD_VK_ENCUENTRO").as_deref() == Ok("resonance")
+                    && let Some(m) = self.coast.as_mut().and_then(|c| c.outbreak.as_mut())
+                {
+                    m.input(Key::B, true);
                 }
             } else {
                 self.held[3] = frames < 72;
@@ -542,6 +559,8 @@ impl Session {
             ]);
             let mut view = View::from_eye([0.0; 3], self.yaw, self.pitch);
             let mut target = [self.xz[0], y + self.controller.height, self.xz[1]];
+            let expansion = c.outbreak.as_ref().map_or(0., |m| m.pullback());
+            target[1] += expansion * 0.52;
             if c.outbreak.is_some() {
                 self.actor_delta[3] = self.yaw;
             }
@@ -555,7 +574,9 @@ impl Session {
                     target[2] = shoulder[1];
                 }
             }
-            view.eye = core::array::from_fn(|i| target[i] - view.forward[i] * self.orbit_distance);
+            view.eye = core::array::from_fn(|i| {
+                target[i] - view.forward[i] * (self.orbit_distance + expansion * 2.45)
+            });
             for i in 1..=16 {
                 let k = i as f32 / 16.0;
                 let probe: [f32; 3] =

@@ -6,6 +6,7 @@ mod fall;
 use behavior::Behavior;
 mod front;
 mod models;
+mod resonance;
 mod rig;
 mod shell;
 use super::Coast;
@@ -23,6 +24,7 @@ const STEP: f32 = 1.0 / 15.0;
 
 #[derive(Deserialize)]
 pub struct Mission {
+    resonance: Option<resonance::Pulse>,
     front: Option<front::Front>,
     mesh: String,
     animation: Option<String>,
@@ -166,6 +168,9 @@ impl Mission {
             .parent()
             .ok_or("sector sin carpeta")?
             .to_owned();
+        if let Some(pulse) = &mut self.resonance {
+            pulse.load(&directory)?;
+        }
         self.models = models::load(
             &directory,
             &self.mesh,
@@ -252,7 +257,11 @@ impl Mission {
 
     pub(crate) fn bind_front(&mut self, root: &Path) {
         if let Some(f) = &mut self.front {
-            f.bind(root);
+            f.rehearsal = self.resonance.is_some()
+                && std::env::var("PLUSD_PULSE_PRACTICE").as_deref() == Ok("1");
+            if !f.rehearsal {
+                f.bind(root);
+            }
         }
     }
 
@@ -283,6 +292,11 @@ impl Mission {
     pub fn input(&mut self, key: Key, pressed: bool) {
         let g = &mut self.game;
         match key {
+            Key::B if pressed && g.playing() && !g.enemies.is_empty() => {
+                if let Some(pulse) = &mut self.resonance {
+                    pulse.start();
+                }
+            }
             Key::F => {
                 g.trigger = pressed;
                 if pressed {
@@ -302,6 +316,9 @@ impl Mission {
     }
 
     pub fn restart(&mut self) {
+        if let Some(pulse) = &mut self.resonance {
+            pulse.reset();
+        }
         self.game = Game {
             life: self.rules.max_health,
             ammo: self.rules.magazine,
@@ -342,6 +359,12 @@ impl Mission {
 
     pub fn moving(&self) -> bool {
         self.game.playing()
+    }
+
+    pub(crate) fn pullback(&self) -> f32 {
+        self.resonance
+            .as_ref()
+            .map_or(0., resonance::Pulse::pullback)
     }
 
     pub fn advance(&mut self, dt: f32, player: Point, yaw: f32, walls: &[Wall]) {
@@ -394,7 +417,11 @@ impl Mission {
                     continue;
                 }
             }
-            if g.enemies.is_empty() {
+            let before = g.fallen.len();
+            if let Some(pulse) = &mut self.resonance {
+                pulse.tick(g, player, yaw, walls, self.rules.wave_delay);
+            }
+            if g.enemies.is_empty() && before == g.fallen.len() {
                 if g.wave + 1 == self.waves.len() {
                     g.won = (self.pickup.is_none() || g.collected)
                         && distance(player, self.exit) < self.rules.exit_radius;
@@ -407,9 +434,10 @@ impl Mission {
                 }
                 continue;
             }
-            let before = g.fallen.len();
             let animated = self.models.first().is_some_and(|m| m.rig.is_some());
-            g.fight(player, yaw, walls, self.rules, animated);
+            if !g.enemies.is_empty() {
+                g.fight(player, yaw, walls, self.rules, animated);
+            }
             for e in g.enemies.iter_mut().chain(&mut g.fallen[before..]) {
                 if std::mem::take(&mut e.shell_contact)
                     && let Some(id) = self
@@ -474,8 +502,13 @@ impl Mission {
         } else {
             "F disparar · R recargar · P pausa · Flechas girar"
         };
+        let cue = self
+            .resonance
+            .as_ref()
+            .filter(|_| g.playing() && !g.enemies.is_empty())
+            .map_or("", resonance::Pulse::cue);
         let text = format!(
-            "{} · {label} · Vida {} · Munición {} · Oleada {}/{} · {} infectados",
+            "{}{cue} · {label} · Vida {} · Munición {} · Oleada {}/{} · {} infectados",
             self.title.as_deref().unwrap_or("PlusD"),
             g.life,
             g.ammo,
@@ -501,6 +534,7 @@ impl Mission {
             && g.fallen.is_empty()
             && g.debris.is_empty()
             && g.objects.is_empty()
+            && self.resonance.as_ref().is_none_or(|p| !p.active())
         {
             if g.visible {
                 present.release_world_layer(CROWD)?;
@@ -563,7 +597,21 @@ impl Mission {
                         tint[2],
                     ]);
                 }
+                let start = indices.len();
                 shell::indices(model, e, base, &mut indices);
+                if let Some(pulse) = &mut self.resonance {
+                    pulse.fracture(
+                        e,
+                        &model.mesh.vertices,
+                        base,
+                        start,
+                        &mut vertices,
+                        &mut indices,
+                    );
+                }
+            }
+            if let Some(pulse) = &self.resonance {
+                pulse.draw(g, &mut vertices, &mut indices);
             }
             for d in &g.debris {
                 d.upload(&mut vertices, &mut indices);

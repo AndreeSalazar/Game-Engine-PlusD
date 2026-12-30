@@ -1,0 +1,158 @@
+//! Optional articulated cone attack. The sector supplies geometry, two sounds and combat tuning.
+mod bank;
+mod fracture;
+mod fx;
+use super::{Enemy, Game, Point, Wall, clear, distance};
+use plusd_audio::{Clip, Output};
+use serde::Deserialize;
+use std::{error::Error, path::Path};
+type V = [f32; 3];
+type Vertex = [f32; 10];
+const IMPACT: u16 = 19;
+const RETURN: u16 = 49;
+const READY: u16 = 105;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Pulse {
+    mesh: String,
+    inhale: String,
+    blast: String,
+    name: String,
+    range: f32,
+    damage: u8,
+    #[serde(skip)]
+    parts: Vec<bank::Part>,
+    #[serde(skip)]
+    sound: Option<Output>,
+    #[serde(skip)]
+    state: State,
+}
+#[derive(Default)]
+struct State {
+    tick: u16,
+    player: Point,
+    yaw: f32,
+    deaths: Vec<Death>,
+}
+struct Death {
+    id: usize,
+    mode: usize,
+    mouth: V,
+    side: f32,
+    gravity: f32,
+    releases: Vec<fracture::Shard>,
+}
+fn smooth(x: f32) -> f32 {
+    let v = x.clamp(0., 1.);
+    v * v * (3. - 2. * v)
+}
+impl Pulse {
+    pub(super) fn load(&mut self, dir: &Path) -> Result<(), Box<dyn Error>> {
+        if !(2.0..=25.).contains(&self.range)
+            || !(1..=12).contains(&self.damage)
+            || self.name.trim().is_empty()
+            || self.name.len() > 48
+            || self.name.chars().any(char::is_control)
+        {
+            return Err("invalid resonance profile".into());
+        }
+        self.parts = bank::decode(&bank::read(dir, &self.mesh, 2_000_000)?)?;
+        let clips = [&self.inhale, &self.blast].map(|file| -> Result<_, Box<dyn Error>> {
+            Ok(Clip::from_wav(&bank::read(dir, file, 1_000_000)?)?)
+        });
+        let [a, b] = clips;
+        let clips = vec![a?, b?];
+        if std::env::var_os("PLUSD_VK_FRAMES").is_none()
+            && std::env::var_os("PLUSD_MUTE_FX").is_none()
+        {
+            self.sound = Output::open(clips, 0.55)
+                .map_err(|e| eprintln!("PlusD · audio FX: {e}"))
+                .ok();
+        }
+        eprintln!(
+            "PlusD · {} · {} vertices",
+            self.name,
+            self.parts.iter().map(|p| p.v.len()).sum::<usize>()
+        );
+        Ok(())
+    }
+    fn play(&mut self, n: usize) {
+        if let Some(s) = &mut self.sound
+            && let Err(e) = s.play(n, 1.)
+        {
+            eprintln!("PlusD · FX: {e}");
+        }
+    }
+    pub(super) fn reset(&mut self) {
+        self.state = State::default();
+    }
+    pub(super) fn start(&mut self) {
+        if self.state.tick == 0 {
+            self.state.tick = 1;
+            self.play(0);
+            eprintln!("PlusD · {} · carga", self.name);
+        }
+    }
+    pub(super) fn active(&self) -> bool {
+        matches!(self.state.tick, 1..=RETURN)
+    }
+    pub(super) fn cue(&self) -> &'static str {
+        match self.state.tick {
+            0 => " · B resonancia",
+            1..IMPACT => " · Absorbiendo",
+            IMPACT..=RETURN => " · Descarga",
+            _ => " · Recuperando",
+        }
+    }
+    pub(super) fn pullback(&self) -> f32 {
+        let t = f32::from(self.state.tick);
+        smooth(t / 16.) * (1. - smooth((t - 30.) / 19.))
+    }
+    pub(super) fn tick(&mut self, g: &mut Game, p: Point, yaw: f32, walls: &[Wall], delay: f32) {
+        self.state.player = p;
+        self.state.yaw = yaw;
+        self.state
+            .deaths
+            .retain(|d| g.fallen.iter().any(|e| e.encounter_id == d.id));
+        if self.state.tick == 0 {
+            return;
+        }
+        g.dirty = true;
+        if self.state.tick == IMPACT {
+            self.play(1);
+            let (s, c) = yaw.sin_cos();
+            let mouth = self.center();
+            let was_live = !g.enemies.is_empty();
+            for e in &mut g.enemies {
+                let d = distance(p, e.pos);
+                let forward = (p[0] - e.pos[0]) * s + (p[1] - e.pos[1]) * c;
+                if d > self.range || forward < d * 0.68 || !clear(p, e.pos, walls, 0.) {
+                    continue;
+                }
+                e.health = e.health.saturating_sub(self.damage);
+                e.recoil = 0.42;
+                if e.health == 0 {
+                    let mode = (e.encounter_id + g.wave) % 3;
+                    e.hit = false;
+                    self.state.deaths.push(Death {
+                        releases: Vec::with_capacity(72),
+                        id: e.encounter_id,
+                        mode,
+                        mouth,
+                        side: (p[0] - e.pos[0]).signum(),
+                        gravity: g.gravity.acceleration(),
+                    });
+                    g.fallen.push(e.clone());
+                    eprintln!("PlusD · {} · id={} modo={mode}", self.name, e.encounter_id);
+                }
+            }
+            g.enemies.retain(|e| e.health > 0);
+            if was_live && g.enemies.is_empty() {
+                g.delay = delay;
+            }
+        }
+        self.state.tick = (self.state.tick + 1) % READY;
+    }
+}
+#[cfg(test)]
+mod tests;

@@ -11,6 +11,8 @@ type Part = (V, V, V, i8);
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Front {
+    #[serde(skip)]
+    pub(super) rehearsal: bool,
     models: Vec<Vec<Part>>,
     actors: Vec<Actor>,
     pub(super) signal: Point,
@@ -161,8 +163,14 @@ impl Front {
         };
         g.dirty = true;
         g.running = std::env::var_os("PLUSD_VK_FRAMES").is_none();
-        let Some(path) = &self.save else { return };
-        let Some([stage, wave, signal]) = read_checkpoint(path, waves.len()) else {
+        let checkpoint = if self.rehearsal {
+            Some([3, 0, 0])
+        } else {
+            self.save
+                .as_deref()
+                .and_then(|p| read_checkpoint(p, waves.len()))
+        };
+        let Some([stage, wave, signal]) = checkpoint else {
             return;
         };
         g.collected = stage > 0;

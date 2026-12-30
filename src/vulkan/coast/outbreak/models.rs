@@ -34,7 +34,11 @@ fn relative(name: &str) -> bool {
     let p = Path::new(name);
     !name.is_empty() && p.components().all(|c| matches!(c, Component::Normal(_)))
 }
-fn rooted(dir: &Path, name: &str, strict: bool) -> Result<std::path::PathBuf, Box<dyn Error>> {
+pub(super) fn rooted(
+    dir: &Path,
+    name: &str,
+    strict: bool,
+) -> Result<std::path::PathBuf, Box<dyn Error>> {
     if strict && !relative(name) {
         return Err("modelo multi-rig requiere ruta relativa sin ..".into());
     }
