@@ -46,6 +46,27 @@ impl GpuStage {
         self.used -= n;
         Some(n)
     }
+    /// Default policy remains two hidden meshes / 16 MiB. A cohort of at
+    /// least five predicted crossings may use the explicit larger ceiling.
+    pub fn cohort_fits(
+        &self,
+        id: usize,
+        n: usize,
+        urgent_count: usize,
+        burst_enabled: bool,
+    ) -> bool {
+        if !self.can_reserve(id, n) {
+            return false;
+        }
+        if burst_enabled && urgent_count >= 5 {
+            return true;
+        }
+        self.entries.len() < 2
+            && self
+                .used
+                .checked_add(n)
+                .is_some_and(|v| v <= 16 * 1024 * 1024)
+    }
     pub fn peak(&self) -> usize {
         self.peak
     }
@@ -94,4 +115,55 @@ fn no_budget_no_speculative_upload() {
         4 * 1024 * 1024
     );
     assert_eq!(guarded_payload(Some(9 * 1024 * 1024), 0), 0);
+}
+
+#[test]
+fn cohort_only_expands_for_explicit_deadline_pressure() {
+    let mut b = GpuStage::new(64 * 1024 * 1024, 24, 8 * 1024 * 1024);
+    let n = 3 * 1024 * 1024;
+    assert!(b.reserve(0, n));
+    assert!(b.reserve(1, n));
+    assert!(!b.cohort_fits(2, n, 4, true));
+    assert!(!b.cohort_fits(2, n, 19, false));
+    assert!(b.cohort_fits(2, n, 19, true));
+    for id in 2..21 {
+        assert!(b.cohort_fits(id, n, 24, true));
+        assert!(b.reserve(id, n));
+    }
+    assert!(!b.cohort_fits(21, n, 24, true));
+    assert_eq!(b.peak(), 63 * 1024 * 1024);
+}
+
+/// Densest group within one tenth of the forecast corridor (about 200 ms
+/// for Coast's two-second prediction). Strictly prefer a real deadline
+/// cohort over merely having many different sectors in the corridor.
+pub fn max_deadline_cohort(ranks: impl IntoIterator<Item = super::Rank>) -> usize {
+    let mut deadlines = ranks
+        .into_iter()
+        .filter_map(|r| r.deadline_fraction())
+        .collect::<Vec<_>>();
+    deadlines.sort_by(f32::total_cmp);
+    let mut left = 0;
+    let mut max = 0;
+    for right in 0..deadlines.len() {
+        while deadlines[right] - deadlines[left] > 0.1 {
+            left += 1;
+        }
+        max = max.max(right - left + 1);
+    }
+    max
+}
+#[test]
+fn identifies_simultaneous_not_spaced_deadlines() {
+    let route = super::Corridor {
+        current: [0., 0.],
+        forecast: [20., 0.],
+    };
+    let same = (0..19).filter_map(|id| super::rank(id, [70., 0., 71., 1.], route, 64., 128.));
+    assert_eq!(max_deadline_cohort(same), 19);
+    let spaced = (0..6).filter_map(|id| {
+        let x = 65. + 3. * id as f32;
+        super::rank(id, [x, 0., x + 1., 1.], route, 64., 128.)
+    });
+    assert_eq!(max_deadline_cohort(spaced), 1);
 }
