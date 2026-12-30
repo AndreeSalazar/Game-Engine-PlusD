@@ -53,6 +53,10 @@ activan automaticamente. No equivale a Path Tracing ni certificacion AAA.
 
 Balance: 1 verde local, 6 amarillos, 1 pendiente de cierre. No es un porcentaje de producción ni una certificación global. Véase [plan H0-H7](docs/PLAN-MADUREZ-HIBRIDA.md) y [puerta beta P0-P8](docs/BETA.md).
 
+### H1: examen maestro de raster/PBR
+
+[32 controles de madurez H1](docs/H1-RASTER-MAESTRO.md): referencias tecnicas primarias de God of War 2018, RDR2 y superficies mojadas, con pruebas de materiales, iluminacion, reflejos, atmosfera, temporal y presupuesto. Carril separado del Loader, no certificacion AAA.
+
 ### Loader 0.2.2: qué falta terminar
 
 | Ley | Estado | Evidencia / cierre |
