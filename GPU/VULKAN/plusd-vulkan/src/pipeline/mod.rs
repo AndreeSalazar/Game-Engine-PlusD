@@ -70,6 +70,7 @@ enum Flavor {
     SoftwareRay,
     CinePath,
     Planar,
+    PlanarVrs,
     Snow,
     Composition,
     CineFilterPass,
@@ -139,6 +140,7 @@ impl Pipeline {
         buffer: &crate::memory::Buffer,
         images: &[vk::ImageView],
         previous_pose: &crate::memory::Buffer,
+        vrs: bool,
     ) -> Result<Self, Error> {
         Self::create(
             device,
@@ -147,7 +149,11 @@ impl Pipeline {
             images,
             Some(previous_pose),
             None,
-            Flavor::Planar,
+            if vrs {
+                Flavor::PlanarVrs
+            } else {
+                Flavor::Planar
+            },
         )
     }
 
@@ -282,7 +288,7 @@ impl Pipeline {
         if ray_flavor != ray_geometry.is_some() {
             return Err(Error::Unsupported("contrato de BVH Vulkan"));
         }
-        let planar = flavor == Flavor::Planar;
+        let planar = matches!(flavor, Flavor::Planar | Flavor::PlanarVrs);
         let snow = flavor == Flavor::Snow;
         let terrain = buffer.is_some();
         let shadows = format == DEPTH_FORMAT && terrain;
@@ -536,6 +542,16 @@ impl Pipeline {
             .push_next(&mut rendering);
         if terrain {
             info = info.depth_stencil_state(&depth);
+        }
+        let mut vrs = vk::PipelineFragmentShadingRateStateCreateInfoKHR::default()
+            .fragment_size(vk::Extent2D {
+                width: 2,
+                height: 2,
+            })
+            .combiner_ops([vk::FragmentShadingRateCombinerOpKHR::KEEP; 2]);
+        if flavor == Flavor::PlanarVrs {
+            info = info.push_next(&mut vrs);
+            eprintln!("VRS_PLANAR active static pipeline 2x2");
         }
         // Same vertex shader, camera, D32 target and index ranges. A positive
         // bias leaves exact ties to the original LESS draw in its original order.

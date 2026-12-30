@@ -115,3 +115,7 @@ Ver [H3-PT10](H3-PT10.md): 216 capturas 1080p; historial opaco y humo exacto vs 
 ### H3-PT11: vidrio acotado y cadencia mixta
 
 Ver [H3-PT11](H3-PT11.md): panel dieléctrico nativo con receta, controles ópticos y temporales 144 capturas; 24/60 independiente en proxies. Rendimiento inconcluso por GPU compartida; falta optimización localizada, humo refractado y validación global.
+
+### H4-VRS01: VRS óptico selectivo
+
+Ver [H4-VRS01](H4-VRS01.md): 2x2 estático solo planar, 144 capturas, reducción de pase ~66%, FPS local +3.08%. Optativo; no promover ni reducir precisión de G-buffer.

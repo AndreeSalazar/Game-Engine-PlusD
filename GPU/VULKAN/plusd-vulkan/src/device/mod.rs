@@ -46,6 +46,8 @@ pub(crate) struct Device {
     presentation: bool,
     memory_budget: bool,
     #[cfg(feature = "preview")]
+    vrs_planar: bool,
+    #[cfg(feature = "preview")]
     indirect_limit: u32,
     #[cfg(feature = "preview")]
     indirect_count: bool,
@@ -144,6 +146,23 @@ impl Device {
                 .shader_demote_to_helper_invocation(true);
         }
 
+        #[cfg(feature = "preview")]
+        let vrs_planar = if presentation && std::env::var("PLUSD_VRS_PLANAR").as_deref() == Ok("1")
+        {
+            let supported = crate::vrs_probe::supports_planar(instance, physical).unwrap_or(false);
+            if supported {
+                extension_names.push(vk::KHR_FRAGMENT_SHADING_RATE_NAME);
+                eprintln!("VRS_PLANAR negotiated pipeline 2x2 sample1");
+            } else {
+                eprintln!("VRS_PLANAR fallback 1x1: unsupported or query failed");
+            }
+            supported
+        } else {
+            false
+        };
+        #[cfg(feature = "preview")]
+        let mut vrs_features = vk::PhysicalDeviceFragmentShadingRateFeaturesKHR::default()
+            .pipeline_fragment_shading_rate(vrs_planar);
         let priorities = [1.0f32];
         let queue_info = [vk::DeviceQueueCreateInfo::default()
             .queue_family_index(graphics)
@@ -232,6 +251,10 @@ impl Device {
                 .enabled_extension_names(&extension_pointers)
                 .push_next(&mut features);
         }
+        #[cfg(feature = "preview")]
+        if vrs_planar {
+            create_info = create_info.push_next(&mut vrs_features);
+        }
         // SAFETY: la instancia está viva, los punteros de `create_info` y
         // `priorities` la sobreviven, y el dispositivo se destruye en `Drop`.
         let raw = unsafe { raw_instance.create_device(physical, &create_info, None) }
@@ -247,6 +270,8 @@ impl Device {
             info,
             presentation,
             memory_budget,
+            #[cfg(feature = "preview")]
+            vrs_planar,
             #[cfg(feature = "preview")]
             indirect_limit,
             #[cfg(feature = "preview")]
@@ -273,6 +298,11 @@ impl Device {
     #[cfg(feature = "preview")]
     pub(crate) fn indirect_limit(&self) -> u32 {
         self.indirect_limit
+    }
+
+    #[cfg(feature = "preview")]
+    pub(crate) fn vrs_planar(&self) -> bool {
+        self.vrs_planar
     }
 
     pub(crate) fn graphics_queue(&self) -> u32 {

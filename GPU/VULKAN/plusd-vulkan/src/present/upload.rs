@@ -574,7 +574,16 @@ impl<W> Present<W> {
             Some(&previous_pose),
         )?;
         let planar_pipeline = planar_enabled
-            .then(|| Pipeline::new_planar(&self.device, HDR, &palette, &views, &previous_pose))
+            .then(|| {
+                Pipeline::new_planar(
+                    &self.device,
+                    HDR,
+                    &palette,
+                    &views,
+                    &previous_pose,
+                    self._context.device().vrs_planar(),
+                )
+            })
             .transpose()?;
         // SAFETY: se espera al dispositivo antes de reemplazar recursos de un cuadro previo.
         unsafe { self.device.device_wait_idle() }.map_err(Error::Vulkan)?;

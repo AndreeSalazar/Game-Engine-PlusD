@@ -19,6 +19,9 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), plusd_vulkan::Error> {
+    if std::env::args().nth(1).as_deref() == Some("--vrs") {
+        return plusd_vulkan::vrs_probe::report();
+    }
     #[cfg(feature = "preview")]
     if std::env::args().nth(1).as_deref() == Some("--lv-gpu") {
         println!("{}", plusd_vulkan::vector_gpu_probe::run()?);

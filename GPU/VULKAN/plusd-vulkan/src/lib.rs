@@ -36,6 +36,7 @@ pub mod vector_gpu_probe;
 mod vector_gpu_spatial;
 #[cfg(feature = "preview")]
 pub mod vector_occlusion;
+pub mod vrs_probe;
 
 pub use context::{Context, ContextOptions, validation_from_env};
 pub use core::{Error, REQUIRED_INSTANCE_EXTENSIONS, api_text, missing_extensions};
