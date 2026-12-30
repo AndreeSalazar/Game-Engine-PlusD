@@ -49,6 +49,7 @@ wgpu-game = [
     "dep:serde",
     "dep:serde_json",
 ]
+vulkan-nasm = ["vulkan-preview", "plusd-vulkan/cpu-nasm"]
 vulkan-preview = [
     "plusd-vulkan/preview",
     "dep:plusd-rvs",

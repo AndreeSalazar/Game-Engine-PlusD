@@ -7,6 +7,7 @@ description = "Pista Vulkan nativa de Game PlusD. Unico paquete del workspace co
 
 [features]
 preview = ["dep:bytemuck"]
+cpu-nasm = []
 
 [lints.rust]
 # Excepcion documentada en GPU/VULKAN/README.md y No incluye/CARRILES.md.

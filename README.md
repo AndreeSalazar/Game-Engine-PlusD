@@ -189,6 +189,8 @@ El [plan H0-H7](docs/PLAN-MADUREZ-HIBRIDA.md) documenta las rutas optativas de R
 
 [L08 grafo de assets](docs/LOADING-06.md): comando de diagnostico --plan-assets, dependencias tipadas y ondas de admision. [Ley CPU](docs/CPU-KERNEL-RULE.md): Rust por defecto, NASM CPU critico solo con evidencia.
 
+[CPU-PACK-01](docs/CPU-PACK-01.md): experimento optativo NASM AVX2 Win64 y buffer Rust reutilizable, equivalencia y benchmark Vulkan.
+
 ## Prioridades
 
 1. Cerrar la línea base P0 de Costa con perfiles de día/noche, revisión visual y medición reproducible.
