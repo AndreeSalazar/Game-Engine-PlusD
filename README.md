@@ -24,6 +24,16 @@ El [Examen CINE de PlusD](docs/EXAMEN-CINE-PLUSD.md) establece diez puertas medi
 
 El modo estándar híbrido se conserva como base; Path Tracing adaptativo y Ultra son objetivos experimentales, no funcionalidades completas ya certificadas. A 1080p el objetivo estricto de 60 FPS exige 16,67 ms por fotograma y evidencia con la misma escena, resolución, configuración y hardware. **Ninguna optimización se promociona solo por subir el promedio de FPS: debe superar también la calidad visual, el examen temporal y el rendimiento sostenido.**
 
+### Madurez hibrida (30 diciembre 2026)
+
+[Plan por etapas H0-H7](docs/PLAN-MADUREZ-HIBRIDA.md): raster
+cinematografico como base, software RT selectivo por contrato,
+estabilidad temporal, rendimiento, residencia SSD/VRAM y demo jugable.
+**graphics.world_lighting** y **--world-lighting raster|selective|classic**
+separan transporte de iluminacion de calidad de superficie y resolucion.
+Raster sigue siendo el valor por defecto; los experimentos CINE no se
+activan automaticamente. No equivale a Path Tracing ni certificacion AAA.
+
 ### Laboratorio técnico: qué aprendió PlusD (29 de diciembre de 2026)
 
 El laboratorio cinematográfico y Linterna Vectorial conserva **47 hitos locales**

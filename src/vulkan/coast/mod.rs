@@ -13,6 +13,7 @@ mod streaming;
 mod surfaces;
 mod voxels;
 mod world_life;
+use crate::project::graphics::WorldLighting;
 use plusd_vulkan::Present;
 use plusd_window::Window;
 use serde::Deserialize;
@@ -79,6 +80,8 @@ pub struct Coast {
     ambient_seconds: f64,
     #[serde(skip)]
     cine_samples: Option<u32>,
+    #[serde(skip)]
+    world_lighting: WorldLighting,
     #[serde(skip)]
     cine_installed: bool,
 }
@@ -249,17 +252,29 @@ impl Coast {
         }
     }
 
-    pub fn load(path: &Path) -> Result<Self, Box<dyn Error>> {
-        Self::load_with_surfaces(path, true)
+    pub(super) fn world_lighting_eligible_layers(&self) -> usize {
+        self.layers
+            .iter()
+            .filter(|l| world_lighting_eligible(l))
+            .count()
     }
 
-    pub(super) fn load_with_surfaces(path: &Path, high: bool) -> Result<Self, Box<dyn Error>> {
+    pub fn load(path: &Path) -> Result<Self, Box<dyn Error>> {
+        Self::load_with_surfaces(path, true, WorldLighting::Raster.diagnostics()?)
+    }
+
+    pub(super) fn load_with_surfaces(
+        path: &Path,
+        high: bool,
+        world_lighting: WorldLighting,
+    ) -> Result<Self, Box<dyn Error>> {
         let mut bytes = Vec::new();
         File::open(path)?.take(8388609).read_to_end(&mut bytes)?;
         if bytes.len() > 8388608 {
             return Err("sector demasiado grande".into());
         }
         let mut coast: Self = serde_json::from_slice(&bytes)?;
+        coast.world_lighting = world_lighting;
         coast.cine_samples = std::env::var("PLUSD_CINE_EMISSION")
             .ok()
             .and_then(|s| s.parse::<u32>().ok())
@@ -371,6 +386,11 @@ impl Coast {
             ambient::check_budget(&coast.layers)?;
             surfaces::install(&mut coast, high)?;
         }
+        eprintln!(
+            "PlusD world lighting: requested={:?} eligible_layers={} (residency/BVH verified later)",
+            world_lighting,
+            coast.world_lighting_eligible_layers()
+        );
         if coast
             .decks
             .iter()
@@ -561,21 +581,19 @@ impl Coast {
                     &mesh.indices,
                     mesh.uv.as_deref(),
                 )?;
-                if voxels::is_volume(layer) && layer.material == surfaces::PBR {
-                    let mode = std::env::var("PLUSD_LIGHTING").unwrap_or_else(|_| "raster".into());
-                    match mode.as_str() {
-                        "classic" => eprintln!("PlusD · iluminación clásica"),
-                        "raster" | "software" => {
+                if world_lighting_eligible(layer) {
+                    match self.world_lighting {
+                        WorldLighting::Classic => eprintln!("PlusD · iluminación clásica"),
+                        WorldLighting::Raster | WorldLighting::Selective => {
                             if let Err(error) = present.light_world_layer(
                                 id,
                                 &mesh.vertices,
                                 &mesh.indices,
-                                mode == "software",
+                                self.world_lighting == WorldLighting::Selective,
                             ) {
                                 eprintln!("PlusD · rayos desactivados, sigue raster · {error}");
                             }
                         }
-                        _ => return Err(format!("PLUSD_LIGHTING inválido: {mode}").into()),
                     }
                 }
                 layer.resident = true;
@@ -918,5 +936,30 @@ impl Coast {
             2 * (width - 1) * (height - 1)
         );
         Ok(())
+    }
+}
+
+fn world_lighting_eligible(layer: &Layer) -> bool {
+    voxels::is_volume(layer) && layer.material == surfaces::PBR
+}
+
+#[cfg(test)]
+mod world_transport_tests {
+    use super::*;
+
+    #[test]
+    fn high_static_voxel_is_eligible_but_standard_or_authored_is_not() {
+        let mut layer: Layer = serde_json::from_value(serde_json::json!({
+            "file":"Surfaces.vxl","material":437,"bounds":[0,0,2,2]
+        }))
+        .unwrap();
+        assert!(world_lighting_eligible(&layer));
+        layer.material = 9;
+        assert!(!world_lighting_eligible(&layer));
+        layer.material = surfaces::AUTHORED;
+        assert!(!world_lighting_eligible(&layer));
+        layer.material = surfaces::PBR;
+        layer.file = "surface.ashmesh".into();
+        assert!(!world_lighting_eligible(&layer));
     }
 }

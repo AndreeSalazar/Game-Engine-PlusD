@@ -18,6 +18,44 @@ pub(crate) enum SurfaceQuality {
     High,
 }
 
+/// World transport is independent of surface quality and resolution.
+/// Selective uses the existing static software BVH; it is not path tracing.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum WorldLighting {
+    Classic,
+    #[default]
+    Raster,
+    Selective,
+}
+
+impl WorldLighting {
+    fn parse(value: &str) -> Result<Self, Box<dyn Error>> {
+        match value {
+            "classic" => Ok(Self::Classic),
+            "raster" => Ok(Self::Raster),
+            // Preserve the original laboratory environment spelling.
+            "software" | "selective" => Ok(Self::Selective),
+            _ => Err(format!("world-lighting invalido: {value}").into()),
+        }
+    }
+
+    fn override_with(
+        self,
+        value: Result<String, std::env::VarError>,
+    ) -> Result<Self, Box<dyn Error>> {
+        match value {
+            Ok(value) => Self::parse(&value),
+            Err(std::env::VarError::NotPresent) => Ok(self),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    pub(crate) fn diagnostics(self) -> Result<Self, Box<dyn Error>> {
+        self.override_with(std::env::var("PLUSD_LIGHTING"))
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct Settings {
@@ -26,6 +64,7 @@ pub(crate) struct Settings {
     max_fps: Option<u16>,
     surface_quality: Option<SurfaceQuality>,
     planar_reflections: Option<bool>,
+    world_lighting: Option<WorldLighting>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
@@ -35,6 +74,7 @@ pub(crate) struct Effective {
     pub(crate) max_fps: u16,
     pub(crate) surface_quality: SurfaceQuality,
     pub(crate) planar_reflections: bool,
+    pub(crate) world_lighting: WorldLighting,
 }
 
 impl Preset {
@@ -51,6 +91,7 @@ impl Preset {
             max_fps: 60,
             surface_quality,
             planar_reflections,
+            world_lighting: WorldLighting::Raster,
         }
     }
 }
@@ -99,6 +140,9 @@ impl Settings {
             if let Some(v) = values.planar_reflections {
                 result.planar_reflections = v;
             }
+            if let Some(v) = values.world_lighting {
+                result.world_lighting = v;
+            }
         }
         Ok(result)
     }
@@ -139,6 +183,9 @@ impl Settings {
                 "--planar-reflections" if result.planar_reflections.is_none() => {
                     result.planar_reflections = Some(value.parse()?)
                 }
+                "--world-lighting" if result.world_lighting.is_none() => {
+                    result.world_lighting = Some(WorldLighting::parse(value)?)
+                }
                 _ => return Err(format!("opcion grafica desconocida o repetida: {flag}").into()),
             }
         }
@@ -165,6 +212,7 @@ impl Effective {
         if std::env::var_os("PLUSD_VK_SIN_REFLEJO_PLANAR").is_some() {
             self.planar_reflections = false;
         }
+        self.world_lighting = self.world_lighting.diagnostics()?;
         Ok(self)
     }
 }
@@ -179,6 +227,7 @@ mod tests {
             max_fps: 0,
             surface_quality: SurfaceQuality::High,
             planar_reflections: true,
+            world_lighting: WorldLighting::Raster,
         }
     }
     fn parse(s: &str) -> Result<Settings, Box<dyn Error>> {
@@ -238,6 +287,45 @@ mod tests {
         );
     }
     #[test]
+    fn lighting_transport_selection_is_independent_and_explicit() {
+        let persisted: Settings =
+            serde_json::from_str(r#"{"preset":"balanced","world_lighting":"selective"}"#).unwrap();
+        let s = persisted
+            .resolve(parse("--preset performance").unwrap(), legacy())
+            .unwrap();
+        assert_eq!(s.world_lighting, WorldLighting::Selective);
+        assert_eq!(s.surface_quality, SurfaceQuality::Standard);
+        let s = persisted
+            .resolve(parse("--world-lighting raster").unwrap(), legacy())
+            .unwrap();
+        assert_eq!(s.world_lighting, WorldLighting::Raster);
+        assert_eq!(
+            WorldLighting::Raster
+                .override_with(Ok("software".into()))
+                .unwrap(),
+            WorldLighting::Selective
+        );
+        assert_eq!(
+            WorldLighting::Selective
+                .override_with(Ok("classic".into()))
+                .unwrap(),
+            WorldLighting::Classic
+        );
+        assert_eq!(
+            WorldLighting::Raster
+                .override_with(Err(std::env::VarError::NotPresent))
+                .unwrap(),
+            WorldLighting::Raster
+        );
+        assert!(
+            WorldLighting::Raster
+                .override_with(Ok("invalid".into()))
+                .is_err()
+        );
+        assert!(serde_json::from_str::<Settings>(r#"{"world_lighting":"path_tracing"}"#).is_err());
+    }
+
+    #[test]
     fn unknown_duplicate_or_out_of_range_are_rejected() {
         for cmd in [
             "--preset max",
@@ -248,6 +336,8 @@ mod tests {
             "--max-fps",
             "--max-fps 30 --max-fps 60",
             "--fake true",
+            "--world-lighting path_tracing",
+            "--world-lighting raster --world-lighting selective",
         ] {
             assert!(parse(cmd).is_err(), "{cmd}");
         }

@@ -4,7 +4,7 @@ pub(crate) mod graphics;
 #[path = "../project/paths.rs"]
 mod paths;
 use crate::coast::Coast;
-use graphics::{Effective, Settings, SurfaceQuality};
+use graphics::{Effective, Settings, SurfaceQuality, WorldLighting};
 use serde::Deserialize;
 use std::{
     error::Error,
@@ -176,7 +176,7 @@ impl Project {
             "schema":"plusd.host.v1","project":project.name,"sector":project.start_scene,
             "profile":if cfg!(debug_assertions){"debug"}else{"release"},
             "high":matches!(project.surface_quality,SurfaceQuality::High),
-            "load_us":load_us,"scene":report,"gpu_measured":false,"max_fps":project.max_fps,"graphics":project.graphics(),"night_vision":{"available":project.night_vision,"active":project.night_vision_initial,"toggle_frame":project.night_vision_toggle_frame}
+            "load_us":load_us,"scene":report,"gpu_measured":false,"max_fps":project.max_fps,"graphics":project.graphics(),"world_lighting_eligible_layers":scene.world_lighting_eligible_layers(),"night_vision":{"available":project.night_vision,"active":project.night_vision_initial,"toggle_frame":project.night_vision_toggle_frame}
         }))
     }
 
@@ -202,6 +202,7 @@ impl Project {
                     max_fps: project.max_fps,
                     surface_quality: project.surface_quality,
                     planar_reflections: true,
+                    world_lighting: WorldLighting::Raster,
                 },
             )?
             .diagnostics()?;
@@ -221,6 +222,7 @@ impl Project {
         let mut scene = Coast::load_with_surfaces(
             &path,
             matches!(project.surface_quality, SurfaceQuality::High),
+            effective.world_lighting,
         )
         .map_err(|e| format!("{}: {e}", path.display()))?;
         if project.controller.is_some() && !scene.world_walk {

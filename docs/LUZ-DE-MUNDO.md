@@ -70,3 +70,16 @@ La prueba de historial muestreó un píxel cada cuatro filas y columnas desde (0
 ## Referencias públicas
 
 El objetivo artístico de los emisores de colores se inspira en la [entrevista de CD Projekt RED y NVIDIA sobre Overdrive](https://www.nvidia.com/en-us/geforce/news/cyberpunk-2077-ray-tracing-overdrive-mode-interview/). La [investigación sobre reconstrucción temporal](https://research.nvidia.com/publication/2017-07_spatiotemporal-variance-guided-filtering-real-time-reconstruction-path-traced) ilustra el problema de ruido y estabilidad. PlusD usa un filtro propio más sencillo. [Rockstar muestra GTA VI en PS5](https://www.rockstargames.com/VI/an-extended-look). Esa presentación sirve como referencia visual y no documenta el algoritmo de iluminación global del juego.
+
+## Seleccion explicita de transporte (30 diciembre 2026)
+
+El proyecto acepta graphics.world_lighting = raster (default), selective
+(BVH estatico por software en capas elegibles) o classic (control).
+CLI: --world-lighting raster|selective|classic. La variable de diagnostico
+PLUSD_LIGHTING=software conserva el comportamiento previo; se resuelve
+una sola vez en la carga. Las opciones de diagnostico CINE_EMISSION
+no forman parte de este selector y requieren activacion aparte.
+Si la escena no tiene capa .vxl PBR de alta calidad, selective no instala
+BVH. El inspector informa world_lighting_eligible_layers, y el log GPU
+confirma la instalacion real. No es trazado de caminos global.
+Ver [Plan de madurez hibrida](PLAN-MADUREZ-HIBRIDA.md) para la evidencia.
