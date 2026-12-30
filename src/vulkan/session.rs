@@ -251,8 +251,13 @@ impl Session {
                     .is_some_and(|p| p.name == "QA-Loading-Corridor")
             {
                 self.held.fill(false);
-                self.held[3] = (120..300).contains(&frames);
-                self.held[2] = (360..540).contains(&frames);
+                if std::env::var("PLUSD_LOADING_REPLAY").as_deref() == Ok("stress") {
+                    self.held[3] = (120..400).contains(&frames) || (950..1260).contains(&frames);
+                    self.held[2] = (450..900).contains(&frames);
+                } else {
+                    self.held[3] = (120..300).contains(&frames);
+                    self.held[2] = (360..540).contains(&frames);
+                }
                 hz = 60.0;
             }
             self.advance(1.0 / hz)

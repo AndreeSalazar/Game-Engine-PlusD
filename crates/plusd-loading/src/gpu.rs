@@ -78,3 +78,20 @@ mod tests {
         assert_eq!(packed_geometry_bytes(usize::MAX, 3), None);
     }
 }
+
+/// Leave conservative room for alignment/control allocations beyond packed data.
+/// Optional cap only shrinks the measured allowance (e.g. pressure QA).
+pub fn guarded_payload(headroom: Option<u64>, cap: usize) -> usize {
+    let real = headroom.unwrap_or(0).saturating_sub(1024 * 1024) / 2;
+    usize::try_from(real).unwrap_or(usize::MAX).min(cap)
+}
+#[test]
+fn no_budget_no_speculative_upload() {
+    assert_eq!(guarded_payload(None, usize::MAX), 0);
+    assert_eq!(guarded_payload(Some(1024 * 1024), usize::MAX), 0);
+    assert_eq!(
+        guarded_payload(Some(9 * 1024 * 1024), 8 * 1024 * 1024),
+        4 * 1024 * 1024
+    );
+    assert_eq!(guarded_payload(Some(9 * 1024 * 1024), 0), 0);
+}

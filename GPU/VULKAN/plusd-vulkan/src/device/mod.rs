@@ -129,7 +129,9 @@ impl Device {
                 return Err(Error::Unsupported("shader demote to helper invocation"));
             }
             extension_names.push(vk::KHR_SWAPCHAIN_NAME);
-            if std::env::var_os("PLUSD_VK_BUDGET_TRACE").is_some() {
+            if std::env::var_os("PLUSD_VK_BUDGET_TRACE").is_some()
+                || std::env::var("PLUSD_LOADING_GPU_STAGE").as_deref() == Ok("1")
+            {
                 memory_budget = info.api >= vk::API_VERSION_1_1
                     && available.iter().any(|extension| {
                         extension
