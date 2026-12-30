@@ -49,6 +49,9 @@ mod rvs_capture_exam;
 #[cfg(feature = "vulkan-preview")]
 #[path = "../vulkan/rvs_exam.rs"]
 mod rvs_exam;
+#[cfg(feature = "vulkan-preview")]
+#[path = "../vulkan/rvs_resident_exam.rs"]
+mod rvs_resident_exam;
 
 use std::{
     error::Error,
@@ -137,6 +140,35 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
+    #[cfg(feature = "vulkan-preview")]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|v| v == "--rvs-resident-exam")
+    {
+        let mut args = std::env::args_os().skip(2);
+        let packet = args.next().ok_or("RVS packet missing")?;
+        let fixture = args.next().ok_or("RVS fixture missing")?;
+        let (tiled, stress_count) = match args.next() {
+            None => (false, 0),
+            Some(v) if v == "tile" => (true, 0),
+            Some(v) if v == "tile4" => (true, 4),
+            Some(v) if v == "tile8" => (true, 8),
+            _ => return Err("RVS optional tile mode".into()),
+        };
+        if args.next().is_some() {
+            return Err("RVS extra args".into());
+        }
+        println!(
+            "{}",
+            rvs_resident_exam::run(
+                std::path::Path::new(&packet),
+                std::path::Path::new(&fixture),
+                tiled,
+                stress_count
+            )?
+        );
+        return Ok(());
+    }
     #[cfg(feature = "vulkan-preview")]
     if std::env::args_os()
         .nth(1)
