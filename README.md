@@ -38,7 +38,7 @@ ni habilita los candidatos GPU.
 | Iluminación | Transporte geométrico y sondas con máscaras regionales demostrados en laboratorio; todavía no Path Tracing completo ni ganancia global certificada. |
 | VRAM | 160,10–213,58 MiB de VRAM local **trazada** en cuatro bancos, no total del juego/controlador. |
 | Reflejo directo A -> C | Reutilizar imágenes originales y compartir pipeline evita dos copias por cuadro; 240 copias omitidas en 120 cuadros. El coste del pase History casi desaparece en los pilotos, no todo el coste GPU. |
-| Calidad y tiempo | 230 pruebas Rust aprobadas en fe29ebf, cuatro comparaciones visuales 1080p del pipeline compartido; C03 global pendiente por variación del control temporal. |
+| Calidad y tiempo | 231 pruebas Rust aprobadas en 49926fe; reloj QA reproducible con 72/72 comparaciones RGB exactas en el ciclo de 720p. C03 local verde y C03 global pendiente. [Reloj temporal](docs/LV-TEMPORAL-CLOCK-01.md). |
 
 [Bitácora completa, motivos, resultados y commits](docs/LABORATORIO-CINE-2026-12-29.md)
 · [Ley de Ingeniería de PlusD](docs/LEY-DE-INGENIERIA-PLUSD.md)
@@ -55,6 +55,8 @@ una prueba breve. Se mantienen riesgos, controles y rutas de respaldo.
 720p/30 FPS sin RT; recomendado Ryzen 5 5600X + RTX 3060 12 GB,
 1080p/60 estándar; Ultra opcional para entusiastas. No son requisitos de
 Steam confirmados: deben probarse con un juego final y hardware real.
+
+**Base de Astra:** la profundidad previa y la memoria GPU compatible están en master. En su banco 1080p, 47,39 -> 74,10 FPS entre versiones; tres tomas posteriores de 3.600 intervalos quedaron por debajo de 16,67 ms p95, con 235 intervalos tardíos de 10.800. [Método y límites](docs/PROFUNDIDAD-VOXEL.md).
 
 ### Principios
 

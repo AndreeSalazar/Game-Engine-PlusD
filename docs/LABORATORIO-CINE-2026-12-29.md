@@ -82,3 +82,23 @@ Las revisiones son referencias a evidencia local; los archivos de ejecución, ca
 - ea2f7d9 LV-HISTORY-ALIAS: alternar im├ígenes originales sin copias
 - fe29ebf LV-HISTORY-SHARED: compartir pipeline y fijar matriz de madurez
 - c49a2b7 Documentar L11 reflejo directo y L12 soberania del tiempo
+
+## Seguimiento posterior a la consolidación (48.º hito)
+49926fe - LV-TEMPORAL-CLOCK: reloj por identidad de cuadro en fixture.
+432 cuadros presentados en cuatro tomas, 72 capturas y 72 comparaciones
+RGB exactas (100%, max 0/255), A/A, B/B y A/B de copias vs alias modo2.
+231 pruebas, Clippy limpio. C03 local de geometría/cámara en verde;
+C03 global de juego, 1080p dinámico y C06 siguen pendientes.
+[Contrato, método y evidencia](LV-TEMPORAL-CLOCK-01.md).
+El código sigue en el laboratorio, sin promoción a master.
+
+### Relación con la base de Astra
+La base de este laboratorio es d690fbf. La mejora de Astra aplica prepass
+de profundidad para mallas opacas certificadas y memoria compatible local
+para datos de entrada, conservando sombras/reflejos independientes.
+En su banco de encuentro 1080p, la comparación de versiones fue
+47,39 -> 74,10 FPS; sus tres tomas software de 3.600 intervalos
+registraron 82,66 / 85,63 / 83,04 FPS y p95 16,063 / 15,669 / 16,303 ms,
+235 intervalos tardíos de 10.800. No significa cero tardíos ni aprobado
+el examen completo, ni que los FPS se sumen a nuestros pilotos.
+[Diagnóstico y condiciones de Astra](PROFUNDIDAD-VOXEL.md).
