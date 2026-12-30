@@ -188,6 +188,13 @@ fn run_packet(
     let p95 = errors[(errors.len() - 1) * 95 / 100];
     let p99 = errors[(errors.len() - 1) * 99 / 100];
     let peak = *errors.last().unwrap();
+    let signal_peak = signal
+        .iter()
+        .flat_map(|v| v[..3].iter())
+        .copied()
+        .fold(0f32, f32::max);
+    let relative_budget = signal_peak * 0.005;
+    let relative_fail = errors.iter().filter(|v| **v > relative_budget).count();
     let mut guard_lines = Vec::new();
     for (limit, mut e) in limits.into_iter().zip(guarded) {
         e.sort_by(f32::total_cmp);
@@ -200,11 +207,11 @@ fn run_packet(
                 e.iter().filter(|v| **v > 0.01).count(),
             )
         };
-        guard_lines.push(format!("anchor_span={limit:.3} retained={} native_fallback_added={} p95={p95:.8} max={max:.8} error_gt_0.01={bad}",e.len(),accepted_nonanchor-e.len()));
+        guard_lines.push(format!("anchor_span={limit:.3} retained={} native_fallback_added={} p95={p95:.8} max={max:.8} error_gt_0.01={bad} relative_fail={}",e.len(),accepted_nonanchor-e.len(),e.iter().filter(|v|**v>relative_budget).count()));
     }
     let guard_report = guard_lines.join("\n");
     Ok(format!(
-        "RVS CAPTURE AUDIT {w}x{h} identity_classes={} face_mode={face_mode} receivers={receivers} anchors_total={} anchors_receivers={anchor_receivers} accepted={accepted} accepted_nonanchor={accepted_nonanchor} native_total={native} native_receiver_nonanchor={native_nonanchor}\nGPU CPU max_abs={max_oracle} AA_exact=true dispatch_ms={ms:.6},{repeat_ms:.6}\nSignal reference max_channel abs (reconstructed nonanchors only) mean={:.8} p95={p95:.8} p99={p99:.8} max={peak:.8}\nThreshold counts 0.001/0.005/0.01/0.02={thresholds:?}; offline only; confirm face topology and capture quantization\n{guard_report}",
+        "RVS CAPTURE AUDIT {w}x{h} identity_classes={} face_mode={face_mode} receivers={receivers} anchors_total={} anchors_receivers={anchor_receivers} accepted={accepted} accepted_nonanchor={accepted_nonanchor} native_total={native} native_receiver_nonanchor={native_nonanchor}\nGPU CPU max_abs={max_oracle} AA_exact=true dispatch_ms={ms:.6},{repeat_ms:.6}\nSignal reference max_channel abs (reconstructed nonanchors only) mean={:.8} p95={p95:.8} p99={p99:.8} max={peak:.8}\nSignal peak={signal_peak:.8} relative_budget_0.5pct={relative_budget:.8} relative_fail={relative_fail}\nThreshold counts 0.001/0.005/0.01/0.02={thresholds:?}; offline only; confirm face topology and capture quantization\n{guard_report}",
         ids.len(),
         anchors.len(),
         sum / errors.len() as f64

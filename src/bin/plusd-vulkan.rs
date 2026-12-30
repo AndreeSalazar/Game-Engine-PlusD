@@ -93,6 +93,9 @@ fn shadow_stage(stage: &str) -> Result<u32, Box<dyn Error>> {
         "rvs-face" => Ok(37),
         "rvs-normal" => Ok(38),
         "rvs-depth" => Ok(39),
+        "rvs-direct-r18" => Ok(40),
+        "rvs-direct-g18" => Ok(41),
+        "rvs-direct-b18" => Ok(42),
         _ => Err(format!("unknown shadow diagnostic stage: {stage}").into()),
     }
 }

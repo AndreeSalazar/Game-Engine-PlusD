@@ -201,15 +201,23 @@ void main() {
         sceneLight.rgb=diffuse*skyLight()*hemispheric+skySpec;
 #ifndef PLUSD_PLANAR
         int rvsView=int(clock_data.material_view);
-        if(rvsView>=36 && rvsView<=39){
+        if(rvsView>=36 && rvsView<=42){
             // Direct diffuse only: no specular or stochastic contribution.
             vec3 directDiffuse=diffuse*(1.0-fresnel)*max(dot(n,sun),0.0)*direct*keyLight();
             uint face=uint(actorAnchor.x);
             vec3 encoded=vec3(0.);
             if(face>0u && face<262144u) {
-                if(rvsView==36) {
-                    vec3 s=max(directDiffuse,vec3(0.))*256.;
-                    encoded=s/(1.+s);
+                if(rvsView==36 || rvsView>=40) {
+                    // The authored fixture has no winter/studio/service light effects.
+                    // Preserve the point/area direct diffuse term, zero spec weight.
+                    vec3 localDiffuse=sampleLocalLightsWithF0(p,n,v,diffuse,roughness,false,0.0,f0);
+                    vec3 s=max(directDiffuse+localDiffuse,vec3(0.))*256.;
+                    vec3 mapped=s/(1.+s);
+                    if(rvsView==36) encoded=mapped;
+                    else {
+                        uint value=uint(round(clamp(mapped[rvsView-40],0.,1.)*262143.));
+                        encoded=vec3(value&63u,(value>>6u)&63u,(value>>12u)&63u)/63.;
+                    }
                 } else if(rvsView==37) {
                     encoded=vec3(face&63u,(face>>6u)&63u,(face>>12u)&63u)/63.;
                 } else if(rvsView==38) {

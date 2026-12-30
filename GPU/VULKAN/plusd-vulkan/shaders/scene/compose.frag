@@ -322,7 +322,7 @@ void main(){
 #else
  vec4 scene=pathScene(pixel);
 #endif
- if(settings.materialView>=32.0 && settings.materialView<=39.0){
+ if(settings.materialView>=32.0 && settings.materialView<=42.0){
     result=vec4(scene.a<0.0?scene.rgb:vec3(0.),1.);return;
  }
  vec3 color=scene.rgb;
