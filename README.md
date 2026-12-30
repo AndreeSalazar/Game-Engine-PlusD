@@ -193,6 +193,8 @@ El [plan H0-H7](docs/PLAN-MADUREZ-HIBRIDA.md) documenta las rutas optativas de R
 
 [CPU kernels N01-N12](docs/CPU-KERNEL-ROADMAP.md): crate plusd-cpu-kernels independiente, FFI acotado, API Rust segura.
 
+[CPU-ASH-02](docs/CPU-ASH-02.md): lectura por bloques y kernel ASH2 verificado, modo experimental.
+
 ## Prioridades
 
 1. Cerrar la línea base P0 de Costa con perfiles de día/noche, revisión visual y medición reproducible.
