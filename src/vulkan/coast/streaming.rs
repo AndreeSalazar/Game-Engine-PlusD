@@ -34,6 +34,7 @@ pub(super) struct Cache {
     pending: BTreeMap<usize, (Ticket, Arc<AtomicBool>)>,
     ready: BTreeMap<usize, Prepared>,
     failures: BTreeSet<usize>,
+    deferred_speculation: BTreeSet<usize>,
     budget: Budget,
     connected: bool,
 }
@@ -116,6 +117,7 @@ impl Cache {
             pending: BTreeMap::new(),
             ready: BTreeMap::new(),
             failures: BTreeSet::new(),
+            deferred_speculation: BTreeSet::new(),
             budget: Budget::new(LIMIT_BYTES, LIMIT_READY, workers)
                 .ok_or_else(|| io::Error::other("loading budget"))?,
             connected: true,
@@ -126,6 +128,14 @@ impl Cache {
             current: pos,
             forecast,
         };
+        // A speculative victim is not immediately read again. Re-arm only
+        // after leaving the corridor or when it becomes a predicted crossing.
+        self.deferred_speculation.retain(|&id| {
+            layers
+                .get(id)
+                .and_then(|l| rank(id, l, route))
+                .is_some_and(|r| r.speculative())
+        });
         let keep = |id: usize| {
             layers
                 .get(id)
@@ -207,7 +217,7 @@ impl Cache {
         Some(mesh)
     }
     pub(super) fn schedule(&mut self, layers: &[Layer], pos: [f32; 2], forecast: [f32; 2]) {
-        if !self.connected || !self.budget.has_capacity() {
+        if !self.connected || !self.budget.worker_available() {
             return;
         }
         let route = Corridor {
@@ -224,11 +234,21 @@ impl Cache {
                     && !self.failures.contains(id)
             })
             .filter_map(|(id, l)| rank(id, l, route))
+            .filter(|r| !r.speculative() || !self.deferred_speculation.contains(&r.id))
             .collect();
         candidates.sort_by(Rank::compare);
         for candidate in candidates {
-            if !self.budget.has_capacity() {
+            if !self.budget.worker_available() {
                 break;
+            }
+            if !self.budget.has_capacity()
+                && !self
+                    .ready
+                    .keys()
+                    .filter_map(|&i| rank(i, &layers[i], route))
+                    .any(|r| candidate.more_urgent(&r))
+            {
+                continue;
             }
             let id = candidate.id;
             let size = std::fs::metadata(&layers[id].path).ok().map(|m| m.len());
@@ -241,6 +261,21 @@ impl Cache {
             if estimate > LIMIT_BYTES {
                 self.failures.insert(id);
                 continue;
+            }
+            // Cold speculative residents cannot monopolize staging when a
+            // predicted crossing becomes urgent. Only strictly lower classes
+            // can be evicted; in-flight reservations stay until acknowledgement.
+            while !self.budget.can_reserve(id, estimate) {
+                let victim = self
+                    .ready
+                    .keys()
+                    .filter_map(|&i| rank(i, &layers[i], route))
+                    .filter(|r| candidate.more_urgent(r))
+                    .max_by(Rank::compare);
+                let Some(victim) = victim else { break };
+                self.take(victim.id);
+                self.deferred_speculation.insert(victim.id);
+                eprintln!("PlusD loading reprioritize {} -> {id}", victim.id);
             }
             let Some(ticket) = self.budget.reserve(id, estimate) else {
                 continue;
@@ -272,6 +307,10 @@ impl Cache {
 }
 impl Drop for Cache {
     fn drop(&mut self) {
+        eprintln!(
+            "C07_LOADING_BUDGET peak_estimated_bytes={} limit_bytes={LIMIT_BYTES}",
+            self.budget.peak_bytes()
+        );
         for (_, cancel) in self.pending.values() {
             cancel.store(true, Ordering::Release);
         }
@@ -334,6 +373,36 @@ mod tests {
         c.schedule(&layers, [0., 0.], [20., 0.]);
         drain(&mut c, &layers, [0., 0.], [20., 0.]);
         assert!(c.take(0).is_some());
+    }
+    #[test]
+    fn urgent_corridor_replaces_speculative_ready_slot() {
+        let mut layers = (0..4)
+            .map(|i| {
+                layer(
+                    fixture(),
+                    [80. + i as f32, 0., 81. + i as f32, 1.],
+                    surfaces::AUTHORED,
+                )
+            })
+            .collect::<Vec<_>>();
+        layers.push(layer(fixture(), [-100., 0., -99., 1.], surfaces::AUTHORED));
+        let mut c = Cache::with_workers(4).unwrap();
+        c.schedule(&layers, [0., 0.], [0., 0.]);
+        drain(&mut c, &layers, [0., 0.], [0., 0.]);
+        assert_eq!(c.ready.len(), 4);
+        c.schedule(&layers, [0., 0.], [-60., 0.]);
+        drain(&mut c, &layers, [0., 0.], [-60., 0.]);
+        assert!(c.take(4).is_some());
+        layers[4].resident = true;
+        assert_eq!(c.ready.len(), 3);
+        let victim = *c.deferred_speculation.iter().next().unwrap();
+        c.schedule(&layers, [0., 0.], [-60., 0.]);
+        assert!(!c.pending.contains_key(&victim));
+        c.poll(&layers, [0., 0.], [60., 0.]);
+        c.schedule(&layers, [0., 0.], [60., 0.]);
+        drain(&mut c, &layers, [0., 0.], [60., 0.]);
+        assert!(c.take(victim).is_some());
+        assert!(c.budget.peak_bytes() <= LIMIT_BYTES);
     }
     #[test]
     fn distance_and_eligibility_are_conservative() {

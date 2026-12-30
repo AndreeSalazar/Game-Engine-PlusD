@@ -79,6 +79,8 @@ pub struct Coast {
     #[serde(skip)]
     stream_cache: Option<streaming::Cache>,
     #[serde(skip)]
+    loading_audit: bool,
+    #[serde(skip)]
     ambient_seconds: f64,
     #[serde(skip)]
     cine_samples: Option<u32>,
@@ -443,6 +445,7 @@ impl Coast {
         if std::env::var_os("PLUSD_STREAM_ASYNC").is_some() {
             coast.stream_cache = Some(streaming::Cache::start()?);
         }
+        coast.loading_audit = std::env::var_os("PLUSD_LOADING_AUDIT").is_some();
         Ok(coast)
     }
 
@@ -568,7 +571,9 @@ impl Coast {
             let distance = (pos[0] - pos[0].clamp(x, xx)).hypot(pos[1] - pos[1].clamp(z, zz));
             let radius = layer.ambient.as_ref().map_or(64.0, |c| c.radius);
             if distance < radius && !layer.resident {
+                let timing = self.loading_audit.then(std::time::Instant::now);
                 let ready = self.stream_cache.as_mut().and_then(|cache| cache.take(id));
+                let hit = ready.is_some();
                 let mesh = match ready {
                     Some(mesh) => {
                         eprintln!("PlusD prefetch hit {id}");
@@ -581,6 +586,8 @@ impl Coast {
                         layer.prepare()?
                     }
                 };
+                let prepare_us = timing.map_or(0, |t| t.elapsed().as_micros());
+                let upload = self.loading_audit.then(std::time::Instant::now);
                 present.load_world_layer_with_uv(
                     id,
                     &mesh.vertices,
@@ -601,6 +608,14 @@ impl Coast {
                             }
                         }
                     }
+                }
+                if let Some(t) = upload {
+                    eprintln!(
+                        "C07_STREAM id={id} hit={hit} prepare_us={prepare_us} upload_us={} pos_x={} pos_z={}",
+                        t.elapsed().as_micros(),
+                        pos[0],
+                        pos[1]
+                    );
                 }
                 layer.resident = true;
                 eprintln!(

@@ -242,6 +242,19 @@ impl Session {
                 self.held[3] = frames < 72;
                 self.held[4] = (24..92).contains(&frames);
             }
+            // Only in an explicitly bounded fixed-input loading QA project.
+            if std::env::var_os("PLUSD_LOADING_REPLAY").is_some()
+                && std::env::var_os("PLUSD_VK_ENTRADA_FIJA").is_some()
+                && self
+                    .project
+                    .as_ref()
+                    .is_some_and(|p| p.name == "QA-Loading-Corridor")
+            {
+                self.held.fill(false);
+                self.held[3] = (120..300).contains(&frames);
+                self.held[2] = (360..540).contains(&frames);
+                hz = 60.0;
+            }
             self.advance(1.0 / hz)
         } else {
             self.view()

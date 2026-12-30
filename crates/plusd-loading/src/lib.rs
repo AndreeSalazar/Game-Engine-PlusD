@@ -17,6 +17,13 @@ pub struct Rank {
     pub id: usize,
 }
 impl Rank {
+    /// Strict class promotion avoids thrashing between similar-distance candidates.
+    pub fn speculative(&self) -> bool {
+        self.class == 2
+    }
+    pub fn more_urgent(&self, other: &Self) -> bool {
+        self.class < other.class
+    }
     pub fn compare(&self, other: &Self) -> Ordering {
         self.class
             .cmp(&other.class)
@@ -137,6 +144,7 @@ pub struct Budget {
     pending: BTreeMap<usize, (Ticket, usize)>,
     ready_bytes: usize,
     reserved_bytes: usize,
+    peak_bytes: usize,
 }
 impl Budget {
     pub fn new(bytes: usize, slots: usize, workers: usize) -> Option<Self> {
@@ -152,7 +160,11 @@ impl Budget {
             pending: BTreeMap::new(),
             ready_bytes: 0,
             reserved_bytes: 0,
+            peak_bytes: 0,
         })
+    }
+    pub fn peak_bytes(&self) -> usize {
+        self.peak_bytes
     }
     pub fn usage(&self) -> Usage {
         Usage {
@@ -164,6 +176,9 @@ impl Budget {
     }
     pub fn contains(&self, id: usize) -> bool {
         self.ready.contains_key(&id) || self.pending.contains_key(&id)
+    }
+    pub fn worker_available(&self) -> bool {
+        self.pending.len() < self.workers
     }
     pub fn has_capacity(&self) -> bool {
         self.pending.len() < self.workers
@@ -192,6 +207,7 @@ impl Budget {
         };
         self.pending.insert(id, (t, estimate));
         self.reserved_bytes += estimate;
+        self.peak_bytes = self.peak_bytes.max(self.ready_bytes + self.reserved_bytes);
         Some(t)
     }
     pub fn finish(&mut self, t: Ticket, actual: usize, keep: bool) -> Completion {
