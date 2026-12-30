@@ -42,6 +42,10 @@ El ejecutable admite `PLUSD_UNCAPPED_EXAM=measure|profile|validate`. Solicita IM
 - Perfil separado LV12 1080p `profile`: medias de últimos cuatro bloques de 60 (después de120). S17 prepare0,022/sun0,116/spot0/planar0,670/scene3,325/compose4,800/history0,185 ms; encuentro prepare0,026/sun0,316/spot0,054/planar0,598/scene5,183/compose6,752/history0,135 ms. Composición es el pase mayor en ambos; su coste no equivale a un subefecto concreto. Priorizar diagnóstico y optimización aislada de composición/iluminación sin degradar imagen. No usar FPS del perfil como measure.
 - Registros en No incluye/GI-Adaptativo-01/C06-UNCAPPED-01. Examen C06-U global pendiente: 3×3600, A/A, cuatro escenas estándar, perfil por sistema, métricas CPU/GPU, C02+C03 y C06-S. No presentar resultados piloto como examen aprobado.
 
+### C06-U.02 / C07-L.01 - control largo de dos bancos (30 dic 2026)
+
+Ver [evidencia de cierre fisico](C06-U02-C07-L01.md): 21600 intervalos 1080p, S17 129-133 FPS y Encuentro 75-80 FPS; C06 global NO aprobado, C07 piloto primera presentacion.
+
 ## C07-L: EXTREME LOAD — examen de carga y preparación extrema
 **Dirección de Eddi Andreé Salazar Matos, 29 de diciembre de 2026.** Complemento obligatorio de C06-U y C06-S. PlusD prepara el mundo desde SSD, CPU, RAM y VRAM hasta el primer cuadro realmente jugable. Maximizar la eficiencia dentro del presupuesto, no saturar artificialmente el equipo ni sacrificar calidad/continuidad. Implementación desde 0.8, examen final junto a la 1.0.
 
