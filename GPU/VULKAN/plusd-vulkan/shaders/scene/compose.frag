@@ -279,6 +279,16 @@ vec3 winterSky(vec3 ray,vec3 up,vec3 sun,vec3 right){
 
 void main(){
  ivec2 pixel=ivec2(gl_FragCoord.xy), size=textureSize(sceneHDR,0);
+ if(settings.materialView>=43.0 && settings.materialView<=45.0){
+    vec4 v=texelFetch(radiancePointCache,pixel,0);
+    if(settings.materialView==45.0){
+       vec3 color=v.a==2.?vec3(.02,.6,.8):v.a==3.?vec3(.03,.8,.15):v.a==4.?vec3(.95,.10,.03):vec3(0.);
+       result=vec4(color,1.);return;
+    }
+    vec3 s=max(v.rgb,vec3(0.))*256.;
+    result=vec4(s/(1.+s),1.);return;
+ }
+
  float legacyFlags=mod(settings.oldLens.y,8.0);
  bool exactSun=mod(settings.oldLens.y,64.0)>=32.0;
  // Only the explicit, fenced profile command can select a nonzero family.

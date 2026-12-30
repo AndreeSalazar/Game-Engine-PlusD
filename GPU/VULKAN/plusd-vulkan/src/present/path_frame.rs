@@ -9,6 +9,7 @@ enum Transport {
         scratch: FrameImage,
     },
     Fused(Box<super::path_fused::Fused>),
+    Rvs(Box<crate::rvs_live::Live>),
 }
 pub(super) struct PathFrame {
     transport: Transport,
@@ -23,6 +24,28 @@ impl PathFrame {
         views: [vk::ImageView; 10],
         probe: &Buffer,
     ) -> Result<Self, Error> {
+        if crate::rvs_live::enabled() {
+            if crate::cine_path_filter::frame_enabled() {
+                return Err(Error::Unsupported("RVS live and CINE filter conflict"));
+            }
+            let raw = FrameImage::new(device, memory, extent, vk::Format::R32G32B32A32_UINT)?;
+            let filtered = FrameImage::storage_color(device, memory, extent, HDR)?;
+            let transport = Transport::Rvs(Box::new(crate::rvs_live::Live::new(
+                device,
+                raw.view,
+                filtered.view,
+                probe,
+            )?));
+            eprintln!(
+                "RVS_LIVE ready {}x{} RGBA32_UINT producer -> resident compute, no guide copy",
+                extent.width, extent.height
+            );
+            return Ok(Self {
+                transport,
+                raw,
+                filtered,
+            });
+        }
         let raw = FrameImage::new(device, memory, extent, HDR)?;
         if crate::cine_path_filter::frame_fused() {
             let filtered = FrameImage::storage_color(device, memory, extent, HDR)?;
@@ -73,13 +96,23 @@ impl PathFrame {
         })
     }
     pub(super) fn compose_views(&self) -> [vk::ImageView; 2] {
-        [self.filtered.view, self.raw.view]
+        [
+            self.filtered.view,
+            if self.is_rvs() {
+                self.filtered.view
+            } else {
+                self.raw.view
+            },
+        ]
     }
 
     pub(super) fn uses_compute(&self) -> bool {
-        matches!(self.transport, Transport::Fused(_))
+        matches!(self.transport, Transport::Fused(_) | Transport::Rvs(_))
     }
 
+    pub(super) fn is_rvs(&self) -> bool {
+        matches!(self.transport, Transport::Rvs(_))
+    }
     pub(super) fn record(
         &self,
         device: &ash::Device,
@@ -87,10 +120,17 @@ impl PathFrame {
         extent: vk::Extent2D,
         attachment: vk::RenderingAttachmentInfo<'_>,
         info: vk::RenderingInfo<'_>,
+        live: (&[[f32; 4]; 4], u32),
     ) {
         self.raw
             .color_sample_for_compute(command, self.uses_compute());
         let (pass, scratch) = match &self.transport {
+            Transport::Rvs(rvs) => {
+                self.filtered.prepare_storage_write(command);
+                rvs.dispatch(command, extent, live.0, live.1);
+                self.filtered.storage_sample(command);
+                return;
+            }
             Transport::Fused(fused) => {
                 self.filtered.prepare_storage_write(command);
                 fused.dispatch(command, extent);
@@ -173,7 +213,11 @@ impl super::SceneFrame {
             targets[4] = attachment
                 .image_view(path.raw.view)
                 .clear_value(vk::ClearValue {
-                    color: vk::ClearColorValue { float32: [0.; 4] },
+                    color: if path.is_rvs() {
+                        vk::ClearColorValue { uint32: [0; 4] }
+                    } else {
+                        vk::ClearColorValue { float32: [0.; 4] }
+                    },
                 });
             5
         } else {

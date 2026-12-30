@@ -1,0 +1,106 @@
+#version 450
+layout(local_size_x=16,local_size_y=16) in;
+struct Guide { vec4 geo; vec4 diffuse; uvec4 tag; };
+
+layout(binding=0) uniform usampler2D packedGuides;
+layout(binding=1,rgba16f) writeonly uniform image2D results;
+#define SCENE_PROBE_BINDING 2
+#include "scene-probe-data.glsl"
+layout(push_constant) uniform Params { vec4 eye; vec4 right; vec4 up; vec4 forward; uint mode; } p;
+#define WIDTH uint(imageSize(results).x)
+#define HEIGHT uint(imageSize(results).y)
+#define LIGHT_COUNT uint(clamp(probeData.header.z,0.,8.))
+
+// Identical Lambertian direct point-light work in both paths. No shadow/specular.
+Guide decodeGuide(uint i) {
+    uvec4 p=texelFetch(packedGuides,ivec2(i%WIDTH,i/WIDTH),0);
+    if((p.w&0x7fffffffu)==0u) return Guide(vec4(0.),vec4(0.),uvec4(0));
+    vec2 oct=unpackSnorm2x16(p.y);
+    vec3 n=vec3(oct,1.-abs(oct.x)-abs(oct.y));
+    float t=clamp(-n.z,0.,1.);
+    n.xy+=vec2(n.x>=0.?-t:t,n.y>=0.?-t:t);
+    vec3 color=vec3(p.z&1023u,(p.z>>10u)&1023u,(p.z>>20u)&1023u)/1023.;
+    return Guide(vec4(normalize(n),uintBitsToFloat(p.x)),vec4(color,0.),uvec4(p.w&0x7fffffffu,p.w>>31u,0,0));
+}
+vec3 shade(uvec2 xy,Guide g) {
+    vec2 slope=(vec2(xy)+0.5-vec2(WIDTH,HEIGHT)*.5)/(float(HEIGHT)*.5*p.right.w);
+    vec3 point=vec3(slope,1.0)*g.geo.w;
+    vec3 sum=vec3(0.);
+    for(uint l=0;l<LIGHT_COUNT;l++){
+        vec4 source=probeData.pointLights[l].positionRadius, color=probeData.pointLights[l].colorLumens;
+        vec3 delta=source.xyz-p.eye.xyz;
+        vec3 sourceView=vec3(dot(delta,p.right.xyz),-dot(delta,p.up.xyz),dot(delta,p.forward.xyz));
+        vec3 offset=sourceView-point;
+        float d2=dot(offset,offset),rad2=source.w*source.w;
+        if(d2>=rad2 || d2<.04) continue;
+        float ndl=max(dot(g.geo.xyz,offset*inversesqrt(d2)),0.);
+        float edge=1.-d2/rad2;
+        float irradiance=color.w*edge*edge/(12.566371*max(d2,.25));
+        sum+=g.diffuse.rgb*.318309886*color.rgb*(irradiance*ndl);
+    }
+    return sum;
+}
+bool valid(Guide g) {
+    float n=dot(g.geo.xyz,g.geo.xyz);
+    return g.tag.x!=0u && g.tag.y==0u && g.geo.w>0. && n>=.98 && n<=1.02;
+}
+shared Guide tileGuide[81];
+shared vec4 tileColor[81];
+bool tile_reconstruct(uvec2 xy,Guide target,uvec2 tileXY,uvec2 size,out vec3 c) {
+    if(!valid(target)) return false;
+    uvec2 a=xy/2u,b=min(a+1u,size-1u),odd=xy%2u;
+    if((odd.x==1u && a.x==b.x)||(odd.y==1u && a.y==b.y)) return false;
+    uvec2 p0=tileXY/2u,p1=p0+(b-a);
+    vec2 f=vec2(odd)*.5;
+    uvec2 coords[4]=uvec2[4](p0,uvec2(p1.x,p0.y),uvec2(p0.x,p1.y),p1);
+    float weights[4]=float[4]((1.-f.x)*(1.-f.y),f.x*(1.-f.y),(1.-f.x)*f.y,f.x*f.y);
+    vec3 albedo=vec3(0.);c=vec3(0.);
+    vec3 lo=vec3(1e20),hi=vec3(-1.);
+    for(int k=0;k<4;k++){
+        if(weights[k]==0.) continue;
+        uint at=coords[k].y*9u+coords[k].x;
+        Guide g=tileGuide[at];vec4 s=tileColor[at];
+        float n=dot(g.geo.xyz,g.geo.xyz);
+        if(g.tag.x!=target.tag.x || g.tag.y!=0u || s.w!=1. || n<.98 || n>1.02 ||
+           abs(target.geo.w-g.geo.w)>max(.01,.005*min(target.geo.w,g.geo.w)) || dot(target.geo.xyz,g.geo.xyz)<.98) return false;
+        c+=weights[k]*s.rgb;albedo+=weights[k]*g.diffuse.rgb;
+        lo=min(lo,s.rgb);hi=max(hi,s.rgb);
+    }
+    // Fail closed at material seams and abrupt radiance transitions.
+    vec3 materialDelta=abs(albedo-target.diffuse.rgb);
+    vec3 span=hi-lo;
+    if(max(max(materialDelta.x,materialDelta.y),materialDelta.z)>.0005 ||
+       max(max(span.x,span.y),span.z)>max(.000005,.02*max(max(hi.x,hi.y),hi.z))) return false;
+    return !any(isnan(c))&&!any(isinf(c));
+}
+void main(){
+    uvec2 xy=gl_GlobalInvocationID.xy;
+    if(p.mode==0u) {
+        if(xy.x>=WIDTH || xy.y>=HEIGHT) return;
+        uint i=xy.y*WIDTH+xy.x;
+        Guide g=decodeGuide(i);imageStore(results,ivec2(xy),g.tag.x==0u?vec4(0.):vec4(shade(xy,g),1.));
+        return;
+    }
+    // 16x16 outputs, 9x9 anchors including one positive border.
+    // Duplicate halo shading is counted, not hidden; no global anchor round trip.
+    uint lane=gl_LocalInvocationIndex;
+    if(lane<81u){
+        uvec2 pixel=gl_WorkGroupID.xy*16u+uvec2(lane%9u,lane/9u)*2u;
+        tileGuide[lane]=Guide(vec4(0.),vec4(0.),uvec4(0));
+        tileColor[lane]=vec4(0.);
+        if(pixel.x<WIDTH && pixel.y<HEIGHT){
+            uint i=pixel.y*WIDTH+pixel.x;Guide g=decodeGuide(i);
+            tileGuide[lane]=g;
+            if(g.tag.x!=0u) tileColor[lane]=vec4(shade(pixel,g),1.);
+        }
+    }
+    barrier();
+    if(xy.x>=WIDTH || xy.y>=HEIGHT) return;
+    uint i=xy.y*WIDTH+xy.x;
+    Guide g=decodeGuide(i);if(g.tag.x==0u){imageStore(results,ivec2(xy),vec4(0.));return;}
+    uvec2 loc=gl_LocalInvocationID.xy;
+    if(all(equal(loc%2u,uvec2(0)))) {uvec2 q=loc/2u;imageStore(results,ivec2(xy),vec4(tileColor[q.y*9u+q.x].rgb,2.));return;}
+    vec3 c;
+    if(tile_reconstruct(xy,g,loc,(uvec2(WIDTH,HEIGHT)+1u)/2u,c)) imageStore(results,ivec2(xy),vec4(c,3.));
+    else imageStore(results,ivec2(xy),vec4(shade(xy,g),4.));
+}

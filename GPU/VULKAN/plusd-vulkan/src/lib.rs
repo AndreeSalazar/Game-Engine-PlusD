@@ -28,6 +28,8 @@ mod present;
 #[cfg(feature = "preview")]
 mod ribbons;
 #[cfg(feature = "preview")]
+mod rvs_live;
+#[cfg(feature = "preview")]
 pub mod rvs_probe;
 #[cfg(feature = "preview")]
 pub mod rvs_resident;

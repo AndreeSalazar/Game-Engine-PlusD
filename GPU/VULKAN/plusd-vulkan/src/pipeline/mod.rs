@@ -193,7 +193,6 @@ impl Pipeline {
             Flavor::CineFilterPass,
         )
     }
-
     pub(crate) fn new_cine_delta_pass(
         device: &ash::Device,
         format: vk::Format,
@@ -210,7 +209,6 @@ impl Pipeline {
             Flavor::CineDeltaPass,
         )
     }
-
     pub(crate) fn new_glass_pane(
         device: &ash::Device,
         format: vk::Format,
@@ -227,7 +225,6 @@ impl Pipeline {
             Flavor::GlassPane,
         )
     }
-
     pub(crate) fn new_snow(
         device: &ash::Device,
         format: vk::Format,
@@ -244,7 +241,6 @@ impl Pipeline {
             Flavor::Snow,
         )
     }
-
     /// A second descriptor set with an identically defined layout. No new
     /// graphics pipeline, shader modules or frame images are created.
     pub(crate) fn prepare_history_alternate(
@@ -272,7 +268,6 @@ impl Pipeline {
         )?);
         Ok(())
     }
-
     pub(crate) fn swap_history_palette(&mut self) {
         assert!(self.palette.is_some() && self.history_palette.is_some());
         std::mem::swap(&mut self.palette, &mut self.history_palette);
@@ -298,7 +293,8 @@ impl Pipeline {
         let terrain = buffer.is_some();
         let shadows = format == DEPTH_FORMAT && terrain;
         let filter_frame = crate::cine_path_filter::frame_enabled();
-        let extra_target = filter_frame && terrain && !shadows && !planar;
+        let live_rvs = crate::rvs_live::enabled();
+        let extra_target = (filter_frame || live_rvs) && terrain && !shadows && !planar;
         let scene_targets = 4 + usize::from(extra_target);
         let cull_ranges = terrain
             && std::env::var_os(if shadows {
@@ -389,6 +385,11 @@ impl Pipeline {
                 include_bytes!(concat!(env!("OUT_DIR"), "/planar.frag.spv"))
             } else if masked_shadows {
                 include_bytes!(concat!(env!("OUT_DIR"), "/prop-mask.frag.spv"))
+            } else if extra_target && live_rvs {
+                if ray_flavor {
+                    return Err(Error::Unsupported("RVS live requires raster"));
+                }
+                include_bytes!(concat!(env!("OUT_DIR"), "/terrain-rvs-live.frag.spv"))
             } else if extra_target && flavor == Flavor::CinePath {
                 include_bytes!(concat!(env!("OUT_DIR"), "/terrain-path-filter.frag.spv"))
             } else if extra_target && flavor == Flavor::SoftwareRay {
@@ -514,7 +515,10 @@ impl Pipeline {
         });
         let states = [vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR];
         let dynamic = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&states);
-        let formats = [format; 5];
+        let mut formats = [format; 5];
+        if live_rvs && extra_target {
+            formats[4] = vk::Format::R32G32B32A32_UINT;
+        }
         let mut rendering =
             vk::PipelineRenderingCreateInfo::default().color_attachment_formats(if shadows {
                 &[]
@@ -634,7 +638,6 @@ impl Pipeline {
             .then(|| std::cell::Cell::new(VisibilityTrace::default())),
         })
     }
-
     pub(crate) fn draw_particles(
         &self,
         command: vk::CommandBuffer,
@@ -665,11 +668,9 @@ impl Pipeline {
             self.device.cmd_draw(command, 6, instances, 0, 0);
         }
     }
-
     pub(crate) fn elapsed_seconds(&self) -> f32 {
         self.start.elapsed().as_secs_f32()
     }
-
     pub(crate) fn draw(
         &self,
         command: vk::CommandBuffer,
@@ -689,7 +690,6 @@ impl Pipeline {
             CasterSelection::All,
         );
     }
-
     #[expect(
         clippy::too_many_arguments,
         reason = "existing draw contract plus explicit caster selection"
@@ -715,7 +715,6 @@ impl Pipeline {
             None,
         );
     }
-
     #[expect(
         clippy::too_many_arguments,
         reason = "existing caster contract plus immutable frame-local ranges"
@@ -953,7 +952,6 @@ impl Pipeline {
         }
     }
 }
-
 impl Drop for Pipeline {
     fn drop(&mut self) {
         if let Some(trace) = &self.visibility_trace {
@@ -972,12 +970,10 @@ impl Drop for Pipeline {
         }
     }
 }
-
 struct Shader<'a> {
     device: &'a ash::Device,
     raw: vk::ShaderModule,
 }
-
 impl<'a> Shader<'a> {
     fn new(device: &'a ash::Device, bytes: &[u8]) -> Result<Self, Error> {
         let code = ash::util::read_spv(&mut Cursor::new(bytes))
@@ -990,7 +986,6 @@ impl<'a> Shader<'a> {
         Ok(Self { device, raw })
     }
 }
-
 impl Drop for Shader<'_> {
     fn drop(&mut self) {
         // SAFETY: la creación de pipelines ha terminado y Vulkan ya no necesita el módulo.
