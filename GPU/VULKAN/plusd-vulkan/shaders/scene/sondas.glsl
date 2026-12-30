@@ -18,6 +18,33 @@ bool probeVisible(vec3 origin, vec3 receiver) {
     return true;
 }
 
+// World-space immutable dependency list: bits denote blockers whose
+// bounds can meet the source sphere (including receiver offset).
+// The same slab test/order is kept; only impossible blockers vanish.
+bool probeVisibleRegion(vec3 origin, vec3 receiver, float encoded) {
+    if (encoded<1.0 || encoded>65536.0 || any(isnan(receiver)) || any(isinf(receiver)))
+        return probeVisible(origin,receiver);
+    uint mask=uint(encoded)-1u;
+    if(mask==0u) return true;
+    vec3 delta=receiver-origin;
+    vec3 signs=mix(vec3(-1.0),vec3(1.0),greaterThanEqual(delta,vec3(0.0)));
+    vec3 inverse=signs/max(abs(delta),vec3(0.00001));
+    while(mask!=0u){
+        int i=findLSB(mask);
+        mask &= mask-1u;
+        if(i>=int(probeData.header.y)) return probeVisible(origin,receiver);
+        ProbeBlocker blocker=probeData.blockers[i];
+        vec3 a=(blocker.lower.xyz-origin)*inverse;
+        vec3 b=(blocker.upper.xyz-origin)*inverse;
+        vec3 t0=min(a,b);
+        vec3 t1=max(a,b);
+        float enter=max(max(t0.x,t0.y),t0.z);
+        float exit=min(min(t1.x,t1.y),t1.z);
+        if (min(exit,0.998)>max(enter,0.002)) return false;
+    }
+    return true;
+}
+
 vec3 sampleIrradiance(vec3 point, vec3 normal, vec3 ambient) {
     if (probeData.header.x<0.5) return vec3(0.0);
 
@@ -31,7 +58,7 @@ vec3 sampleIrradiance(vec3 point, vec3 normal, vec3 ambient) {
         if (radial<=0.0) continue;
 
         float weight=radial*radial;
-        if (!probeVisible(probe.positionRadius.xyz,point+normal*0.035)) continue;
+        if(!probeVisibleRegion(probe.positionRadius.xyz,point+normal*0.035,probe.color.w)) continue;
         // Occluded probes must not dilute the blend of visible probes.
         total+=weight;
         float angle=dot(normal,probe.directionStrength.xyz);
