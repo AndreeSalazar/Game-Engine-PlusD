@@ -34,6 +34,60 @@ separan transporte de iluminacion de calidad de superficie y resolucion.
 Raster sigue siendo el valor por defecto; los experimentos CINE no se
 activan automaticamente. No equivale a Path Tracing ni certificacion AAA.
 
+## Estado de cierre: alfa avanzada (30 de diciembre de 2026)
+
+**Corte de evidencia:** master f823281, Windows/Ryzen 5 5600X/RTX 3060 12 GB. Verde local significa contrato, pruebas y resultado reproducible dentro de un banco, no certificación del motor completo. Amarillo significa funcional o parcialmente implementado, con examen pendiente. El objetivo es una aventura 3D jugable; la beta no exige paridad AAA ni Path Tracing integral.
+
+### Metas del motor (H0-H7)
+
+| Etapa | Estado | Qué queda para cerrar |
+| --- | --- | --- |
+| H0 Arquitectura | 🟢 Verde local | Crates, Vulkan nativo, contratos y controles de compilación consolidados; conservar las fronteras y el historial de evidencia. |
+| H1 Raster/PBR | 🟡 | Carta de materiales, iluminación día/noche, sombras, reflejos en suelo mojado y regresión al añadir más objetos. Reproducir el defecto de reflejos/suelo reportado; no asumir su causa ni degradar el arte. |
+| H2 RT selectivo | 🟡 | Software BVH y selector raster/selective funcionales. Medir el beneficio por material; CINE/PT real permanece experimental y no es requisito de beta raster. |
+| H3 Temporal | 🟡 | Reproyección, cambios de iluminación, lluvia, vidrio, humo, fractura y teletransporte en recorrido dinámico; comprobar ghosting, desoclusiones y bordes a 1080p. |
+| H4 GPU/CPU | 🟡 | LV-GPU, referencias sin copias intermedias, VRS regional y kernels CPU comprobados localmente. Falta matriz C02/C03/C06 de cuatro bancos y resultados sostenidos. |
+| H5 Loader/VRAM/SSD | 🟡 | Precarga de geometría y retiro por fence verificados; falta L08 por tipo, L09 transiciones y L10 carga extrema global. **Prioridad inmediata.** |
+| H6 Cadencia y portabilidad | 🟡 | Prueba de 10 min sin caída en Encuentro; no alcanza el presupuesto estricto de 16,67 ms. Completar C06-S/U, 30 min de sesión, resize y hardware AMD/gama baja. |
+| H7 Juego y distribución | ⚪ Pendiente | Misión original de 10–15 min, entrada, combate, resultados, reintento, guardado, recuperación, audio, HUD, opciones/accesibilidad, prueba externa y ZIP Windows limpio. |
+
+Balance: 1 verde local, 6 amarillos, 1 pendiente de cierre. No es un porcentaje de producción ni una certificación global. Véase [plan H0-H7](docs/PLAN-MADUREZ-HIBRIDA.md) y [puerta beta P0-P8](docs/BETA.md).
+
+### Loader 0.2.2: qué falta terminar
+
+| Ley | Estado | Evidencia / cierre |
+| --- | --- | --- |
+| L01-L05 | 🟢 Pilotos | Corredor predictivo, workers, staging, prioridades, cancelación y supresión de relecturas: 12/12 aciertos y 14→10 solicitudes. [Evidencia](docs/LOADING-02.md). |
+| L06 | 🟢 Piloto | Upload anticipado, activación en el umbral original y límite de staging oculto. [Evidencia](docs/LOADING-03.md). |
+| L07 | 🟢 Piloto | Guardian de heap, reversa, reentrada, retiros por fence. 16/16 activaciones, 1.974 muestras de heap sin exceso reportado. [Evidencia](docs/LOADING-04.md). |
+| L08 | 🟡 Parcial | Grafo de assets y ondas tipadas; faltan lectura/decodificación real por bloques de texturas, audio y animación, reserva de memoria descomprimida, invalidación y activación conjunta. [Evidencia](docs/LOADING-06.md). |
+| L09 | ⚪ Pendiente | Transiciones y TP multiescena, conservar física, control, audio y estado narrativo; reusar recursos sin duplicar ni liberar en vuelo. |
+| L10 | 🟡 Piloto, examen global pendiente | 19/19 plazos simultáneos, máximo 17,291/17,561 ms frente a 125,935/74,395 ms de staging simple; 62,36 MiB de payload oculto estimado. Falta SSD frío/caliente, contenido heterogéneo e hardware real de gama baja. [Evidencia](docs/LOADING-05.md). |
+
+El objetivo "sin pantallas de carga" debe probarse con movimiento, tren, puerto, teleport y regreso, no sólo por tiempo hasta el primer cuadro. No saturar memoria deliberadamente ni confundir bytes fuente con consumo real de RAM/VRAM.
+
+### CPU crítico: Rust + NASM (plusd-cpu-kernels 0.1.3)
+
+| Hitos | Estado | Decisión |
+| --- | --- | --- |
+| N01, N02, N04, N05 | 🟢 Pilotos | Empaquetado, ASH2, visibilidad y bounds; proyección o datos no admitidos conservan Rust/legacy. N04: 16,42 millones de comparaciones reales sin divergencias; A/B y A/A max 1 nivel RGB8. [N04](docs/CPU-FRUSTUM-04.md). |
+| N03 | 🟢 Evaluado | Mantener Rust/glam; NASM no dio ventaja repetible. [N03](docs/CPU-MATRIX-03.md). |
+| N12 | 🟡 Parcial | Scratch reutilizado en empaquetado; extender sólo con presupuesto y pruebas. |
+| N06-N11 | ⚪ Pendientes | Animación/skinning, física, mezcla PCM, bloques de textura (N09 prioritario junto a L08), descompresión, compactación y reducción. |
+
+No cambiar lenguaje por intuición: medir Rust optimizado/reutilizado contra NASM, fallback en CPU/ABI no compatible, equivalencia y coste real. Véase [reglas y plan N01-N12](docs/CPU-KERNEL-ROADMAP.md).
+
+### Puertas de calidad y rendimiento que siguen abiertas
+
+- **C01-C03:** luz física, conservación de detalle y estabilidad temporal global. C03 local y múltiples comparaciones ya aprobadas; falta combinación de materiales y movimiento.
+- **C04-C05:** caminos trazados reales y transmisión/volumen; RT selectivo no equivale a Path Tracing, vidrio/humo son pilotos. Raster no queda bloqueado por PT.
+- **C06-U/C06-S:** dos bancos uncapped a 1080p, 21.600 intervalos, S17 129–133 FPS y Encuentro 75–80 FPS. El control de 10 min a 60 limitados dio 58,79 FPS y p95 17,238 ms. No afirmar 60 FPS estables globales. [C06-U](docs/C06-U02-C07-L01.md) · [C06-S](docs/C06S01-C07L02.md).
+- **C07-L:** completar carga extrema, memoria residente, tiempos hasta control jugable y SSD físico, como se detalla arriba.
+- **C08-C10:** robustez/escenas variadas, hardware/portabilidad y promoción. Validar AMD y GT 1030 física antes de publicar requisitos; objetivo provisional: 720p/30 raster 2 GB y RTX 3060 a 1080p/60 estándar. No publicar cifras Steam aún.
+- **RVS 0.9:** identidad por capa demostrada; reconstrucción Lambert no promovida por falta de ahorro neto. VRS regional sigue optativo. No duplicar los pases ni degradar el detalle. [RVS 0.9](docs/H5-RVS09.md) · [VRS](docs/H4-VRS02.md).
+
+**Orden de cierre, no de acumulación de efectos:** L08/N09 → L09 → C07-L/L10 → regresiones de materiales y estabilidad C03 → cadencia y robustez C06/C08 → misión y empaque beta P7/P8. Mantener Rust/Vulkan raster como ruta base y las optimizaciones experimentales detrás de opciones. SUPER GRAFO audita y registra dependencias, no sustituye pruebas ni medición. La calidad de VOID WORLD depende también del arte, actuación, animación, música/sonido y jugabilidad, no sólo del renderer.
+
 ### Laboratorio técnico: qué aprendió PlusD (29 de diciembre de 2026)
 
 El laboratorio cinematográfico y Linterna Vectorial conserva **47 hitos locales**
