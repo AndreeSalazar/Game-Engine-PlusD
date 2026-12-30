@@ -89,6 +89,10 @@ fn shadow_stage(stage: &str) -> Result<u32, Box<dyn Error>> {
         "cine-path-normal" => Ok(33),
         "cine-path-depth" => Ok(34),
         "cine-path-diffuse" => Ok(35),
+        "rvs-direct" => Ok(36),
+        "rvs-face" => Ok(37),
+        "rvs-normal" => Ok(38),
+        "rvs-depth" => Ok(39),
         _ => Err(format!("unknown shadow diagnostic stage: {stage}").into()),
     }
 }
@@ -130,6 +134,24 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
+    #[cfg(feature = "vulkan-preview")]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|v| v == "--rvs-face-exam")
+    {
+        let mut args = std::env::args().skip(2);
+        let w = args.next().ok_or("RVS width missing")?.parse()?;
+        let h = args.next().ok_or("RVS height missing")?.parse()?;
+        let path = args.next().ok_or("RVS capture missing")?;
+        if args.next().is_some() {
+            return Err("RVS unexpected args".into());
+        }
+        println!(
+            "{}",
+            rvs_capture_exam::run_face(w, h, std::path::Path::new(&path))?
+        );
+        return Ok(());
+    }
     #[cfg(feature = "vulkan-preview")]
     if std::env::args_os()
         .nth(1)

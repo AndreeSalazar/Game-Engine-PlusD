@@ -199,6 +199,30 @@ void main() {
         float graze=pow(1.0-clamp(dot(n,v),0.0,1.0),5.0);
         vec3 skySpec=environment*mix(f0,vec3(1.0),graze)*(1.0-roughness)*0.48;
         sceneLight.rgb=diffuse*skyLight()*hemispheric+skySpec;
+#ifndef PLUSD_PLANAR
+        int rvsView=int(clock_data.material_view);
+        if(rvsView>=36 && rvsView<=39){
+            // Direct diffuse only: no specular or stochastic contribution.
+            vec3 directDiffuse=diffuse*(1.0-fresnel)*max(dot(n,sun),0.0)*direct*keyLight();
+            uint face=uint(actorAnchor.x);
+            vec3 encoded=vec3(0.);
+            if(face>0u && face<262144u) {
+                if(rvsView==36) {
+                    vec3 s=max(directDiffuse,vec3(0.))*256.;
+                    encoded=s/(1.+s);
+                } else if(rvsView==37) {
+                    encoded=vec3(face&63u,(face>>6u)&63u,(face>>12u)&63u)/63.;
+                } else if(rvsView==38) {
+                    encoded=normalize(worldToView*n)*.5+.5;
+                } else {
+                    uint d=uint(round(clamp(geometry.w/(geometry.w+10.),0.,1.)*262143.));
+                    encoded=vec3(d&63u,(d>>6u)&63u,(d>>12u)&63u)/63.;
+                }
+            }
+            target=vec4(encoded,-1.);
+            return;
+        }
+#endif
 #ifdef PLUSD_SOFTWARE_RT
         // Opt-in geometric emitter estimator, not a screen-space lookup.
         sceneLight.rgb+=cineEmitterLight(p,n,diffuse);

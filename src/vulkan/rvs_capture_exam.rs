@@ -60,6 +60,17 @@ fn anchor_span(
 }
 
 pub fn run(w: usize, h: usize, path: &Path) -> Result<String, Box<dyn std::error::Error>> {
+    run_packet(w, h, path, false)
+}
+pub fn run_face(w: usize, h: usize, path: &Path) -> Result<String, Box<dyn std::error::Error>> {
+    run_packet(w, h, path, true)
+}
+fn run_packet(
+    w: usize,
+    h: usize,
+    path: &Path,
+    face_mode: bool,
+) -> Result<String, Box<dyn std::error::Error>> {
     if w == 0
         || h == 0
         || w > 1920
@@ -83,6 +94,11 @@ pub fn run(w: usize, h: usize, path: &Path) -> Result<String, Box<dyn std::error
         // Does NOT prove object identity/material identity across geometry.
         let id = if valid {
             receivers += 1;
+            if face_mode
+                && (m[0] < 1. || m[0] >= 262144. || m[0].fract() != 0. || m[1] != 0. || m[2] != 0.)
+            {
+                return Err("invalid authored face ID".into());
+            }
             let key = [m[0].to_bits(), m[1].to_bits(), m[2].to_bits()];
             let next = ids.len() as u32 + 1;
             *ids.entry(key).or_insert(next)
@@ -188,7 +204,7 @@ pub fn run(w: usize, h: usize, path: &Path) -> Result<String, Box<dyn std::error
     }
     let guard_report = guard_lines.join("\n");
     Ok(format!(
-        "RVS CAPTURE AUDIT {w}x{h} proxy_diffuse_ids={} receivers={receivers} anchors_total={} anchors_receivers={anchor_receivers} accepted={accepted} accepted_nonanchor={accepted_nonanchor} native_total={native} native_receiver_nonanchor={native_nonanchor}\nGPU CPU max_abs={max_oracle} AA_exact=true dispatch_ms={ms:.6},{repeat_ms:.6}\nSignal reference max_channel abs (reconstructed nonanchors only) mean={:.8} p95={p95:.8} p99={p99:.8} max={peak:.8}\nThreshold counts 0.001/0.005/0.01/0.02={thresholds:?}; offline only, diffuse proxy not surface identity\n{guard_report}",
+        "RVS CAPTURE AUDIT {w}x{h} identity_classes={} face_mode={face_mode} receivers={receivers} anchors_total={} anchors_receivers={anchor_receivers} accepted={accepted} accepted_nonanchor={accepted_nonanchor} native_total={native} native_receiver_nonanchor={native_nonanchor}\nGPU CPU max_abs={max_oracle} AA_exact=true dispatch_ms={ms:.6},{repeat_ms:.6}\nSignal reference max_channel abs (reconstructed nonanchors only) mean={:.8} p95={p95:.8} p99={p99:.8} max={peak:.8}\nThreshold counts 0.001/0.005/0.01/0.02={thresholds:?}; offline only; confirm face topology and capture quantization\n{guard_report}",
         ids.len(),
         anchors.len(),
         sum / errors.len() as f64

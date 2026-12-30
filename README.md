@@ -177,7 +177,7 @@ El papel y el estado de cada backend están detallados en [GPU/README.md](GPU/RE
 
 ## Iluminacion hibrida y RVS
 
-El [plan H0-H7](docs/PLAN-MADUREZ-HIBRIDA.md) documenta las rutas optativas de RT software, CINE, vidrio, humo y VRS regional. Raster sigue siendo la base; los resultados locales no certifican el juego globalmente. [RVS 0.1](docs/H5-RVS01.md) es la Reconstruccion Visual Selectiva de PlusD: contrato LV y oraculo espacial independiente. [RVS 0.2 GPU](docs/H5-RVS02.md) prueba compute nativo contra CPU, pendiente de integracion al render y ahorro neto. [RVS 0.3](docs/H5-RVS03.md) audita senal real y rechaza radiancia estocastica para RVS espacial.
+El [plan H0-H7](docs/PLAN-MADUREZ-HIBRIDA.md) documenta las rutas optativas de RT software, CINE, vidrio, humo y VRS regional. Raster sigue siendo la base; los resultados locales no certifican el juego globalmente. [RVS 0.1](docs/H5-RVS01.md) es la Reconstruccion Visual Selectiva de PlusD: contrato LV y oraculo espacial independiente. [RVS 0.2 GPU](docs/H5-RVS02.md) prueba compute nativo contra CPU, pendiente de integracion al render y ahorro neto. [RVS 0.3](docs/H5-RVS03.md) audita senal real y rechaza radiancia estocastica para RVS espacial. [RVS 0.4](docs/H5-RVS04.md) valida difuso directo e identidad de cara en el recinto CINE.
 
 ## Prioridades
 
