@@ -215,7 +215,16 @@ vec3 sceneBounce(ivec2 pixel, ivec2 size, vec3 receiver, vec3 normal, float scal
                 vec4 cached=texelFetch(radiancePointCache,tap,0);
                 // A tile hint changes work only, never validity. The cache
                 // is regenerated THIS frame, and a missing point falls back.
-                radiance=cached.a>0.5?cached.rgb:sourceRadiance(tap,source,emitter,light);
+                bool valid=cached.a>0.5;
+                if(valid && mod(floor(settings.oldLens.y/1048576.0),2.0)>=1.0){
+                    // Binding 12 in the main composition is previous split light;
+                    // in preparation it remains the tile hint. The host certifies
+                    // the camera, light parameters and unchanged shadow images.
+                    valid=all(equal(floatBitsToUint(surface),floatBitsToUint(texelFetch(previousGeometry,tap,0))))
+                       && all(equal(floatBitsToUint(source),floatBitsToUint(texelFetch(historyHDR,tap,0))))
+                       && all(equal(floatBitsToUint(texelFetch(sceneLight,tap,0)),floatBitsToUint(texelFetch(radianceTileHint,tap,0))));
+                }
+                radiance=valid?cached.rgb:sourceRadiance(tap,source,emitter,light);
             }else radiance=sourceRadiance(tap,source,emitter,light);
             float weight=visibility*receive*facing*reach;
             sum+=radiance*weight;

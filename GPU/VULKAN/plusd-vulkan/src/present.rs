@@ -30,7 +30,11 @@ mod local_shadow;
 #[cfg(feature = "preview")]
 mod passes;
 #[cfg(feature = "preview")]
+mod radiance_temporal;
+#[cfg(feature = "preview")]
 mod retire;
+#[cfg(feature = "preview")]
+use radiance_temporal::{RadiancePointCache, TemporalState, compact_radiance_tiles};
 #[cfg(feature = "preview")]
 mod shadow;
 #[cfg(feature = "preview")]
@@ -221,34 +225,6 @@ impl PlanarTarget {
     }
 }
 #[cfg(feature = "preview")]
-fn compact_radiance_tiles(mask: &[u8]) -> (Vec<u8>, u32) {
-    let mut list = vec![0; mask.len()];
-    let mut count = 0u32;
-    for (index, texel) in mask.as_chunks::<4>().0.iter().enumerate() {
-        if texel[0] >= 128 {
-            let start = count as usize * 4;
-            list[start..start + 4].copy_from_slice(&(index as u32).to_le_bytes());
-            count += 1;
-        }
-    }
-    (list, count)
-}
-#[cfg(all(test, feature = "preview"))]
-#[test]
-fn radiance_tile_list_keeps_original_ids() {
-    let (list, n) = compact_radiance_tiles(&[255, 0, 0, 0, 0, 0, 0, 0, 128, 0, 0, 0, 127, 0, 0, 0]);
-    assert_eq!(n, 2);
-    assert_eq!(&list[..8], &[0, 0, 0, 0, 2, 0, 0, 0]);
-    assert_eq!(compact_radiance_tiles(&[0; 4]).1, 0);
-}
-#[cfg(feature = "preview")]
-struct RadiancePointCache {
-    prepare: Pipeline,
-    image: FrameImage,
-    _hint: FrameImage,
-    compact_count: Option<u32>,
-}
-#[cfg(feature = "preview")]
 struct SceneFrame {
     compose: Pipeline,
     radiance_points: Option<RadiancePointCache>,
@@ -374,6 +350,13 @@ impl SceneFrame {
                     image,
                     _hint: hint,
                     compact_count,
+                    temporal: if std::env::var("PLUSD_RADIANCE_TEMPORAL").as_deref() == Ok("1") {
+                        Some(TemporalState::new(FrameImage::new(
+                            device, memory, extent, HDR,
+                        )?))
+                    } else {
+                        None
+                    },
                 })
             } else {
                 eprintln!("RADIANCE_POINTS hint absent or incompatible; exact fallback");
@@ -384,7 +367,13 @@ impl SceneFrame {
         };
         let mut inputs = views.to_vec();
         if let Some(cache) = &radiance_points {
-            inputs.extend([cache.image.view, cache._hint.view]);
+            inputs.extend([
+                cache.image.view,
+                cache
+                    .temporal
+                    .as_ref()
+                    .map_or(cache._hint.view, |t| t.previous_light.view),
+            ]);
         } else {
             inputs.extend([hdr.view, hdr.view]);
         }

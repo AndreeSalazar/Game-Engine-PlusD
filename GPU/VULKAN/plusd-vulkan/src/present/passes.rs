@@ -26,6 +26,8 @@ impl<W> Present<W> {
             .take()
             .filter(|p| camera.is_some_and(|cam| p.matches(cam, self.daylight)));
         let mut compose_params = [0.0; 27];
+        let mut temporal_key = None;
+        let mut shadow_reused = false;
         if let (Some(t), Some(cam)) = (self.terrain.as_mut(), camera) {
             // The camera basis is an orthonormal transform, not a projection
             // offset. Do not perturb it for TAA until projection jitter and
@@ -52,6 +54,9 @@ impl<W> Present<W> {
                 t.frame.previous_geometry.prepare_history(command);
                 if let Some(cache) = &t.frame.radiance_points {
                     cache.image.prepare_history(command);
+                    if let Some(temporal) = &cache.temporal {
+                        temporal.previous_light.prepare_history(command);
+                    }
                 }
             }
             let previous = t.frame.previous.replace(Some(signature));
@@ -530,6 +535,20 @@ impl<W> Present<W> {
                 && t.planar_pipeline.is_some()
                 && cam[0][1] > level + 0.02
                 && self.daylight[0] & 0x0400_0000 == 0;
+            if t.frame
+                .radiance_points
+                .as_ref()
+                .is_some_and(|c| c.temporal.is_some())
+            {
+                temporal_key = Some(super::radiance_temporal::Key::new(
+                    cam,
+                    self.daylight,
+                    receiver,
+                    level,
+                    self.compose_bounce_zero,
+                ));
+                shadow_reused = reused;
+            }
             let plan = Plan::new(reused, spot.is_some(), planar, self.material_view);
             // Frame owns the images; recreation resets its stamp. Any replaced
             // mesh receives a new identity. Dynamic/time-dependent inputs fall back.
@@ -765,48 +784,14 @@ impl<W> Present<W> {
             compose_params[24] = level;
             compose_params[26] = f32::from_bits(pack_direction(view_axis([0.0, 1.0, 0.0])));
         }
-        // Selective source-radiance preparation is included in total Compose time.
-        if let Some(t) = &self.terrain
-            && let Some(cache) = &t.frame.radiance_points
-            && self.material_view == 0
-            && self.night_vision_amount == 0.0
-            && self.compose_coverage == 0
-            && self.compose_profile == 0
-            && self.show_scene_motion == 0
-        {
-            let mut packet = compose_params;
-            packet[5] = 30.0;
-            if let Some(count) = cache.compact_count {
-                packet[5] = 31.0;
-                packet[9] = self.swapchain.extent().width as f32;
-                packet[10] = self.swapchain.extent().height as f32;
-                packet[11] = count as f32;
-            }
-            cache.image.color_transition(command, false);
-            let target = [attachment
-                .image_view(cache.image.view)
-                .load_op(vk::AttachmentLoadOp::CLEAR)
-                .clear_value(vk::ClearValue {
-                    color: vk::ClearColorValue { float32: [0.0; 4] },
-                })];
-            let prepare_info = info.color_attachments(&target);
-            unsafe {
-                self.device.cmd_begin_rendering(command, &prepare_info);
-            }
-            cache.prepare.draw(
-                command,
-                self.swapchain.extent(),
-                &self.actor_walk,
-                &packet,
-                &self.daylight,
-                None,
-            );
-            unsafe {
-                self.device.cmd_end_rendering(command);
-            }
-            cache.image.color_transition(command, true);
-            compose_params[22] += 524288.0;
-        }
+        self.prepare_radiance(
+            command,
+            attachment,
+            info,
+            &mut compose_params,
+            temporal_key,
+            shadow_reused,
+        );
         // Composition reads the scene, shadows and prior history, and writes the swapchain.
         // SAFETY: el attachment apunta a la vista de la imagen adquirida y el área cabe en ella.
         unsafe { self.device.cmd_begin_rendering(command, &info) };
@@ -956,6 +941,19 @@ impl<W> Present<W> {
             t.frame
                 .hdr
                 .save_history(command, &t.frame.history, self.swapchain.extent());
+            if let Some(temporal) = t
+                .frame
+                .radiance_points
+                .as_ref()
+                .and_then(|c| c.temporal.as_ref())
+                && temporal.fresh()
+            {
+                t.frame.light.save_history(
+                    command,
+                    &temporal.previous_light,
+                    self.swapchain.extent(),
+                );
+            }
             t.frame.geometry.save_history(
                 command,
                 &t.frame.previous_geometry,
@@ -993,27 +991,4 @@ fn continuous_view(current: &CameraData, previous: &CameraData) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rejects_camera_teleport_turn_and_lens_cut() {
-        let original = [
-            [0.0, 0.0, 0.0, 0.0],
-            [1.0, 0.0, 0.0, 1.8],
-            [0.0, 1.0, 0.0, 0.0],
-            [0.0, 0.0, 1.0, 0.0],
-        ];
-        let mut moved = original;
-        moved[0][0] = 0.1;
-        assert!(continuous_view(&moved, &original));
-        moved[0][0] = 20.0;
-        assert!(!continuous_view(&moved, &original));
-        moved = original;
-        moved[3] = [1.0, 0.0, 0.0, 0.0];
-        assert!(!continuous_view(&moved, &original));
-        moved = original;
-        moved[1][3] = 3.0;
-        assert!(!continuous_view(&moved, &original));
-    }
-}
+mod tests;
