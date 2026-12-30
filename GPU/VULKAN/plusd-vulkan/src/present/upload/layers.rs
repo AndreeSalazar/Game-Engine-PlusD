@@ -3,6 +3,14 @@ use super::{Error, Mesh, Present};
 use ash::vk;
 
 impl<W> Present<W> {
+    /// Read driver budget for speculative input geometry. None means no
+    /// certified margin; the CPU-only path remains available.
+    pub fn loading_geometry_headroom(&self) -> Option<u64> {
+        if !self._context.device().memory_budget() {
+            return None;
+        }
+        super::super::budget::geometry_headroom(&self.instance, self.physical)
+    }
     pub fn load_world_layer(
         &mut self,
         id: usize,

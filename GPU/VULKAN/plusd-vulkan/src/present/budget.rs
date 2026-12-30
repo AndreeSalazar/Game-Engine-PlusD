@@ -154,3 +154,55 @@ mod tests {
         );
     }
 }
+
+/// Conservative margin for any coherent host heap used by geometry input buffers.
+/// Budget is advisory, never a promise that a future allocation succeeds.
+fn guarded_headroom(size: u64, budget: u64, usage: u64) -> Option<u64> {
+    if budget > size || budget == 0 {
+        return None;
+    }
+    let reserve = (budget / 8).min(64 * 1024 * 1024);
+    Some(budget.saturating_sub(usage).saturating_sub(reserve))
+}
+pub(super) fn geometry_headroom(
+    instance: &ash::Instance,
+    physical: vk::PhysicalDevice,
+) -> Option<u64> {
+    let mut budget = vk::PhysicalDeviceMemoryBudgetPropertiesEXT::default();
+    let properties = {
+        let mut props = vk::PhysicalDeviceMemoryProperties2::default().push_next(&mut budget);
+        // SAFETY: caller verifies extension was enabled on this associated device.
+        unsafe { instance.get_physical_device_memory_properties2(physical, &mut props) };
+        props.memory_properties
+    };
+    let types = properties.memory_type_count as usize;
+    let heaps = properties.memory_heap_count as usize;
+    if types == 0 || types > vk::MAX_MEMORY_TYPES || heaps == 0 || heaps > vk::MAX_MEMORY_HEAPS {
+        return None;
+    }
+    let required = vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT;
+    let mut min = None::<u64>;
+    for t in &properties.memory_types[..types] {
+        if !t.property_flags.contains(required) {
+            continue;
+        }
+        let h = t.heap_index as usize;
+        if h >= heaps {
+            return None;
+        }
+        let free = guarded_headroom(
+            properties.memory_heaps[h].size,
+            budget.heap_budget[h],
+            budget.heap_usage[h],
+        )?;
+        min = Some(min.map_or(free, |old| old.min(free)));
+    }
+    min
+}
+#[test]
+fn guarded_headroom_rejects_invalid_and_handles_pressure() {
+    assert_eq!(guarded_headroom(100, 101, 0), None);
+    assert_eq!(guarded_headroom(100, 100, 100), Some(0));
+    assert_eq!(guarded_headroom(100, 100, 80), Some(8));
+    assert_eq!(guarded_headroom(64, 0, 0), None);
+}

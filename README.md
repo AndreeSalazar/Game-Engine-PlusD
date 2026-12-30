@@ -181,7 +181,9 @@ El [plan H0-H7](docs/PLAN-MADUREZ-HIBRIDA.md) documenta las rutas optativas de R
 
 ## Carga predictiva en Rust
 
-[plusd-loading 0.1.0](docs/LOADING-01.md) ordena y reserva la precarga de sectores por corredor, con trabajadores CPU acotados y upload Vulkan en el carril propietario. Es optativo hasta verificar C07-L en recorridos reales. [0.2 y leyes L01-L10](docs/LOADING-02.md): 12/12 precargas en Vulkan, repriorizacion y supresion de relecturas.
+[plusd-loading 0.2.0](docs/LOADING-01.md) ordena y reserva la precarga de sectores por corredor, con trabajadores CPU acotados y upload Vulkan en el carril propietario. Es optativo hasta verificar C07-L en recorridos reales. [0.2 y leyes L01-L10](docs/LOADING-02.md): 12/12 precargas en Vulkan, repriorizacion y supresion de relecturas.
+
+[L06 pre-residencia](docs/LOADING-03.md) y [L07 presupuesto y reentrada](docs/LOADING-04.md): ruta optativa Vulkan con dos reservas ocultas, guardia de heap y retiro por fence.
 
 ## Prioridades
 

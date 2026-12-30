@@ -11,7 +11,7 @@ impl Coast {
             cache.poll(&self.layers, pos, forecast);
             for id in cache.gpu_expired(&self.layers, pos, forecast) {
                 present.release_world_layer(id)?;
-                cache.gpu_release(id);
+                cache.gpu_revoke(id);
                 eprintln!("C07_GPU_REVOKE id={id}");
             }
         }
@@ -127,7 +127,8 @@ impl Coast {
         }
         if let Some(cache) = &mut self.stream_cache {
             if !mandatory_upload
-                && let Some((id, mesh)) = cache.gpu_next(&self.layers, pos, forecast)
+                && let Some((id, n)) = cache.gpu_candidate(&self.layers, pos, forecast)
+                && let Some(mesh) = cache.gpu_admit(id, n, present.loading_geometry_headroom())
             {
                 let timer = std::time::Instant::now();
                 match present.load_world_layer_with_uv(

@@ -38,6 +38,8 @@ pub(super) struct Cache {
     budget: Budget,
     connected: bool,
     gpu_enabled: bool,
+    gpu_cap: usize,
+    last_gpu_denied: Option<usize>,
     gpu_stage: plusd_loading::gpu::GpuStage,
 }
 fn bytes(mesh: &Prepared) -> usize {
@@ -124,6 +126,13 @@ impl Cache {
                 .ok_or_else(|| io::Error::other("loading budget"))?,
             connected: true,
             gpu_enabled: std::env::var("PLUSD_LOADING_GPU_STAGE").as_deref() == Ok("1"),
+            gpu_cap: std::env::var("PLUSD_LOADING_GPU_CAP_MIB")
+                .ok()
+                .and_then(|v| v.parse::<usize>().ok())
+                .map_or(8, |v| v.min(8))
+                * 1024
+                * 1024,
+            last_gpu_denied: None,
             gpu_stage: plusd_loading::gpu::GpuStage::new(16 * 1024 * 1024, 2, 8 * 1024 * 1024),
         })
     }
@@ -217,6 +226,10 @@ impl Cache {
     pub(super) fn gpu_release(&mut self, id: usize) {
         self.gpu_stage.release(id);
     }
+    pub(super) fn gpu_revoke(&mut self, id: usize) {
+        self.gpu_stage.release(id);
+        self.deferred_speculation.insert(id);
+    }
     pub(super) fn gpu_disable(&mut self) {
         self.gpu_enabled = false;
     }
@@ -232,16 +245,28 @@ impl Cache {
         };
         self.gpu_stage
             .ids()
-            .filter(|&id| rank(id, &layers[id], route).is_none())
+            .filter(|&id| {
+                let layer = &layers[id];
+                match rank(id, layer, route) {
+                    None => true,
+                    Some(r) if r.speculative() => {
+                        let a = plusd_loading::distance(layer.bounds, pos).unwrap_or(f32::INFINITY);
+                        let b = plusd_loading::distance(layer.bounds, forecast)
+                            .unwrap_or(f32::INFINITY);
+                        b > a + 0.5
+                    }
+                    _ => false,
+                }
+            })
             .collect()
     }
-    /// At most one hidden upload per invocation; only static authored/emissive crossings.
-    pub(super) fn gpu_next(
-        &mut self,
+    /// Rank without consuming CPU staging; the render owner checks driver budget first.
+    pub(super) fn gpu_candidate(
+        &self,
         layers: &[Layer],
         pos: [f32; 2],
         forecast: [f32; 2],
-    ) -> Option<(usize, Prepared)> {
+    ) -> Option<(usize, usize)> {
         if !self.gpu_enabled {
             return None;
         }
@@ -249,8 +274,7 @@ impl Cache {
             current: pos,
             forecast,
         };
-        let (id, n) = self
-            .ready
+        self.ready
             .iter()
             .filter_map(|(&id, mesh)| {
                 let layer = &layers[id];
@@ -265,12 +289,31 @@ impl Cache {
                 (!r.speculative() && self.gpu_stage.can_reserve(id, n)).then_some((r, n))
             })
             .min_by(|(a, _), (b, _)| a.compare(b))
-            .map(|(r, n)| (r.id, n))?;
+            .map(|(r, n)| (r.id, n))
+    }
+    pub(super) fn gpu_admit(
+        &mut self,
+        id: usize,
+        n: usize,
+        headroom: Option<u64>,
+    ) -> Option<Prepared> {
+        let allowance = plusd_loading::gpu::guarded_payload(headroom, self.gpu_cap);
+        if n > allowance {
+            if self.last_gpu_denied != Some(id) {
+                eprintln!(
+                    "C07_GPU_DENY id={id} required={n} allowance={allowance} headroom={headroom:?}"
+                );
+                self.last_gpu_denied = Some(id);
+            }
+            return None;
+        }
+        self.last_gpu_denied = None;
         if !self.gpu_stage.reserve(id, n) {
             return None;
         }
+        eprintln!("C07_GPU_ADMIT id={id} required={n} allowance={allowance} headroom={headroom:?}");
         match self.take(id) {
-            Some(mesh) => Some((id, mesh)),
+            Some(mesh) => Some(mesh),
             None => {
                 self.gpu_stage.release(id);
                 None
@@ -488,14 +531,24 @@ mod tests {
         c.gpu_enabled = true;
         c.schedule(&layers, [0., 0.], [20., 0.]);
         drain(&mut c, &layers, [0., 0.], [20., 0.]);
-        let (id, mesh) = c.gpu_next(&layers, [0., 0.], [20., 0.]).unwrap();
+        let (id, n) = c.gpu_candidate(&layers, [0., 0.], [20., 0.]).unwrap();
+        assert!(c.gpu_admit(id, n, None).is_none());
+        assert!(c.ready.contains_key(&id));
+        let mesh = c.gpu_admit(id, n, Some(128 * 1024 * 1024)).unwrap();
         assert_eq!(id, 0);
         assert_eq!(mesh.indices, [0, 1, 2]);
         assert!(c.gpu_contains(0));
         c.schedule(&layers, [0., 0.], [20., 0.]);
         assert!(c.pending.is_empty());
         assert_eq!(c.gpu_expired(&layers, [400., 0.], [410., 0.]), vec![0]);
-        c.gpu_release(0);
+        assert_eq!(c.gpu_expired(&layers, [0., 0.], [-20., 0.]), vec![0]);
+        c.gpu_revoke(0);
+        c.schedule(&layers, [0., 0.], [-20., 0.]);
+        assert!(c.pending.is_empty());
+        c.poll(&layers, [0., 0.], [20., 0.]);
+        c.schedule(&layers, [0., 0.], [20., 0.]);
+        drain(&mut c, &layers, [0., 0.], [20., 0.]);
+        assert!(c.gpu_candidate(&layers, [0., 0.], [20., 0.]).is_some());
         assert!(!c.gpu_contains(0));
     }
     #[test]
