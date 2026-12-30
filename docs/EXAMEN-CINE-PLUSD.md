@@ -46,6 +46,10 @@ El ejecutable admite `PLUSD_UNCAPPED_EXAM=measure|profile|validate`. Solicita IM
 
 Ver [evidencia de cierre fisico](C06-U02-C07-L01.md): 21600 intervalos 1080p, S17 129-133 FPS y Encuentro 75-80 FPS; C06 global NO aprobado, C07 piloto primera presentacion.
 
+### C06-S.01 / C07-L.02 - estabilidad y carga (30 dic 2026)
+
+Ver [estabilidad prolongada e hitos](C06S01-C07L02.md): 36.000 intervalos en Encuentro, sin caidas, fase absoluta candidato y carga medida. No certificacion global.
+
 ## C07-L: EXTREME LOAD — examen de carga y preparación extrema
 **Dirección de Eddi Andreé Salazar Matos, 29 de diciembre de 2026.** Complemento obligatorio de C06-U y C06-S. PlusD prepara el mundo desde SSD, CPU, RAM y VRAM hasta el primer cuadro realmente jugable. Maximizar la eficiencia dentro del presupuesto, no saturar artificialmente el equipo ni sacrificar calidad/continuidad. Implementación desde 0.8, examen final junto a la 1.0.
 

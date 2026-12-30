@@ -5,6 +5,35 @@ use std::time::{Duration, Instant};
 const WARMUP: u32 = 120;
 const MAX: u32 = 100_000;
 
+/// Preserve an absolute cadence across small scheduler overshoots.
+/// Never attempt a burst after a missed deadline; re-anchor after half a period.
+pub(super) fn next_deadline(
+    now: Instant,
+    previous: Option<Instant>,
+    period: Duration,
+    phase_locked: bool,
+) -> Instant {
+    if phase_locked && let Some(deadline) = previous {
+        let next = deadline + period;
+        if next >= now + period / 2 {
+            return next;
+        }
+    }
+    now + period
+}
+#[cfg(test)]
+#[test]
+fn phase_locked_deadline_avoids_drift_and_burst() {
+    let a = Instant::now();
+    let p = Duration::from_micros(16667);
+    let late = a + Duration::from_micros(350);
+    assert_eq!(next_deadline(late, Some(a), p, true), a + p);
+    assert_eq!(next_deadline(late, Some(a), p, false), late + p);
+    let stall = a + p * 2;
+    assert_eq!(next_deadline(stall, Some(a), p, true), stall + p);
+    assert_eq!(next_deadline(a, None, p, true), a + p);
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Exam {
     Measure,

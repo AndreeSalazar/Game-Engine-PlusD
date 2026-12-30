@@ -22,6 +22,9 @@ mod frame_pacing;
 #[path = "../vulkan/gpu_batch/mod.rs"]
 mod gpu_batch;
 #[cfg(feature = "vulkan-preview")]
+#[path = "../vulkan/load_audit.rs"]
+mod load_audit;
+#[cfg(feature = "vulkan-preview")]
 #[path = "../vulkan/lv_lifecycle_qa.rs"]
 mod lv_lifecycle_qa;
 #[cfg(feature = "vulkan-preview")]
@@ -145,6 +148,8 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
+    #[cfg(feature = "vulkan-preview")]
+    let mut load_audit = load_audit::Audit::new(Instant::now());
     #[cfg(feature = "vulkan-preview")]
     if std::env::args_os()
         .nth(1)
@@ -372,6 +377,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "vulkan-preview")]
     let project = session.as_ref().and_then(Session::settings);
     #[cfg(feature = "vulkan-preview")]
+    load_audit.mark("project_session_loaded");
+    #[cfg(feature = "vulkan-preview")]
     let cycle: Vec<coast::daylight::Daylight> =
         if project.is_none() && std::env::var_os("PLUSD_CICLO_LUZ").is_some() {
             serde_json::from_str(include_str!(
@@ -443,6 +450,10 @@ fn run() -> Result<(), Box<dyn Error>> {
     }
     frame_pacing::validate_uncapped(max_fps, limit, pacing.is_some())?;
     let frame_period = (max_fps != 0).then(|| Duration::from_secs_f64(1.0 / f64::from(max_fps)));
+    let phase_locked = std::env::var("PLUSD_PHASE_PACING").as_deref() == Ok("1");
+    if phase_locked && frame_period.is_some() {
+        eprintln!("PlusD phase-locked pacing candidate active");
+    }
     eprintln!("PlusD: max_fps={max_fps} (0 = sin limite del motor)");
     let mut state: Option<State> = None;
     use plusd_window::WindowMode;
@@ -466,17 +477,25 @@ fn run() -> Result<(), Box<dyn Error>> {
         |window, event| {
             match event {
                 Event::Ready => {
+                    #[cfg(feature = "vulkan-preview")]
+                    load_audit.mark("window_ready");
                     let mut options = plusd_vulkan::validation_from_env();
                     options.presentation = true;
                     let context = Context::new(options)?;
+                    #[cfg(feature = "vulkan-preview")]
+                    load_audit.mark("vulkan_context_ready");
                     let adapter = context.summary();
                     #[allow(unused_mut)]
                     let mut present =
                         Present::new(context, window.clone(), window.drawable_size())?;
                     #[cfg(feature = "vulkan-preview")]
+                    load_audit.mark("present_resources_ready");
+                    #[cfg(feature = "vulkan-preview")]
                     if let Some(session) = &session {
                         session.upload(&mut present, window)?;
                     }
+                    #[cfg(feature = "vulkan-preview")]
+                    load_audit.mark("scene_upload_returned");
                     #[cfg(feature = "vulkan-preview")]
                     if let Some(light) = cycle.get(sample) {
                         present.set_daylight(light.packed(tone_map, composition));
@@ -549,7 +568,14 @@ fn run() -> Result<(), Box<dyn Error>> {
                         window.request_redraw_at(deadline);
                         return Ok(());
                     }
-                    current.next_frame = frame_period.map(|period| frame_start + period);
+                    current.next_frame = frame_period.map(|period| {
+                        frame_pacing::next_deadline(
+                            frame_start,
+                            current.next_frame,
+                            period,
+                            phase_locked,
+                        )
+                    });
                     current.first_frame.get_or_insert(frame_start);
                     if let Some(probe) = &mut pacing {
                         probe.begin(frame_start);
@@ -584,12 +610,25 @@ fn run() -> Result<(), Box<dyn Error>> {
                     } else if let Some(frame) = batch {
                         gpu_batch::present(frame, &mut current.present)
                     } else if let Some(session) = &mut session {
+                        let before = if load_audit.enabled() {
+                            session.audit_position()
+                        } else {
+                            None
+                        };
                         let mut view = session.prepare_frame(
                             &mut current.present,
                             window,
                             replay.then_some(current.frames),
                             lv_lifecycle.is_some() || cine_temporal.is_some(),
                         )?;
+                        if load_audit.enabled() {
+                            load_audit.prepared(
+                                current.frames,
+                                before,
+                                session.audit_position(),
+                                replay,
+                            );
+                        }
                         let lifecycle_capture = if let Some(qa) = &mut lv_lifecycle {
                             qa.prepare(&mut current.present, current.frames, &mut view)?
                         } else if let Some(qa) = &cine_temporal {
@@ -645,9 +684,13 @@ fn run() -> Result<(), Box<dyn Error>> {
                             if let Some(qa) = &lv_lifecycle {
                                 qa.report(&current.present, current.frames)?;
                             }
+                            #[cfg(feature = "vulkan-preview")]
+                            load_audit.presented(current.frames);
                             current.frames = current.frames.saturating_add(1);
                         }
                         Err(plusd_vulkan::Error::OutOfDate) => {
+                            #[cfg(feature = "vulkan-preview")]
+                            load_audit.failed_frame();
                             current.present.recreate()?;
                             window.request_redraw();
                             return Ok(());
