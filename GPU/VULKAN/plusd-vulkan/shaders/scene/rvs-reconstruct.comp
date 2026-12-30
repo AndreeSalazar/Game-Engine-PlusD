@@ -1,0 +1,42 @@
+#version 450
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430,binding=0) readonly buffer Anchors { vec4 colors[]; };
+layout(std430,binding=1) writeonly buffer Result { vec4 results[]; };
+layout(std430,binding=2) readonly buffer Guides { vec4 geo[]; };
+layout(std430,binding=3) readonly buffer Tags { uvec4 tags[]; };
+layout(push_constant) uniform Params { uint w; uint h; uint fresh; } p;
+bool valid(uint i) {
+    vec4 g=geo[i];
+    float norm=dot(g.xyz,g.xyz);
+    return tags[i].x!=0u && tags[i].y==0u && !isnan(g.w) && !isinf(g.w)
+        && g.w>0.0 && norm>=0.98 && norm<=1.02;
+}
+bool compatible(uint i,uint j) {
+    return valid(j) && tags[i].x==tags[j].x
+        && abs(geo[i].w-geo[j].w)<=max(0.01,0.005*min(geo[i].w,geo[j].w))
+        && dot(geo[i].xyz,geo[j].xyz)>=0.98;
+}
+void main() {
+    uvec2 xy=gl_GlobalInvocationID.xy;
+    if(xy.x>=p.w || xy.y>=p.h) return;
+    uint i=xy.y*p.w+xy.x;
+    results[i]=vec4(0.0);
+    if(p.fresh==0u || !valid(i)) return;
+    uvec2 size=(uvec2(p.w,p.h)+1u)/2u;
+    uvec2 a=xy/2u,b=min(a+1u,size-1u);
+    uvec2 odd=xy%2u;
+    if((odd.x==1u && a.x==b.x)||(odd.y==1u && a.y==b.y)) return;
+    vec2 f=vec2(odd)*0.5;
+    uvec2 coords[4]=uvec2[4](a,uvec2(b.x,a.y),uvec2(a.x,b.y),b);
+    float weights[4]=float[4]((1.0-f.x)*(1.0-f.y),f.x*(1.0-f.y),(1.0-f.x)*f.y,f.x*f.y);
+    vec3 result=vec3(0.0);
+    for(int k=0;k<4;k++){
+        if(weights[k]==0.0) continue;
+        uvec2 v=coords[k];
+        uint j=2u*v.y*p.w+2u*v.x;
+        vec3 c=colors[v.y*size.x+v.x].rgb;
+        if(!compatible(i,j)||any(isnan(c))||any(isinf(c))||any(lessThan(c,vec3(0.0)))) return;
+        result+=weights[k]*c;
+    }
+    if(!any(isnan(result))&&!any(isinf(result))) results[i]=vec4(result,1.0);
+}

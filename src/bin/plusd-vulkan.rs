@@ -130,6 +130,14 @@ fn run() -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "vulkan-preview")]
     if std::env::args_os()
         .nth(1)
+        .is_some_and(|v| v == "--rvs-gpu-exam")
+    {
+        println!("{}", rvs_exam::run_gpu()?);
+        return Ok(());
+    }
+    #[cfg(feature = "vulkan-preview")]
+    if std::env::args_os()
+        .nth(1)
         .is_some_and(|v| v == "--rvs-exam")
     {
         println!("{}", rvs_exam::run()?);
