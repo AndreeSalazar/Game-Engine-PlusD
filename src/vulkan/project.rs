@@ -1,4 +1,6 @@
 //! Startup contract for an ash sector. All file paths resolve relative to the manifest root.
+#[path = "asset_plan.rs"]
+pub(super) mod asset_plan;
 #[path = "graphics.rs"]
 pub(crate) mod graphics;
 #[path = "../project/paths.rs"]
