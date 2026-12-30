@@ -188,8 +188,14 @@ impl Session {
         present: &mut Present<Window>,
         window: &Window,
         replay: Option<u32>,
+        lifecycle_fixture: bool,
     ) -> Result<TerrainView, Box<dyn Error>> {
-        let view = if let Some(frames) = replay {
+        let view = if lifecycle_fixture {
+            // This fixture has no walking actor or authored animation. The
+            // lifecycle script changes its geometry and camera by frame number.
+            // Repeating an OutOfDate frame must not advance its session clock.
+            self.advance(0.0)
+        } else if let Some(frames) = replay {
             if self.night_vision.diagnostic_due(
                 self.project
                     .as_ref()

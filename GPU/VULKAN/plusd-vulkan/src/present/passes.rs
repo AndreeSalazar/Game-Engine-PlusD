@@ -37,11 +37,12 @@ impl<W> Present<W> {
                 timer.begin(command);
             }
             // History inputs belong to the preceding frame.
-            let seconds = if self.replay {
-                self.actor_walk[6]
-            } else {
-                self.pipeline.elapsed_seconds()
-            };
+            let seconds = render_seconds(
+                self.validation_frame,
+                self.replay,
+                self.actor_walk[6],
+                || self.pipeline.elapsed_seconds(),
+            );
             let signature = FrameHistory {
                 camera: cam,
                 daylight: self.daylight,
@@ -934,6 +935,21 @@ impl<W> Present<W> {
         {
             timer.end(command, Pass::History);
         }
+    }
+}
+
+fn render_seconds(
+    frame: Option<u32>,
+    replay: bool,
+    actor_seconds: f32,
+    wall: impl FnOnce() -> f32,
+) -> f32 {
+    if let Some(frame) = frame {
+        frame as f32 / 60.0
+    } else if replay {
+        actor_seconds
+    } else {
+        wall()
     }
 }
 

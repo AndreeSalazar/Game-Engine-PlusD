@@ -42,6 +42,7 @@ impl Lifecycle {
         frame: u32,
         view: &mut TerrainView,
     ) -> Result<Option<PathBuf>, Box<dyn Error>> {
+        present.set_validation_frame(Some(frame));
         let phase = frame / PHASE;
         if self.applied != Some(phase) {
             match phase {
@@ -88,7 +89,11 @@ impl Lifecycle {
 
     pub(crate) fn report<W>(&self, present: &Present<W>, frame: u32) -> Result<(), Box<dyn Error>> {
         if checkpoint(frame) {
-            eprintln!("LV-CYCLE QA frame={frame} phase={}", frame / PHASE);
+            eprintln!(
+                "LV-CYCLE QA frame={frame} phase={} seconds={:.9}",
+                frame / PHASE,
+                frame as f32 / 60.0
+            );
             present.report_vector_gpu()?;
         }
         Ok(())

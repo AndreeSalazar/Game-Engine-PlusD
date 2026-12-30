@@ -278,6 +278,8 @@ pub struct Present<W> {
     #[cfg(feature = "preview")]
     replay: bool,
     #[cfg(feature = "preview")]
+    validation_frame: Option<u32>,
+    #[cfg(feature = "preview")]
     skip_static_history: bool,
     #[cfg(feature = "preview")]
     adaptive_bounce: u8,
@@ -414,6 +416,8 @@ impl<W> Present<W> {
             #[cfg(feature = "preview")]
             replay: std::env::var_os("PLUSD_COMPARAR_PASEO").is_some(),
             #[cfg(feature = "preview")]
+            validation_frame: None,
+            #[cfg(feature = "preview")]
             skip_static_history: std::env::var_os("PLUSD_HISTORIAL_ESTATICO").is_none(),
             #[cfg(feature = "preview")]
             adaptive_bounce: match std::env::var("PLUSD_ADAPTIVE_BOUNCE").as_deref() {
@@ -511,6 +515,13 @@ impl<W> Present<W> {
         } else {
             0.0
         };
+    }
+
+    /// Explicit per-frame clock for deterministic hardware QA only.
+    /// The caller owns the replay state; this does not alter the normal game clock.
+    #[cfg(feature = "preview")]
+    pub fn set_validation_frame(&mut self, frame: Option<u32>) {
+        self.validation_frame = frame;
     }
 
     #[cfg(feature = "preview")]

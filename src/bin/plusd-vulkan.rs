@@ -473,6 +473,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                             &mut current.present,
                             window,
                             replay.then_some(current.frames),
+                            lv_lifecycle.is_some(),
                         )?;
                         let lifecycle_capture = if let Some(qa) = &mut lv_lifecycle {
                             qa.prepare(&mut current.present, current.frames, &mut view)?
