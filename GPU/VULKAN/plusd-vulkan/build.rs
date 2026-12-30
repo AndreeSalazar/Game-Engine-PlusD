@@ -1,6 +1,8 @@
 use std::{env, path::Path, process::Command};
 
+mod cpu_nasm_build;
 fn main() {
+    cpu_nasm_build::configure();
     if env::var_os("CARGO_FEATURE_PREVIEW").is_none() {
         return;
     }

@@ -1,4 +1,5 @@
 use ash::vk;
+mod cpu_pack;
 mod rvs_identity;
 mod shadow_batches;
 mod vector_plan;
@@ -139,17 +140,7 @@ impl Mesh {
         {
             return Err(Error::Unsupported("una malla Vulkan vacía o inválida"));
         }
-        let mut packed: Vec<[f32; 17]> = vertices
-            .iter()
-            .enumerate()
-            .map(|(index, vertex)| {
-                let mut result = [0.0; 17];
-                result[..10].copy_from_slice(vertex);
-                let uv = material_uv.map_or([-1.0, -1.0, 0.0], |uv| uv[index]);
-                result[14..17].copy_from_slice(&uv);
-                result
-            })
-            .collect();
+        let mut packed = cpu_pack::pack(vertices, material_uv);
         if crate::rvs_live::enabled()
             && ribbons.1 == 0
             && vertices.iter().any(|v| v[6] == 438.)
