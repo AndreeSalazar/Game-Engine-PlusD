@@ -19,6 +19,9 @@ pub struct Rank {
 }
 impl Rank {
     /// Strict class promotion avoids thrashing between similar-distance candidates.
+    pub fn deadline_fraction(&self) -> Option<f32> {
+        (!self.speculative()).then_some(self.eta)
+    }
     pub fn speculative(&self) -> bool {
         self.class == 2
     }

@@ -38,6 +38,7 @@ pub(super) struct Cache {
     budget: Budget,
     connected: bool,
     gpu_enabled: bool,
+    gpu_burst: bool,
     gpu_cap: usize,
     last_gpu_denied: Option<usize>,
     gpu_stage: plusd_loading::gpu::GpuStage,
@@ -126,6 +127,7 @@ impl Cache {
                 .ok_or_else(|| io::Error::other("loading budget"))?,
             connected: true,
             gpu_enabled: std::env::var("PLUSD_LOADING_GPU_STAGE").as_deref() == Ok("1"),
+            gpu_burst: std::env::var("PLUSD_LOADING_GPU_BURST").as_deref() == Ok("1"),
             gpu_cap: std::env::var("PLUSD_LOADING_GPU_CAP_MIB")
                 .ok()
                 .and_then(|v| v.parse::<usize>().ok())
@@ -133,7 +135,7 @@ impl Cache {
                 * 1024
                 * 1024,
             last_gpu_denied: None,
-            gpu_stage: plusd_loading::gpu::GpuStage::new(16 * 1024 * 1024, 2, 8 * 1024 * 1024),
+            gpu_stage: plusd_loading::gpu::GpuStage::new(64 * 1024 * 1024, 24, 8 * 1024 * 1024),
         })
     }
     pub(super) fn poll(&mut self, layers: &[Layer], pos: [f32; 2], forecast: [f32; 2]) {
@@ -274,6 +276,19 @@ impl Cache {
             current: pos,
             forecast,
         };
+        let urgent_count = if self.gpu_burst {
+            plusd_loading::gpu::max_deadline_cohort(
+                layers
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, l)| {
+                        !l.resident && eligible(l) && l.ambient.is_none() && !l.cine_ray_group
+                    })
+                    .filter_map(|(id, l)| rank(id, l, route)),
+            )
+        } else {
+            0
+        };
         self.ready
             .iter()
             .filter_map(|(&id, mesh)| {
@@ -286,7 +301,11 @@ impl Cache {
                     mesh.vertices.len(),
                     mesh.indices.len(),
                 )?;
-                (!r.speculative() && self.gpu_stage.can_reserve(id, n)).then_some((r, n))
+                (!r.speculative()
+                    && self
+                        .gpu_stage
+                        .cohort_fits(id, n, urgent_count, self.gpu_burst))
+                .then_some((r, n))
             })
             .min_by(|(a, _), (b, _)| a.compare(b))
             .map(|(r, n)| (r.id, n))
