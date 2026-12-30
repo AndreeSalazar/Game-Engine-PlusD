@@ -1,0 +1,83 @@
+{
+  "schema": "plusd.rvs.03.capture-audit.v1",
+  "date": "2026-12-30",
+  "source": "H3-PT04-native-02/cine.bin",
+  "source_sha256": "321E0C8FE5A15433DF0483597EF09A033D6782D60E0A811D7CF74A17EB6DBEAE",
+  "resolution": [
+    1280,
+    720
+  ],
+  "gpu": "RTX 3060 Vulkan 1.4.341",
+  "receivers": 640860,
+  "proxy_diffuse_ids": 4,
+  "anchors_total": 230400,
+  "anchors_receivers": 160160,
+  "accepted": 597647,
+  "accepted_nonanchor": 437487,
+  "native_total": 323953,
+  "native_receiver_nonanchor": 43213,
+  "gpu_cpu_max_abs": 0,
+  "aa_exact": true,
+  "dispatch_ms": [
+    0.14496,
+    0.144928
+  ],
+  "quality_reference": {
+    "scope": "nonanchor accepted; max absolute linear RGB channel per pixel",
+    "mean": 0.02036855,
+    "p95": 0.07540473,
+    "p99": 0.12716702,
+    "max": 0.27867001,
+    "threshold_counts": [
+      130235,
+      170604,
+      225413,
+      287331
+    ],
+    "thresholds": [
+      0.001,
+      0.005,
+      0.01,
+      0.02
+    ]
+  },
+  "anchor_guard": [
+    {
+      "span": 0.002,
+      "retained": 19324,
+      "p95": 0.0194755,
+      "max": 0.25904205,
+      "bad_gt_0_01": 1276
+    },
+    {
+      "span": 0.005,
+      "retained": 21619,
+      "p95": 0.01681182,
+      "max": 0.25904205,
+      "bad_gt_0_01": 1353
+    },
+    {
+      "span": 0.01,
+      "retained": 37380,
+      "p95": 0.01134008,
+      "max": 0.25904205,
+      "bad_gt_0_01": 2022
+    },
+    {
+      "span": 0.02,
+      "retained": 85697,
+      "p95": 0.01238406,
+      "max": 0.27867001,
+      "bad_gt_0_01": 5617
+    }
+  ],
+  "decision": "reject application to stochastic secondary radiance; strict direct opaque contract only; no runtime integration",
+  "tests": {
+    "app": 172,
+    "rvs": 15,
+    "backend_previous": 75,
+    "ignored": 1,
+    "clippy": true
+  },
+  "master_unchanged": true
+}

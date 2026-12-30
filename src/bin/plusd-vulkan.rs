@@ -44,6 +44,9 @@ mod paged_terrain;
 mod scene_service;
 
 #[cfg(feature = "vulkan-preview")]
+#[path = "../vulkan/rvs_capture_exam.rs"]
+mod rvs_capture_exam;
+#[cfg(feature = "vulkan-preview")]
 #[path = "../vulkan/rvs_exam.rs"]
 mod rvs_exam;
 
@@ -127,6 +130,24 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
+    #[cfg(feature = "vulkan-preview")]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|v| v == "--rvs-capture-exam")
+    {
+        let mut args = std::env::args().skip(2);
+        let w = args.next().ok_or("RVS width missing")?.parse()?;
+        let h = args.next().ok_or("RVS height missing")?.parse()?;
+        let path = args.next().ok_or("RVS capture missing")?;
+        if args.next().is_some() {
+            return Err("RVS unexpected args".into());
+        }
+        println!(
+            "{}",
+            rvs_capture_exam::run(w, h, std::path::Path::new(&path))?
+        );
+        return Ok(());
+    }
     #[cfg(feature = "vulkan-preview")]
     if std::env::args_os()
         .nth(1)

@@ -49,6 +49,27 @@ pub const NATIVE: Decision = Decision {
     rvs: false,
 };
 
+/// Explicit signal boundary. Spatial RVS is not a general denoiser.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Signal {
+    DirectOpaque,
+    StochasticRadiance,
+    Specular,
+    Transparent,
+    Volumetric,
+    Ui,
+    Unknown,
+}
+
+/// Until qualified independently, only direct opaque color may enter RVS.
+/// Other passes retain their native or dedicated reconstruction route.
+pub fn choose_for_signal(signal: Signal, region: Region, q: Quality) -> Decision {
+    if signal != Signal::DirectOpaque {
+        return NATIVE;
+    }
+    choose(region, q)
+}
+
 /// Admission for direct opaque/background color only. Other passes stay native.
 pub fn choose(region: Region, q: Quality) -> Decision {
     if [
@@ -248,6 +269,20 @@ mod tests {
         rvs_qualified: true,
         previous: Tier::Medium,
     };
+    #[test]
+    fn signal_contract_rejects_unqualified_passes() {
+        for signal in [
+            Signal::StochasticRadiance,
+            Signal::Specular,
+            Signal::Transparent,
+            Signal::Volumetric,
+            Signal::Ui,
+            Signal::Unknown,
+        ] {
+            assert_eq!(choose_for_signal(signal, R, Q), NATIVE);
+        }
+        assert_eq!(choose_for_signal(Signal::DirectOpaque, R, Q), choose(R, Q));
+    }
     #[test]
     fn far() {
         let d = choose(R, Q);
