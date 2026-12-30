@@ -12,12 +12,8 @@ impl<W> Present<W> {
         }
         if let Some(t) = self.terrain.as_mut() {
             if value.is_some() && t.frame.snow.is_none() {
-                t.frame.snow = Some(crate::pipeline::Pipeline::new_snow(
-                    &self.device,
-                    self.swapchain.format(),
-                    t.frame.geometry.view,
-                    &t.previous_pose,
-                )?);
+                t.frame
+                    .ensure_snow(&self.device, self.swapchain.format(), &t.previous_pose)?;
                 eprintln!("SMOKE_TRAIL_PIPELINE ready");
             }
             t.smoke_trail = value;
@@ -53,12 +49,8 @@ impl<W> Present<W> {
             // Coast has no winter pipeline by default. Allocate only when the
             // first valid emitter arrives; preserve it through resize.
             if t.frame.snow.is_none() && t.world_bursts.iter().any(Option::is_some) {
-                t.frame.snow = Some(crate::pipeline::Pipeline::new_snow(
-                    &self.device,
-                    self.swapchain.format(),
-                    t.frame.geometry.view,
-                    &t.previous_pose,
-                )?);
+                t.frame
+                    .ensure_snow(&self.device, self.swapchain.format(), &t.previous_pose)?;
                 eprintln!("WORLD_VFX_PIPELINE ready");
             }
         }

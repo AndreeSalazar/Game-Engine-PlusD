@@ -927,26 +927,7 @@ impl<W> Present<W> {
                 timer.end(command, Pass::Compose);
             }
             t.frame
-                .hdr
-                .save_history(command, &t.frame.history, self.swapchain.extent());
-            if let Some(temporal) = t
-                .frame
-                .radiance_points
-                .as_ref()
-                .and_then(|c| c.temporal.as_ref())
-                && temporal.fresh()
-            {
-                t.frame.light.save_history(
-                    command,
-                    &temporal.previous_light,
-                    self.swapchain.extent(),
-                );
-            }
-            t.frame.geometry.save_history(
-                command,
-                &t.frame.previous_geometry,
-                self.swapchain.extent(),
-            );
+                .publish_history(command, self.swapchain.extent(), camera.is_some());
         }
         if self.terrain.is_some()
             && let Some(timer) = &self.timer

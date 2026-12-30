@@ -15,6 +15,8 @@ mod budget;
 #[cfg(feature = "preview")]
 mod eyes;
 #[cfg(feature = "preview")]
+mod frame_resources;
+#[cfg(feature = "preview")]
 mod graph;
 #[cfg(feature = "preview")]
 mod irradiance;
@@ -34,7 +36,7 @@ mod radiance_temporal;
 #[cfg(feature = "preview")]
 mod retire;
 #[cfg(feature = "preview")]
-use radiance_temporal::{RadiancePointCache, TemporalState, compact_radiance_tiles};
+use radiance_temporal::RadiancePointCache;
 #[cfg(feature = "preview")]
 mod shadow;
 #[cfg(feature = "preview")]
@@ -231,6 +233,7 @@ struct SceneFrame {
     compose: Pipeline,
     radiance_points: Option<RadiancePointCache>,
     snow: Option<Pipeline>,
+    history_alias: Option<frame_resources::HistoryAlias>,
     hdr: FrameImage,
     geometry: FrameImage,
     motion: FrameImage,
@@ -248,165 +251,6 @@ struct SceneFrame {
     static_counts: [u64; 2],
     previous: std::cell::Cell<Option<passes::FrameHistory>>,
     uniform_audit: uniform_audit::Audit,
-}
-#[cfg(feature = "preview")]
-impl SceneFrame {
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "explicit frame resources and one-time hint upload"
-    )]
-    fn new(
-        device: &ash::Device,
-        memory: MemoryInfo,
-        extent: vk::Extent2D,
-        format: vk::Format,
-        planar_enabled: bool,
-        winter_enabled: bool,
-        scene_probe: &crate::memory::Buffer,
-        pool: &Pool,
-        queue: vk::Queue,
-    ) -> Result<Self, Error> {
-        let planar = planar_enabled
-            .then(|| PlanarTarget::new(device, memory, extent))
-            .transpose()?;
-        let hdr = FrameImage::new(device, memory, extent, HDR)?;
-        let geometry = FrameImage::new(device, memory, extent, HDR)?;
-        let motion = FrameImage::new(device, memory, extent, HDR)?;
-        let light = FrameImage::new(device, memory, extent, HDR)?;
-        let history = FrameImage::new(device, memory, extent, HDR)?;
-        let previous_geometry = FrameImage::new(device, memory, extent, HDR)?;
-        let split = std::env::var_os("PLUSD_SHADOW_STATIC_SPLIT").is_some();
-        let make_shadow = |i| {
-            if split {
-                FrameImage::shadow_transfer(device, memory, shadow::extent(i))
-            } else {
-                FrameImage::new(device, memory, shadow::extent(i), DEPTH_FORMAT)
-            }
-        };
-        let shadow = [make_shadow(0)?, make_shadow(1)?, make_shadow(2)?];
-        let static_depth = if split {
-            Some([make_shadow(0)?, make_shadow(1)?, make_shadow(2)?])
-        } else {
-            None
-        };
-        let views = [
-            hdr.view,
-            geometry.view,
-            history.view,
-            shadow[0].view,
-            shadow[2].view,
-            shadow[1].view,
-            previous_geometry.view,
-            motion.view,
-            light.view,
-            planar.as_ref().map_or(hdr.view, |target| target.color.view),
-        ];
-        let tile_extent = vk::Extent2D {
-            width: extent.width.div_ceil(4),
-            height: extent.height.div_ceil(4),
-        };
-        // An observed prior visibility mask is only an advisory workload hint.
-        // The actual radiance image is recomputed every frame.
-        let radiance_points = if let Some(path) = std::env::var_os("PLUSD_RADIANCE_HINT") {
-            let expected = u64::from(tile_extent.width) * u64::from(tile_extent.height) * 4;
-            let bytes = std::fs::metadata(&path)
-                .ok()
-                .filter(|m| m.is_file() && m.len() == expected)
-                .and_then(|_| std::fs::read(&path).ok())
-                .filter(|b| b.len() as u64 == expected);
-            if let Some(bytes) = bytes {
-                let (bytes, compact_count) =
-                    if std::env::var("PLUSD_RADIANCE_COMPACT").as_deref() == Ok("1") {
-                        let (list, count) = compact_radiance_tiles(&bytes);
-                        (list, Some(count))
-                    } else {
-                        (bytes, None)
-                    };
-                let hint = FrameImage::upload_rgba(
-                    device,
-                    memory,
-                    pool,
-                    queue,
-                    (tile_extent, 1),
-                    vk::Format::R8G8B8A8_UNORM,
-                    &bytes,
-                )?;
-                let image =
-                    FrameImage::new(device, memory, extent, vk::Format::R32G32B32A32_SFLOAT)?;
-                let mut inputs = views.to_vec();
-                inputs.extend([hdr.view, hint.view]);
-                let prepare = Pipeline::new_composition(
-                    device,
-                    vk::Format::R32G32B32A32_SFLOAT,
-                    &inputs,
-                    scene_probe,
-                )?;
-                eprintln!(
-                    "RADIANCE_POINTS ready {}x{} hint {}x{}",
-                    extent.width, extent.height, tile_extent.width, tile_extent.height
-                );
-                if let Some(count) = compact_count {
-                    eprintln!("RADIANCE_POINTS compact tiles={count}");
-                }
-                Some(RadiancePointCache {
-                    prepare,
-                    image,
-                    _hint: hint,
-                    compact_count,
-                    temporal: if std::env::var("PLUSD_RADIANCE_TEMPORAL").as_deref() == Ok("1") {
-                        Some(TemporalState::new(FrameImage::new(
-                            device, memory, extent, HDR,
-                        )?))
-                    } else {
-                        None
-                    },
-                })
-            } else {
-                eprintln!("RADIANCE_POINTS hint absent or incompatible; exact fallback");
-                None
-            }
-        } else {
-            None
-        };
-        let mut inputs = views.to_vec();
-        if let Some(cache) = &radiance_points {
-            inputs.extend([
-                cache.image.view,
-                cache
-                    .temporal
-                    .as_ref()
-                    .map_or(cache._hint.view, |t| t.previous_light.view),
-            ]);
-        } else {
-            inputs.extend([hdr.view, hdr.view]);
-        }
-        let compose = Pipeline::new_composition(device, format, &inputs, scene_probe)?;
-        let snow = winter_enabled
-            .then(|| Pipeline::new_snow(device, format, geometry.view, scene_probe))
-            .transpose()?;
-        Ok(Self {
-            compose,
-            radiance_points,
-            snow,
-            hdr,
-            geometry,
-            motion,
-            light,
-            planar,
-            history,
-            shadow,
-            shadow_stamp: None,
-            shadow_reuse: std::env::var_os("PLUSD_SHADOW_CACHE").is_some(),
-            shadow_counts: [0; 2],
-            static_depth,
-            static_stamps: Default::default(),
-            static_observed: Default::default(),
-            static_counts: [0; 2],
-            previous_geometry,
-            previous: std::cell::Cell::new(None),
-            uniform_audit: uniform_audit::Audit::new(),
-        })
-    }
 }
 
 type CameraData = [[f32; 4]; 4];
@@ -792,7 +636,7 @@ impl<W> Present<W> {
         let command = self.pool.begin()?;
         #[cfg(feature = "preview")]
         if let Some(t) = &self.terrain {
-            t.frame.uniform_audit.begin_submission();
+            t.frame.begin_submission();
         }
         self.record(command, image, color, camera, clear_only)?;
         // SAFETY: el command buffer está grabando y pertenece al pool.
@@ -819,8 +663,8 @@ impl<W> Present<W> {
         .map_err(Error::Vulkan)?;
         self.sync.submitted();
         #[cfg(feature = "preview")]
-        if let Some(t) = &self.terrain {
-            t.frame.uniform_audit.commit_submission();
+        if let Some(t) = &mut self.terrain {
+            t.frame.commit_submission();
         }
         if let Some(trace) = &mut self.budget_trace {
             trace.submitted();
