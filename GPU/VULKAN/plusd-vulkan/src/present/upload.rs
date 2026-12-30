@@ -543,6 +543,7 @@ impl<W> Present<W> {
             self.swapchain.format(),
             planar_enabled,
             polished,
+            self.glass_enabled,
             &previous_pose,
             &self.pool,
             self.queue,
@@ -588,6 +589,7 @@ impl<W> Present<W> {
                 graph
             }),
             world_light: None,
+            glass_pane: None,
             static_ground: Default::default(),
             active_static_ground: None,
             static_props: Default::default(),

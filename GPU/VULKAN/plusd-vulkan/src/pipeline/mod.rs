@@ -74,6 +74,7 @@ enum Flavor {
     Composition,
     CineFilterPass,
     CineDeltaPass,
+    GlassPane,
 }
 
 impl Pipeline {
@@ -201,6 +202,23 @@ impl Pipeline {
         )
     }
 
+    pub(crate) fn new_glass_pane(
+        device: &ash::Device,
+        format: vk::Format,
+        images: &[vk::ImageView],
+        probe: &crate::memory::Buffer,
+    ) -> Result<Self, Error> {
+        Self::create(
+            device,
+            format,
+            None,
+            images,
+            Some(probe),
+            None,
+            Flavor::GlassPane,
+        )
+    }
+
     pub(crate) fn new_snow(
         device: &ash::Device,
         format: vk::Format,
@@ -288,7 +306,10 @@ impl Pipeline {
             // Composition: 0..9 frame images, 10 probe, 11..12 point cache and hint.
             let probe_binding = if matches!(
                 flavor,
-                Flavor::Composition | Flavor::CineFilterPass | Flavor::CineDeltaPass
+                Flavor::Composition
+                    | Flavor::CineFilterPass
+                    | Flavor::CineDeltaPass
+                    | Flavor::GlassPane
             ) {
                 if images.len() != COMPOSITION_IMAGES || buffer.is_some() || previous_pose.is_none()
                 {
@@ -337,6 +358,8 @@ impl Pipeline {
                 include_bytes!(concat!(env!("OUT_DIR"), "/external-overlay.frag.spv"))
             } else if external_image {
                 include_bytes!(concat!(env!("OUT_DIR"), "/external.frag.spv"))
+            } else if flavor == Flavor::GlassPane {
+                include_bytes!(concat!(env!("OUT_DIR"), "/glass-pane.frag.spv"))
             } else if flavor == Flavor::CineDeltaPass {
                 include_bytes!(concat!(env!("OUT_DIR"), "/cine-path-delta.frag.spv"))
             } else if flavor == Flavor::CineFilterPass && crate::cine_path_filter::frame_fast() {

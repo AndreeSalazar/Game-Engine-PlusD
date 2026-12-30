@@ -111,3 +111,7 @@ Ver [H3-PT09](H3-PT09.md): S17 real estatico y prop animado, A/A exacto, delta m
 ### H3-PT10: luz dinamica y humo
 
 Ver [H3-PT10](H3-PT10.md): 216 capturas 1080p; historial opaco y humo exacto vs frio, agua refractiva con diferencias max 7 RGB8. Pendiente vidrio transmisivo y cadencias 24/60 en desocclusion. No certificar global.
+
+### H3-PT11: vidrio acotado y cadencia mixta
+
+Ver [H3-PT11](H3-PT11.md): panel dieléctrico nativo con receta, controles ópticos y temporales 144 capturas; 24/60 independiente en proxies. Rendimiento inconcluso por GPU compartida; falta optimización localizada, humo refractado y validación global.

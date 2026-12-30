@@ -1,14 +1,20 @@
 //! Explicit temporal QA: static authored CINE fixture, deterministic lateral motion and cuts.
-use plusd_vulkan::{Present, SmokeTrail, TerrainView};
+use plusd_vulkan::{GlassPane, Present, SmokeTrail, TerrainView};
 use std::cell::Cell;
 use std::{error::Error, path::PathBuf};
 
 pub(crate) const FRAMES: u32 = 36;
 const TITLE: &str = "CINE offscreen emission and occlusion test";
 const EVENT_TITLE: &str = "CINE temporal light smoke test";
+const GLASS_TITLE: &str = "CINE glass cadence test";
+const PROXY_24: usize = 9001;
+const PROXY_60: usize = 9002;
 pub(crate) struct TemporalQa {
     output: PathBuf,
     events: bool,
+    glass: bool,
+    glass_control: bool,
+    proxies_loaded: Cell<bool>,
     cold: bool,
     last_light: Cell<Option<bool>>,
 }
@@ -32,10 +38,14 @@ impl TemporalQa {
             return Ok(None);
         };
         let output = PathBuf::from(output);
-        let events = title == EVENT_TITLE;
+        let glass = title == GLASS_TITLE;
+        let events = title == EVENT_TITLE || glass;
+        let glass_control = std::env::var("PLUSD_CINE_GLASS_CONTROL").as_deref() == Ok("1");
         let cold = std::env::var("PLUSD_CINE_EVENT_COLD").as_deref() == Ok("1");
         if (title != TITLE && !events)
             || (cold && !events)
+            || (glass_control && !glass)
+            || (glass && std::env::var("PLUSD_GLASS_PANE").as_deref() != Ok("1"))
             || frames != FRAMES
             || std::env::var_os("PLUSD_VK_ENTRADA_FIJA").is_none()
             || std::env::var_os("PLUSD_VK_VALIDATION").is_none()
@@ -59,6 +69,9 @@ impl TemporalQa {
         Ok(Some(Self {
             output,
             events,
+            glass,
+            glass_control,
+            proxies_loaded: Cell::new(false),
             cold,
             last_light: Cell::new(None),
         }))
@@ -76,6 +89,9 @@ impl TemporalQa {
         present.set_validation_frame(Some(0));
         if self.events {
             self.prepare_events(present, frame)?;
+            if self.glass {
+                self.prepare_glass(present, frame, view)?;
+            }
         } else {
             let base = view.basis[0];
             let right = view.basis[1];
@@ -92,6 +108,42 @@ impl TemporalQa {
             return Err("CINE temporal QA capture already exists".into());
         }
         Ok(Some(file))
+    }
+
+    fn prepare_glass<W>(
+        &self,
+        present: &mut Present<W>,
+        frame: u32,
+        view: &mut TerrainView,
+    ) -> Result<(), Box<dyn Error>> {
+        if !self.proxies_loaded.get() {
+            for (id, count, y, color) in [
+                (PROXY_24, 15, 1.5, [0.08, 0.95, 0.23]),
+                (PROXY_60, 36, 2.15, [0.12, 0.55, 1.0]),
+            ] {
+                let (vertices, indices) = marker_mesh(count, y, color);
+                present.load_world_layer(id, &vertices, &indices)?;
+            }
+            self.proxies_loaded.set(true);
+        }
+        let pose = pose24(frame);
+        present.set_world_layer_animated_window(PROXY_24, pose * 6, 6)?;
+        present.set_world_layer_animated_window(PROXY_60, frame * 6, 6)?;
+        // Independent camera at every render tick, not a stepped character clock.
+        let origin = view.basis[0];
+        view.basis[0] =
+            std::array::from_fn(|i| origin[i] + view.basis[1][i] * 0.012 * frame as f32);
+        let pane_visible = (4..32).contains(&frame) && !self.glass_control;
+        present.set_glass_pane(pane_visible.then_some(GlassPane {
+            center: [-0.95 + 0.055 * frame as f32, 1.28, 0.42],
+            half_size: [0.73, 1.02],
+            yaw: 0.32 + 0.012 * frame as f32,
+            ior: 1.52,
+            thickness: 0.18,
+            absorption: [0.65, 0.12, 0.20],
+        }))?;
+        eprintln!("GLASS_QA frame={frame} pose24={pose} pose60={frame} pane={pane_visible}");
+        Ok(())
     }
 
     fn prepare_events<W>(
@@ -191,4 +243,45 @@ fn deterministic_same_pose_and_cuts() {
     assert_eq!(offset(12).to_bits(), offset(20).to_bits());
     assert!(offset(16) - offset(15) > 2.0);
     assert!(offset(19) - offset(20) > 2.0);
+}
+
+fn pose24(frame: u32) -> u32 {
+    frame * 24 / 60
+}
+fn marker_mesh(count: usize, y: f32, color: [f32; 3]) -> (Vec<[f32; 10]>, Vec<u32>) {
+    let mut vertices = Vec::with_capacity(count * 4);
+    let mut indices = Vec::with_capacity(count * 6);
+    for i in 0..count {
+        let x = -1.35 + 2.7 * i as f32 / (count - 1) as f32;
+        let start = vertices.len() as u32;
+        for [dx, dy] in [[-0.15, -0.15], [-0.15, 0.15], [0.15, 0.15], [0.15, -0.15]] {
+            vertices.push([
+                x + dx,
+                y + dy,
+                1.7,
+                0.,
+                0.,
+                -1.,
+                9.,
+                color[0],
+                color[1],
+                color[2],
+            ]);
+        }
+        indices.extend([start, start + 1, start + 2, start, start + 2, start + 3]);
+    }
+    (vertices, indices)
+}
+#[test]
+fn independent_cadence_holds_pose_two_or_three_render_ticks() {
+    let sequence: Vec<_> = (0..36).map(pose24).collect();
+    assert_eq!(&sequence[..8], &[0, 0, 0, 1, 1, 2, 2, 2]);
+    assert_eq!(sequence[35], 14);
+    for pose in 0..14 {
+        assert!((2..=3).contains(&sequence.iter().filter(|&&p| p == pose).count()));
+    }
+    let (v, i) = marker_mesh(15, 1.5, [0., 1., 0.]);
+    assert_eq!(v.len(), 60);
+    assert_eq!(i.len(), 90);
+    assert!(i.iter().all(|&x| (x as usize) < v.len()));
 }

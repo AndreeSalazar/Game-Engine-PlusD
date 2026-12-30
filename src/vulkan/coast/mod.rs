@@ -2,6 +2,7 @@ mod ambient;
 mod authored_camera;
 mod cine_emission;
 pub mod daylight;
+mod glass;
 mod grass;
 mod inspection;
 mod local_lights;
@@ -31,6 +32,7 @@ pub struct Coast {
     step: [f32; 2],
     heights: Vec<f32>,
     water: [f32; 5],
+    glass_pane: Option<glass::Recipe>,
     #[serde(default)]
     props: Option<Props>,
     #[serde(default)]
@@ -288,6 +290,9 @@ impl Coast {
                 },
             );
         coast.validate_cine_group()?;
+        if coast.glass_pane.as_ref().is_some_and(|g| !g.pane().valid()) {
+            return Err("invalid glass_pane recipe".into());
+        }
         if coast.authored_camera.as_ref().is_some_and(|c| !c.valid())
             || (coast.authored_camera.is_some() && coast.world_walk)
         {
@@ -647,6 +652,7 @@ impl Coast {
         Ok(())
     }
     pub fn upload(&self, present: &mut Present<Window>) -> Result<(), Box<dyn Error>> {
+        present.configure_glass(self.glass_pane.is_some());
         if let Some(sun) = &self.daylight {
             present.set_daylight(sun.packed(true, true));
         }
@@ -887,6 +893,10 @@ impl Coast {
                 &probe_occluders,
                 &local_lights,
             )?;
+        }
+        if let Some(glass) = &self.glass_pane {
+            present.set_glass_pane(Some(glass.pane()))?;
+            eprintln!("GLASS_PANE authored");
         }
         if !probes.is_empty() {
             eprintln!(

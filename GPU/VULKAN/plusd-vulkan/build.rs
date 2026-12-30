@@ -86,6 +86,7 @@ fn main() {
         "cine-path-filter.frag",
         "snow.vert",
         "snow.frag",
+        "glass-pane.frag",
         "compose.vert",
         "external.vert",
         "external.frag",

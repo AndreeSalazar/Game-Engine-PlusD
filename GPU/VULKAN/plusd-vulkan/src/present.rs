@@ -17,7 +17,11 @@ mod eyes;
 #[cfg(feature = "preview")]
 mod frame_resources;
 #[cfg(feature = "preview")]
+mod glass;
+#[cfg(feature = "preview")]
 mod graph;
+#[cfg(feature = "preview")]
+pub use glass::GlassPane;
 #[cfg(feature = "preview")]
 mod irradiance;
 #[cfg(feature = "preview")]
@@ -87,6 +91,7 @@ use crate::{
 
 #[cfg(feature = "preview")]
 struct Terrain {
+    glass_pane: Option<GlassPane>,
     layers: std::collections::BTreeMap<usize, Mesh>,
     retired: retire::Retired,
     optical_graph: Option<crate::vector_occlusion::SourceGraph>,
@@ -234,6 +239,7 @@ impl PlanarTarget {
 }
 #[cfg(feature = "preview")]
 struct SceneFrame {
+    glass_pipeline: Option<Pipeline>,
     compose: Pipeline,
     radiance_points: Option<RadiancePointCache>,
     path_frame: Option<path_frame::PathFrame>,
@@ -312,6 +318,8 @@ pub struct Present<W> {
     material_view: u32,
     #[cfg(feature = "preview")]
     planar_reflections: bool,
+    #[cfg(feature = "preview")]
+    glass_enabled: bool,
     #[cfg(feature = "preview")]
     night_vision_amount: f32,
     #[cfg(feature = "preview")]
@@ -424,6 +432,8 @@ impl<W> Present<W> {
             material_view: 0,
             #[cfg(feature = "preview")]
             planar_reflections: true,
+            #[cfg(feature = "preview")]
+            glass_enabled: false,
             #[cfg(feature = "preview")]
             night_vision_amount: 0.0,
             #[cfg(feature = "preview")]
@@ -759,6 +769,7 @@ impl<W> Present<W> {
                 next.format(),
                 terrain.planar_pipeline.is_some(),
                 terrain.winter_footprints.is_some() || terrain.frame.snow.is_some(),
+                self.glass_enabled,
                 &terrain.previous_pose,
                 &self.pool,
                 self.queue,
