@@ -127,6 +127,8 @@ impl<W> Present<W> {
                 0.0,
             ];
             let buffer = t.previous_pose.raw;
+            let audit = &t.frame.uniform_audit;
+            let dev = &self.device;
             let dependency = [vk::BufferMemoryBarrier2::default()
                 .src_stage_mask(vk::PipelineStageFlags2::ALL_TRANSFER)
                 .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
@@ -142,8 +144,7 @@ impl<W> Present<W> {
             // SAFETY: the frame fence has completed the last use; the buffer is live and
             // has TRANSFER_DST usage. Both commands are outside rendering.
             unsafe {
-                self.device
-                    .cmd_update_buffer(command, buffer, 0, bytemuck::bytes_of(&pose));
+                audit.write(dev, command, buffer, 0, bytemuck::bytes_of(&pose));
                 self.device.cmd_pipeline_barrier2(
                     command,
                     &vk::DependencyInfo::default().buffer_memory_barriers(&dependency),
@@ -159,12 +160,7 @@ impl<W> Present<W> {
                     for axis in &mut sky[2..] {
                         axis[3] = 0.0;
                     }
-                    self.device.cmd_update_buffer(
-                        command,
-                        buffer,
-                        offset,
-                        bytemuck::bytes_of(&sky),
-                    );
+                    audit.write(dev, command, buffer, offset, bytemuck::bytes_of(&sky));
                     let barrier = [dependency[0].offset(offset).size(80)];
                     self.device.cmd_pipeline_barrier2(
                         command,
@@ -199,15 +195,15 @@ impl<W> Present<W> {
                     packet[mark_end + 3] = t.winter_air[0];
                     packet[mark_end + 4..].copy_from_slice(&t.winter_foot_fill);
                     let bytes = bytemuck::cast_slice(&packet);
-                    self.device
-                        .cmd_update_buffer(command, buffer, offset, bytes);
+                    audit.write(dev, command, buffer, offset, bytes);
                     let sky_offset = (crate::pipeline::WINTER_CLOUD_WORD * 4) as u64;
                     let mut sky_packet = [t.winter_clouds, cam[0], cam[1], cam[2], cam[3]];
                     // The shader uses only the XYZ of these two basis vectors.
                     sky_packet[2][3] = f32::from(t.winter_refuge_finish[0]);
                     sky_packet[3][3] = f32::from(t.winter_refuge_finish[1]);
                     sky_packet[4][3] = f32::from(t.refuge_draft);
-                    self.device.cmd_update_buffer(
+                    audit.write(
+                        dev,
                         command,
                         buffer,
                         sky_offset,
@@ -220,8 +216,7 @@ impl<W> Present<W> {
                         1
                     };
                     let ground_data = bytemuck::cast_slice(&t.winter_ground[..count]);
-                    self.device
-                        .cmd_update_buffer(command, buffer, ground_offset, ground_data);
+                    audit.write(dev, command, buffer, ground_offset, ground_data);
                     let barrier = [
                         dependency[0]
                             .offset(ground_offset)
@@ -246,14 +241,14 @@ impl<W> Present<W> {
                 // SAFETY: frame fence completed prior reads; both ranges are
                 // aligned and inside the same live scene uniform buffer.
                 unsafe {
-                    self.device.cmd_update_buffer(
+                    audit.write(
+                        dev,
                         command,
                         buffer,
                         count_offset,
                         bytemuck::bytes_of(&packet.count),
                     );
-                    self.device
-                        .cmd_update_buffer(command, buffer, slot_offset, bytes);
+                    audit.write(dev, command, buffer, slot_offset, bytes);
                     self.device.cmd_pipeline_barrier2(
                         command,
                         &vk::DependencyInfo::default().buffer_memory_barriers(&barriers),
@@ -270,8 +265,7 @@ impl<W> Present<W> {
                     .dst_stage_mask(vk::PipelineStageFlags2::FRAGMENT_SHADER)];
                 // SAFETY: separate, frame-fenced uniform descriptor range after the scene block.
                 unsafe {
-                    self.device
-                        .cmd_update_buffer(command, buffer, offset, bytes);
+                    audit.write(dev, command, buffer, offset, bytes);
                     self.device.cmd_pipeline_barrier2(
                         command,
                         &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
@@ -294,8 +288,7 @@ impl<W> Present<W> {
                 // SAFETY: this range is reserved for piece translations in the same
                 // frame-synchronized uniform buffer. It is visible to the shadow and scene passes.
                 unsafe {
-                    self.device
-                        .cmd_update_buffer(command, buffer, offset, bytes);
+                    audit.write(dev, command, buffer, offset, bytes);
                     self.device.cmd_pipeline_barrier2(
                         command,
                         &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
@@ -308,12 +301,7 @@ impl<W> Present<W> {
                 let barrier = [dependency[0].offset(offset).size(16)];
                 // SAFETY: this trailing uniform vector belongs to the per-frame light.
                 unsafe {
-                    self.device.cmd_update_buffer(
-                        command,
-                        buffer,
-                        offset,
-                        bytemuck::bytes_of(&lamp),
-                    );
+                    audit.write(dev, command, buffer, offset, bytemuck::bytes_of(&lamp));
                     self.device.cmd_pipeline_barrier2(
                         command,
                         &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
@@ -329,8 +317,7 @@ impl<W> Present<W> {
                     .dst_stage_mask(vk::PipelineStageFlags2::VERTEX_SHADER)];
                 // SAFETY: disjoint reserved UBO range, synchronized by the same frame fence.
                 unsafe {
-                    self.device
-                        .cmd_update_buffer(command, buffer, offset, bytes);
+                    audit.write(dev, command, buffer, offset, bytes);
                     self.device.cmd_pipeline_barrier2(
                         command,
                         &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
@@ -347,8 +334,7 @@ impl<W> Present<W> {
                 // SAFETY: the isolated pose range belongs to the frame-fenced scene buffer.
                 // The same vertex transform is read by the depth, shadow and color passes.
                 unsafe {
-                    self.device
-                        .cmd_update_buffer(command, buffer, offset, bytes);
+                    audit.write(dev, command, buffer, offset, bytes);
                     self.device.cmd_pipeline_barrier2(
                         command,
                         &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
@@ -361,8 +347,7 @@ impl<W> Present<W> {
                 let barrier = [dependency[0].offset(offset).size(bytes.len() as u64)];
                 // SAFETY: the room packet owns the last disjoint range of this frame-fenced uniform.
                 unsafe {
-                    self.device
-                        .cmd_update_buffer(command, buffer, offset, bytes);
+                    audit.write(dev, command, buffer, offset, bytes);
                     self.device.cmd_pipeline_barrier2(
                         command,
                         &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
@@ -375,8 +360,7 @@ impl<W> Present<W> {
                 let barrier = [dependency[0].offset(offset).size(bytes.len() as u64)];
                 // SAFETY: this tail of the frame-fenced buffer is disjoint from the outdoor marks.
                 unsafe {
-                    self.device
-                        .cmd_update_buffer(command, buffer, offset, bytes);
+                    audit.write(dev, command, buffer, offset, bytes);
                     self.device.cmd_pipeline_barrier2(
                         command,
                         &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
@@ -389,8 +373,7 @@ impl<W> Present<W> {
                 let barrier = [dependency[0].offset(offset).size(bytes.len() as u64)];
                 // SAFETY: this UBO tail is reserved for the optional winter cycle.
                 unsafe {
-                    self.device
-                        .cmd_update_buffer(command, buffer, offset, bytes);
+                    audit.write(dev, command, buffer, offset, bytes);
                     self.device.cmd_pipeline_barrier2(
                         command,
                         &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
@@ -406,8 +389,7 @@ impl<W> Present<W> {
                     .dst_stage_mask(vk::PipelineStageFlags2::FRAGMENT_SHADER)];
                 // SAFETY: disjoint space in the scene uniform, synchronized by the frame fence.
                 unsafe {
-                    self.device
-                        .cmd_update_buffer(command, buffer, offset, bytes);
+                    audit.write(dev, command, buffer, offset, bytes);
                     self.device.cmd_pipeline_barrier2(
                         command,
                         &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
@@ -423,8 +405,7 @@ impl<W> Present<W> {
                     .dst_stage_mask(vk::PipelineStageFlags2::FRAGMENT_SHADER)];
                 // SAFETY: the chart packet has a reserved range in this frame-fenced UBO.
                 unsafe {
-                    self.device
-                        .cmd_update_buffer(command, buffer, offset, bytes);
+                    audit.write(dev, command, buffer, offset, bytes);
                     self.device.cmd_pipeline_barrier2(
                         command,
                         &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
@@ -492,13 +473,13 @@ impl<W> Present<W> {
             let barrier = [dependency[0].offset(offset).size(bytes.len() as u64)];
             // SAFETY: this tail belongs to the frame-fenced uniform buffer.
             unsafe {
-                self.device
-                    .cmd_update_buffer(command, buffer, offset, bytes);
+                audit.write(dev, command, buffer, offset, bytes);
                 self.device.cmd_pipeline_barrier2(
                     command,
                     &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
                 );
             }
+            audit.end_frame();
             if let Some(timer) = &self.timer {
                 timer.end(command, Pass::Prepare);
             }

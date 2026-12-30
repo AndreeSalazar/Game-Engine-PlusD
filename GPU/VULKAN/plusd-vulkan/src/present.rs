@@ -42,6 +42,8 @@ mod shadow_cache;
 #[cfg(feature = "preview")]
 mod shadow_prepare;
 #[cfg(feature = "preview")]
+mod uniform_audit;
+#[cfg(feature = "preview")]
 pub use local_shadow::LocalSpotShadow;
 #[cfg(feature = "preview")]
 mod timer;
@@ -245,6 +247,7 @@ struct SceneFrame {
     static_observed: [Option<shadow_cache::StaticStamp>; 3],
     static_counts: [u64; 2],
     previous: std::cell::Cell<Option<passes::FrameHistory>>,
+    uniform_audit: uniform_audit::Audit,
 }
 #[cfg(feature = "preview")]
 impl SceneFrame {
@@ -401,6 +404,7 @@ impl SceneFrame {
             static_counts: [0; 2],
             previous_geometry,
             previous: std::cell::Cell::new(None),
+            uniform_audit: uniform_audit::Audit::new(),
         })
     }
 }
