@@ -193,6 +193,7 @@ enum Coverage {
 }
 
 impl Batch {
+    #[cfg(test)]
     fn visible(&self, camera: &ShadowCameraData) -> bool {
         self.coverage(camera) != Coverage::Outside
     }
@@ -271,6 +272,74 @@ impl Batch {
             Coverage::Inside
         } else {
             Coverage::Partial
+        }
+    }
+}
+
+use plusd_cpu_kernels::frustum;
+struct Frustum<'a> {
+    camera: &'a ShadowCameraData,
+    prepared: Option<frustum::Prepared>,
+    audit: bool,
+    audited: std::cell::Cell<usize>,
+}
+impl<'a> Frustum<'a> {
+    fn new(camera: &'a ShadowCameraData) -> Self {
+        static MODE: std::sync::OnceLock<(Option<frustum::Backend>, bool)> =
+            std::sync::OnceLock::new();
+        let (mode, audit) = *MODE.get_or_init(|| {
+            (
+                match std::env::var("PLUSD_CPU_FRUSTUM").as_deref() {
+                    Ok("rust") => Some(frustum::Backend::Rust),
+                    Ok("nasm") => Some(frustum::Backend::Nasm),
+                    _ => None,
+                },
+                std::env::var_os("PLUSD_CPU_FRUSTUM_AUDIT").is_some(),
+            )
+        });
+        let prepared = mode.and_then(|m| frustum::Prepared::new(*camera, m));
+        Self {
+            camera,
+            prepared,
+            audit,
+            audited: std::cell::Cell::new(0),
+        }
+    }
+    fn coverage(&self, b: &Batch) -> Coverage {
+        if let Some(p) = &self.prepared
+            && b.bounded
+            && let Some(result) = p.coverage(b.lo, b.hi)
+        {
+            let actual = match result {
+                frustum::Coverage::Outside => Coverage::Outside,
+                frustum::Coverage::Partial => Coverage::Partial,
+                frustum::Coverage::Inside => Coverage::Inside,
+            };
+            if self.audit {
+                self.audited.set(self.audited.get() + 1);
+                let reference = b.coverage(self.camera);
+                if actual != reference {
+                    eprintln!("C07_CPU_FRUSTUM_MISMATCH backend={:?}", p.backend());
+                    return reference;
+                }
+            }
+            actual
+        } else {
+            b.coverage(self.camera)
+        }
+    }
+    fn visible(&self, b: &Batch) -> bool {
+        self.coverage(b) != Coverage::Outside
+    }
+    fn report(&self, tested: usize) {
+        if self.audit
+            && let Some(p) = &self.prepared
+        {
+            eprintln!(
+                "C07_CPU_FRUSTUM backend={:?} tested={tested} audited={}",
+                p.backend(),
+                self.audited.get()
+            );
         }
     }
 }
@@ -430,11 +499,12 @@ fn vector_ranges(
     camera: &ShadowCameraData,
 ) -> (Vec<(u32, u32)>, usize) {
     let mut result = Vec::new();
+    let frustum = Frustum::new(camera);
     let mut i = 0;
     let mut tested = 0;
     while let Some(node) = nodes.get(i) {
         tested += 1;
-        match node.bound.coverage(camera) {
+        match frustum.coverage(&node.bound) {
             Coverage::Outside => i = node.escape,
             Coverage::Inside => {
                 append_range(&mut result, &node.bound);
@@ -446,7 +516,7 @@ fn vector_ranges(
                 } else if node.len > 1 {
                     for batch in &batches[node.begin..node.begin + node.len] {
                         tested += 1;
-                        if batch.visible(camera) {
+                        if frustum.visible(batch) {
                             append_range(&mut result, batch);
                         }
                     }
@@ -455,14 +525,17 @@ fn vector_ranges(
             }
         }
     }
+    frustum.report(tested);
     (result, tested)
 }
 
 fn ranges(batches: &[Batch], camera: &ShadowCameraData) -> Vec<(u32, u32)> {
     let mut result: Vec<(u32, u32)> = Vec::new();
-    for batch in batches.iter().filter(|batch| batch.visible(camera)) {
+    let frustum = Frustum::new(camera);
+    for batch in batches.iter().filter(|batch| frustum.visible(batch)) {
         append_range(&mut result, batch);
     }
+    frustum.report(batches.len());
     result
 }
 
@@ -476,8 +549,9 @@ impl Mesh {
         let forward = std::array::from_fn(|i| f64::from(camera[3][i]));
         let near = f64::from(camera[2][3]);
         let mut result = Vec::new();
+        let frustum = Frustum::new(camera);
         for batch in &self.shadow_batches {
-            if batch.visible(camera)
+            if frustum.visible(batch)
                 && !(batch.bounded
                     && blockers.iter().any(|b| {
                         b.covers(
@@ -492,6 +566,7 @@ impl Mesh {
                 append_range(&mut result, batch);
             }
         }
+        frustum.report(self.shadow_batches.len());
         result
     }
 
@@ -569,6 +644,34 @@ mod tests {
         ]
     }
 
+    #[test]
+    fn prepared_culling_matches_production_oracle() {
+        for angle in 0..360 {
+            let a = (angle as f32).to_radians();
+            let mut c = camera(false);
+            c[1] = [a.cos(), 0., a.sin(), 1.2];
+            c[3] = [-a.sin(), 0., a.cos(), 150.];
+            for mode in [frustum::Backend::Rust, frustum::Backend::Nasm] {
+                let prepared = Frustum {
+                    camera: &c,
+                    prepared: frustum::Prepared::new(c, mode),
+                    audit: false,
+                    audited: std::cell::Cell::new(0),
+                };
+                for i in -128..128 {
+                    let x = i as f32 * 0.125;
+                    let b = Batch {
+                        first: 0,
+                        count: 3,
+                        lo: [x, -0.1, 0.1],
+                        hi: [x + 0.025, 0.1, 10.],
+                        bounded: i % 17 != 0,
+                    };
+                    assert!(prepared.coverage(&b) == b.coverage(&c));
+                }
+            }
+        }
+    }
     #[test]
     fn bounds_intersecting_frustum_are_kept_even_with_center_outside() {
         let across = Batch {

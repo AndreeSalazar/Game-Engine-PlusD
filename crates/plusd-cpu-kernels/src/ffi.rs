@@ -116,3 +116,23 @@ pub(crate) fn bounds(
     }
     Some(out)
 }
+#[cfg(plusd_nasm_frustum_win64)]
+unsafe extern "C" {
+    fn plusd_frustum_sides_win64(
+        n: *const [[f64; 4]; 3],
+        a: *const [[f64; 4]; 3],
+        c: *const [f64; 3],
+        h: *const [f64; 3],
+    ) -> u32;
+}
+#[cfg(plusd_nasm_frustum_win64)]
+pub(crate) fn frustum_sides(
+    n: &[[f64; 4]; 3],
+    a: &[[f64; 4]; 3],
+    c: &[f64; 3],
+    h: &[f64; 3],
+) -> u32 {
+    // SAFETY: Prepared selects this path only with AVX2 detected. Four immutable
+    // fixed-size arrays, all initialized; leaf reads exactly those bytes and writes no memory.
+    unsafe { plusd_frustum_sides_win64(n, a, c, h) }
+}

@@ -1,6 +1,6 @@
 [package]
 name = "plusd-cpu-kernels"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 publish = false
 description = "Dependency-free, safe CPU kernel API; optional audited native leaf FFI."

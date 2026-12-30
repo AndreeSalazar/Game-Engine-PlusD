@@ -5,13 +5,13 @@ New-Item -ItemType Directory -Path $Output | Out-Null
 $abs=(Resolve-Path $Output).Path
 $source=Get-Content (Join-Path $PSScriptRoot '../../../GPU/VULKAN/plusd-vulkan/src/scene/shadow_batches.rs') -Raw
 $start=$source.IndexOf('impl Batch {')
-$end=$source.IndexOf('pub(crate) fn vector_mode()', $start)
+$end=$source.IndexOf('use plusd_cpu_kernels::frustum;', $start)
 if($start -lt 0 -or $end -le $start){throw 'Oracle not found'}
-$oracle=$source.Substring($start,$end-$start).Replace("    fn visible(&self, camera: &ShadowCameraData) -> bool {","    #[allow(dead_code)]`n    fn visible(&self, camera: &ShadowCameraData) -> bool {")
+$oracle=$source.Substring($start,$end-$start)
 $env:PLUSD_FRUSTUM_ORACLE=Join-Path $abs 'oracle.rs'
 $oracle | Set-Content -Encoding utf8 $env:PLUSD_FRUSTUM_ORACLE
 $obj=Join-Path $abs 'frustum.obj'
-nasm -f win64 (Join-Path $PSScriptRoot 'frustum_win64.asm') -o $obj
+nasm -f win64 (Join-Path $PSScriptRoot '../../../crates/plusd-cpu-kernels/src/frustum_win64.asm') -o $obj
 if($LASTEXITCODE){exit $LASTEXITCODE}
 foreach($cpu in @('x86-64','native')){
   $exe=Join-Path $abs "frustum-$cpu.exe"

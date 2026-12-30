@@ -5,6 +5,7 @@ fn main() {
         ("pack_win64.asm", "plusd_nasm_win64"),
         ("ash2_win64.asm", "plusd_nasm_ash2_win64"),
         ("bounds_win64.asm", "plusd_nasm_bounds_win64"),
+        ("frustum_win64.asm", "plusd_nasm_frustum_win64"),
     ] {
         println!("cargo:rustc-check-cfg=cfg({cfg})");
         println!("cargo:rerun-if-changed=src/{src}");
@@ -36,6 +37,11 @@ fn main() {
             "src/bounds_win64.asm",
             "plusd_bounds",
             "plusd_nasm_bounds_win64",
+        ),
+        (
+            "src/frustum_win64.asm",
+            "plusd_frustum",
+            "plusd_nasm_frustum_win64",
         ),
     ] {
         let obj = out.join(format!("{stem}.obj"));
