@@ -143,3 +143,44 @@ y filtrar ondas subpixel, preservando el acabado mojado autorado.
 - SHA256 Runtime/runs.json: 7F5782256F1DD0B62CBB930023CBDB08FC82E817217F7207F90495F00BBD1448
 - SHA256 Runtime/metrics.json: 714EDA435A06D908D459852C89755F4C42B4946ABCFE3D8817D3E3FEE90384FB
 - SHA256 NightVision/summary.json: 37B16100BB8568FE7A9E7E55148B78C9BEBC804FF3673EAF25F73CF56C9EFDA9
+
+## M10.01 - filtrado de huella de lluvia (laboratorio 11549d6)
+Candidato PLUSD_RAIN_FOOTPRINT=1: fase de onda cos(32*x) tiene longitud
+2*pi/32=.19635 unidades de celda. Control dejaba casi toda amplitud
+incluso al alcanzar Nyquist (.09817 por pixel). Candidato conserva
+100% hasta .055, 50% a .08, 5.08% a .09817 y cero desde .105.
+Cuando no hay lluvia o la huella no resuelve ninguna onda, omite
+el bucle de nueve celdas. Usa derivadas previas al control divergente;
+anillos/salpicaduras se atenuan con su propia huella. No es un
+integrador fisico exacto, no cambia recubrimiento autorado, porosidad
+ni exposicion. Ruta optativa, flag fraccional 0.5 solo en material view
+de escena 0, conservando los IDs diagnosticos y composicion normal.
+
+83 backend + 180 app, formato, Clippy, Release candidato. RTX3060:
+720p y 1080p, A/B/B2/A2, 72 cuadros cada toma (18 PNG por corrida),
+144 capturas de lluvia, mas tres controles sin precipitacion
+con material recubierto intacto. Validacion solicitada, sin VUID/error
+observado. Metrica proxy temporal ROI de carretera, muestras cada 4
+pixeles en 5 intervalos tras movimiento:
+| Resolucion | A/A2 RGB8 MAE | B/B2 RGB8 MAE |
+| --- | --- | --- |
+| 720p | 1.24/1.25 | 1.16/1.09 |
+| 1080p | .99/1.14 | 1.11/.93 |
+A 720p se ve una reduccion indicativa; 1080p se solapa con el control.
+No es separacion exclusiva de ondas ni prueba de ausencia de parpadeo.
+Sin precipitacion, 97.200 muestras RGB8: A/B max1 y A/A2 max1,
+MAE A/B .000504, control .000031.
+
+La serie uncapped A/B/B/A 1080p estuvo contaminada por Blender que
+arranco durante las mediciones; se detuvo la actividad GPU propia.
+No atribuir sus FPS al filtro. El candidato permanece en el laboratorio,
+sin fusionar a master ni prometer rendimiento. Repetir con GPU libre,
+control del Release master exacto y candidato apagado/encendido
+(3 modos), analizar coste de escena/planar, comprobar estructura y
+solo integrar si la ruta apagada no regresa. El runtime oficial no cambia.
+
+Harness en rama lab/loading-01, tools/validation/render/rain_footprint_qa.ps1.
+Evidencia local No incluye/H1-RASTER-03/Runtime:
+runs.json SHA256 D9B79FEADFB14751097011351DFE855026A96BCAD0FC0A8D09E27AAA90C5195C
+metrics.json SHA256 81AE798B0C11351E5F2331E2BCF8B9CC95B4F75E3C4E078FB8C9E242E97686B6
+wave-oracle.json SHA256 7DF0B4E0E79E156B647ECD1D509BEC8641349E9357EB827FAB9575311121EA9B
