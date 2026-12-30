@@ -107,3 +107,7 @@ Ver [H3-PT08](H3-PT08.md): candidato +2.19% FPS, Compose -1.0554 ms observado, m
 ### H3-PT09: examen con contenido real y decision de perfil
 
 Ver [H3-PT09](H3-PT09.md): S17 real estatico y prop animado, A/A exacto, delta max 1 RGB8; 1080p CINE no cumple 60 Hz estricto; 900p piloto 0/720 tarde. Raster sigue por defecto. No promocion automatica ni certificacion global.
+
+### H3-PT10: luz dinamica y humo
+
+Ver [H3-PT10](H3-PT10.md): 216 capturas 1080p; historial opaco y humo exacto vs frio, agua refractiva con diferencias max 7 RGB8. Pendiente vidrio transmisivo y cadencias 24/60 en desocclusion. No certificar global.

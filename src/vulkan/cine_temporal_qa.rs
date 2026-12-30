@@ -1,11 +1,16 @@
 //! Explicit temporal QA: static authored CINE fixture, deterministic lateral motion and cuts.
-use plusd_vulkan::{Present, TerrainView};
+use plusd_vulkan::{Present, SmokeTrail, TerrainView};
+use std::cell::Cell;
 use std::{error::Error, path::PathBuf};
 
 pub(crate) const FRAMES: u32 = 36;
 const TITLE: &str = "CINE offscreen emission and occlusion test";
+const EVENT_TITLE: &str = "CINE temporal light smoke test";
 pub(crate) struct TemporalQa {
     output: PathBuf,
+    events: bool,
+    cold: bool,
+    last_light: Cell<Option<bool>>,
 }
 fn step(frame: u32) -> i32 {
     match frame {
@@ -27,7 +32,10 @@ impl TemporalQa {
             return Ok(None);
         };
         let output = PathBuf::from(output);
-        if title != TITLE
+        let events = title == EVENT_TITLE;
+        let cold = std::env::var("PLUSD_CINE_EVENT_COLD").as_deref() == Ok("1");
+        if (title != TITLE && !events)
+            || (cold && !events)
             || frames != FRAMES
             || std::env::var_os("PLUSD_VK_ENTRADA_FIJA").is_none()
             || std::env::var_os("PLUSD_VK_VALIDATION").is_none()
@@ -39,6 +47,7 @@ impl TemporalQa {
                 "PLUSD_VK_CAPTURA_PNG",
                 "PLUSD_VK_SECUENCIA",
                 "PLUSD_LV_LIFECYCLE_QA",
+                "PLUSD_SMOKE_TRAIL",
             ]
             .iter()
             .any(|k| std::env::var_os(k).is_some())
@@ -47,7 +56,12 @@ impl TemporalQa {
         {
             return Err("CINE temporal QA requires authored fixture, 36 frames, fixed input, validation and empty output directory; no overlapping capture or profiling".into());
         }
-        Ok(Some(Self { output }))
+        Ok(Some(Self {
+            output,
+            events,
+            cold,
+            last_light: Cell::new(None),
+        }))
     }
     pub(crate) fn prepare<W>(
         &self,
@@ -60,14 +74,18 @@ impl TemporalQa {
         }
         // Isolate camera motion: same shader time and same static authored group.
         present.set_validation_frame(Some(0));
-        let base = view.basis[0];
-        let right = view.basis[1];
-        let distance = offset(frame);
-        view.basis[0] = std::array::from_fn(|i| base[i] + right[i] * distance);
-        eprintln!(
-            "CINE_TEMPORAL_QA frame={frame} step={} offset={distance:.5}",
-            step(frame)
-        );
+        if self.events {
+            self.prepare_events(present, frame)?;
+        } else {
+            let base = view.basis[0];
+            let right = view.basis[1];
+            let distance = offset(frame);
+            view.basis[0] = std::array::from_fn(|i| base[i] + right[i] * distance);
+            eprintln!(
+                "CINE_TEMPORAL_QA frame={frame} step={} offset={distance:.5}",
+                step(frame)
+            );
+        }
         let file = self.output.join(format!("frame-{frame:03}.png"));
         // OutOfDate may retry; successful frame files must never be overwritten.
         if file.exists() {
@@ -75,6 +93,94 @@ impl TemporalQa {
         }
         Ok(Some(file))
     }
+
+    fn prepare_events<W>(
+        &self,
+        present: &mut Present<W>,
+        frame: u32,
+    ) -> Result<(), Box<dyn Error>> {
+        let state = event(frame);
+        // Daylight and local emitter are orthogonal transitions. The cold
+        // reference explicitly discards old color via the existing light setter;
+        // normal replay only calls it when the local emitter actually changes.
+        let sun: [u32; 5] = if state.day {
+            [
+                0x03008080,
+                0x00a6b3ff,
+                0x12595040,
+                0.65_f32.to_bits(),
+                0.0_f32.to_bits(),
+            ]
+        } else {
+            [
+                0x0380ff80,
+                0x00b39966,
+                0x030d0f16,
+                0.01_f32.to_bits(),
+                0.0_f32.to_bits(),
+            ]
+        };
+        present.set_daylight(sun);
+        if self.cold || self.last_light.get() != Some(state.light) {
+            let color = if state.light {
+                [1.0, 0.18, 0.05, 250.0]
+            } else {
+                [0.08, 0.35, 1.0, 90.0]
+            };
+            present
+                .set_adaptive_local_lights(&[[[0.2, 1.5, 0.1, 6.0], color]], &[[[0.0; 4]; 2]])?;
+            self.last_light.set(Some(state.light));
+        }
+        let smoke = state.smoke.map(|time| SmokeTrail {
+            origin: [0.7, 0.55, -0.15],
+            radius: 0.68,
+            seconds: time,
+            strength: 0.95,
+            probe_lighting: true,
+        });
+        present.set_smoke_trail(smoke)?;
+        eprintln!(
+            "CINE_EVENT_QA frame={frame} light={} day={} smoke={} cold={}",
+            state.light,
+            state.day,
+            state.smoke.unwrap_or(-1.0),
+            self.cold
+        );
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Event {
+    light: bool,
+    day: bool,
+    smoke: Option<f32>,
+}
+fn event(frame: u32) -> Event {
+    let (light, day, smoke) = match frame / 4 {
+        0 => (false, false, None),
+        1 => (true, false, None),
+        2 => (true, false, Some(0.8)),
+        3 => (true, false, Some(2.2)),
+        4 => (true, false, None),
+        5 => (true, true, None),
+        6 => (true, true, Some(0.8)),
+        7 | 8 => (false, false, None),
+        _ => unreachable!("bounded QA"),
+    };
+    Event { light, day, smoke }
+}
+#[test]
+fn event_protocol_separates_smoke_local_and_day_transitions() {
+    assert_eq!(event(0), event(28));
+    assert_eq!(event(1), event(35));
+    assert_eq!(event(4), event(16));
+    assert_ne!(event(4).light, event(0).light);
+    assert_eq!(event(8).light, event(16).light);
+    assert_eq!(event(8).day, event(12).day);
+    assert_ne!(event(8).smoke, event(12).smoke);
+    assert_ne!(event(16).day, event(20).day);
+    assert_eq!(event(16).light, event(20).light);
 }
 #[test]
 fn deterministic_same_pose_and_cuts() {
