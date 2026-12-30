@@ -1,0 +1,14 @@
+[package]
+name = "plusd-cpu-kernels"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Dependency-free, safe CPU kernel API; optional audited native leaf FFI."
+
+[features]
+default = []
+nasm = []
+
+[lints.rust]
+# Scope exception: deny throughout crate, only src/ffi.rs permits the audited ABI calls.
+unsafe_code = "deny"

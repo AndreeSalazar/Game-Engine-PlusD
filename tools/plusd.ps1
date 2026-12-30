@@ -134,10 +134,15 @@ function Assert-CrateBoundaries([string[]]$Mode) {
         [pscustomobject]@{ Paquete = $package.name; Carpeta = $relative }
     }
     # Physics primitives are an intentional, dependency-free foundation for
-    # destruction (commit 3fb1714). No other internal edge is exempt.
+    # destruction (commit 3fb1714). Additional CPU leaf edge is checked explicitly below.
     $physics = @($packages | Where-Object { $_.name -ceq 'plusd-physics' })
     $physicsPath = if ($physics.Count -eq 1 -and @($physics[0].dependencies).Count -eq 0) {
         Split-Path -Parent $physics[0].manifest_path
+    } else { $null }
+    # CPU math/ABI kernel leaf; no GPU/IO dependencies or reverse edge.
+    $cpu = @($packages | Where-Object { $_.name -ceq 'plusd-cpu-kernels' })
+    $cpuPath = if ($cpu.Count -eq 1 -and @($cpu[0].dependencies).Count -eq 0) {
+        Split-Path -Parent $cpu[0].manifest_path
     } else { $null }
     $violations = @(foreach ($package in $packages) {
         if ($package.manifest_path -eq $mainManifest) { continue }
@@ -147,6 +152,10 @@ function Assert-CrateBoundaries([string[]]$Mode) {
                 if ($package.name -ceq 'plusd-destruction' -and
                     $dependency.name -ceq 'plusd-physics' -and
                     $null -ne $physicsPath -and $path.Value -eq $physicsPath) {
+                    continue
+                }
+                if ($package.name -ceq 'plusd-vulkan' -and
+                    $dependency.name -ceq 'plusd-cpu-kernels' -and $null -ne $cpuPath -and $path.Value -eq $cpuPath) {
                     continue
                 }
                 "$($package.name) -> $($dependency.name)"

@@ -4,7 +4,7 @@ if(Test-Path -LiteralPath $Output){throw 'Output must be new'}
 New-Item -ItemType Directory -Path $Output | Out-Null
 $abs=(Resolve-Path -LiteralPath $Output).Path
 $obj=Join-Path $abs 'pack_win64.obj'
-nasm -f win64 (Join-Path $PSScriptRoot '../../../GPU/VULKAN/plusd-vulkan/src/scene/pack_win64.asm') -o $obj
+nasm -f win64 (Join-Path $PSScriptRoot '../../../crates/plusd-cpu-kernels/src/pack_win64.asm') -o $obj
 if($LASTEXITCODE){exit $LASTEXITCODE}
 foreach($mode in @('native','x86-64')){
     $exe=Join-Path $abs "pack-$mode.exe"

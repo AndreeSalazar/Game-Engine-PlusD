@@ -3,11 +3,11 @@ name = "plusd-vulkan"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "Pista Vulkan nativa de Game PlusD. Unico paquete del workspace con unsafe permitido."
+description = "Pista Vulkan nativa de Game PlusD. Backend propietario de handles Vulkan; unsafe auditado para ash."
 
 [features]
-preview = ["dep:bytemuck"]
-cpu-nasm = []
+preview = ["dep:bytemuck", "dep:plusd-cpu-kernels"]
+cpu-nasm = ["preview", "plusd-cpu-kernels/nasm"]
 
 [lints.rust]
 # Excepcion documentada en GPU/VULKAN/README.md y No incluye/CARRILES.md.
@@ -21,6 +21,7 @@ cpu-nasm = []
 unsafe_code = "allow"
 
 [dependencies]
+plusd-cpu-kernels = { path = "../../../crates/plusd-cpu-kernels", optional = true }
 ash = { version = "=0.38.0", default-features = false, features = ["loaded", "debug"] }
 raw-window-handle = "=0.6.2"
 bytemuck = { version = "=1.25.2", optional = true }
