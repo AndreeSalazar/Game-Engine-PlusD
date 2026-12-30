@@ -48,10 +48,12 @@ base={k:v for k,v in os.environ.items() if not k.startswith("PLUSD_")}
 base.update(PLUSD_VK_ENTRADA_FIJA="1",PLUSD_VK_ENCUENTRO="1",PLUSD_MAX_FPS="60",
             PLUSD_FRAME_PACING="1",PLUSD_LOADING_REPLAY="1",PLUSD_LOADING_AUDIT="1",
             PLUSD_LOAD_AUDIT="1",PLUSD_VK_FRAMES="360")
+gpu_compare="--gpu-stage" in sys.argv[4:]
 results=[]
 for run,mode in enumerate(("A","B","B","A"),1):
     env=base.copy()
-    if mode=="B":env.update(PLUSD_STREAM_ASYNC="1",PLUSD_LOADING_WORKERS="2")
+    if gpu_compare or mode=="B":env.update(PLUSD_STREAM_ASYNC="1",PLUSD_LOADING_WORKERS="2")
+    if gpu_compare and mode=="B":env.update(PLUSD_LOADING_GPU_STAGE="1")
     log=out/f"{run}-{mode}.log"
     start=time.perf_counter()
     peak=0
@@ -73,7 +75,10 @@ for run,mode in enumerate(("A","B","B","A"),1):
     budget=re.findall(r"C07_LOADING_BUDGET peak_estimated_bytes=(\d+) limit_bytes=(\d+)",logtext)
     if mode=="B" and budget:
         assert int(budget[-1][0]) <= int(budget[-1][1])
-    row={"peak_staging_estimate_bytes":int(budget[-1][0]) if budget else None,"run":run,"mode":mode,"peak_working_set_bytes":peak,"elapsed_s":time.perf_counter()-start,
+    staged=re.findall(r"C07_GPU_STAGE id=(\d+) upload_us=(\d+) pos_x=([-\d.]+) pos_z=([-\d.]+)",logtext)
+    active=re.findall(r"C07_GPU_ACTIVATE id=(\d+) activate_us=(\d+) pos_x=([-\d.]+) pos_z=([-\d.]+)",logtext)
+    gpu_budget=re.findall(r"C07_GPU_BUDGET peak_payload_bytes=(\d+)",logtext)
+    row={"gpu_staged":staged,"gpu_activated":active,"gpu_peak_payload_bytes":int(gpu_budget[-1]) if gpu_budget else None,"peak_staging_estimate_bytes":int(budget[-1][0]) if budget else None,"run":run,"mode":mode,"peak_working_set_bytes":peak,"elapsed_s":time.perf_counter()-start,
          "streams":streams,"pacing":pacing[-1],"reprioritized":logtext.count("PlusD loading reprioritize"),
          "requests":logtext.count("PlusD loading request"),"ready":logtext.count("PlusD loading ready")}
     print(json.dumps(row),flush=True);results.append(row)
@@ -83,3 +88,23 @@ reference=[(s["id"],s["x"],s["z"]) for s in results[0]["streams"]]
 assert [x[0] for x in reference]==list(range(4,10))
 assert all([(s["id"],s["x"],s["z"]) for s in row["streams"]]==reference for row in results)
 assert all(all(s["hit"] for s in row["streams"]) for row in results if row["mode"]=="B")
+if gpu_compare:
+    assert all(row["gpu_activated"] for row in results if row["mode"]=="B")
+    # Capture only separately from timings, match decoded pixels.
+    from PIL import Image,ImageChops
+    paths=[]
+    for mode in ("A","B"):
+        env=base.copy()
+        env.pop("PLUSD_FRAME_PACING",None)
+        env.update(PLUSD_STREAM_ASYNC="1", PLUSD_LOADING_WORKERS="2")
+        if mode=="B":env.update(PLUSD_LOADING_GPU_STAGE="1")
+        path=out/f"capture-{mode}.png";paths.append(path)
+        env["PLUSD_VK_CAPTURA_PNG"]=str(path)
+        with (out/f"capture-{mode}.log").open("wb") as f:
+            subprocess.run([str(exe),"--project",str(fixture),"--resolution","1280x720","--surface-quality","standard"],cwd=root,env=env,stdout=f,stderr=subprocess.STDOUT,check=True,timeout=90)
+    a,b=(Image.open(p).convert("RGB") for p in paths)
+    diff=ImageChops.difference(a,b)
+    metrics={"same_dimensions":a.size==b.size,"extrema":diff.getextrema(),"identical_rgb":diff.getbbox() is None}
+    print("capture comparison",metrics,flush=True)
+    (out/"image-comparison.json").write_text(json.dumps(metrics,indent=2))
+    # Animated weather is not a deterministic oracle. Run loading_visibility.py for the controlled A/A and A/B visual gate.

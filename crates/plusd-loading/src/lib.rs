@@ -2,6 +2,7 @@
 //! No Vulkan, file I/O or thread dependency. The caller owns decoding, uploads and fences.
 #![forbid(unsafe_code)]
 
+pub mod gpu;
 use std::{cmp::Ordering, collections::BTreeMap};
 
 #[derive(Clone, Copy, Debug)]
