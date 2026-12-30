@@ -30,7 +30,7 @@ impl Ticket {
 }
 
 pub(super) struct HistoryAlias {
-    compose: Pipeline,
+    compose: Option<Pipeline>,
     snow: Option<Pipeline>,
     ticket: Ticket,
     trace: bool,
@@ -180,11 +180,12 @@ impl SceneFrame {
         } else {
             inputs.extend([hdr.view, hdr.view]);
         }
-        let compose = Pipeline::new_composition(device, format, &inputs, scene_probe)?;
-        let snow = winter_enabled
+        let mut compose = Pipeline::new_composition(device, format, &inputs, scene_probe)?;
+        let mut snow = winter_enabled
             .then(|| Pipeline::new_snow(device, format, geometry.view, scene_probe))
             .transpose()?;
-        let history_alias = if std::env::var("PLUSD_HISTORY_ALIAS").as_deref() == Ok("1") {
+        let alias_mode = std::env::var("PLUSD_HISTORY_ALIAS").unwrap_or_default();
+        let history_alias = if matches!(alias_mode.as_str(), "1" | "2") {
             if radiance_points.is_some() {
                 eprintln!("HISTORY_ALIAS fallback: experimental radiance cache pins frame views");
                 None
@@ -196,17 +197,41 @@ impl SceneFrame {
                         .expect("composition image contract"),
                     planar.is_some(),
                 );
+                let (alternate_compose, alternate_snow) = if alias_mode == "2" {
+                    compose.prepare_history_alternate(&alt, scene_probe)?;
+                    if let Some(snow) = &mut snow {
+                        snow.prepare_history_alternate(&[previous_geometry.view], scene_probe)?;
+                    }
+                    (None, None)
+                } else {
+                    (
+                        Some(Pipeline::new_composition(
+                            device,
+                            format,
+                            &alt,
+                            scene_probe,
+                        )?),
+                        winter_enabled
+                            .then(|| {
+                                Pipeline::new_snow(
+                                    device,
+                                    format,
+                                    previous_geometry.view,
+                                    scene_probe,
+                                )
+                            })
+                            .transpose()?,
+                    )
+                };
                 let alias = HistoryAlias {
-                    compose: Pipeline::new_composition(device, format, &alt, scene_probe)?,
-                    snow: winter_enabled
-                        .then(|| {
-                            Pipeline::new_snow(device, format, previous_geometry.view, scene_probe)
-                        })
-                        .transpose()?,
+                    compose: alternate_compose,
+                    snow: alternate_snow,
                     ticket: Ticket::default(),
                     trace: std::env::var("PLUSD_HISTORY_ALIAS_TRACE").as_deref() == Ok("1"),
                 };
-                eprintln!("HISTORY_ALIAS ready: existing HDR/geometry pairs, no additional images");
+                eprintln!(
+                    "HISTORY_ALIAS ready: mode={alias_mode}, existing HDR/geometry pairs, no additional images"
+                );
                 Some(alias)
             }
         } else {
@@ -256,8 +281,15 @@ impl SceneFrame {
         {
             std::mem::swap(&mut self.hdr, &mut self.history);
             std::mem::swap(&mut self.geometry, &mut self.previous_geometry);
-            std::mem::swap(&mut self.compose, &mut alias.compose);
-            std::mem::swap(&mut self.snow, &mut alias.snow);
+            if let Some(alternate) = &mut alias.compose {
+                std::mem::swap(&mut self.compose, alternate);
+                std::mem::swap(&mut self.snow, &mut alias.snow);
+            } else {
+                self.compose.swap_history_palette();
+                if let Some(snow) = &mut self.snow {
+                    snow.swap_history_palette();
+                }
+            }
             if alias.trace && alias.ticket.published.get().is_multiple_of(60) {
                 eprintln!(
                     "HISTORY_ALIAS published={} copies_avoided={}",
@@ -301,14 +333,18 @@ impl SceneFrame {
         if self.snow.is_some() {
             return Ok(());
         }
-        let snow = Pipeline::new_snow(device, format, self.geometry.view, probe)?;
+        let mut snow = Pipeline::new_snow(device, format, self.geometry.view, probe)?;
         if let Some(alias) = &mut self.history_alias {
-            alias.snow = Some(Pipeline::new_snow(
-                device,
-                format,
-                self.previous_geometry.view,
-                probe,
-            )?);
+            if alias.compose.is_some() {
+                alias.snow = Some(Pipeline::new_snow(
+                    device,
+                    format,
+                    self.previous_geometry.view,
+                    probe,
+                )?);
+            } else {
+                snow.prepare_history_alternate(&[self.previous_geometry.view], probe)?;
+            }
         }
         self.snow = Some(snow);
         Ok(())

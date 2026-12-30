@@ -27,6 +27,8 @@ const TERRAIN_FRAGMENT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/terrai
 
 pub(crate) struct Pipeline {
     palette: Option<PaletteSet>,
+    history_palette: Option<PaletteSet>,
+    flavor: Flavor,
     start: std::time::Instant,
     device: ash::Device,
     layout: vk::PipelineLayout,
@@ -159,6 +161,39 @@ impl Pipeline {
             None,
             Flavor::Snow,
         )
+    }
+
+    /// A second descriptor set with an identically defined layout. No new
+    /// graphics pipeline, shader modules or frame images are created.
+    pub(crate) fn prepare_history_alternate(
+        &mut self,
+        images: &[vk::ImageView],
+        probe: &crate::memory::Buffer,
+    ) -> Result<(), Error> {
+        let binding = match self.flavor {
+            Flavor::Composition if images.len() == COMPOSITION_IMAGES => COMPOSITION_PROBE_BINDING,
+            Flavor::Snow if images.len() == 1 => 7,
+            _ => return Err(Error::Unsupported("history descriptor contract")),
+        };
+        if self.palette.is_none() || self.history_palette.is_some() {
+            return Err(Error::Unsupported("history descriptor ownership"));
+        }
+        // PaletteSet constructs the exact same binding definitions as create().
+        // There are no immutable samplers or variable-count bindings.
+        self.history_palette = Some(PaletteSet::new(
+            &self.device,
+            None,
+            images,
+            Some(probe),
+            binding,
+            None,
+        )?);
+        Ok(())
+    }
+
+    pub(crate) fn swap_history_palette(&mut self) {
+        assert!(self.palette.is_some() && self.history_palette.is_some());
+        std::mem::swap(&mut self.palette, &mut self.history_palette);
     }
 
     fn create(
@@ -433,6 +468,8 @@ impl Pipeline {
         };
         Ok(Self {
             palette,
+            history_palette: None,
+            flavor,
             start: std::time::Instant::now(),
             device: device.clone(),
             layout,
