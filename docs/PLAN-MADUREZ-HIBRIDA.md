@@ -103,3 +103,7 @@ Ver [H3-PT07](H3-PT07.md): mismo punto de vista exacto antes/despues de cortes, 
 
 ### H3-PT08: delta compacto y temporal 1080p
 Ver [H3-PT08](H3-PT08.md): candidato +2.19% FPS, Compose -1.0554 ms observado, memoria igual, 108 capturas temporales. Verde local; falta escena real y examen integral antes de master.
+
+### H3-PT09: examen con contenido real y decision de perfil
+
+Ver [H3-PT09](H3-PT09.md): S17 real estatico y prop animado, A/A exacto, delta max 1 RGB8; 1080p CINE no cumple 60 Hz estricto; 900p piloto 0/720 tarde. Raster sigue por defecto. No promocion automatica ni certificacion global.
