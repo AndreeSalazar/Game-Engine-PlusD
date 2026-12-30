@@ -283,10 +283,10 @@ mod tests {
             vec![1, 2, 3, 4, 5, 6, 8]
         );
         assert_eq!(
-            (0..10)
+            (0..12)
                 .map(|slot| image_slot(0, slot, Some(10)))
                 .collect::<Vec<_>>(),
-            (0..10).collect::<Vec<_>>()
+            vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12]
         );
     }
 
@@ -295,7 +295,11 @@ mod tests {
         let mut bindings: Vec<_> = (0..super::super::COMPOSITION_IMAGES as u32)
             .map(|slot| {
                 vk::DescriptorSetLayoutBinding::default()
-                    .binding(slot)
+                    .binding(image_slot(
+                        0,
+                        slot,
+                        Some(super::super::COMPOSITION_PROBE_BINDING),
+                    ))
                     .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
             })
             .collect();

@@ -50,6 +50,9 @@ impl<W> Present<W> {
             if t.frame.previous.get().is_none() {
                 t.frame.history.prepare_history(command);
                 t.frame.previous_geometry.prepare_history(command);
+                if let Some(cache) = &t.frame.radiance_points {
+                    cache.image.prepare_history(command);
+                }
             }
             let previous = t.frame.previous.replace(Some(signature));
             let (sun, right, up) = prepared
@@ -761,6 +764,41 @@ impl<W> Present<W> {
             compose_params[23] = cam[0][1];
             compose_params[24] = level;
             compose_params[26] = f32::from_bits(pack_direction(view_axis([0.0, 1.0, 0.0])));
+        }
+        // Selective source-radiance preparation is included in total Compose time.
+        if let Some(t) = &self.terrain
+            && let Some(cache) = &t.frame.radiance_points
+            && self.material_view == 0
+            && self.night_vision_amount == 0.0
+            && self.compose_coverage == 0
+            && self.compose_profile == 0
+            && self.show_scene_motion == 0
+        {
+            let mut packet = compose_params;
+            packet[5] = 30.0;
+            cache.image.color_transition(command, false);
+            let target = [attachment
+                .image_view(cache.image.view)
+                .clear_value(vk::ClearValue {
+                    color: vk::ClearColorValue { float32: [0.0; 4] },
+                })];
+            let prepare_info = info.color_attachments(&target);
+            unsafe {
+                self.device.cmd_begin_rendering(command, &prepare_info);
+            }
+            cache.prepare.draw(
+                command,
+                self.swapchain.extent(),
+                &self.actor_walk,
+                &packet,
+                &self.daylight,
+                None,
+            );
+            unsafe {
+                self.device.cmd_end_rendering(command);
+            }
+            cache.image.color_transition(command, true);
+            compose_params[22] += 524288.0;
         }
         // Composition reads the scene, shadows and prior history, and writes the swapchain.
         // SAFETY: el attachment apunta a la vista de la imagen adquirida y el área cabe en ella.

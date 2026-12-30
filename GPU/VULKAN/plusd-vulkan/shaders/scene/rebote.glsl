@@ -58,10 +58,38 @@ float screenBounceVisibility(vec3 receiver, vec3 emitter, float scale, ivec2 siz
     return depth>0.0 ? 1.0-smoothstep(margin,3.0*margin,middle.z-depth) : 1.0;
 }
 
+// The radiance of a source patch is independent of the current receiver.
+vec3 sourceRadiance(ivec2 tap, vec4 source, vec3 emitter, BounceLight light) {
+    bool water=source.a==1.0;
+    bool world=light.shadowCascades[0].w>.5;
+    bool exactZero=mod(settings.oldLens.y,16384.0)>=8192.0;
+    vec4 layers=texelFetch(sceneLight,tap,0);
+    float height=light.eyeHeight+dot(emitter,light.worldUp);
+    float fromEye=length(emitter);
+    float haze=coastalFog(light.eyeHeight,height,fromEye,light.sea,settings.lightDir);
+    vec3 air=coastalAirlight(light.sky,light.solar,dot(emitter/fromEye,light.sun),
+                             dot(light.sun,light.worldUp),light.sea)*haze;
+    vec3 radiance=max(source.rgb-air,vec3(0.0));
+    if(water) radiance=min(max(radiance-layers.rgb*layers.a,vec3(0.0)),vec3(0.18))*0.55;
+    else {
+        vec3 ambient=min(layers.rgb,radiance);
+        vec3 direct=radiance-ambient;
+        if(exactZero && all(equal(direct,vec3(0.0)))) radiance=ambient;
+        else radiance=ambient+direct*emitterSun(emitter,light);
+    }
+    if(world){
+        if(source.a==437.) radiance*=1.-.75*abs(layers.a);
+        float cap=source.a==436.?1.65:.85;
+        radiance*=min(1.,cap/max(.001,max(radiance.r,max(radiance.g,radiance.b))));
+        return radiance;
+    }
+    return min(radiance,vec3(0.85));
+}
+
 // Estimate one local diffuse bounce. Samples represent geometry patches in
 // view space and are accepted only if both faces point toward each other.
 vec3 sceneBounce(ivec2 pixel, ivec2 size, vec3 receiver, vec3 normal, float scale,
-                 vec3 materialAmbient, float ao, BounceLight light) {
+                 vec3 materialAmbient, float ao, BounceLight light, bool pointCache) {
     bounceAuditReceiver=true;
     vec2 screenCenter=0.5*vec2(size);
     vec3 flux=vec3(0.0);
@@ -171,33 +199,15 @@ vec3 sceneBounce(ivec2 pixel, ivec2 size, vec3 receiver, vec3 normal, float scal
                 if(bounceAuditMode==uint(band*8+i+1))
                     bounceAuditSource=1u+uint(tap.y)*uint(size.x)+uint(tap.x);
             }
-            vec4 layers=texelFetch(sceneLight,tap,0);
-            float height=light.eyeHeight+dot(emitter,light.worldUp);
-            float fromEye=length(emitter);
-            float haze=coastalFog(light.eyeHeight,height,fromEye,light.sea,settings.lightDir);
-            vec3 air=coastalAirlight(light.sky,light.solar,dot(emitter/fromEye,light.sun),
-                                     dot(light.sun,light.worldUp),light.sea)*haze;
-            vec3 radiance=max(source.rgb-air,vec3(0.0));
-            if (water) {
-                // The sky reflection and sun glitter are mostly specular.
-                radiance=min(max(radiance-layers.rgb*layers.a,vec3(0.0)),vec3(0.18))*0.55;
-            } else {
-                vec3 ambient=min(layers.rgb,radiance);
-                vec3 direct=radiance-ambient;
-                // A finite zero direct lobe cannot consume an emitter shadow sample.
-                if(exactZero && all(equal(direct,vec3(0.0)))) radiance=ambient;
-                else radiance=ambient+direct*emitterSun(emitter,light);
-            }
-
+            vec3 radiance;
+            if(pointCache){
+                vec4 cached=texelFetch(radiancePointCache,tap,0);
+                // A tile hint changes work only, never validity. The cache
+                // is regenerated THIS frame, and a missing point falls back.
+                radiance=cached.a>0.5?cached.rgb:sourceRadiance(tap,source,emitter,light);
+            }else radiance=sourceRadiance(tap,source,emitter,light);
             float weight=visibility*receive*facing*reach;
-            if(world){
-                // Suppress wet specular feedback and preserve emissive hue
-                // with one luminance bound instead of clipping channels.
-                if(source.a==437.) radiance*=1.-.75*abs(layers.a);
-                float cap=source.a==436.?1.65:.85;
-                radiance*=min(1.,cap/max(.001,max(radiance.r,max(radiance.g,radiance.b))));
-                sum+=radiance*weight;
-            }else sum+=min(radiance,vec3(0.85))*weight;
+            sum+=radiance*weight;
         }
         flux+=sum*support*(band==0?0.48:0.64);
     }

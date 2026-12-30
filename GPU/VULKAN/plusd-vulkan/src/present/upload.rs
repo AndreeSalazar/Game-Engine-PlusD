@@ -543,6 +543,8 @@ impl<W> Present<W> {
             planar_enabled,
             polished,
             &previous_pose,
+            &self.pool,
+            self.queue,
         )?;
         let pipeline = if let Some(ray_geometry) = &ray_geometry {
             Pipeline::new_software_ray(

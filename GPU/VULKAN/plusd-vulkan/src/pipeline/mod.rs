@@ -4,8 +4,8 @@ mod palette;
 mod visibility_trace;
 use palette::PaletteSet;
 use visibility_trace::VisibilityTrace;
-const COMPOSITION_IMAGES: usize = 10;
-const COMPOSITION_PROBE_BINDING: u32 = COMPOSITION_IMAGES as u32;
+const COMPOSITION_IMAGES: usize = 12;
+const COMPOSITION_PROBE_BINDING: u32 = 10;
 pub(crate) use palette::{
     AREA_LIGHT_BYTES, FOOT_WORD, FRACTURE_PIECES, FRACTURE_WORD, LOCAL_LIGHT_WORD,
     LOCAL_SHADOW_WORD, MAX_LOCAL_LIGHTS, MAX_PROBE_BLOCKERS, MAX_PROBES, PROBE_BLOCKER_WORD,
@@ -191,7 +191,7 @@ impl Pipeline {
         let post = !terrain && !images.is_empty();
         let external_image = post && matches!(images.len(), 1 | 2);
         let palette = if terrain || post {
-            // Composition uses 0..9 for frame images and 10 for its probe.
+            // Composition: 0..9 frame images, 10 probe, 11..12 point cache and hint.
             let probe_binding = if flavor == Flavor::Composition {
                 if images.len() != COMPOSITION_IMAGES || buffer.is_some() || previous_pose.is_none()
                 {

@@ -9,6 +9,8 @@ layout(binding=6) uniform sampler2D previousGeometry;
 layout(binding=7) uniform sampler2D sceneMotion;
 layout(binding=8) uniform sampler2D sceneLight;
 layout(binding=9) uniform sampler2D planarColor;
+layout(binding=11) uniform sampler2D radiancePointCache;
+layout(binding=12) uniform sampler2D radianceTileHint;
 layout(push_constant) uniform OutputSettings {vec4 oldX; vec4 oldY; vec4 oldZ; vec4 oldLens; layout(offset=64) float focal; float historyValid; float sunX; float sunY; float sunZ; float materialView; float rightX; float rightY; float rightZ; float planarEnabled; uint fogUp; layout(offset=108) uint lightDir; uint keyCloud; uint skyAmbient; float strength; float exposure;} settings;
 layout(location=0) out vec4 result;
 const vec2 ring[8]=vec2[](vec2(1,0),vec2(0.707,0.707),vec2(0,1),vec2(-0.707,0.707),vec2(-1,0),vec2(-0.707,-0.707),vec2(0,-1),vec2(0.707,-0.707));
@@ -256,7 +258,26 @@ void main(){
  bool exactSun=mod(settings.oldLens.y,64.0)>=32.0;
  // Only the explicit, fenced profile command can select a nonzero family.
  int profileFamily=int(mod(floor(settings.oldLens.y/256.0),8.0));
- bounceAuditMode=uint(floor(settings.oldLens.y/16384.0));
+ bounceAuditMode=uint(mod(floor(settings.oldLens.y/16384.0),32.0));
+ bool pointCache=mod(settings.oldLens.y,1048576.0)>=524288.0;
+ if(settings.materialView==30.0){
+     if(texelFetch(radianceTileHint,pixel/4,0).r<.5){result=vec4(0);return;}
+     vec4 surface=texelFetch(geometry,pixel,0);
+     vec4 source=texelFetch(sceneHDR,pixel,0);
+     if(surface.w<=0. || source.a<0. || source.a==2. ||
+         (source.a>=3. && source.a<=6.)){result=vec4(0);return;}
+     float scale=0.5*float(size.y)*settings.focal;
+     vec3 position=vec3((vec2(pixel)+.5-0.5*vec2(size))/scale,1.)*surface.w;
+     vec3 sun=normalize(vec3(settings.sunX,settings.sunY,settings.sunZ));
+     vec3 right=vec3(settings.rightX,settings.rightY,settings.rightZ);
+     vec3 worldUp=fogWorldUp(settings.fogUp);
+     vec4 ambient=unpackUnorm4x8(settings.skyAmbient);
+     vec3 skyTint=settings.lightDir!=0u?ambient.rgb*(5.0*ambient.a):vec3(1.0);
+     vec3 solar=settings.lightDir!=0u?unpackUnorm4x8(settings.keyCloud).rgb*settings.strength:vec3(1.0);
+     BounceLight lighting=BounceLight(sun,right,worldUp,skyTint,solar,settings.oldLens.z,settings.oldLens.w,false,probeData.shadowCascade);
+     result=vec4(sourceRadiance(pixel,source,position,lighting),1.0);
+     return;
+ }
  if(legacyFlags>=2.0){
      vec3 motion=texelFetch(sceneHDR,pixel,0).a==438.0?vec3(0):texelFetch(sceneMotion,pixel,0).xyz;
      float layer=texelFetch(sceneHDR,pixel,0).a;
@@ -462,7 +483,7 @@ void main(){
     if(profileFamily!=2 && settings.materialView!=10.0 && (bounceView || (!worldPracticals && room<0.999))){
         vec3 lightRight=vec3(settings.rightX,settings.rightY,settings.rightZ);
         BounceLight lighting=BounceLight(sun,lightRight,worldUp,skyTint,solar,eyeHeight,sea,worldPracticals,probeData.shadowCascade);
-        vec3 bounce=sceneBounce(pixel,size,position,center.xyz,scale,light.rgb,visibility,lighting);
+        vec3 bounce=sceneBounce(pixel,size,position,center.xyz,scale,light.rgb,visibility,lighting,pointCache);
         if(bounceView){
             result=vec4(1.0-exp(-bounce*30.0),1.0);
             return;

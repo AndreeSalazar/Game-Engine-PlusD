@@ -221,8 +221,15 @@ impl PlanarTarget {
     }
 }
 #[cfg(feature = "preview")]
+struct RadiancePointCache {
+    prepare: Pipeline,
+    image: FrameImage,
+    _hint: FrameImage,
+}
+#[cfg(feature = "preview")]
 struct SceneFrame {
     compose: Pipeline,
+    radiance_points: Option<RadiancePointCache>,
     snow: Option<Pipeline>,
     hdr: FrameImage,
     geometry: FrameImage,
@@ -243,6 +250,10 @@ struct SceneFrame {
 }
 #[cfg(feature = "preview")]
 impl SceneFrame {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "explicit frame resources and one-time hint upload"
+    )]
     fn new(
         device: &ash::Device,
         memory: MemoryInfo,
@@ -251,6 +262,8 @@ impl SceneFrame {
         planar_enabled: bool,
         winter_enabled: bool,
         scene_probe: &crate::memory::Buffer,
+        pool: &Pool,
+        queue: vk::Queue,
     ) -> Result<Self, Error> {
         let planar = planar_enabled
             .then(|| PlanarTarget::new(device, memory, extent))
@@ -275,28 +288,80 @@ impl SceneFrame {
         } else {
             None
         };
-        let compose = Pipeline::new_composition(
-            device,
-            format,
-            &[
-                hdr.view,
-                geometry.view,
-                history.view,
-                shadow[0].view, // near
-                shadow[2].view, // far: radius 128
-                shadow[1].view, // mid: radius 64
-                previous_geometry.view,
-                motion.view,
-                light.view,
-                planar.as_ref().map_or(hdr.view, |target| target.color.view),
-            ],
-            scene_probe,
-        )?;
+        let views = [
+            hdr.view,
+            geometry.view,
+            history.view,
+            shadow[0].view,
+            shadow[2].view,
+            shadow[1].view,
+            previous_geometry.view,
+            motion.view,
+            light.view,
+            planar.as_ref().map_or(hdr.view, |target| target.color.view),
+        ];
+        let tile_extent = vk::Extent2D {
+            width: extent.width.div_ceil(4),
+            height: extent.height.div_ceil(4),
+        };
+        // An observed prior visibility mask is only an advisory workload hint.
+        // The actual radiance image is recomputed every frame.
+        let radiance_points = if let Some(path) = std::env::var_os("PLUSD_RADIANCE_HINT") {
+            let expected = u64::from(tile_extent.width) * u64::from(tile_extent.height) * 4;
+            let bytes = std::fs::metadata(&path)
+                .ok()
+                .filter(|m| m.is_file() && m.len() == expected)
+                .and_then(|_| std::fs::read(&path).ok())
+                .filter(|b| b.len() as u64 == expected);
+            if let Some(bytes) = bytes {
+                let hint = FrameImage::upload_rgba(
+                    device,
+                    memory,
+                    pool,
+                    queue,
+                    (tile_extent, 1),
+                    vk::Format::R8G8B8A8_UNORM,
+                    &bytes,
+                )?;
+                let image =
+                    FrameImage::new(device, memory, extent, vk::Format::R32G32B32A32_SFLOAT)?;
+                let mut inputs = views.to_vec();
+                inputs.extend([hdr.view, hint.view]);
+                let prepare = Pipeline::new_composition(
+                    device,
+                    vk::Format::R32G32B32A32_SFLOAT,
+                    &inputs,
+                    scene_probe,
+                )?;
+                eprintln!(
+                    "RADIANCE_POINTS ready {}x{} hint {}x{}",
+                    extent.width, extent.height, tile_extent.width, tile_extent.height
+                );
+                Some(RadiancePointCache {
+                    prepare,
+                    image,
+                    _hint: hint,
+                })
+            } else {
+                eprintln!("RADIANCE_POINTS hint absent or incompatible; exact fallback");
+                None
+            }
+        } else {
+            None
+        };
+        let mut inputs = views.to_vec();
+        if let Some(cache) = &radiance_points {
+            inputs.extend([cache.image.view, cache._hint.view]);
+        } else {
+            inputs.extend([hdr.view, hdr.view]);
+        }
+        let compose = Pipeline::new_composition(device, format, &inputs, scene_probe)?;
         let snow = winter_enabled
             .then(|| Pipeline::new_snow(device, format, geometry.view, scene_probe))
             .transpose()?;
         Ok(Self {
             compose,
+            radiance_points,
             snow,
             hdr,
             geometry,
@@ -795,6 +860,8 @@ impl<W> Present<W> {
                 terrain.planar_pipeline.is_some(),
                 terrain.winter_footprints.is_some() || terrain.frame.snow.is_some(),
                 &terrain.previous_pose,
+                &self.pool,
+                self.queue,
             )?;
             terrain.depth = depth;
             terrain.frame = frame;
