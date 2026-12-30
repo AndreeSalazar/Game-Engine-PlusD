@@ -1,0 +1,63 @@
+#version 450
+// Exact three-step reconstruction inside a 16x16 tile with seven-pixel halo.
+// Half packing between stages reproduces the previous RGBA16F attachment rounding.
+layout(local_size_x=16,local_size_y=16) in;
+layout(binding=0) uniform sampler2D signal;
+layout(binding=1) uniform sampler2D geometry;
+layout(binding=2) uniform sampler2D material;
+layout(binding=3,rgba16f) uniform writeonly image2D filtered;
+const int SIDE=30, COUNT=900;
+shared uvec2 a[COUNT], b[COUNT];
+shared vec4 g[COUNT], m[COUNT];
+
+uvec2 packSignal(vec4 v){return uvec2(packHalf2x16(v.xy),packHalf2x16(v.zw));}
+vec4 decodeSignal(uvec2 v){return vec4(unpackHalf2x16(v.x),unpackHalf2x16(v.y));}
+vec4 loadSignal(int i,bool fromA){return decodeSignal(fromA?a[i]:b[i]);}
+vec4 reconstruct(int i,int stride,bool fromA){
+ vec4 v=loadSignal(i,fromA);
+ if(v.a<.5) return vec4(0);
+ vec4 center=g[i];
+ vec3 sum=v.rgb;float weight=1.;
+ for(int dy=-1;dy<=1;dy++) for(int dx=-1;dx<=1;dx++){
+  if(dx==0 && dy==0) continue;
+  int j=i+dx*stride+dy*stride*SIDE;
+  vec4 s=loadSignal(j,fromA);
+  if(s.a<.5) continue;
+  vec4 gj=g[j];
+  vec3 dm=abs(m[i].rgb-m[j].rgb);
+  if(dot(center.xyz,gj.xyz)<.95 || abs(center.w-gj.w)>max(.035,.03*center.w) ||
+     max(max(dm.x,dm.y),dm.z)>.045) continue;
+  float w=(dx!=0 && dy!=0)?.5:.75;
+  sum+=s.rgb*w;weight+=w;
+ }
+ return vec4(sum/weight,1.);
+}
+void main(){
+ ivec2 origin=ivec2(gl_WorkGroupID.xy)*16-7;
+ ivec2 size=textureSize(signal,0);
+ int lane=int(gl_LocalInvocationIndex);
+ for(int i=lane;i<COUNT;i+=256){
+  ivec2 q=origin+ivec2(i%SIDE,i/SIDE);
+  vec4 v=vec4(0), geo=vec4(0), mat=vec4(0);
+  if(all(greaterThanEqual(q,ivec2(0))) && all(lessThan(q,size))){
+   v=texelFetch(signal,q,0);
+   if(v.a>=.5){geo=texelFetch(geometry,q,0);geo.xyz=normalize(geo.xyz);mat=texelFetch(material,q,0);}
+  }
+  a[i]=packSignal(v);g[i]=geo;m[i]=mat;
+ }
+ barrier();
+ // All lanes reach both barriers; each stage writes a disjoint inner region.
+ for(int j=lane;j<28*28;j+=256){
+  int i=(j/28+1)*SIDE+j%28+1;
+  b[i]=packSignal(reconstruct(i,1,true));
+ }
+ barrier();
+ for(int j=lane;j<24*24;j+=256){
+  int i=(j/24+3)*SIDE+j%24+3;
+  a[i]=packSignal(reconstruct(i,2,false));
+ }
+ barrier();
+ ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+ int i=(int(gl_LocalInvocationID.y)+7)*SIDE+int(gl_LocalInvocationID.x)+7;
+ if(all(lessThan(p,size))) imageStore(filtered,p,reconstruct(i,4,true));
+}

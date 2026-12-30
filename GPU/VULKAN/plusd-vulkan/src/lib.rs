@@ -14,6 +14,8 @@
 //! Presenta un cuadro de color sólido y, con la feature `preview`, un triángulo
 //! de diagnóstico con los shaders GLSL compilados en el build.
 
+#[cfg(feature = "preview")]
+pub mod cine_path_filter;
 mod command;
 mod context;
 mod core;
@@ -34,6 +36,7 @@ pub mod vector_gpu_probe;
 mod vector_gpu_spatial;
 #[cfg(feature = "preview")]
 pub mod vector_occlusion;
+pub mod vrs_probe;
 
 pub use context::{Context, ContextOptions, validation_from_env};
 pub use core::{Error, REQUIRED_INSTANCE_EXTENSIONS, api_text, missing_extensions};
@@ -41,8 +44,8 @@ pub use device::Info;
 pub use present::Present;
 #[cfg(feature = "preview")]
 pub use present::{
-    EyeStats, FractureBurst, LocalSpotShadow, SmokeTrail, WinterContact, WinterLook, WorldBurst,
-    storm_slots,
+    EyeStats, FractureBurst, GlassPane, LocalSpotShadow, SmokeTrail, WinterContact, WinterLook,
+    WorldBurst, storm_slots,
 };
 #[cfg(feature = "preview")]
 pub use scene::TerrainView;

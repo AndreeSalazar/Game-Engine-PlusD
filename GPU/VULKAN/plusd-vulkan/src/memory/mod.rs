@@ -1,3 +1,4 @@
+mod vrs;
 use ash::vk;
 use ash::vk::Handle;
 mod trace;
@@ -286,6 +287,60 @@ impl FrameImage {
             vk::ImageAspectFlags::COLOR
         };
         Self::allocate_image(device, memory, extent, format, usage, aspect, 1)
+    }
+
+    pub(crate) fn storage_color(
+        device: &ash::Device,
+        memory: MemoryInfo,
+        extent: vk::Extent2D,
+        format: vk::Format,
+    ) -> Result<Self, Error> {
+        Self::allocate_image(
+            device,
+            memory,
+            extent,
+            format,
+            vk::ImageUsageFlags::STORAGE | vk::ImageUsageFlags::SAMPLED,
+            vk::ImageAspectFlags::COLOR,
+            1,
+        )
+    }
+    pub(crate) fn color_sample_for_compute(&self, cmd: vk::CommandBuffer, compute: bool) {
+        if !compute {
+            self.color_transition(cmd, true);
+            return;
+        }
+        self.barrier(
+            cmd,
+            vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+            vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+            vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
+            vk::PipelineStageFlags2::COMPUTE_SHADER | vk::PipelineStageFlags2::FRAGMENT_SHADER,
+            vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
+            vk::AccessFlags2::SHADER_SAMPLED_READ,
+        );
+    }
+    pub(crate) fn prepare_storage_write(&self, cmd: vk::CommandBuffer) {
+        self.barrier(
+            cmd,
+            vk::ImageLayout::UNDEFINED,
+            vk::ImageLayout::GENERAL,
+            vk::PipelineStageFlags2::NONE,
+            vk::PipelineStageFlags2::COMPUTE_SHADER,
+            vk::AccessFlags2::empty(),
+            vk::AccessFlags2::SHADER_STORAGE_WRITE,
+        );
+    }
+    pub(crate) fn storage_sample(&self, cmd: vk::CommandBuffer) {
+        self.barrier(
+            cmd,
+            vk::ImageLayout::GENERAL,
+            vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+            vk::PipelineStageFlags2::COMPUTE_SHADER,
+            vk::PipelineStageFlags2::FRAGMENT_SHADER,
+            vk::AccessFlags2::SHADER_STORAGE_WRITE,
+            vk::AccessFlags2::SHADER_SAMPLED_READ,
+        );
     }
 
     pub(crate) fn shadow_transfer(

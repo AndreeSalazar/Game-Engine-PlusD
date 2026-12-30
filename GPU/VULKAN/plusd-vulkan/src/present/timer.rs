@@ -10,8 +10,24 @@ fn intervals(values: [u64; QUERIES], mask: u64, scale: f64) -> [f64; COUNT] {
 }
 
 // Preserve the stable API and logs used by the GLB viewer and existing profiles.
-fn aggregate([prepare, sun, local, planar, scene, compose, history]: [f64; COUNT]) -> [f64; 4] {
-    [prepare + sun, local, planar + scene, compose + history]
+fn aggregate(
+    [
+        prepare,
+        sun,
+        local,
+        planar,
+        scene,
+        path_filter,
+        compose,
+        history,
+    ]: [f64; COUNT],
+) -> [f64; 4] {
+    [
+        prepare + sun,
+        local,
+        planar + scene + path_filter,
+        compose + history,
+    ]
 }
 
 pub(super) struct GpuTimer {
@@ -117,9 +133,19 @@ impl GpuTimer {
             eprintln!(
                 "GPU · media de 60 cuadros · sombras {shadow:.2} ms · escena {scene:.2} ms · composición e historial {compose:.2} ms · mapa local {local:.2} ms"
             );
-            let [prepare, sun, spot, planar, main, post, history] = means;
+            let [
+                prepare,
+                sun,
+                spot,
+                planar,
+                geometry,
+                path_filter,
+                post,
+                history,
+            ] = means;
+            let main = geometry + path_filter;
             eprintln!(
-                "PlusD passes_ms prepare={prepare:.4} sun={sun:.4} spot={spot:.4} planar={planar:.4} scene={main:.4} compose={post:.4} history={history:.4}"
+                "PlusD passes_ms prepare={prepare:.4} sun={sun:.4} spot={spot:.4} planar={planar:.4} scene={main:.4} compose={post:.4} history={history:.4} scene_geometry={geometry:.4} path_filter={path_filter:.4}"
             );
             self.frames = 0;
             self.totals = [0.0; COUNT];
@@ -149,9 +175,9 @@ mod tests {
 
     #[test]
     fn wraps_valid_bits_and_counts_each_interval_once() {
-        let split = intervals([250, 254, 2, 2, 10, 26, 34, 38], 255, 0.25);
-        assert_eq!(split, [1., 1., 0., 2., 4., 2., 1.]);
-        assert_eq!(aggregate(split), [2., 0., 6., 3.]);
+        let split = intervals([250, 254, 2, 2, 10, 26, 30, 34, 38], 255, 0.25);
+        assert_eq!(split, [1., 1., 0., 2., 4., 1., 1., 1.]);
+        assert_eq!(aggregate(split), [2., 0., 7., 2.]);
         assert_eq!(
             split.iter().sum::<f64>(),
             aggregate(split).iter().sum::<f64>()

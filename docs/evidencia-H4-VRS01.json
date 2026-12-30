@@ -1,0 +1,600 @@
+{
+  "scope": "synthetic water/lighting/smoke at 1080p, planar reflection only. No global VRS, no game FPS promise.",
+  "candidate_sha256": "46b47f9bac109c3957c05184204ae7aa428e2151089cb7c7148d679f75651fa8",
+  "physical": {
+    "schema": "sg.vulkan.vrs-physical.v1",
+    "device": "NVIDIA GeForce RTX 3060",
+    "api": "1.4.341",
+    "driver": 2559967232,
+    "extension": true,
+    "features": {
+      "pipeline": true,
+      "primitive": true,
+      "attachment": true
+    },
+    "rates": [
+      {
+        "width": 4,
+        "height": 4,
+        "sample_mask": 1
+      },
+      {
+        "width": 4,
+        "height": 2,
+        "sample_mask": 1
+      },
+      {
+        "width": 2,
+        "height": 4,
+        "sample_mask": 3
+      },
+      {
+        "width": 2,
+        "height": 2,
+        "sample_mask": 7
+      },
+      {
+        "width": 2,
+        "height": 1,
+        "sample_mask": 7
+      },
+      {
+        "width": 1,
+        "height": 2,
+        "sample_mask": 15
+      },
+      {
+        "width": 1,
+        "height": 1,
+        "sample_mask": 4294967295
+      }
+    ],
+    "tile_min": [
+      16,
+      16
+    ],
+    "tile_max": [
+      16,
+      16
+    ],
+    "fragment_max": [
+      4,
+      4
+    ]
+  },
+  "captures": 144,
+  "visual": {
+    "a1-a2": {
+      "exact_pixels": 74649584,
+      "pixels": 74649600,
+      "max_rgb8": 1,
+      "mean_mae_rgb8": 7.144490169181527e-08,
+      "bboxes": [
+        null,
+        null,
+        null,
+        [
+          744,
+          12,
+          878,
+          35
+        ],
+        [
+          744,
+          12,
+          878,
+          35
+        ],
+        [
+          744,
+          12,
+          878,
+          35
+        ],
+        [
+          744,
+          12,
+          878,
+          35
+        ],
+        [
+          744,
+          12,
+          878,
+          35
+        ],
+        [
+          744,
+          12,
+          878,
+          35
+        ],
+        [
+          744,
+          12,
+          878,
+          35
+        ],
+        [
+          744,
+          12,
+          878,
+          35
+        ],
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "b1-b2": {
+      "exact_pixels": 74649584,
+      "pixels": 74649600,
+      "max_rgb8": 1,
+      "mean_mae_rgb8": 7.144490169181527e-08,
+      "bboxes": [
+        null,
+        null,
+        null,
+        [
+          744,
+          12,
+          878,
+          35
+        ],
+        [
+          744,
+          12,
+          878,
+          35
+        ],
+        [
+          744,
+          12,
+          878,
+          35
+        ],
+        [
+          744,
+          12,
+          878,
+          35
+        ],
+        [
+          744,
+          12,
+          878,
+          35
+        ],
+        [
+          744,
+          12,
+          878,
+          35
+        ],
+        [
+          744,
+          12,
+          878,
+          35
+        ],
+        [
+          744,
+          12,
+          878,
+          35
+        ],
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "a1-b1": {
+      "exact_pixels": 73505158,
+      "pixels": 74649600,
+      "max_rgb8": 44,
+      "mean_mae_rgb8": 0.006900112882944673,
+      "bboxes": [
+        [
+          36,
+          727,
+          1886,
+          1079
+        ],
+        [
+          36,
+          727,
+          1886,
+          1079
+        ],
+        [
+          36,
+          727,
+          1886,
+          1079
+        ],
+        [
+          36,
+          727,
+          1886,
+          1079
+        ],
+        [
+          12,
+          732,
+          1859,
+          1079
+        ],
+        [
+          12,
+          732,
+          1859,
+          1079
+        ],
+        [
+          12,
+          732,
+          1859,
+          1079
+        ],
+        [
+          12,
+          732,
+          1859,
+          1079
+        ],
+        [
+          12,
+          732,
+          1859,
+          1079
+        ],
+        [
+          12,
+          732,
+          1859,
+          1079
+        ],
+        [
+          12,
+          732,
+          1859,
+          1079
+        ],
+        [
+          12,
+          732,
+          1859,
+          1079
+        ],
+        [
+          12,
+          732,
+          1859,
+          1079
+        ],
+        [
+          12,
+          732,
+          1859,
+          1079
+        ],
+        [
+          12,
+          732,
+          1859,
+          1079
+        ],
+        [
+          12,
+          732,
+          1859,
+          1079
+        ],
+        [
+          12,
+          732,
+          1859,
+          1079
+        ],
+        [
+          12,
+          732,
+          1859,
+          1079
+        ],
+        [
+          12,
+          732,
+          1859,
+          1079
+        ],
+        [
+          12,
+          732,
+          1859,
+          1079
+        ],
+        [
+          9,
+          727,
+          1910,
+          1080
+        ],
+        [
+          9,
+          727,
+          1910,
+          1080
+        ],
+        [
+          9,
+          727,
+          1910,
+          1080
+        ],
+        [
+          9,
+          727,
+          1910,
+          1080
+        ],
+        [
+          9,
+          727,
+          1910,
+          1080
+        ],
+        [
+          9,
+          727,
+          1910,
+          1080
+        ],
+        [
+          9,
+          727,
+          1910,
+          1080
+        ],
+        [
+          9,
+          727,
+          1910,
+          1080
+        ],
+        [
+          36,
+          727,
+          1886,
+          1079
+        ],
+        [
+          36,
+          727,
+          1886,
+          1079
+        ],
+        [
+          36,
+          727,
+          1886,
+          1079
+        ],
+        [
+          36,
+          727,
+          1886,
+          1079
+        ],
+        [
+          36,
+          727,
+          1886,
+          1079
+        ],
+        [
+          36,
+          727,
+          1886,
+          1079
+        ],
+        [
+          36,
+          727,
+          1886,
+          1079
+        ],
+        [
+          36,
+          727,
+          1886,
+          1079
+        ]
+      ]
+    }
+  },
+  "profile": [
+    {
+      "case": "a1",
+      "vrs": false,
+      "metrics": {
+        "prepare": 0.00855,
+        "sun": 0.05105,
+        "spot": 0.0,
+        "planar": 0.535575,
+        "scene": 6.06335,
+        "compose": 3.481525,
+        "history": 0.1313,
+        "scene_geometry": 5.652675,
+        "path_filter": 0.41065
+      }
+    },
+    {
+      "case": "b1",
+      "vrs": true,
+      "metrics": {
+        "prepare": 0.007875,
+        "sun": 0.051175,
+        "spot": 0.0,
+        "planar": 0.186425,
+        "scene": 6.414725,
+        "compose": 3.202675,
+        "history": 0.134725,
+        "scene_geometry": 6.00395,
+        "path_filter": 0.410775
+      }
+    },
+    {
+      "case": "b2",
+      "vrs": true,
+      "metrics": {
+        "prepare": 0.007825,
+        "sun": 0.051025,
+        "spot": 0.0,
+        "planar": 0.186525,
+        "scene": 6.4039,
+        "compose": 3.1460749999999997,
+        "history": 0.1277,
+        "scene_geometry": 5.979375,
+        "path_filter": 0.42455
+      }
+    },
+    {
+      "case": "a2",
+      "vrs": false,
+      "metrics": {
+        "prepare": 0.00855,
+        "sun": 0.051125000000000004,
+        "spot": 0.0,
+        "planar": 0.5677,
+        "scene": 6.29805,
+        "compose": 3.1182999999999996,
+        "history": 0.141875,
+        "scene_geometry": 5.888325,
+        "path_filter": 0.409725
+      }
+    }
+  ],
+  "measure": [
+    {
+      "case": "a1",
+      "vrs": false,
+      "metrics": {
+        "warmup": 120.0,
+        "samples": 240.0,
+        "fps": 95.64,
+        "p50_ms": 9.261,
+        "p95_ms": 16.763,
+        "p99_ms": 16.99,
+        "max_ms": 17.061,
+        "over_60hz": 15.0,
+        "prepare_p95_ms": 0.002,
+        "fence_p95_ms": 0.0,
+        "remainder_p95_ms": 0.002,
+        "draw_fence_p95_ms": 16.395
+      }
+    },
+    {
+      "case": "b1",
+      "vrs": true,
+      "metrics": {
+        "warmup": 120.0,
+        "samples": 240.0,
+        "fps": 98.24,
+        "p50_ms": 9.338,
+        "p95_ms": 16.303,
+        "p99_ms": 16.468,
+        "max_ms": 16.615,
+        "over_60hz": 0.0,
+        "prepare_p95_ms": 0.002,
+        "fence_p95_ms": 0.0,
+        "remainder_p95_ms": 0.002,
+        "draw_fence_p95_ms": 16.011
+      }
+    },
+    {
+      "case": "b2",
+      "vrs": true,
+      "metrics": {
+        "warmup": 120.0,
+        "samples": 240.0,
+        "fps": 97.63,
+        "p50_ms": 9.43,
+        "p95_ms": 16.387,
+        "p99_ms": 16.609,
+        "max_ms": 16.687,
+        "over_60hz": 2.0,
+        "prepare_p95_ms": 0.003,
+        "fence_p95_ms": 0.0,
+        "remainder_p95_ms": 0.003,
+        "draw_fence_p95_ms": 16.103
+      }
+    },
+    {
+      "case": "a2",
+      "vrs": false,
+      "metrics": {
+        "warmup": 120.0,
+        "samples": 240.0,
+        "fps": 94.38,
+        "p50_ms": 9.748,
+        "p95_ms": 16.813,
+        "p99_ms": 17.072,
+        "max_ms": 17.173,
+        "over_60hz": 15.0,
+        "prepare_p95_ms": 0.002,
+        "fence_p95_ms": 0.0,
+        "remainder_p95_ms": 0.002,
+        "draw_fence_p95_ms": 16.539
+      }
+    }
+  ],
+  "planar_reduction_percent": 66.19609798101108,
+  "fps_gain_percent": 3.078623302810235,
+  "test_count": 242,
+  "promotion": "local opt-in candidate only; quality requires real game tests"
+}

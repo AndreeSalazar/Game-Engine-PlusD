@@ -543,6 +543,8 @@ impl<W> Present<W> {
             self.swapchain.format(),
             planar_enabled,
             polished,
+            self.glass_enabled,
+            self._context.device().vrs_region(),
             &previous_pose,
             &self.pool,
             self.queue,
@@ -573,7 +575,17 @@ impl<W> Present<W> {
             Some(&previous_pose),
         )?;
         let planar_pipeline = planar_enabled
-            .then(|| Pipeline::new_planar(&self.device, HDR, &palette, &views, &previous_pose))
+            .then(|| {
+                Pipeline::new_planar(
+                    &self.device,
+                    HDR,
+                    &palette,
+                    &views,
+                    &previous_pose,
+                    self._context.device().vrs_planar(),
+                    self._context.device().vrs_region(),
+                )
+            })
             .transpose()?;
         // SAFETY: se espera al dispositivo antes de reemplazar recursos de un cuadro previo.
         unsafe { self.device.device_wait_idle() }.map_err(Error::Vulkan)?;
@@ -588,6 +600,7 @@ impl<W> Present<W> {
                 graph
             }),
             world_light: None,
+            glass_pane: None,
             static_ground: Default::default(),
             active_static_ground: None,
             static_props: Default::default(),

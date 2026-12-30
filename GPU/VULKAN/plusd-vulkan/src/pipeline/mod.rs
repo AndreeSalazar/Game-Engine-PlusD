@@ -68,11 +68,16 @@ type SceneDraw<'a> = (
 enum Flavor {
     Standard,
     SoftwareRay,
+    CinePath,
     Planar,
+    PlanarVrs,
+    PlanarRegion,
     Snow,
     Composition,
+    CineFilterPass,
+    CineDeltaPass,
+    GlassPane,
 }
-
 impl Pipeline {
     pub(crate) fn new(
         device: &ash::Device,
@@ -111,10 +116,11 @@ impl Pipeline {
         )
     }
 
-    pub(crate) fn new_planar(
+    pub(crate) fn new_cine_path(
         device: &ash::Device,
         format: vk::Format,
         buffer: &crate::memory::Buffer,
+        ray_geometry: &crate::memory::Buffer,
         images: &[vk::ImageView],
         previous_pose: &crate::memory::Buffer,
     ) -> Result<Self, Error> {
@@ -124,8 +130,33 @@ impl Pipeline {
             Some(buffer),
             images,
             Some(previous_pose),
+            Some(ray_geometry),
+            Flavor::CinePath,
+        )
+    }
+    pub(crate) fn new_planar(
+        device: &ash::Device,
+        format: vk::Format,
+        buffer: &crate::memory::Buffer,
+        images: &[vk::ImageView],
+        previous_pose: &crate::memory::Buffer,
+        vrs: bool,
+        region: bool,
+    ) -> Result<Self, Error> {
+        Self::create(
+            device,
+            format,
+            Some(buffer),
+            images,
+            Some(previous_pose),
             None,
-            Flavor::Planar,
+            if region {
+                Flavor::PlanarRegion
+            } else if vrs {
+                Flavor::PlanarVrs
+            } else {
+                Flavor::Planar
+            },
         )
     }
 
@@ -143,6 +174,57 @@ impl Pipeline {
             Some(probe),
             None,
             Flavor::Composition,
+        )
+    }
+
+    pub(crate) fn new_cine_filter_pass(
+        device: &ash::Device,
+        format: vk::Format,
+        images: &[vk::ImageView],
+        probe: &crate::memory::Buffer,
+    ) -> Result<Self, Error> {
+        Self::create(
+            device,
+            format,
+            None,
+            images,
+            Some(probe),
+            None,
+            Flavor::CineFilterPass,
+        )
+    }
+
+    pub(crate) fn new_cine_delta_pass(
+        device: &ash::Device,
+        format: vk::Format,
+        images: &[vk::ImageView],
+        probe: &crate::memory::Buffer,
+    ) -> Result<Self, Error> {
+        Self::create(
+            device,
+            format,
+            None,
+            images,
+            Some(probe),
+            None,
+            Flavor::CineDeltaPass,
+        )
+    }
+
+    pub(crate) fn new_glass_pane(
+        device: &ash::Device,
+        format: vk::Format,
+        images: &[vk::ImageView],
+        probe: &crate::memory::Buffer,
+    ) -> Result<Self, Error> {
+        Self::create(
+            device,
+            format,
+            None,
+            images,
+            Some(probe),
+            None,
+            Flavor::GlassPane,
         )
     }
 
@@ -195,7 +277,6 @@ impl Pipeline {
         assert!(self.palette.is_some() && self.history_palette.is_some());
         std::mem::swap(&mut self.palette, &mut self.history_palette);
     }
-
     fn create(
         device: &ash::Device,
         format: vk::Format,
@@ -205,13 +286,20 @@ impl Pipeline {
         ray_geometry: Option<&crate::memory::Buffer>,
         flavor: Flavor,
     ) -> Result<Self, Error> {
-        if (flavor == Flavor::SoftwareRay) != ray_geometry.is_some() {
+        let ray_flavor = matches!(flavor, Flavor::SoftwareRay | Flavor::CinePath);
+        if ray_flavor != ray_geometry.is_some() {
             return Err(Error::Unsupported("contrato de BVH Vulkan"));
         }
-        let planar = flavor == Flavor::Planar;
+        let planar = matches!(
+            flavor,
+            Flavor::Planar | Flavor::PlanarVrs | Flavor::PlanarRegion
+        );
         let snow = flavor == Flavor::Snow;
         let terrain = buffer.is_some();
         let shadows = format == DEPTH_FORMAT && terrain;
+        let filter_frame = crate::cine_path_filter::frame_enabled();
+        let extra_target = filter_frame && terrain && !shadows && !planar;
+        let scene_targets = 4 + usize::from(extra_target);
         let cull_ranges = terrain
             && std::env::var_os(if shadows {
                 "PLUSD_SHADOW_UNCULLED"
@@ -227,7 +315,13 @@ impl Pipeline {
         let external_image = post && matches!(images.len(), 1 | 2);
         let palette = if terrain || post {
             // Composition: 0..9 frame images, 10 probe, 11..12 point cache and hint.
-            let probe_binding = if flavor == Flavor::Composition {
+            let probe_binding = if matches!(
+                flavor,
+                Flavor::Composition
+                    | Flavor::CineFilterPass
+                    | Flavor::CineDeltaPass
+                    | Flavor::GlassPane
+            ) {
                 if images.len() != COMPOSITION_IMAGES || buffer.is_some() || previous_pose.is_none()
                 {
                     return Err(Error::Unsupported("contrato de composición Vulkan"));
@@ -275,12 +369,34 @@ impl Pipeline {
                 include_bytes!(concat!(env!("OUT_DIR"), "/external-overlay.frag.spv"))
             } else if external_image {
                 include_bytes!(concat!(env!("OUT_DIR"), "/external.frag.spv"))
+            } else if flavor == Flavor::GlassPane {
+                include_bytes!(concat!(env!("OUT_DIR"), "/glass-pane.frag.spv"))
+            } else if flavor == Flavor::CineDeltaPass {
+                include_bytes!(concat!(env!("OUT_DIR"), "/cine-path-delta.frag.spv"))
+            } else if flavor == Flavor::CineFilterPass && crate::cine_path_filter::frame_fast() {
+                include_bytes!(concat!(env!("OUT_DIR"), "/cine-path-fast.frag.spv"))
+            } else if flavor == Flavor::CineFilterPass {
+                include_bytes!(concat!(env!("OUT_DIR"), "/cine-path-filter.frag.spv"))
+            } else if post && crate::cine_path_filter::frame_delta() {
+                include_bytes!(concat!(env!("OUT_DIR"), "/compose-path-delta.frag.spv"))
+            } else if post && crate::cine_path_filter::frame_fast() {
+                include_bytes!(concat!(env!("OUT_DIR"), "/compose-path-fast.frag.spv"))
+            } else if post && filter_frame {
+                include_bytes!(concat!(env!("OUT_DIR"), "/compose-path-filter.frag.spv"))
             } else if post {
                 include_bytes!(concat!(env!("OUT_DIR"), "/compose.frag.spv"))
             } else if planar {
                 include_bytes!(concat!(env!("OUT_DIR"), "/planar.frag.spv"))
             } else if masked_shadows {
                 include_bytes!(concat!(env!("OUT_DIR"), "/prop-mask.frag.spv"))
+            } else if extra_target && flavor == Flavor::CinePath {
+                include_bytes!(concat!(env!("OUT_DIR"), "/terrain-path-filter.frag.spv"))
+            } else if extra_target && flavor == Flavor::SoftwareRay {
+                include_bytes!(concat!(env!("OUT_DIR"), "/terrain-ray-filter.frag.spv"))
+            } else if extra_target {
+                include_bytes!(concat!(env!("OUT_DIR"), "/terrain-filter.frag.spv"))
+            } else if flavor == Flavor::CinePath {
+                include_bytes!(concat!(env!("OUT_DIR"), "/terrain-cine-path.frag.spv"))
             } else if flavor == Flavor::SoftwareRay {
                 include_bytes!(concat!(env!("OUT_DIR"), "/terrain-software-ray.frag.spv"))
             } else if terrain {
@@ -291,16 +407,19 @@ impl Pipeline {
         )?;
         let prepass = terrain
             && !shadows
-            && matches!(flavor, Flavor::SoftwareRay | Flavor::Standard)
+            && (ray_flavor || flavor == Flavor::Standard)
             && std::env::var_os("PLUSD_NO_PREPASS").is_none();
-        let specialize = prepass
-            && flavor == Flavor::SoftwareRay
-            && std::env::var_os("PLUSD_NO_ATLAS_SHADER").is_none();
+        let specialize =
+            prepass && ray_flavor && std::env::var_os("PLUSD_NO_ATLAS_SHADER").is_none();
         let atlas = specialize
             .then(|| {
                 Shader::new(
                     device,
-                    include_bytes!(concat!(env!("OUT_DIR"), "/world-atlas.frag.spv")),
+                    if extra_target {
+                        include_bytes!(concat!(env!("OUT_DIR"), "/world-atlas-filter.frag.spv"))
+                    } else {
+                        include_bytes!(concat!(env!("OUT_DIR"), "/world-atlas.frag.spv"))
+                    },
                 )
             })
             .transpose()?;
@@ -375,7 +494,7 @@ impl Pipeline {
         let samples = vk::PipelineMultisampleStateCreateInfo::default()
             .rasterization_samples(vk::SampleCountFlags::TYPE_1);
         let mut colors = [vk::PipelineColorBlendAttachmentState::default()
-            .color_write_mask(vk::ColorComponentFlags::RGBA); 4];
+            .color_write_mask(vk::ColorComponentFlags::RGBA); 5];
         if snow {
             colors[0] = colors[0]
                 .blend_enable(true)
@@ -389,18 +508,18 @@ impl Pipeline {
         let blend = vk::PipelineColorBlendStateCreateInfo::default().attachments(if shadows {
             &[]
         } else if terrain && !planar {
-            &colors
+            &colors[..scene_targets]
         } else {
             &colors[..1]
         });
         let states = [vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR];
         let dynamic = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&states);
-        let formats = [format; 4];
+        let formats = [format; 5];
         let mut rendering =
             vk::PipelineRenderingCreateInfo::default().color_attachment_formats(if shadows {
                 &[]
             } else if terrain && !planar {
-                &formats
+                &formats[..scene_targets]
             } else {
                 &formats[..1]
             });
@@ -429,13 +548,38 @@ impl Pipeline {
         if terrain {
             info = info.depth_stencil_state(&depth);
         }
+        let mut vrs = vk::PipelineFragmentShadingRateStateCreateInfoKHR::default()
+            .fragment_size(vk::Extent2D {
+                width: 2,
+                height: 2,
+            })
+            .combiner_ops([vk::FragmentShadingRateCombinerOpKHR::KEEP; 2]);
+        if flavor == Flavor::PlanarRegion {
+            vrs = vrs
+                .fragment_size(vk::Extent2D {
+                    width: 1,
+                    height: 1,
+                })
+                .combiner_ops([
+                    vk::FragmentShadingRateCombinerOpKHR::KEEP,
+                    vk::FragmentShadingRateCombinerOpKHR::REPLACE,
+                ]);
+            info = info
+                .push_next(&mut vrs)
+                .flags(vk::PipelineCreateFlags::RENDERING_FRAGMENT_SHADING_RATE_ATTACHMENT_KHR);
+            eprintln!("VRS_REGION active static pipeline attachment");
+        } else if flavor == Flavor::PlanarVrs {
+            info = info.push_next(&mut vrs);
+            eprintln!("VRS_PLANAR active static pipeline 2x2");
+        }
         // Same vertex shader, camera, D32 target and index ranges. A positive
         // bias leaves exact ties to the original LESS draw in its original order.
         let biased = raster
             .depth_bias_enable(true)
             .depth_bias_constant_factor(2.0);
-        let disabled = [vk::PipelineColorBlendAttachmentState::default(); 4];
-        let no_color = vk::PipelineColorBlendStateCreateInfo::default().attachments(&disabled);
+        let disabled = [vk::PipelineColorBlendAttachmentState::default(); 5];
+        let no_color = vk::PipelineColorBlendStateCreateInfo::default()
+            .attachments(&disabled[..scene_targets]);
         let depth_info = info
             .stages(&stages[..1])
             .rasterization_state(&biased)

@@ -46,6 +46,10 @@ pub(crate) struct Device {
     presentation: bool,
     memory_budget: bool,
     #[cfg(feature = "preview")]
+    vrs_planar: bool,
+    #[cfg(feature = "preview")]
+    vrs_region: bool,
+    #[cfg(feature = "preview")]
     indirect_limit: u32,
     #[cfg(feature = "preview")]
     indirect_count: bool,
@@ -144,6 +148,31 @@ impl Device {
                 .shader_demote_to_helper_invocation(true);
         }
 
+        #[cfg(feature = "preview")]
+        let (vrs_planar, vrs_region) = if presentation {
+            let mode = std::env::var("PLUSD_VRS_PLANAR").unwrap_or_default();
+            let static_rate = mode == "1"
+                && crate::vrs_probe::supports_planar(instance, physical).unwrap_or(false);
+            let region = mode == "region"
+                && crate::vrs_probe::supports_region(instance, physical).unwrap_or(false);
+            if static_rate || region {
+                extension_names.push(vk::KHR_FRAGMENT_SHADING_RATE_NAME);
+                if region {
+                    eprintln!("VRS_REGION negotiated attachment 16x16 2x2 sample1");
+                } else {
+                    eprintln!("VRS_PLANAR negotiated pipeline 2x2 sample1");
+                }
+            } else if mode == "1" || mode == "region" {
+                eprintln!("VRS_PLANAR fallback 1x1: unsupported or query failed");
+            }
+            (static_rate, region)
+        } else {
+            (false, false)
+        };
+        #[cfg(feature = "preview")]
+        let mut vrs_features = vk::PhysicalDeviceFragmentShadingRateFeaturesKHR::default()
+            .pipeline_fragment_shading_rate(vrs_planar || vrs_region)
+            .attachment_fragment_shading_rate(vrs_region);
         let priorities = [1.0f32];
         let queue_info = [vk::DeviceQueueCreateInfo::default()
             .queue_family_index(graphics)
@@ -191,7 +220,36 @@ impl Device {
         let indirect_count = want_count && supported12.draw_indirect_count == vk::TRUE;
         let mut enabled12 =
             vk::PhysicalDeviceVulkan12Features::default().draw_indirect_count(indirect_count);
-        let enabled = vk::PhysicalDeviceFeatures::default().multi_draw_indirect(multi_draw);
+        #[cfg(feature = "preview")]
+        let fused = presentation && crate::cine_path_filter::frame_fused();
+        #[cfg(not(feature = "preview"))]
+        let fused = false;
+        #[cfg(feature = "preview")]
+        if fused {
+            // SAFETY: selected physical device and format are live.
+            let format = unsafe {
+                raw_instance.get_physical_device_format_properties(
+                    physical,
+                    vk::Format::R16G16B16A16_SFLOAT,
+                )
+            };
+            let l = properties.limits;
+            if !queue_compute
+                || supported.shader_storage_image_extended_formats != vk::TRUE
+                || !format.optimal_tiling_features.contains(
+                    vk::FormatFeatureFlags::STORAGE_IMAGE | vk::FormatFeatureFlags::SAMPLED_IMAGE,
+                )
+                || l.max_compute_shared_memory_size < 43_200
+                || l.max_compute_work_group_invocations < 256
+                || l.max_compute_work_group_size[0] < 16
+                || l.max_compute_work_group_size[1] < 16
+            {
+                return Err(Error::Unsupported("CINE fused compute capabilities"));
+            }
+        }
+        let enabled = vk::PhysicalDeviceFeatures::default()
+            .multi_draw_indirect(multi_draw)
+            .shader_storage_image_extended_formats(fused);
         let mut create_info = vk::DeviceCreateInfo::default()
             .queue_create_infos(&queue_info)
             .enabled_features(&enabled);
@@ -202,6 +260,10 @@ impl Device {
             create_info = create_info
                 .enabled_extension_names(&extension_pointers)
                 .push_next(&mut features);
+        }
+        #[cfg(feature = "preview")]
+        if vrs_planar || vrs_region {
+            create_info = create_info.push_next(&mut vrs_features);
         }
         // SAFETY: la instancia está viva, los punteros de `create_info` y
         // `priorities` la sobreviven, y el dispositivo se destruye en `Drop`.
@@ -218,6 +280,10 @@ impl Device {
             info,
             presentation,
             memory_budget,
+            #[cfg(feature = "preview")]
+            vrs_planar,
+            #[cfg(feature = "preview")]
+            vrs_region,
             #[cfg(feature = "preview")]
             indirect_limit,
             #[cfg(feature = "preview")]
@@ -244,6 +310,16 @@ impl Device {
     #[cfg(feature = "preview")]
     pub(crate) fn indirect_limit(&self) -> u32 {
         self.indirect_limit
+    }
+
+    #[cfg(feature = "preview")]
+    pub(crate) fn vrs_planar(&self) -> bool {
+        self.vrs_planar
+    }
+
+    #[cfg(feature = "preview")]
+    pub(crate) fn vrs_region(&self) -> bool {
+        self.vrs_region
     }
 
     pub(crate) fn graphics_queue(&self) -> u32 {

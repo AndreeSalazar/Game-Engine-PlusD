@@ -11,6 +11,9 @@
 // PLUSD_VK_ENTRADA_FIJA blocks input for reproducible captures.
 
 #[cfg(feature = "vulkan-preview")]
+#[path = "../vulkan/cine_temporal_qa.rs"]
+mod cine_temporal_qa;
+#[cfg(feature = "vulkan-preview")]
 #[path = "../vulkan/coast/mod.rs"]
 mod coast;
 #[path = "../vulkan/frame_pacing.rs"]
@@ -39,6 +42,10 @@ mod paged_terrain;
 #[cfg(feature = "vulkan-preview")]
 #[path = "../scene_service.rs"]
 mod scene_service;
+
+#[cfg(feature = "vulkan-preview")]
+#[path = "../vulkan/rvs_exam.rs"]
+mod rvs_exam;
 
 use std::{
     error::Error,
@@ -75,6 +82,10 @@ fn shadow_stage(stage: &str) -> Result<u32, Box<dyn Error>> {
         "history" => Ok(28),
         "bounce" => Ok(9),
         "ray-hit" => Ok(29),
+        "cine-path-signal" => Ok(32),
+        "cine-path-normal" => Ok(33),
+        "cine-path-depth" => Ok(34),
+        "cine-path-diffuse" => Ok(35),
         _ => Err(format!("unknown shadow diagnostic stage: {stage}").into()),
     }
 }
@@ -116,6 +127,14 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
+    #[cfg(feature = "vulkan-preview")]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|v| v == "--rvs-exam")
+    {
+        println!("{}", rvs_exam::run()?);
+        return Ok(());
+    }
     #[cfg(feature = "vulkan-preview")]
     if std::env::args_os()
         .nth(1)
@@ -315,6 +334,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "vulkan-preview")]
     let mut lv_lifecycle = lv_lifecycle_qa::Lifecycle::from_env(&title, limit)?;
     #[cfg(feature = "vulkan-preview")]
+    let cine_temporal = cine_temporal_qa::TemporalQa::from_env(&title, limit)?;
+    #[cfg(feature = "vulkan-preview")]
     let configured_fps = project.map_or(0, |p| p.max_fps);
     #[cfg(not(feature = "vulkan-preview"))]
     let configured_fps = 0;
@@ -473,9 +494,11 @@ fn run() -> Result<(), Box<dyn Error>> {
                             &mut current.present,
                             window,
                             replay.then_some(current.frames),
-                            lv_lifecycle.is_some(),
+                            lv_lifecycle.is_some() || cine_temporal.is_some(),
                         )?;
                         let lifecycle_capture = if let Some(qa) = &mut lv_lifecycle {
+                            qa.prepare(&mut current.present, current.frames, &mut view)?
+                        } else if let Some(qa) = &cine_temporal {
                             qa.prepare(&mut current.present, current.frames, &mut view)?
                         } else {
                             None

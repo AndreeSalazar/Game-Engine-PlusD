@@ -538,7 +538,13 @@ impl<W> Present<W> {
                 ));
                 shadow_reused = reused;
             }
-            let plan = Plan::new(reused, spot.is_some(), planar, self.material_view);
+            let plan = Plan::new(
+                reused,
+                spot.is_some(),
+                planar,
+                self.material_view,
+                t.frame.path_frame.is_some(),
+            );
             // Frame owns the images; recreation resets its stamp. Any replaced
             // mesh receives a new identity. Dynamic/time-dependent inputs fall back.
             t.frame.shadow_stamp = stamp;
@@ -660,10 +666,20 @@ impl<W> Present<W> {
                 target.color.color_transition(command, false);
                 let color = [attachment.image_view(target.color.view)];
                 let depth = target.depth.attachment(command);
-                let planar_info = info
+                let mut planar_info = info
                     .render_area(vk::Rect2D::default().extent(target.extent))
                     .color_attachments(&color)
                     .depth_attachment(&depth);
+                let stable = previous.is_some_and(|old| {
+                    old.camera == cam
+                        && old.daylight == self.daylight
+                        && old.actor == self.actor_walk
+                        && old.seconds == seconds
+                });
+                let mut rate = target.rate_attachment(t, &cam, stable, previous.is_none());
+                if let Some(ref mut rate) = rate {
+                    planar_info = planar_info.push_next(rate);
+                }
                 // SAFETY: the reflected pass has one compatible HDR image and a matching depth image.
                 unsafe {
                     self.device.cmd_begin_rendering(command, &planar_info);
@@ -691,32 +707,12 @@ impl<W> Present<W> {
             if let Some(timer) = &self.timer {
                 timer.end(command, Pass::Planar);
             }
-            // Write scene color, geometry, motion and split lighting for composition.
             let f = &t.frame;
-            f.hdr.color_transition(command, false);
-            f.geometry.color_transition(command, false);
-            f.motion.color_transition(command, false);
-            f.light.color_transition(command, false);
-            let targets = [
-                attachment.image_view(f.hdr.view),
-                attachment
-                    .image_view(f.geometry.view)
-                    .clear_value(vk::ClearValue {
-                        color: vk::ClearColorValue { float32: [0.0; 4] },
-                    }),
-                attachment
-                    .image_view(f.motion.view)
-                    .clear_value(vk::ClearValue {
-                        color: vk::ClearColorValue { float32: [0.0; 4] },
-                    }),
-                attachment
-                    .image_view(f.light.view)
-                    .clear_value(vk::ClearValue {
-                        color: vk::ClearColorValue { float32: [0.0; 4] },
-                    }),
-            ];
+            let (targets, count) = f.scene_color_targets(command, attachment);
             let depth = t.depth.attachment(command);
-            let scene_info = info.color_attachments(&targets).depth_attachment(&depth);
+            let scene_info = info
+                .color_attachments(&targets[..count])
+                .depth_attachment(&depth);
             unsafe {
                 self.device.cmd_begin_rendering(command, &scene_info);
             }
@@ -743,11 +739,29 @@ impl<W> Present<W> {
                 self.device.cmd_end_rendering(command);
             }
             f.hdr.color_transition(command, true);
-            f.geometry.color_transition(command, true);
-            f.motion.color_transition(command, true);
+            let fused = f
+                .path_frame
+                .as_ref()
+                .is_some_and(|path| path.uses_compute());
+            f.geometry.color_sample_for_compute(command, fused);
+            f.motion.color_sample_for_compute(command, fused);
             f.light.color_transition(command, true);
             if let Some(timer) = &self.timer {
                 timer.end(command, Pass::Scene);
+            }
+            if plan.runs(Pass::PathFilter)
+                && let Some(path) = &f.path_frame
+            {
+                path.record(
+                    &self.device,
+                    command,
+                    self.swapchain.extent(),
+                    attachment,
+                    info,
+                );
+            }
+            if let Some(timer) = &self.timer {
+                timer.end(command, Pass::PathFilter);
             }
             // Slots 23 and 24 provided the scene clocks. Composition reads eye height
             // and the reference plane at these same push-constant offsets.
@@ -795,6 +809,9 @@ impl<W> Present<W> {
                 &self.daylight,
                 None,
             );
+        if let Some(camera) = camera {
+            self.record_glass(command, camera);
+        }
         if let (Some(t), Some(camera)) = (&self.terrain, camera)
             && let (Some(snow), Some(seed)) = (&t.frame.snow, t.winter_snow_seed)
             && t.winter_weather[0] > 0.015

@@ -1,0 +1,65 @@
+{
+  "gpu": "RTX 3060",
+  "debug": false,
+  "frames_per_case": 24,
+  "cases": [
+    {
+      "case": "release-direct",
+      "mode": "0",
+      "sha256": "e409a5dc2ddb0cfc016a8781a4569e754e46ce219f2efc807a8cd72362f44871",
+      "seconds_including_startup": 44.096,
+      "resolution": [
+        1280,
+        720
+      ],
+      "validation_errors_observed": 0,
+      "bvh": [
+        "PlusD CINE emitter BVH: 4 emissive triangles, 4 direct samples, indirect mode 0",
+        "PlusD \u00b7 luz de mundo \u00b7 software BVH \u00b7 25 nodos \u00b7 32 tri\u00e1ngulos \u00b7 3628 bytes"
+      ]
+    },
+    {
+      "case": "release-path-a",
+      "mode": "3",
+      "sha256": "bd4c35effdc11168dae4abc3c53e7f3696c5788ec89349f26aad49d363bc5de3",
+      "seconds_including_startup": 2.752,
+      "resolution": [
+        1280,
+        720
+      ],
+      "validation_errors_observed": 0,
+      "bvh": [
+        "PlusD CINE emitter BVH: 4 emissive triangles, 4 direct samples, indirect mode 3",
+        "PlusD \u00b7 luz de mundo \u00b7 software BVH \u00b7 25 nodos \u00b7 32 tri\u00e1ngulos \u00b7 3628 bytes"
+      ]
+    },
+    {
+      "case": "release-path-b",
+      "mode": "3",
+      "sha256": "bd4c35effdc11168dae4abc3c53e7f3696c5788ec89349f26aad49d363bc5de3",
+      "seconds_including_startup": 2.106,
+      "resolution": [
+        1280,
+        720
+      ],
+      "validation_errors_observed": 0,
+      "bvh": [
+        "PlusD CINE emitter BVH: 4 emissive triangles, 4 direct samples, indirect mode 3",
+        "PlusD \u00b7 luz de mundo \u00b7 software BVH \u00b7 25 nodos \u00b7 32 tri\u00e1ngulos \u00b7 3628 bytes"
+      ]
+    }
+  ],
+  "aa": {
+    "pixels": 921600,
+    "exact": 921600,
+    "max_delta": 0,
+    "mae": 0.0
+  },
+  "ab": {
+    "pixels": 921600,
+    "exact": 461759,
+    "max_delta": 103,
+    "mae": 11.426046006944444
+  },
+  "claim": "short visual pilot only; no FPS or quality promotion"
+}

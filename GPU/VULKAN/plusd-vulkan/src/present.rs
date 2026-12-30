@@ -17,7 +17,11 @@ mod eyes;
 #[cfg(feature = "preview")]
 mod frame_resources;
 #[cfg(feature = "preview")]
+mod glass;
+#[cfg(feature = "preview")]
 mod graph;
+#[cfg(feature = "preview")]
+pub use glass::GlassPane;
 #[cfg(feature = "preview")]
 mod irradiance;
 #[cfg(feature = "preview")]
@@ -32,9 +36,15 @@ mod local_shadow;
 #[cfg(feature = "preview")]
 mod passes;
 #[cfg(feature = "preview")]
+mod path_frame;
+#[cfg(feature = "preview")]
+mod path_fused;
+#[cfg(feature = "preview")]
 mod radiance_temporal;
 #[cfg(feature = "preview")]
 mod retire;
+#[cfg(feature = "preview")]
+mod vrs_region;
 #[cfg(feature = "preview")]
 use radiance_temporal::RadiancePointCache;
 #[cfg(feature = "preview")]
@@ -83,6 +93,7 @@ use crate::{
 
 #[cfg(feature = "preview")]
 struct Terrain {
+    glass_pane: Option<GlassPane>,
     layers: std::collections::BTreeMap<usize, Mesh>,
     retired: retire::Retired,
     optical_graph: Option<crate::vector_occlusion::SourceGraph>,
@@ -209,6 +220,8 @@ fn storm_budget(snowfall: f32, load: u32) -> f32 {
 
 #[cfg(feature = "preview")]
 struct PlanarTarget {
+    region: Option<FrameImage>,
+    region_anchor: std::cell::RefCell<vrs_region::AnchorState>,
     color: FrameImage,
     depth: FrameImage,
     extent: vk::Extent2D,
@@ -222,6 +235,8 @@ impl PlanarTarget {
             height: extent.height.div_ceil(2),
         };
         Ok(Self {
+            region: None,
+            region_anchor: Default::default(),
             color: FrameImage::new(device, memory, extent, HDR)?,
             depth: FrameImage::new(device, memory, extent, DEPTH_FORMAT)?,
             extent,
@@ -230,8 +245,10 @@ impl PlanarTarget {
 }
 #[cfg(feature = "preview")]
 struct SceneFrame {
+    glass_pipeline: Option<Pipeline>,
     compose: Pipeline,
     radiance_points: Option<RadiancePointCache>,
+    path_frame: Option<path_frame::PathFrame>,
     snow: Option<Pipeline>,
     history_alias: Option<frame_resources::HistoryAlias>,
     hdr: FrameImage,
@@ -308,6 +325,8 @@ pub struct Present<W> {
     #[cfg(feature = "preview")]
     planar_reflections: bool,
     #[cfg(feature = "preview")]
+    glass_enabled: bool,
+    #[cfg(feature = "preview")]
     night_vision_amount: f32,
     #[cfg(feature = "preview")]
     daylight: [u32; 5],
@@ -339,6 +358,14 @@ impl<W> Present<W> {
         let entry = context.instance().entry();
         let device = context.device().raw();
         let physical = context.device().physical();
+        #[cfg(feature = "preview")]
+        if crate::cine_path_filter::frame_enabled() {
+            // SAFETY: physical belongs to the live context.
+            let limits = unsafe { instance.get_physical_device_properties(physical) }.limits;
+            if limits.max_color_attachments < 5 {
+                return Err(Error::Unsupported("CINE path needs five scene attachments"));
+            }
+        }
         let mut budget_trace = budget::BudgetTrace::new(context.device().memory_budget());
         if let Some(trace) = &mut budget_trace {
             trace.phase(instance, physical, device, "open");
@@ -411,6 +438,8 @@ impl<W> Present<W> {
             material_view: 0,
             #[cfg(feature = "preview")]
             planar_reflections: true,
+            #[cfg(feature = "preview")]
+            glass_enabled: false,
             #[cfg(feature = "preview")]
             night_vision_amount: 0.0,
             #[cfg(feature = "preview")]
@@ -526,7 +555,7 @@ impl<W> Present<W> {
 
     #[cfg(feature = "preview")]
     pub fn set_material_view(&mut self, view: u32) {
-        self.material_view = view.min(29);
+        self.material_view = material_view_id(view);
     }
 
     /// Whether the scene owns its geometric local spotlight shadow target.
@@ -746,6 +775,8 @@ impl<W> Present<W> {
                 next.format(),
                 terrain.planar_pipeline.is_some(),
                 terrain.winter_footprints.is_some() || terrain.frame.snow.is_some(),
+                self.glass_enabled,
+                self._context.device().vrs_region(),
                 &terrain.previous_pose,
                 &self.pool,
                 self.queue,
@@ -818,9 +849,26 @@ fn needs_rebuild(current: [u32; 2], requested: [u32; 2], invalidated: bool) -> b
     !requested.contains(&0) && (invalidated || current != requested)
 }
 
+#[cfg(any(feature = "preview", test))]
+fn material_view_id(view: u32) -> u32 {
+    match view {
+        32..=35 => view,
+        _ => view.min(29),
+    }
+}
 #[cfg(test)]
 mod surface_tests {
-    use super::{Error, classify_present, needs_rebuild, vk};
+    use super::{Error, classify_present, material_view_id, needs_rebuild, vk};
+
+    #[test]
+    fn cine_path_diagnostics_do_not_alias_reserved_views() {
+        for view in 32..=35 {
+            assert_eq!(material_view_id(view), view);
+        }
+        for view in [30, 31, 36, u32::MAX] {
+            assert_eq!(material_view_id(view), 29);
+        }
+    }
 
     #[test]
     fn handles_suboptimal_from_acquire_or_present_and_preserves_errors() {

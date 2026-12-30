@@ -165,7 +165,7 @@ pub(super) fn world_authored(
         || indices.len() / 3 > MAX_TRIANGLES
         || !matches!(
             samples,
-            0 | 1 | 2 | 4 | 8 | 17 | 18 | 20 | 24 | 33 | 34 | 36 | 40
+            0 | 1 | 2 | 4 | 8 | 17 | 18 | 20 | 24 | 33 | 34 | 36 | 40 | 49 | 50 | 52 | 56
         )
     {
         return Err(Error::Unsupported("presupuesto grupo CINE"));
@@ -325,7 +325,7 @@ mod tests {
         assert_eq!(f32::from_bits(packet[authored + 11]), 0.04);
         assert!(world_authored(&v, &[0, 1, 2], &m, 1).is_err());
         assert!(world_authored(&v, &[0, 1, 2, 3, 4, 5], &m, 3).is_err());
-        for mode in [24, 40] {
+        for mode in [24, 40, 56] {
             let q = world_authored(&v, &[0, 1, 2, 3, 4, 5], &m, mode).unwrap();
             assert_eq!(q[8] & 15, 8);
             assert_eq!(q[8] >> 4, mode >> 4);

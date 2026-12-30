@@ -13,6 +13,31 @@ layout(binding=11) uniform sampler2D radiancePointCache;
 layout(binding=12) uniform sampler2D radianceTileHint;
 layout(push_constant) uniform OutputSettings {vec4 oldX; vec4 oldY; vec4 oldZ; vec4 oldLens; layout(offset=64) float focal; float historyValid; float sunX; float sunY; float sunZ; float materialView; float rightX; float rightY; float rightZ; float planarEnabled; uint fogUp; layout(offset=108) uint lightDir; uint keyCloud; uint skyAmbient; float strength; float exposure;} settings;
 layout(location=0) out vec4 result;
+#ifdef PLUSD_CINE_FILTER
+vec3 pathDelta(ivec2 p){
+    if(settings.materialView!=0.) return vec3(0.);
+#ifdef PLUSD_CINE_DELTA
+    // Background/non-receivers are cleared to zero by the final producer.
+    return texelFetch(radiancePointCache,p,0).rgb;
+#else
+    vec4 raw=texelFetch(radianceTileHint,p,0);
+    if(raw.a<.5) return vec3(0.);
+    return texelFetch(radiancePointCache,p,0).rgb-raw.rgb;
+#endif
+}
+vec4 pathScene(ivec2 p){vec4 v=texelFetch(sceneHDR,p,0);
+#ifdef PLUSD_CINE_FAST
+if(v.a==438.) v.rgb+=pathDelta(p);
+#else
+v.rgb+=pathDelta(p);
+#endif
+return v;}
+vec4 pathLight(ivec2 p){vec4 v=texelFetch(sceneLight,p,0);v.rgb+=pathDelta(p);return v;}
+#else
+#define pathScene(p) texelFetch(sceneHDR,p,0)
+#define pathLight(p) texelFetch(sceneLight,p,0)
+#endif
+
 const vec2 ring[8]=vec2[](vec2(1,0),vec2(0.707,0.707),vec2(0,1),vec2(-0.707,0.707),vec2(-1,0),vec2(-0.707,-0.707),vec2(0,-1),vec2(0.707,-0.707));
 #include "../shadow/cascades.glsl"
 #include "../water/reflejo-pantalla.glsl"
@@ -54,7 +79,7 @@ vec3 resolveEdges(ivec2 p, ivec2 size, vec4 center, float depth, out float thinE
     vec3 strandColor=vec3(0.0);
     for(int i=0;i<4;++i){
         ivec2 q=clamp(p+dirs[i],ivec2(0),size-1);
-        vec4 neighbor=texelFetch(sceneHDR,q,0);
+        vec4 neighbor=pathScene(q);
         taps[i]=neighbor.rgb;
         l[i]=edgeLuma(taps[i]);
         gatherThinEdge(q,center,neighbor,depth,1.0,strandColor,coverage);
@@ -64,7 +89,7 @@ vec3 resolveEdges(ivec2 p, ivec2 size, vec4 center, float depth, out float thinE
         for(int i=0;i<4;++i){
             ivec2 q=p+ivec2((i&1)==0?-1:1,(i&2)==0?-1:1);
             if(any(lessThan(q,ivec2(0))) || any(greaterThanEqual(q,size))) continue;
-            gatherThinEdge(q,center,texelFetch(sceneHDR,q,0),depth,0.38,strandColor,coverage);
+            gatherThinEdge(q,center,pathScene(q),depth,0.38,strandColor,coverage);
         }
         thinEdge=min(coverage,0.48);
         return mix(center.rgb,strandColor/coverage,thinEdge);
@@ -96,7 +121,7 @@ vec3 bloomHalo(ivec2 pixel,ivec2 size,float exposure,bool practicalOnly,bool stu
         if(i>=8) axis=mat2(0.92388,0.38268,-0.38268,0.92388)*axis;
         ivec2 tap=pixel+ivec2(round(axis*radius));
         if(any(lessThan(tap,ivec2(0)))||any(greaterThanEqual(tap,size))) continue;
-        vec4 sampleHDR=texelFetch(sceneHDR,tap,0);
+        vec4 sampleHDR=pathScene(tap);
         if(sampleHDR.a<0.0) continue;
         vec3 light=max(sampleHDR.rgb*exposure,vec3(0.0));
         float y=dot(light,vec3(0.2126,0.7152,0.0722));
@@ -179,7 +204,7 @@ vec3 resolveHistory(ivec2 pixel, ivec2 size, vec4 scene, vec4 surface, vec3 posi
     const ivec2 neighbours[4] = ivec2[](ivec2(-1, 0), ivec2(1, 0), ivec2(0, -1), ivec2(0, 1));
     for (int i = 0; i < 4; ++i) {
         ivec2 tap = clamp(pixel + neighbours[i], ivec2(0), size - 1);
-        vec4 colour = texelFetch(sceneHDR, tap, 0);
+        vec4 colour = pathScene(tap);
         vec4 geometryTap = texelFetch(geometry, tap, 0);
         if (colour.a == scene.a && geometryTap.w > 0.0 &&
             abs(geometryTap.w - surface.w) < max(0.03, 0.004 * surface.w) &&
@@ -263,7 +288,7 @@ void main(){
  if(settings.materialView==30.0 || settings.materialView==31.0){
      if(settings.materialView==30.0 && texelFetch(radianceTileHint,pixel/4,0).r<.5){result=vec4(0);return;}
      vec4 surface=texelFetch(geometry,pixel,0);
-     vec4 source=texelFetch(sceneHDR,pixel,0);
+     vec4 source=pathScene(pixel);
      if(surface.w<=0. || source.a<0. || source.a==2. ||
          (source.a>=3. && source.a<=6.)){result=vec4(0);return;}
      float scale=0.5*float(size.y)*settings.focal;
@@ -279,8 +304,8 @@ void main(){
      return;
  }
  if(legacyFlags>=2.0){
-     vec3 motion=texelFetch(sceneHDR,pixel,0).a==438.0?vec3(0):texelFetch(sceneMotion,pixel,0).xyz;
-     float layer=texelFetch(sceneHDR,pixel,0).a;
+     vec3 motion=pathScene(pixel).a==438.0?vec3(0):texelFetch(sceneMotion,pixel,0).xyz;
+     float layer=pathScene(pixel).a;
      if(layer==1.0) motion=vec3(0.0);
      if(legacyFlags>=6.0) {
          if(layer!=6.0) motion=vec3(0.0);
@@ -290,7 +315,16 @@ void main(){
      result=vec4(clamp(abs(motion)*450.0,0.0,1.0),1.0);
      return;
  }
+#ifdef PLUSD_CINE_FAST
  vec4 scene=texelFetch(sceneHDR,pixel,0);
+ vec3 receiverDelta=scene.a==438.?pathDelta(pixel):vec3(0.);
+ scene.rgb+=receiverDelta;
+#else
+ vec4 scene=pathScene(pixel);
+#endif
+ if(settings.materialView>=32.0 && settings.materialView<=35.0){
+    result=vec4(scene.a<0.0?scene.rgb:vec3(0.),1.);return;
+ }
  vec3 color=scene.rgb;
  if(scene.a<0.0){result=vec4(bounceAuditMode>0u?vec3(0.0):color,1);return;}
  vec4 center=texelFetch(geometry,pixel,0);
@@ -346,7 +380,7 @@ void main(){
  if(settings.materialView==25.){
     result=vec4(opaque?cascadeBands(position,sun,keyRight):vec3(0.),1.);return;
  }
- float film=world && scene.a==437.?texelFetch(sceneLight,pixel,0).a:0.;
+ float film=world && scene.a==437.?pathLight(pixel).a:0.;
  if(settings.materialView==29.){
     result=vec4(film<0.?vec3(.05,-film,.8):vec3(0.),1.);return;
  }
@@ -369,7 +403,7 @@ void main(){
  float reflectionConfidence=0.0;
  float waterReflectionSharpness=1.0;
  if(water && (effects || settings.materialView==7.0)){
-    waterLight=texelFetch(sceneLight,pixel,0);
+    waterLight=pathLight(pixel);
     float subpixelWaves=clamp(texelFetch(sceneMotion,pixel,0).z,0.0,1.0);
     waterReflectionSharpness=1.0-0.80*subpixelWaves;
     vec3 reflectionRay=reflect(direction,center.xyz);
@@ -379,7 +413,7 @@ void main(){
     // The old generic SSR was discarded by resolveEdges and used constants.
     // Explicit diagnostics first; default color and water stay unchanged.
     bool ssrInspect=settings.materialView>=18.0 && settings.materialView<=20.0;
-    float packedMaterial=ssrInspect && opaque && scene.a==17.0?texelFetch(sceneLight,pixel,0).a:0.0;
+    float packedMaterial=ssrInspect && opaque && scene.a==17.0?pathLight(pixel).a:0.0;
     vec2 reflectMaterial=packedMaterial>0.0?ssrMaterial(packedMaterial):vec2(1.0,0.0);
     if(settings.materialView==18.0){
         result=vec4(packedMaterial>0.0?vec3(reflectMaterial.y,reflectMaterial.x,ssrEligibility(reflectMaterial)):vec3(0.0),1.0);
@@ -436,7 +470,7 @@ void main(){
     reflectionEnvironment=mix(reflectionEnvironment,reflected,weight*waterReflectionSharpness);
  }
  if(effects && reflectionConfidence>0.0){
-    vec4 sampleColor=texelFetch(sceneHDR,reflectionPixel,0);
+    vec4 sampleColor=pathScene(reflectionPixel);
     vec4 surface=texelFetch(geometry,reflectionPixel,0);
     if(settings.historyValid>0.5 && staticSurface(sampleColor.a)){
         vec4 prev=reprojectOpaque(reflectionPoint,surface.xyz,sampleColor.a,size);
@@ -445,7 +479,7 @@ void main(){
     }
     vec3 lightRight=vec3(settings.rightX,settings.rightY,settings.rightZ);
     float visible=shadowVisibility(reflectionPoint,surface.xyz,sun,lightRight,probeData.shadowCascade);
-    vec3 ambient=texelFetch(sceneLight,reflectionPixel,0).rgb;
+    vec3 ambient=pathLight(reflectionPixel).rgb;
     sampleColor.rgb-=max(sampleColor.rgb-ambient,vec3(0.0))*(1.0-visible);
     reflectionEnvironment=mix(reflectionEnvironment,sampleColor.rgb,reflectionConfidence*waterReflectionSharpness);
  }
@@ -455,7 +489,12 @@ void main(){
  if((effects || bounceView) && opaque){
     if(profileFamily!=3 && !exactSun && dot(center.xyz,sun)>0.0 && traceSurface(position+center.xyz*0.045,sun,scale,size,0.09,hit))
         sunVisibility*=0.76;
+#ifdef PLUSD_CINE_FAST
     vec4 light=texelFetch(sceneLight,pixel,0);
+    light.rgb+=receiverDelta;
+#else
+    vec4 light=pathLight(pixel);
+#endif
     vec4 ambient=unpackUnorm4x8(settings.skyAmbient);
     vec3 skyTint=settings.lightDir!=0u?ambient.rgb*(5.0*ambient.a):vec3(1.0);
     vec3 solar=settings.lightDir!=0u?unpackUnorm4x8(settings.keyCloud).rgb*settings.strength:vec3(1.0);
@@ -508,8 +547,8 @@ void main(){
  // and direct/indirect lighting. No hit means no change. This experiment
  // does not yet replace a physically matched IBL specular term.
  if(settings.materialView==20.0 && propConfidence>0.0){
-    vec3 reflected=texelFetch(sceneHDR,propHit,0).rgb;
-    vec3 ambient=texelFetch(sceneLight,propHit,0).rgb;
+    vec3 reflected=pathScene(propHit).rgb;
+    vec3 ambient=pathLight(propHit).rgb;
     vec3 normal=texelFetch(geometry,propHit,0).xyz;
     vec3 lightRight=vec3(settings.rightX,settings.rightY,settings.rightZ);
     float visible=shadowVisibility(propPoint,normal,sun,lightRight,probeData.shadowCascade);

@@ -81,8 +81,12 @@ fn main() {
     println!("cargo:rerun-if-changed=shaders/scene/materials/winter-wind.glsl");
     for shader in [
         "eyes.comp",
+        "cine-path-filter.comp",
+        "cine-path-fused.comp",
+        "cine-path-filter.frag",
         "snow.vert",
         "snow.frag",
+        "glass-pane.frag",
         "compose.vert",
         "external.vert",
         "external.frag",
@@ -167,6 +171,98 @@ fn main() {
     run(Command::new(tool(&format!("spirv-val{suffix}")))
         .args(["--target-env", &target])
         .arg(&software_ray));
+    // Path experiment has a dedicated fragment module. Normal software RT
+    // never loads its additional traversal code.
+    let cine_path = Path::new(&out).join("terrain-cine-path.frag.spv");
+    run(Command::new(tool(&format!("glslc{suffix}")))
+        .args([
+            &glsl_target,
+            "-DPLUSD_SOFTWARE_RT=1",
+            "-DPLUSD_CINE_PATH=1",
+            "shaders/scene/terrain.frag",
+            "-o",
+        ])
+        .arg(&cine_path));
+    run(Command::new(tool(&format!("spirv-val{suffix}")))
+        .args(["--target-env", &target])
+        .arg(&cine_path));
+
+    let fast_source = "shaders/scene/cine-path-fast.frag";
+    let fast_out = Path::new(&out).join("cine-path-fast.frag.spv");
+    println!("cargo:rerun-if-changed={fast_source}");
+    run(Command::new(tool(&format!("glslc{suffix}")))
+        .args([&glsl_target, "-O", fast_source, "-o"])
+        .arg(&fast_out));
+    run(Command::new(tool(&format!("spirv-val{suffix}")))
+        .args(["--target-env", &target])
+        .arg(&fast_out));
+    let fast_compose = Path::new(&out).join("compose-path-fast.frag.spv");
+    run(Command::new(tool(&format!("glslc{suffix}")))
+        .args([
+            &glsl_target,
+            "-DPLUSD_CINE_FILTER=1",
+            "-DPLUSD_CINE_FAST=1",
+            "shaders/scene/compose.frag",
+            "-o",
+        ])
+        .arg(&fast_compose));
+    run(Command::new(tool(&format!("spirv-val{suffix}")))
+        .args(["--target-env", &target])
+        .arg(&fast_compose));
+    let delta_pass = Path::new(&out).join("cine-path-delta.frag.spv");
+    run(Command::new(tool(&format!("glslc{suffix}")))
+        .args([
+            &glsl_target,
+            "-DPLUSD_CINE_DELTA_PASS=1",
+            "shaders/scene/cine-path-filter.frag",
+            "-o",
+        ])
+        .arg(&delta_pass));
+    run(Command::new(tool(&format!("spirv-val{suffix}")))
+        .args(["--target-env", &target])
+        .arg(&delta_pass));
+    let delta_compose = Path::new(&out).join("compose-path-delta.frag.spv");
+    run(Command::new(tool(&format!("glslc{suffix}")))
+        .args([
+            &glsl_target,
+            "-DPLUSD_CINE_FILTER=1",
+            "-DPLUSD_CINE_DELTA=1",
+            "shaders/scene/compose.frag",
+            "-o",
+        ])
+        .arg(&delta_compose));
+    run(Command::new(tool(&format!("spirv-val{suffix}")))
+        .args(["--target-env", &target])
+        .arg(&delta_compose));
+    // Additional MRT variants are opt-in. Existing shader binaries stay unchanged.
+    for (name, flags) in [
+        ("terrain-filter.frag.spv", vec![]),
+        ("terrain-ray-filter.frag.spv", vec!["-DPLUSD_SOFTWARE_RT=1"]),
+        (
+            "terrain-path-filter.frag.spv",
+            vec!["-DPLUSD_SOFTWARE_RT=1", "-DPLUSD_CINE_PATH=1"],
+        ),
+        (
+            "world-atlas-filter.frag.spv",
+            vec!["-DPLUSD_SOFTWARE_RT=1", "-DPLUSD_ATLAS_ONLY=1"],
+        ),
+        ("compose-path-filter.frag.spv", vec![]),
+    ] {
+        let file = Path::new(&out).join(name);
+        let source = if name.starts_with("compose") {
+            "shaders/scene/compose.frag"
+        } else {
+            "shaders/scene/terrain.frag"
+        };
+        run(Command::new(tool(&format!("glslc{suffix}")))
+            .args([&glsl_target, "-DPLUSD_CINE_FILTER=1"])
+            .args(flags)
+            .args([source, "-o"])
+            .arg(&file));
+        run(Command::new(tool(&format!("spirv-val{suffix}")))
+            .args(["--target-env", &target])
+            .arg(&file));
+    }
     // Same material source and descriptors, restricted to opaque world draws.
     let atlas = Path::new(&out).join("world-atlas.frag.spv");
     run(Command::new(tool(&format!("glslc{suffix}")))

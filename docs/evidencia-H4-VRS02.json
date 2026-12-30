@@ -1,0 +1,217 @@
+{
+  "scope": "authored screen-space rate mask, stable synthetic planar reflection; not adaptive classification or smoke material VRS",
+  "candidate_sha256": "16402d7080a3d993c8323bd9c6ce24e42bb246571e73d36bdc26b7a3f12b1540",
+  "map_sha256": "1d2c9c11dc42f9f2d91e378e249d07a149bfa0b50fc79c854a3b6a45d8b88adf",
+  "tiles": [
+    60,
+    34
+  ],
+  "coarse": 1046,
+  "full": 994,
+  "visual_captures": 126,
+  "visual": {
+    "a1-a2": {
+      "exact_pixels": 18662400,
+      "pixels": 18662400,
+      "max_rgb8": 0,
+      "mae_rgb8": 0.0
+    },
+    "b1-b2": {
+      "exact_pixels": 18662400,
+      "pixels": 18662400,
+      "max_rgb8": 0,
+      "mae_rgb8": 0.0
+    },
+    "a1-b1": {
+      "exact_pixels": 18660864,
+      "pixels": 18662400,
+      "max_rgb8": 1,
+      "mae_rgb8": 2.7434842249657064e-05
+    },
+    "a1-c": {
+      "exact_pixels": 18658570,
+      "pixels": 18662400,
+      "max_rgb8": 1,
+      "mae_rgb8": 6.846207704618198e-05
+    },
+    "a1-bad": {
+      "exact_pixels": 18662400,
+      "pixels": 18662400,
+      "max_rgb8": 0,
+      "mae_rgb8": 0.0
+    }
+  },
+  "events_before_revoke": {
+    "exact_pixels": 8260330,
+    "pixels": 8294400,
+    "max_rgb8": 1,
+    "mae_rgb8": 0.0013929478523662551
+  },
+  "events_after_revoke": {
+    "exact_pixels": 66355188,
+    "pixels": 66355200,
+    "max_rgb8": 1,
+    "mae_rgb8": 6.028163580246914e-08
+  },
+  "measure": [
+    {
+      "case": "a1",
+      "mode": "off",
+      "metrics": {
+        "warmup": 120.0,
+        "samples": 240.0,
+        "fps": 95.14,
+        "p50_ms": 9.224,
+        "p95_ms": 16.781,
+        "p99_ms": 17.476,
+        "max_ms": 25.707,
+        "over_60hz": 13.0,
+        "prepare_p95_ms": 0.004,
+        "fence_p95_ms": 0.0,
+        "remainder_p95_ms": 0.004,
+        "draw_fence_p95_ms": 16.489
+      }
+    },
+    {
+      "case": "b1",
+      "mode": "region",
+      "metrics": {
+        "warmup": 120.0,
+        "samples": 240.0,
+        "fps": 97.01,
+        "p50_ms": 9.394,
+        "p95_ms": 16.672,
+        "p99_ms": 17.111,
+        "max_ms": 17.679,
+        "over_60hz": 13.0,
+        "prepare_p95_ms": 0.003,
+        "fence_p95_ms": 0.0,
+        "remainder_p95_ms": 0.003,
+        "draw_fence_p95_ms": 16.384
+      }
+    },
+    {
+      "case": "b2",
+      "mode": "region",
+      "metrics": {
+        "warmup": 120.0,
+        "samples": 240.0,
+        "fps": 97.22,
+        "p50_ms": 9.201,
+        "p95_ms": 16.598,
+        "p99_ms": 16.744,
+        "max_ms": 16.825,
+        "over_60hz": 8.0,
+        "prepare_p95_ms": 0.003,
+        "fence_p95_ms": 0.0,
+        "remainder_p95_ms": 0.003,
+        "draw_fence_p95_ms": 16.284
+      }
+    },
+    {
+      "case": "a2",
+      "mode": "off",
+      "metrics": {
+        "warmup": 120.0,
+        "samples": 240.0,
+        "fps": 95.12,
+        "p50_ms": 9.296,
+        "p95_ms": 16.934,
+        "p99_ms": 17.533,
+        "max_ms": 17.636,
+        "over_60hz": 15.0,
+        "prepare_p95_ms": 0.004,
+        "fence_p95_ms": 0.0,
+        "remainder_p95_ms": 0.004,
+        "draw_fence_p95_ms": 16.519
+      }
+    }
+  ],
+  "profile": [
+    {
+      "case": "a1",
+      "mode": "off",
+      "metrics": {
+        "prepare": 0.008575,
+        "sun": 0.05105,
+        "spot": 0.0,
+        "planar": 0.543475,
+        "scene": 6.11645,
+        "compose": 3.7595,
+        "history": 0.14475,
+        "scene_geometry": 5.708975,
+        "path_filter": 0.40747500000000003
+      }
+    },
+    {
+      "case": "b1",
+      "mode": "region",
+      "metrics": {
+        "prepare": 0.008175,
+        "sun": 0.051250000000000004,
+        "spot": 0.0,
+        "planar": 0.390825,
+        "scene": 6.360125,
+        "compose": 3.1721250000000003,
+        "history": 0.127975,
+        "scene_geometry": 5.94515,
+        "path_filter": 0.414975
+      }
+    },
+    {
+      "case": "b2",
+      "mode": "region",
+      "metrics": {
+        "prepare": 0.008225,
+        "sun": 0.0511,
+        "spot": 0.0,
+        "planar": 0.485475,
+        "scene": 6.43185,
+        "compose": 3.231525,
+        "history": 0.13275,
+        "scene_geometry": 6.016175,
+        "path_filter": 0.41564999999999996
+      }
+    },
+    {
+      "case": "a2",
+      "mode": "off",
+      "metrics": {
+        "prepare": 0.00865,
+        "sun": 0.051375,
+        "spot": 0.0,
+        "planar": 0.5616,
+        "scene": 6.3546,
+        "compose": 3.160825,
+        "history": 0.133275,
+        "scene_geometry": 5.9353,
+        "path_filter": 0.419325
+      }
+    }
+  ],
+  "memory": [
+    {
+      "mode": "off",
+      "peak_heap_bytes": {
+        "2": 9856,
+        "0": 218821632,
+        "1": 1398112
+      },
+      "allocs": 36,
+      "frees": 36
+    },
+    {
+      "mode": "region",
+      "peak_heap_bytes": {
+        "2": 9856,
+        "0": 218825728,
+        "1": 1398112
+      },
+      "allocs": 38,
+      "frees": 38
+    }
+  ],
+  "tests": 243,
+  "initial_wall_clock_revoked": true,
+  "global_default": false
+}

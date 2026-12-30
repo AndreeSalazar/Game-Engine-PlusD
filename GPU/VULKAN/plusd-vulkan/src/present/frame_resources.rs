@@ -62,13 +62,18 @@ impl SceneFrame {
         format: vk::Format,
         planar_enabled: bool,
         winter_enabled: bool,
+        glass_enabled: bool,
+        vrs_region: bool,
         scene_probe: &crate::memory::Buffer,
         pool: &Pool,
         queue: vk::Queue,
     ) -> Result<Self, Error> {
-        let planar = planar_enabled
+        let mut planar = planar_enabled
             .then(|| PlanarTarget::new(device, memory, extent))
             .transpose()?;
+        if vrs_region && let Some(target) = &mut planar {
+            target.region = super::vrs_region::load(device, memory, pool, queue, target.extent)?;
+        }
         let hdr = FrameImage::new(device, memory, extent, HDR)?;
         let geometry = FrameImage::new(device, memory, extent, HDR)?;
         let motion = FrameImage::new(device, memory, extent, HDR)?;
@@ -101,13 +106,18 @@ impl SceneFrame {
             light.view,
             planar.as_ref().map_or(hdr.view, |target| target.color.view),
         ];
+        let path_frame = crate::cine_path_filter::frame_enabled()
+            .then(|| super::path_frame::PathFrame::new(device, memory, extent, views, scene_probe))
+            .transpose()?;
         let tile_extent = vk::Extent2D {
             width: extent.width.div_ceil(4),
             height: extent.height.div_ceil(4),
         };
         // An observed prior visibility mask is only an advisory workload hint.
         // The actual radiance image is recomputed every frame.
-        let radiance_points = if let Some(path) = std::env::var_os("PLUSD_RADIANCE_HINT") {
+        let radiance_points = if let Some(path) =
+            std::env::var_os("PLUSD_RADIANCE_HINT").filter(|_| path_frame.is_none())
+        {
             let expected = u64::from(tile_extent.width) * u64::from(tile_extent.height) * 4;
             let bytes = std::fs::metadata(&path)
                 .ok()
@@ -169,7 +179,9 @@ impl SceneFrame {
             None
         };
         let mut inputs = views.to_vec();
-        if let Some(cache) = &radiance_points {
+        if let Some(path) = &path_frame {
+            inputs.extend(path.compose_views());
+        } else if let Some(cache) = &radiance_points {
             inputs.extend([
                 cache.image.view,
                 cache
@@ -180,13 +192,32 @@ impl SceneFrame {
         } else {
             inputs.extend([hdr.view, hdr.view]);
         }
+        let glass_pipeline =
+            if glass_enabled || std::env::var("PLUSD_GLASS_PANE").as_deref() == Ok("1") {
+                if radiance_points.is_some()
+                    || (path_frame.is_some() && !crate::cine_path_filter::frame_delta())
+                {
+                    return Err(Error::Unsupported(
+                        "glass requires raster, raw CINE or CINE delta",
+                    ));
+                }
+                eprintln!("GLASS_PANE ready: current HDR, bounded screen-space slab");
+                Some(Pipeline::new_glass_pane(
+                    device,
+                    format,
+                    &inputs,
+                    scene_probe,
+                )?)
+            } else {
+                None
+            };
         let mut compose = Pipeline::new_composition(device, format, &inputs, scene_probe)?;
         let mut snow = winter_enabled
             .then(|| Pipeline::new_snow(device, format, geometry.view, scene_probe))
             .transpose()?;
         let alias_mode = std::env::var("PLUSD_HISTORY_ALIAS").unwrap_or_default();
         let history_alias = if matches!(alias_mode.as_str(), "1" | "2") {
-            if radiance_points.is_some() {
+            if radiance_points.is_some() || path_frame.is_some() || glass_pipeline.is_some() {
                 eprintln!("HISTORY_ALIAS fallback: experimental radiance cache pins frame views");
                 None
             } else {
@@ -238,8 +269,10 @@ impl SceneFrame {
             None
         };
         Ok(Self {
+            glass_pipeline,
             compose,
             radiance_points,
+            path_frame,
             snow,
             history_alias,
             hdr,

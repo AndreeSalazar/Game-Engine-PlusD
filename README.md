@@ -175,6 +175,10 @@ La [guía de organización](docs/ORGANIZACION.md) explica dónde añadir un mód
 
 El papel y el estado de cada backend están detallados en [GPU/README.md](GPU/README.md).
 
+## Iluminacion hibrida y RVS
+
+El [plan H0-H7](docs/PLAN-MADUREZ-HIBRIDA.md) documenta las rutas optativas de RT software, CINE, vidrio, humo y VRS regional. Raster sigue siendo la base; los resultados locales no certifican el juego globalmente. [RVS 0.1](docs/H5-RVS01.md) es la Reconstruccion Visual Selectiva de PlusD: contrato LV y oraculo espacial independiente, pendiente de integracion GPU.
+
 ## Prioridades
 
 1. Cerrar la línea base P0 de Costa con perfiles de día/noche, revisión visual y medición reproducible.

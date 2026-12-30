@@ -528,6 +528,7 @@ dependencies = [
  "plusd-kernel-gpu",
  "plusd-physics",
  "plusd-render",
+ "plusd-rvs",
  "plusd-scene",
  "plusd-shadow",
  "plusd-terrain",
@@ -1466,6 +1467,10 @@ dependencies = [
  "libm",
  "wgpu",
 ]
+
+[[package]]
+name = "plusd-rvs"
+version = "0.1.0"
 
 [[package]]
 name = "plusd-scene"

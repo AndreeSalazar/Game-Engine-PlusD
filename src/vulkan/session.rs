@@ -159,6 +159,7 @@ impl Session {
         if let Some(coast) = &self.coast {
             coast.upload(present)?;
         } else {
+            present.configure_glass(false);
             let mesh = plusd_terrain::generate(self.seed);
             let end = mesh.chunks.last().ok_or("valle sin terreno")?.indices.end as usize;
             present.set_terrain(&mesh.vertices, &mesh.indices[..end])?;

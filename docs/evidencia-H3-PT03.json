@@ -1,0 +1,160 @@
+{
+  "stage": "H3-PT03",
+  "status": "yellow_laboratory",
+  "cpu_tests_passed": 234,
+  "initial_guides_rejected": true,
+  "synthetic_material_edge_guard": true,
+  "visual_raw_pilot": {
+    "gpu": "RTX 3060",
+    "release": true,
+    "frames_per_case": 24,
+    "cases": [
+      {
+        "case": "full",
+        "sha256": "4b6f8e77e21d5dde702c5a2c6a8094e5299f5f0229c769f654ec667ffe15b937",
+        "seconds_including_startup": 43.406,
+        "resolution": [
+          1280,
+          720
+        ],
+        "validation_errors_observed": 0
+      },
+      {
+        "case": "full-repeat",
+        "sha256": "4b6f8e77e21d5dde702c5a2c6a8094e5299f5f0229c769f654ec667ffe15b937",
+        "seconds_including_startup": 2.157,
+        "resolution": [
+          1280,
+          720
+        ],
+        "validation_errors_observed": 0
+      },
+      {
+        "case": "signal",
+        "sha256": "cc731250fbf03186ee4947d1aff33b4d36807e5c1a9091b495f68786bd0400b1",
+        "seconds_including_startup": 2.421,
+        "resolution": [
+          1280,
+          720
+        ],
+        "validation_errors_observed": 0
+      },
+      {
+        "case": "normal",
+        "sha256": "cc731250fbf03186ee4947d1aff33b4d36807e5c1a9091b495f68786bd0400b1",
+        "seconds_including_startup": 2.416,
+        "resolution": [
+          1280,
+          720
+        ],
+        "validation_errors_observed": 0
+      },
+      {
+        "case": "depth",
+        "sha256": "cc731250fbf03186ee4947d1aff33b4d36807e5c1a9091b495f68786bd0400b1",
+        "seconds_including_startup": 2.426,
+        "resolution": [
+          1280,
+          720
+        ],
+        "validation_errors_observed": 0
+      },
+      {
+        "case": "diffuse",
+        "sha256": "cc731250fbf03186ee4947d1aff33b4d36807e5c1a9091b495f68786bd0400b1",
+        "seconds_including_startup": 2.357,
+        "resolution": [
+          1280,
+          720
+        ],
+        "validation_errors_observed": 0
+      }
+    ],
+    "aa": {
+      "pixels": 921600,
+      "exact": 921600,
+      "max_delta": 0,
+      "mae": 0.0
+    },
+    "ab_vs_pt02": {
+      "pixels": 921600,
+      "exact": 395434,
+      "max_delta": 142,
+      "mae": 10.436480758101851
+    },
+    "claim": "short visual pilot only; no FPS or quality promotion"
+  },
+  "corrected_guides": {
+    "frames_per_case": 4,
+    "cases": [
+      {
+        "case": "signal",
+        "sha256": "3557558de5cfb7dddcd4d39e86a1263b80555ffeed05160a80935cac38b2ddfd",
+        "seconds_including_startup": 42.189,
+        "resolution": [
+          1280,
+          720
+        ],
+        "validation_errors_observed": 0
+      },
+      {
+        "case": "normal",
+        "sha256": "5061ff80918346d997f8c1156f7f3511230c5f36b3d3160729c00bf0429c82f2",
+        "seconds_including_startup": 1.842,
+        "resolution": [
+          1280,
+          720
+        ],
+        "validation_errors_observed": 0
+      },
+      {
+        "case": "depth",
+        "sha256": "be31c57f6e07ae2517ffefccdd9f4326caf923000e58d61dafe8d14f64a16334",
+        "seconds_including_startup": 2.242,
+        "resolution": [
+          1280,
+          720
+        ],
+        "validation_errors_observed": 0
+      },
+      {
+        "case": "diffuse",
+        "sha256": "1daeb8c4ab001099936aa6b6b338fd22a3e301bdaa70c32979dbe5553c51a391",
+        "seconds_including_startup": 2.292,
+        "resolution": [
+          1280,
+          720
+        ],
+        "validation_errors_observed": 0
+      }
+    ]
+  },
+  "offline_filter": {
+    "pixels": 921600,
+    "valid_receivers": 640860,
+    "raw": {
+      "pairs": 1277362,
+      "mean_abs_gradient": 0.010325120761990547,
+      "p95_abs_gradient": 0.05110714212059975
+    },
+    "filtered": {
+      "pairs": 1277362,
+      "mean_abs_gradient": 0.0005253635463304818,
+      "p95_abs_gradient": 0.001356396940536797
+    },
+    "raw_mean": 0.010354695841670036,
+    "filtered_mean": 0.010355575010180473,
+    "flat_invariant": true,
+    "background_zero": true,
+    "inputs": {
+      "signal": "3557558de5cfb7dddcd4d39e86a1263b80555ffeed05160a80935cac38b2ddfd",
+      "normal": "5061ff80918346d997f8c1156f7f3511230c5f36b3d3160729c00bf0429c82f2",
+      "depth": "be31c57f6e07ae2517ffefccdd9f4326caf923000e58d61dafe8d14f64a16334",
+      "diffuse": "1daeb8c4ab001099936aa6b6b338fd22a3e301bdaa70c32979dbe5553c51a391"
+    },
+    "output_sha256": "56212d005a7d63decffeef72cab7c8bd8d53def9c8ad1d13b5f55dc988f08867",
+    "scope": "offline oracle from 8-bit diagnostics; gradient reduction is not physically correct GI, nor native filter or FPS"
+  },
+  "candidate_release_sha": "96F3156F79C5A15F883A4254D5B260685A79E6A675A573816BA97F87D71F2DD1",
+  "master_release_sha": "ACE8870D18D9C9EAEE873325A45209F41F67A20068285FB759E09E1669E1333D"
+}
