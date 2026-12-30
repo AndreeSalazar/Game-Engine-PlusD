@@ -7,7 +7,7 @@ El crate plusd-cpu-kernels es hoja independiente sin Vulkan ni dependencias exte
 | N01 | pack.rs, Vulkan mesh | bits exactos, canarios, A/B, RGB control | piloto verificado |
 | N02 | conversion ASH/UV, loader/assets | limites de formato, NaN/Inf, indices, oraculo bytes | piloto verificado: CPU-ASH-02 |
 | N03 | matrices/vectores, escena | precision y escala, CPU perfil medido | evaluado: conservar glam, CPU-MATRIX-03 |
-| N04 | AABB/frustum, visibilidad | mismos IDs, sin falsos descartes, carga masiva | banco numerico verificado, runtime pendiente: CPU-FRUSTUM-04 |
+| N04 | AABB/frustum, visibilidad | mismos IDs, sin falsos descartes, carga masiva | piloto verificado: CPU-FRUSTUM-04 (optativo) |
 | N05 | min/max y bounds | conservador exacto, negativos y extremos | piloto verificado: CPU-BOUNDS-05 |
 | N06 | skinning/blend, animacion | pose y jitter, tolerancia artistica | pendiente |
 | N07 | contacto/impulso, fisica | invariantes, estabilidad, reproducibilidad | pendiente |
