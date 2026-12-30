@@ -126,7 +126,7 @@ void main() {
     actorAnchor=vec4(0);
     // Static authored fixture only: provoking vertex is a face ID when mesh
     // topology has been audited. Not a general object ID or runtime admission.
-    if(material==438.0) actorAnchor.x=float(gl_VertexIndex)+1.0;
+    if(material==438.0) actorAnchor.xyz=vec3(float(gl_VertexIndex)+1.0,strandFrame.xy);
     if(material==437.0 && camera.walk_time>=0.0 && motion.data.length()>=9 && motion.data[1]!=0u){
         vec3 root=uintBitsToFloat(uvec3(motion.data[5],motion.data[6],motion.data[7]));
         actorAnchor=vec4(root+camera.actor_transform.xyz,1.0);

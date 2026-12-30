@@ -193,7 +193,7 @@ void main() {
         vec3 albedo=clamp(tint,vec3(0.0),vec3(1.0));
         vec3 diffuse=albedo*(1.0-metal);
 #ifdef PLUSD_RVS_LIVE
-        uint face=uint(actorAnchor.x);
+        uint face=uint(actorAnchor.y)|(uint(actorAnchor.z)<<16u);
         bool protect=gl_FragCoord.x>=638. && gl_FragCoord.x<643.;
         rvsGuide=rvsPackGuide(worldToView*n,geometry.w,diffuse,face,protect);
 #endif

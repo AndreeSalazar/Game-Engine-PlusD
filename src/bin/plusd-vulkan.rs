@@ -102,6 +102,7 @@ fn shadow_stage(stage: &str) -> Result<u32, Box<dyn Error>> {
         "rvs-live-native" => Ok(43),
         "rvs-live-selective" => Ok(44),
         "rvs-live-mask" => Ok(45),
+        "rvs-live-identity" => Ok(46),
         "rvs-live-raster" => Ok(0),
         _ => Err(format!("unknown shadow diagnostic stage: {stage}").into()),
     }

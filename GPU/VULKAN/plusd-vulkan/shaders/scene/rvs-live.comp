@@ -75,6 +75,13 @@ bool tile_reconstruct(uvec2 xy,Guide target,uvec2 tileXY,uvec2 size,out vec3 c) 
 }
 void main(){
     uvec2 xy=gl_GlobalInvocationID.xy;
+    if(p.mode==2u){
+        if(xy.x>=WIDTH || xy.y>=HEIGHT) return;
+        Guide g=decodeGuide(xy.y*WIDTH+xy.x);
+        uint ns=g.tag.x>>20u, local=g.tag.x&0xfffffu;
+        vec3 rgb=vec3(ns&63u,(ns>>6u)&63u,local&63u)/63.;
+        imageStore(results,ivec2(xy),g.tag.x==0u?vec4(0.):vec4(rgb,1.));return;
+    }
     if(p.mode==0u) {
         if(xy.x>=WIDTH || xy.y>=HEIGHT) return;
         uint i=xy.y*WIDTH+xy.x;

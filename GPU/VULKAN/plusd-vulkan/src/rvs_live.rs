@@ -6,7 +6,11 @@ pub(crate) fn enabled() -> bool {
     std::env::var("PLUSD_RVS_LIVE").as_deref() == Ok("1")
         && matches!(
             std::env::var("PLUSD_SHADOW_STAGE").as_deref(),
-            Ok("rvs-live-native" | "rvs-live-selective" | "rvs-live-mask" | "rvs-live-raster")
+            Ok("rvs-live-native"
+                | "rvs-live-selective"
+                | "rvs-live-mask"
+                | "rvs-live-raster"
+                | "rvs-live-identity")
         )
 }
 pub(crate) struct Live {
@@ -176,7 +180,11 @@ impl Live {
         for (i, v) in camera.iter().flatten().enumerate() {
             words[i] = v.to_bits();
         }
-        words[16] = u32::from(view == 44 || view == 45);
+        words[16] = if view == 46 {
+            2
+        } else {
+            u32::from(view == 44 || view == 45)
+        };
         // SAFETY: same single queue, scene uniform remains live; transfer/host
         // writes to the uniform are made visible to the new compute consumer.
         unsafe {

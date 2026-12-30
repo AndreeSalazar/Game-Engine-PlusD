@@ -1,0 +1,134 @@
+{
+  "captures": [
+    {
+      "name": "identity",
+      "sha256": "985a1490c2022f3b9eec560967019f5b66075b087689adeba9c699dd78bac230",
+      "identities": [
+        "RVS_ID layer=0 certified_vertices=56/56",
+        "RVS_ID layer=2 certified_vertices=4/4",
+        "RVS_ID layer=3 certified_vertices=4/4",
+        "RVS_ID layer=4 certified_vertices=0/4"
+      ]
+    },
+    {
+      "name": "identity_repeat",
+      "sha256": "985a1490c2022f3b9eec560967019f5b66075b087689adeba9c699dd78bac230",
+      "identities": [
+        "RVS_ID layer=0 certified_vertices=56/56",
+        "RVS_ID layer=2 certified_vertices=4/4",
+        "RVS_ID layer=3 certified_vertices=4/4",
+        "RVS_ID layer=4 certified_vertices=0/4"
+      ]
+    },
+    {
+      "name": "native",
+      "sha256": "4db4cb85619f4cee6efb571490bedc24047e0706912c1dfa6ebdb0b1aa3ba2de",
+      "identities": [
+        "RVS_ID layer=0 certified_vertices=56/56",
+        "RVS_ID layer=2 certified_vertices=4/4",
+        "RVS_ID layer=3 certified_vertices=4/4",
+        "RVS_ID layer=4 certified_vertices=0/4"
+      ]
+    },
+    {
+      "name": "selective",
+      "sha256": "c4e4ff871dd337bdf9d33bb11c92e4c68c129de3ed28442d54d9d66440cea06b",
+      "identities": [
+        "RVS_ID layer=0 certified_vertices=56/56",
+        "RVS_ID layer=2 certified_vertices=4/4",
+        "RVS_ID layer=3 certified_vertices=4/4",
+        "RVS_ID layer=4 certified_vertices=0/4"
+      ]
+    },
+    {
+      "name": "mask",
+      "sha256": "5cb910a86f87b0fbfe81b0209e5e3e6fe9e7b3677eb6ca22c3a27743bca89775",
+      "identities": [
+        "RVS_ID layer=0 certified_vertices=56/56",
+        "RVS_ID layer=2 certified_vertices=4/4",
+        "RVS_ID layer=3 certified_vertices=4/4",
+        "RVS_ID layer=4 certified_vertices=0/4"
+      ]
+    },
+    {
+      "name": "master-raster",
+      "sha256": "05c087cefbabd1df36d4424e82a35bc85406cfb1981f1858237d1008657e6fd4",
+      "identities": []
+    },
+    {
+      "name": "live-raster",
+      "sha256": "05c087cefbabd1df36d4424e82a35bc85406cfb1981f1858237d1008657e6fd4",
+      "identities": [
+        "RVS_ID layer=0 certified_vertices=56/56",
+        "RVS_ID layer=2 certified_vertices=4/4",
+        "RVS_ID layer=3 certified_vertices=4/4",
+        "RVS_ID layer=4 certified_vertices=0/4"
+      ]
+    }
+  ],
+  "id_counts": [
+    {
+      "namespace": 0,
+      "local_low6": 0,
+      "pixels": 316664
+    },
+    {
+      "namespace": 1,
+      "local_low6": 1,
+      "pixels": 217375
+    },
+    {
+      "namespace": 1,
+      "local_low6": 5,
+      "pixels": 240838
+    },
+    {
+      "namespace": 1,
+      "local_low6": 9,
+      "pixels": 21488
+    },
+    {
+      "namespace": 1,
+      "local_low6": 33,
+      "pixels": 12720
+    },
+    {
+      "namespace": 1,
+      "local_low6": 41,
+      "pixels": 413
+    },
+    {
+      "namespace": 3,
+      "local_low6": 1,
+      "pixels": 56051
+    },
+    {
+      "namespace": 4,
+      "local_low6": 1,
+      "pixels": 56051
+    }
+  ],
+  "raster": {
+    "pixels": 921600,
+    "exact": 921600,
+    "max": 0,
+    "p95": 0
+  },
+  "diagnostic_ab": {
+    "pixels": 921600,
+    "exact": 920766,
+    "max": 1,
+    "p95": 0
+  },
+  "stage": "H5-RVS09",
+  "tests": {
+    "backend": 79,
+    "app": 173,
+    "rvs_previous": 16,
+    "ignored": 1,
+    "clippy": true
+  },
+  "identity_scope": "deterministic layer namespace + planar connected authored component, unchanged order",
+  "promotion": false,
+  "master_unchanged": true
+}
