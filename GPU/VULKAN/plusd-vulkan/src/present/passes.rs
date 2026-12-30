@@ -144,11 +144,13 @@ impl<W> Present<W> {
             // SAFETY: the frame fence has completed the last use; the buffer is live and
             // has TRANSFER_DST usage. Both commands are outside rendering.
             unsafe {
-                audit.write(dev, command, buffer, 0, bytemuck::bytes_of(&pose));
-                self.device.cmd_pipeline_barrier2(
-                    command,
-                    &vk::DependencyInfo::default().buffer_memory_barriers(&dependency),
-                );
+                if audit.needs_write(super::uniform_audit::Slot::Pose, bytemuck::cast(pose)) {
+                    audit.write(dev, command, buffer, 0, bytemuck::bytes_of(&pose));
+                    self.device.cmd_pipeline_barrier2(
+                        command,
+                        &vk::DependencyInfo::default().buffer_memory_barriers(&dependency),
+                    );
+                }
                 // Also expose the world basis and render clock to rainy sectors.
                 // The camera occupies the same four reserved vec4s on every map.
                 if t.winter_footprints.is_none()
@@ -472,12 +474,17 @@ impl<W> Present<W> {
             let bytes = bytemuck::cast_slice(&receiver);
             let barrier = [dependency[0].offset(offset).size(bytes.len() as u64)];
             // SAFETY: this tail belongs to the frame-fenced uniform buffer.
-            unsafe {
-                audit.write(dev, command, buffer, offset, bytes);
-                self.device.cmd_pipeline_barrier2(
-                    command,
-                    &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
-                );
+            if audit.needs_write(
+                super::uniform_audit::Slot::Cascades,
+                bytemuck::cast(receiver),
+            ) {
+                unsafe {
+                    audit.write(dev, command, buffer, offset, bytes);
+                    self.device.cmd_pipeline_barrier2(
+                        command,
+                        &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
+                    );
+                }
             }
             audit.end_frame();
             if let Some(timer) = &self.timer {

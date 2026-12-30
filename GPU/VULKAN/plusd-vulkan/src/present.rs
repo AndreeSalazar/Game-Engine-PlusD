@@ -790,10 +790,13 @@ impl<W> Present<W> {
         };
 
         let command = self.pool.begin()?;
+        #[cfg(feature = "preview")]
+        if let Some(t) = &self.terrain {
+            t.frame.uniform_audit.begin_submission();
+        }
         self.record(command, image, color, camera, clear_only)?;
         // SAFETY: el command buffer está grabando y pertenece al pool.
         unsafe { self.device.end_command_buffer(command) }.map_err(Error::Vulkan)?;
-
         let wait = [vk::SemaphoreSubmitInfo::default()
             .semaphore(self.sync.image_available())
             .stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)];
@@ -815,10 +818,13 @@ impl<W> Present<W> {
         }
         .map_err(Error::Vulkan)?;
         self.sync.submitted();
+        #[cfg(feature = "preview")]
+        if let Some(t) = &self.terrain {
+            t.frame.uniform_audit.commit_submission();
+        }
         if let Some(trace) = &mut self.budget_trace {
             trace.submitted();
         }
-
         #[cfg(feature = "preview")]
         {
             self.timing_pending = self.timer.is_some() && camera.is_some();

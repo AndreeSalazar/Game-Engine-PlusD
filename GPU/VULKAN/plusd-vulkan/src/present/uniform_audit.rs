@@ -1,8 +1,11 @@
 //! Diagnostic mirror of recorded scene uniform updates, not a GPU readback.
 //! Tracks words across overlapping ranges; the first write is deliberately unknown.
-//! No commands or barriers are skipped; normal mode allocates no mirror.
+//! Audit alone skips nothing; opt-in dedup tracks two fixed packets.
 use ash::vk;
-use std::{cell::RefCell, collections::BTreeMap};
+use std::{
+    cell::{Cell, RefCell},
+    collections::BTreeMap,
+};
 
 #[derive(Default, Debug, PartialEq, Eq)]
 struct Stats {
@@ -109,13 +112,97 @@ impl Ledger {
     }
 }
 
-pub(super) struct Audit(RefCell<Option<Ledger>>);
+// Two fixed, disjoint 48-byte packets. Keep recorded state separate
+// until queue_submit2 succeeds. Subsequent recording waits the frame fence.
+#[derive(Clone, Copy)]
+pub(super) enum Slot {
+    Pose = 0,
+    Cascades = 1,
+}
+struct Dedup {
+    committed: [Cell<Option<[u8; 48]>>; 2],
+    pending: [Cell<Option<[u8; 48]>>; 2],
+    report: bool,
+    counts: Cell<[u64; 4]>,
+    frames: Cell<u64>,
+}
+impl Dedup {
+    fn new(report: bool) -> Self {
+        Self {
+            committed: Default::default(),
+            pending: Default::default(),
+            report,
+            counts: Cell::new([0; 4]),
+            frames: Cell::new(0),
+        }
+    }
+    fn begin(&self) {
+        for p in &self.pending {
+            p.set(None);
+        }
+    }
+    fn admit(&self, slot: Slot, bytes: [u8; 48]) -> bool {
+        let i = slot as usize;
+        let previous = self.pending[i].get().or_else(|| self.committed[i].get());
+        let write = previous != Some(bytes);
+        if write {
+            self.pending[i].set(Some(bytes));
+        }
+        if self.report {
+            let mut counts = self.counts.get();
+            counts[i * 2 + usize::from(!write)] += 1;
+            self.counts.set(counts);
+        }
+        write
+    }
+    fn commit(&self) {
+        for i in 0..2 {
+            if let Some(bytes) = self.pending[i].take() {
+                self.committed[i].set(Some(bytes));
+            }
+        }
+    }
+    fn end_frame(&self) {
+        if !self.report {
+            return;
+        }
+        let frame = self.frames.get() + 1;
+        self.frames.set(frame);
+        if frame.is_multiple_of(60) {
+            let [pose_write, pose_skip, cascade_write, cascade_skip] = self.counts.get();
+            eprintln!(
+                "UNIFORM_DEDUP frames={frame} pose_write={pose_write} pose_skip={pose_skip} cascade_write={cascade_write} cascade_skip={cascade_skip} skipped_bytes={}",
+                48 * (pose_skip + cascade_skip)
+            );
+        }
+    }
+}
+
+pub(super) struct Audit {
+    ledger: Option<RefCell<Ledger>>,
+    dedup: Option<Dedup>,
+}
 impl Audit {
     pub(super) fn new() -> Self {
-        Self(RefCell::new(
-            (std::env::var("PLUSD_UNIFORM_AUDIT").as_deref() == Ok("1"))
-                .then(|| Ledger::new(crate::pipeline::SCENE_BUFFER_BYTES)),
-        ))
+        let report = std::env::var("PLUSD_UNIFORM_AUDIT").as_deref() == Ok("1");
+        Self {
+            ledger: report.then(|| RefCell::new(Ledger::new(crate::pipeline::SCENE_BUFFER_BYTES))),
+            dedup: (std::env::var("PLUSD_UNIFORM_DEDUP").as_deref() == Ok("1"))
+                .then(|| Dedup::new(report)),
+        }
+    }
+    pub(super) fn begin_submission(&self) {
+        if let Some(d) = &self.dedup {
+            d.begin();
+        }
+    }
+    pub(super) fn commit_submission(&self) {
+        if let Some(d) = &self.dedup {
+            d.commit();
+        }
+    }
+    pub(super) fn needs_write(&self, slot: Slot, bytes: [u8; 48]) -> bool {
+        self.dedup.as_ref().is_none_or(|d| d.admit(slot, bytes))
     }
     pub(super) unsafe fn write(
         &self,
@@ -125,8 +212,8 @@ impl Audit {
         offset: u64,
         bytes: &[u8],
     ) {
-        if let Some(state) = self.0.borrow_mut().as_mut() {
-            state.observe(offset, bytes);
+        if let Some(state) = &self.ledger {
+            state.borrow_mut().observe(offset, bytes);
         }
         // SAFETY: call sites retain original frame-fence, range and usage guarantees.
         unsafe {
@@ -134,8 +221,11 @@ impl Audit {
         }
     }
     pub(super) fn end_frame(&self) {
-        if let Some(state) = self.0.borrow_mut().as_mut() {
-            state.end_frame();
+        if let Some(state) = &self.ledger {
+            state.borrow_mut().end_frame();
+        }
+        if let Some(d) = &self.dedup {
+            d.end_frame();
         }
     }
 }
@@ -179,4 +269,30 @@ mod tests {
         l.observe(0, bytemuck::bytes_of(&(-0f32)));
         assert_eq!(l.ranges[&(0, 4)].repeated_calls, 1);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn dedup_only_trusts_successfully_submitted_exact_packet_until_new_generation() {
+    let d = Dedup::new(true);
+    let a = [0u8; 48];
+    let mut b = a;
+    b[3] = 128; // signed zero / different byte
+    d.begin();
+    assert!(d.admit(Slot::Pose, a));
+    d.begin(); // aborted recording does not publish
+    assert!(d.admit(Slot::Pose, a));
+    d.commit();
+    d.begin();
+    assert!(!d.admit(Slot::Pose, a));
+    assert!(d.admit(Slot::Cascades, a));
+    d.commit();
+    d.begin();
+    assert!(d.admit(Slot::Pose, b));
+    d.begin(); // abort changed packet; original still valid
+    assert!(!d.admit(Slot::Pose, a));
+    assert!(!d.admit(Slot::Cascades, a));
+    let fresh = Dedup::new(false);
+    assert!(fresh.admit(Slot::Pose, a));
+    assert!(fresh.admit(Slot::Cascades, a));
 }
