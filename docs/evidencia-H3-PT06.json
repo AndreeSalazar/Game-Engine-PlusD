@@ -1,0 +1,323 @@
+{
+  "stage": "H3-PT06",
+  "status": "yellow_memory_candidate_rejected_fps",
+  "backend_tests": 71,
+  "app_tests": 165,
+  "ignored": 1,
+  "fused": {
+    "frame": {
+      "gpu": "RTX 3060",
+      "cases": [
+        {
+          "case": "fused-a",
+          "sha256": "6895b51b82631fcb338188a040745ff8253068d0343f07000361f9ba9874107e",
+          "seconds_including_startup": 43.769,
+          "resolution": [
+            1280,
+            720
+          ],
+          "validation_errors_observed": 0
+        },
+        {
+          "case": "fused-b",
+          "sha256": "6895b51b82631fcb338188a040745ff8253068d0343f07000361f9ba9874107e",
+          "seconds_including_startup": 2.126,
+          "resolution": [
+            1280,
+            720
+          ],
+          "validation_errors_observed": 0
+        },
+        {
+          "case": "graphics",
+          "sha256": "c66b52c0a2a6d26e32c11f8ea8617589a519dc08593201e521d242468bdaf977",
+          "seconds_including_startup": 2.244,
+          "resolution": [
+            1280,
+            720
+          ],
+          "validation_errors_observed": 0
+        }
+      ],
+      "aa": {
+        "pixels": 921600,
+        "exact": 921600,
+        "max_delta": 0,
+        "mae": 0.0
+      },
+      "ab": {
+        "pixels": 921600,
+        "exact": 912874,
+        "max_delta": 1,
+        "mae": 0.003176359953703704
+      },
+      "control_vs_pt05": {
+        "pixels": 921600,
+        "exact": 921600,
+        "max_delta": 0,
+        "mae": 0.0
+      },
+      "scope": "short final-frame equality, not temporal or physical truth"
+    },
+    "uncapped": {
+      "scope": "pilot graphics/fused/fused/graphics, 720p, 120 warm-up plus 240 intervals; not global C06",
+      "rows": [
+        {
+          "case": "uncapped-a1",
+          "fused": false,
+          "metrics": {
+            "warmup": 120.0,
+            "samples": 240.0,
+            "fps": 126.65,
+            "p50_ms": 7.904,
+            "p95_ms": 8.784,
+            "p99_ms": 8.895,
+            "max_ms": 8.952,
+            "over_60hz": 0.0,
+            "prepare_p95_ms": 0.004,
+            "fence_p95_ms": 0.0,
+            "remainder_p95_ms": 0.004,
+            "draw_fence_p95_ms": 8.361
+          }
+        },
+        {
+          "case": "uncapped-b1",
+          "fused": true,
+          "metrics": {
+            "warmup": 120.0,
+            "samples": 240.0,
+            "fps": 116.95,
+            "p50_ms": 8.651,
+            "p95_ms": 9.142,
+            "p99_ms": 9.281,
+            "max_ms": 11.883,
+            "over_60hz": 0.0,
+            "prepare_p95_ms": 0.004,
+            "fence_p95_ms": 0.0,
+            "remainder_p95_ms": 0.004,
+            "draw_fence_p95_ms": 8.746
+          }
+        },
+        {
+          "case": "uncapped-b2",
+          "fused": true,
+          "metrics": {
+            "warmup": 120.0,
+            "samples": 240.0,
+            "fps": 129.4,
+            "p50_ms": 8.11,
+            "p95_ms": 9.1,
+            "p99_ms": 9.207,
+            "max_ms": 9.369,
+            "over_60hz": 0.0,
+            "prepare_p95_ms": 0.003,
+            "fence_p95_ms": 0.0,
+            "remainder_p95_ms": 0.003,
+            "draw_fence_p95_ms": 8.77
+          }
+        },
+        {
+          "case": "uncapped-a2",
+          "fused": false,
+          "metrics": {
+            "warmup": 120.0,
+            "samples": 240.0,
+            "fps": 136.32,
+            "p50_ms": 7.787,
+            "p95_ms": 8.755,
+            "p99_ms": 8.912,
+            "max_ms": 8.943,
+            "over_60hz": 0.0,
+            "prepare_p95_ms": 0.003,
+            "fence_p95_ms": 0.0,
+            "remainder_p95_ms": 0.003,
+            "draw_fence_p95_ms": 8.455
+          }
+        }
+      ]
+    },
+    "memory": {
+      "scope": "engine tracked allocations; excludes driver and system usage",
+      "rows": [
+        {
+          "case": "memory-gfx",
+          "allocations": 36,
+          "frees": 36,
+          "peak_heap_bytes": {
+            "2": 9448,
+            "0": 121009152,
+            "1": 1398112
+          },
+          "image_size_histogram": {
+            "3932160": 1,
+            "1399808": 4,
+            "512": 2,
+            "1966080": 1,
+            "983040": 1,
+            "7864320": 9,
+            "16777216": 2,
+            "4194304": 1
+          }
+        },
+        {
+          "case": "memory-fused",
+          "allocations": 35,
+          "frees": 35,
+          "peak_heap_bytes": {
+            "2": 9448,
+            "0": 113144832,
+            "1": 1398112
+          },
+          "image_size_histogram": {
+            "3932160": 1,
+            "1399808": 4,
+            "512": 2,
+            "1966080": 1,
+            "983040": 1,
+            "7864320": 8,
+            "16777216": 2,
+            "4194304": 1
+          }
+        }
+      ]
+    },
+    "candidate_sha": "0E93B03BC6E0E969A9D84965DEC0C6C195C70F978EDBB936F5B4C497BF774468",
+    "final_capture_sha": "6895B51B82631FCB338188A040745FF8253068D0343F07000361F9BA9874107E",
+    "heap0_saving_bytes": 7864320,
+    "fps_delta_percent": -6.32011256
+  },
+  "fast": {
+    "frame": {
+      "cases": [
+        {
+          "case": "fast-a",
+          "sha256": "c66b52c0a2a6d26e32c11f8ea8617589a519dc08593201e521d242468bdaf977",
+          "seconds_including_startup": 43.935,
+          "resolution": [
+            1280,
+            720
+          ],
+          "validation_errors_observed": 0
+        },
+        {
+          "case": "fast-b",
+          "sha256": "c66b52c0a2a6d26e32c11f8ea8617589a519dc08593201e521d242468bdaf977",
+          "seconds_including_startup": 1.476,
+          "resolution": [
+            1280,
+            720
+          ],
+          "validation_errors_observed": 0
+        },
+        {
+          "case": "graphics",
+          "sha256": "c66b52c0a2a6d26e32c11f8ea8617589a519dc08593201e521d242468bdaf977",
+          "seconds_including_startup": 4.544,
+          "resolution": [
+            1280,
+            720
+          ],
+          "validation_errors_observed": 0
+        }
+      ],
+      "aa": {
+        "pixels": 921600,
+        "exact": 921600,
+        "max_delta": 0,
+        "mae": 0.0
+      },
+      "ab": {
+        "pixels": 921600,
+        "exact": 921600,
+        "max_delta": 0,
+        "mae": 0.0
+      },
+      "control_vs_pt05": {
+        "pixels": 921600,
+        "exact": 921600,
+        "max_delta": 0,
+        "mae": 0.0
+      }
+    },
+    "uncapped": {
+      "scope": "graphics/fast/fast/graphics, 720p 240 intervals, not global C06",
+      "rows": [
+        {
+          "case": "uncapped-a1",
+          "fast": false,
+          "metrics": {
+            "warmup": 120.0,
+            "samples": 240.0,
+            "fps": 139.7,
+            "p50_ms": 6.953,
+            "p95_ms": 8.512,
+            "p99_ms": 8.738,
+            "max_ms": 8.922,
+            "over_60hz": 0.0,
+            "prepare_p95_ms": 0.004,
+            "fence_p95_ms": 0.0,
+            "remainder_p95_ms": 0.004,
+            "draw_fence_p95_ms": 8.16
+          }
+        },
+        {
+          "case": "uncapped-b1",
+          "fast": true,
+          "metrics": {
+            "warmup": 120.0,
+            "samples": 240.0,
+            "fps": 125.4,
+            "p50_ms": 7.978,
+            "p95_ms": 8.987,
+            "p99_ms": 9.212,
+            "max_ms": 9.374,
+            "over_60hz": 0.0,
+            "prepare_p95_ms": 0.004,
+            "fence_p95_ms": 0.0,
+            "remainder_p95_ms": 0.004,
+            "draw_fence_p95_ms": 8.62
+          }
+        },
+        {
+          "case": "uncapped-b2",
+          "fast": true,
+          "metrics": {
+            "warmup": 120.0,
+            "samples": 240.0,
+            "fps": 133.86,
+            "p50_ms": 7.922,
+            "p95_ms": 8.894,
+            "p99_ms": 9.005,
+            "max_ms": 9.139,
+            "over_60hz": 0.0,
+            "prepare_p95_ms": 0.003,
+            "fence_p95_ms": 0.0,
+            "remainder_p95_ms": 0.003,
+            "draw_fence_p95_ms": 8.584
+          }
+        },
+        {
+          "case": "uncapped-a2",
+          "fast": false,
+          "metrics": {
+            "warmup": 120.0,
+            "samples": 240.0,
+            "fps": 135.0,
+            "p50_ms": 7.755,
+            "p95_ms": 8.638,
+            "p99_ms": 8.89,
+            "max_ms": 8.989,
+            "over_60hz": 0.0,
+            "prepare_p95_ms": 0.003,
+            "fence_p95_ms": 0.0,
+            "remainder_p95_ms": 0.003,
+            "draw_fence_p95_ms": 8.353
+          }
+        }
+      ]
+    },
+    "candidate_sha": "5ABBCCB54026C021CC196129883382C38D346155C2A487FD51E2FDD553704BCC",
+    "fps_delta_percent": -5.6206771
+  },
+  "master_sha": "ACE8870D18D9C9EAEE873325A45209F41F67A20068285FB759E09E1669E1333D"
+}

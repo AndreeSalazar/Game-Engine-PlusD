@@ -691,42 +691,12 @@ impl<W> Present<W> {
             if let Some(timer) = &self.timer {
                 timer.end(command, Pass::Planar);
             }
-            // Write scene color, geometry, motion and split lighting for composition.
             let f = &t.frame;
-            f.hdr.color_transition(command, false);
-            f.geometry.color_transition(command, false);
-            f.motion.color_transition(command, false);
-            f.light.color_transition(command, false);
-            let mut targets = vec![
-                attachment.image_view(f.hdr.view),
-                attachment
-                    .image_view(f.geometry.view)
-                    .clear_value(vk::ClearValue {
-                        color: vk::ClearColorValue { float32: [0.0; 4] },
-                    }),
-                attachment
-                    .image_view(f.motion.view)
-                    .clear_value(vk::ClearValue {
-                        color: vk::ClearColorValue { float32: [0.0; 4] },
-                    }),
-                attachment
-                    .image_view(f.light.view)
-                    .clear_value(vk::ClearValue {
-                        color: vk::ClearColorValue { float32: [0.0; 4] },
-                    }),
-            ];
-            if let Some(path) = &f.path_frame {
-                path.raw.color_transition(command, false);
-                targets.push(
-                    attachment
-                        .image_view(path.raw.view)
-                        .clear_value(vk::ClearValue {
-                            color: vk::ClearColorValue { float32: [0.; 4] },
-                        }),
-                );
-            }
+            let (targets, count) = f.scene_color_targets(command, attachment);
             let depth = t.depth.attachment(command);
-            let scene_info = info.color_attachments(&targets).depth_attachment(&depth);
+            let scene_info = info
+                .color_attachments(&targets[..count])
+                .depth_attachment(&depth);
             unsafe {
                 self.device.cmd_begin_rendering(command, &scene_info);
             }
@@ -753,8 +723,12 @@ impl<W> Present<W> {
                 self.device.cmd_end_rendering(command);
             }
             f.hdr.color_transition(command, true);
-            f.geometry.color_transition(command, true);
-            f.motion.color_transition(command, true);
+            let fused = f
+                .path_frame
+                .as_ref()
+                .is_some_and(|path| path.uses_compute());
+            f.geometry.color_sample_for_compute(command, fused);
+            f.motion.color_sample_for_compute(command, fused);
             f.light.color_transition(command, true);
             if let Some(path) = &f.path_frame {
                 path.record(

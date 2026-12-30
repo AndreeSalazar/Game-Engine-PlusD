@@ -191,7 +191,36 @@ impl Device {
         let indirect_count = want_count && supported12.draw_indirect_count == vk::TRUE;
         let mut enabled12 =
             vk::PhysicalDeviceVulkan12Features::default().draw_indirect_count(indirect_count);
-        let enabled = vk::PhysicalDeviceFeatures::default().multi_draw_indirect(multi_draw);
+        #[cfg(feature = "preview")]
+        let fused = presentation && crate::cine_path_filter::frame_fused();
+        #[cfg(not(feature = "preview"))]
+        let fused = false;
+        #[cfg(feature = "preview")]
+        if fused {
+            // SAFETY: selected physical device and format are live.
+            let format = unsafe {
+                raw_instance.get_physical_device_format_properties(
+                    physical,
+                    vk::Format::R16G16B16A16_SFLOAT,
+                )
+            };
+            let l = properties.limits;
+            if !queue_compute
+                || supported.shader_storage_image_extended_formats != vk::TRUE
+                || !format.optimal_tiling_features.contains(
+                    vk::FormatFeatureFlags::STORAGE_IMAGE | vk::FormatFeatureFlags::SAMPLED_IMAGE,
+                )
+                || l.max_compute_shared_memory_size < 43_200
+                || l.max_compute_work_group_invocations < 256
+                || l.max_compute_work_group_size[0] < 16
+                || l.max_compute_work_group_size[1] < 16
+            {
+                return Err(Error::Unsupported("CINE fused compute capabilities"));
+            }
+        }
+        let enabled = vk::PhysicalDeviceFeatures::default()
+            .multi_draw_indirect(multi_draw)
+            .shader_storage_image_extended_formats(fused);
         let mut create_info = vk::DeviceCreateInfo::default()
             .queue_create_infos(&queue_info)
             .enabled_features(&enabled);

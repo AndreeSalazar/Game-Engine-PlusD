@@ -3,10 +3,17 @@ use super::{FrameImage, HDR, MemoryInfo, Pipeline};
 use crate::{Error, memory::Buffer};
 use ash::vk;
 
+enum Transport {
+    Graphics {
+        pass: Box<[Pipeline; 3]>,
+        scratch: FrameImage,
+    },
+    Fused(Box<super::path_fused::Fused>),
+}
 pub(super) struct PathFrame {
-    pass: [Pipeline; 3],
+    transport: Transport,
     pub(super) raw: FrameImage,
-    ping: [FrameImage; 2],
+    filtered: FrameImage,
 }
 impl PathFrame {
     pub(super) fn new(
@@ -17,24 +24,52 @@ impl PathFrame {
         probe: &Buffer,
     ) -> Result<Self, Error> {
         let raw = FrameImage::new(device, memory, extent, HDR)?;
-        let ping = [
-            FrameImage::new(device, memory, extent, HDR)?,
-            FrameImage::new(device, memory, extent, HDR)?,
-        ];
+        if crate::cine_path_filter::frame_fused() {
+            let filtered = FrameImage::storage_color(device, memory, extent, HDR)?;
+            let transport = Transport::Fused(Box::new(super::path_fused::Fused::new(
+                device,
+                [raw.view, views[1], views[7], filtered.view],
+            )?));
+            eprintln!(
+                "CINE_PATH_FRAME ready {}x{} fused two RGBA16F images",
+                extent.width, extent.height
+            );
+            return Ok(Self {
+                transport,
+                raw,
+                filtered,
+            });
+        }
+        let filtered = FrameImage::new(device, memory, extent, HDR)?;
+        let scratch = FrameImage::new(device, memory, extent, HDR)?;
         let make = |source| {
             let mut inputs = views.to_vec();
             inputs.extend([source, views[0]]);
             Pipeline::new_cine_filter_pass(device, HDR, &inputs, probe)
         };
-        let pass = [make(raw.view)?, make(ping[0].view)?, make(ping[1].view)?];
+        let pass = [make(raw.view)?, make(filtered.view)?, make(scratch.view)?];
+        if crate::cine_path_filter::frame_fast() {
+            eprintln!("CINE_PATH_FRAME fast ordered stencil");
+        }
         eprintln!(
             "CINE_PATH_FRAME ready {}x{} three RGBA16F images",
             extent.width, extent.height
         );
-        Ok(Self { pass, raw, ping })
+        Ok(Self {
+            transport: Transport::Graphics {
+                pass: Box::new(pass),
+                scratch,
+            },
+            raw,
+            filtered,
+        })
     }
     pub(super) fn compose_views(&self) -> [vk::ImageView; 2] {
-        [self.ping[0].view, self.raw.view]
+        [self.filtered.view, self.raw.view]
+    }
+
+    pub(super) fn uses_compute(&self) -> bool {
+        matches!(self.transport, Transport::Fused(_))
     }
 
     pub(super) fn record(
@@ -45,7 +80,17 @@ impl PathFrame {
         attachment: vk::RenderingAttachmentInfo<'_>,
         info: vk::RenderingInfo<'_>,
     ) {
-        self.raw.color_transition(command, true);
+        self.raw
+            .color_sample_for_compute(command, self.uses_compute());
+        let (pass, scratch) = match &self.transport {
+            Transport::Fused(fused) => {
+                self.filtered.prepare_storage_write(command);
+                fused.dispatch(command, extent);
+                self.filtered.storage_sample(command);
+                return;
+            }
+            Transport::Graphics { pass, scratch } => (pass, scratch),
+        };
         for (i, stride) in [1., 2., 4.].into_iter().enumerate() {
             if i == 2 {
                 // SAFETY: pass 2 finished its read of ping[0]; the next pass
@@ -63,7 +108,7 @@ impl PathFrame {
                     );
                 }
             }
-            let target = &self.ping[i % 2];
+            let target = if i % 2 == 0 { &self.filtered } else { scratch };
             target.color_transition(command, false);
             let colors = [attachment
                 .image_view(target.view)
@@ -75,11 +120,57 @@ impl PathFrame {
             unsafe {
                 device.cmd_begin_rendering(command, &render);
             }
-            self.pass[i].draw(command, extent, &[0.; 7], &packet, &[0; 5], None);
+            pass[i].draw(command, extent, &[0.; 7], &packet, &[0; 5], None);
             unsafe {
                 device.cmd_end_rendering(command);
             }
             target.color_transition(command, true);
         }
+    }
+}
+
+impl super::SceneFrame {
+    pub(super) fn scene_color_targets<'a>(
+        &self,
+        command: vk::CommandBuffer,
+        attachment: vk::RenderingAttachmentInfo<'a>,
+    ) -> ([vk::RenderingAttachmentInfo<'a>; 5], usize) {
+        // Write scene color, geometry, motion and split lighting for composition.
+        let f = self;
+        f.hdr.color_transition(command, false);
+        f.geometry.color_transition(command, false);
+        f.motion.color_transition(command, false);
+        f.light.color_transition(command, false);
+        let mut targets = [
+            attachment.image_view(f.hdr.view),
+            attachment
+                .image_view(f.geometry.view)
+                .clear_value(vk::ClearValue {
+                    color: vk::ClearColorValue { float32: [0.0; 4] },
+                }),
+            attachment
+                .image_view(f.motion.view)
+                .clear_value(vk::ClearValue {
+                    color: vk::ClearColorValue { float32: [0.0; 4] },
+                }),
+            attachment
+                .image_view(f.light.view)
+                .clear_value(vk::ClearValue {
+                    color: vk::ClearColorValue { float32: [0.0; 4] },
+                }),
+            attachment.image_view(f.hdr.view),
+        ];
+        let count = if let Some(path) = &f.path_frame {
+            path.raw.color_transition(command, false);
+            targets[4] = attachment
+                .image_view(path.raw.view)
+                .clear_value(vk::ClearValue {
+                    color: vk::ClearColorValue { float32: [0.; 4] },
+                });
+            5
+        } else {
+            4
+        };
+        (targets, count)
     }
 }

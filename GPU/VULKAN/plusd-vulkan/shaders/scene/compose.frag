@@ -20,7 +20,13 @@ vec3 pathDelta(ivec2 p){
     if(raw.a<.5) return vec3(0.);
     return texelFetch(radiancePointCache,p,0).rgb-raw.rgb;
 }
-vec4 pathScene(ivec2 p){vec4 v=texelFetch(sceneHDR,p,0);v.rgb+=pathDelta(p);return v;}
+vec4 pathScene(ivec2 p){vec4 v=texelFetch(sceneHDR,p,0);
+#ifdef PLUSD_CINE_FAST
+if(v.a==438.) v.rgb+=pathDelta(p);
+#else
+v.rgb+=pathDelta(p);
+#endif
+return v;}
 vec4 pathLight(ivec2 p){vec4 v=texelFetch(sceneLight,p,0);v.rgb+=pathDelta(p);return v;}
 #else
 #define pathScene(p) texelFetch(sceneHDR,p,0)
@@ -304,7 +310,13 @@ void main(){
      result=vec4(clamp(abs(motion)*450.0,0.0,1.0),1.0);
      return;
  }
+#ifdef PLUSD_CINE_FAST
+ vec4 scene=texelFetch(sceneHDR,pixel,0);
+ vec3 receiverDelta=scene.a==438.?pathDelta(pixel):vec3(0.);
+ scene.rgb+=receiverDelta;
+#else
  vec4 scene=pathScene(pixel);
+#endif
  if(settings.materialView>=32.0 && settings.materialView<=35.0){
     result=vec4(scene.a<0.0?scene.rgb:vec3(0.),1.);return;
  }
@@ -472,7 +484,12 @@ void main(){
  if((effects || bounceView) && opaque){
     if(profileFamily!=3 && !exactSun && dot(center.xyz,sun)>0.0 && traceSurface(position+center.xyz*0.045,sun,scale,size,0.09,hit))
         sunVisibility*=0.76;
+#ifdef PLUSD_CINE_FAST
+    vec4 light=texelFetch(sceneLight,pixel,0);
+    light.rgb+=receiverDelta;
+#else
     vec4 light=pathLight(pixel);
+#endif
     vec4 ambient=unpackUnorm4x8(settings.skyAmbient);
     vec3 skyTint=settings.lightDir!=0u?ambient.rgb*(5.0*ambient.a):vec3(1.0);
     vec3 solar=settings.lightDir!=0u?unpackUnorm4x8(settings.keyCloud).rgb*settings.strength:vec3(1.0);

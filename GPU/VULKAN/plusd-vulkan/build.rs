@@ -82,6 +82,7 @@ fn main() {
     for shader in [
         "eyes.comp",
         "cine-path-filter.comp",
+        "cine-path-fused.comp",
         "cine-path-filter.frag",
         "snow.vert",
         "snow.frag",
@@ -185,6 +186,28 @@ fn main() {
         .args(["--target-env", &target])
         .arg(&cine_path));
 
+    let fast_source = "shaders/scene/cine-path-fast.frag";
+    let fast_out = Path::new(&out).join("cine-path-fast.frag.spv");
+    println!("cargo:rerun-if-changed={fast_source}");
+    run(Command::new(tool(&format!("glslc{suffix}")))
+        .args([&glsl_target, "-O", fast_source, "-o"])
+        .arg(&fast_out));
+    run(Command::new(tool(&format!("spirv-val{suffix}")))
+        .args(["--target-env", &target])
+        .arg(&fast_out));
+    let fast_compose = Path::new(&out).join("compose-path-fast.frag.spv");
+    run(Command::new(tool(&format!("glslc{suffix}")))
+        .args([
+            &glsl_target,
+            "-DPLUSD_CINE_FILTER=1",
+            "-DPLUSD_CINE_FAST=1",
+            "shaders/scene/compose.frag",
+            "-o",
+        ])
+        .arg(&fast_compose));
+    run(Command::new(tool(&format!("spirv-val{suffix}")))
+        .args(["--target-env", &target])
+        .arg(&fast_compose));
     // Additional MRT variants are opt-in. Existing shader binaries stay unchanged.
     for (name, flags) in [
         ("terrain-filter.frag.spv", vec![]),

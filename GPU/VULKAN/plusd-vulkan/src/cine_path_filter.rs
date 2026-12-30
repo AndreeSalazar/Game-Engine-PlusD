@@ -17,6 +17,24 @@ pub(crate) fn frame_enabled() -> bool {
     })
 }
 
+/// Opt-in hardware experiment, independent of the validated fullscreen fallback.
+pub(crate) fn frame_fused() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        frame_enabled() && std::env::var("PLUSD_CINE_FILTER_FUSED").as_deref() == Ok("1")
+    })
+}
+
+/// Faster fullscreen candidate is evaluated separately from the fused memory profile.
+pub(crate) fn frame_fast() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        frame_enabled()
+            && !frame_fused()
+            && std::env::var("PLUSD_CINE_FILTER_FAST").as_deref() == Ok("1")
+    })
+}
+
 struct Handles {
     device: ash::Device,
     layout: vk::DescriptorSetLayout,

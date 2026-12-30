@@ -94,3 +94,6 @@ world_lighting "selective". ALTO no fuerza RT, tampoco Ultra.
 
 ### H3-PT05: filtro de radiancia dentro del frame (laboratorio)
 Ver [H3-PT05](H3-PT05.md) y evidencia-H3-PT05.json: integracion optativa, examen A/A y A/B UNCAPPED 720p y memoria. Promocion global pendiente de C02/C03, C06 y escena real.
+
+### H3-PT06: optimizaciones contrastadas
+Ver [H3-PT06](H3-PT06.md): dos candidatos optativos, fusion ahorra 7.5 MiB pero no acelera, stencil rapido conserva imagen pero tampoco mejora FPS. No promover; siguiente examen temporal y perfilado.

@@ -34,6 +34,8 @@ mod passes;
 #[cfg(feature = "preview")]
 mod path_frame;
 #[cfg(feature = "preview")]
+mod path_fused;
+#[cfg(feature = "preview")]
 mod radiance_temporal;
 #[cfg(feature = "preview")]
 mod retire;

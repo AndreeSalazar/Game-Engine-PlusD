@@ -316,8 +316,12 @@ impl Pipeline {
                 include_bytes!(concat!(env!("OUT_DIR"), "/external-overlay.frag.spv"))
             } else if external_image {
                 include_bytes!(concat!(env!("OUT_DIR"), "/external.frag.spv"))
+            } else if flavor == Flavor::CineFilterPass && crate::cine_path_filter::frame_fast() {
+                include_bytes!(concat!(env!("OUT_DIR"), "/cine-path-fast.frag.spv"))
             } else if flavor == Flavor::CineFilterPass {
                 include_bytes!(concat!(env!("OUT_DIR"), "/cine-path-filter.frag.spv"))
+            } else if post && crate::cine_path_filter::frame_fast() {
+                include_bytes!(concat!(env!("OUT_DIR"), "/compose-path-fast.frag.spv"))
             } else if post && filter_frame {
                 include_bytes!(concat!(env!("OUT_DIR"), "/compose-path-filter.frag.spv"))
             } else if post {
