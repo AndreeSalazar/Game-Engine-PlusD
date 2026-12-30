@@ -97,3 +97,6 @@ Ver [H3-PT05](H3-PT05.md) y evidencia-H3-PT05.json: integracion optativa, examen
 
 ### H3-PT06: optimizaciones contrastadas
 Ver [H3-PT06](H3-PT06.md): dos candidatos optativos, fusion ahorra 7.5 MiB pero no acelera, stencil rapido conserva imagen pero tampoco mejora FPS. No promover; siguiente examen temporal y perfilado.
+
+### H3-PT07: examen temporal y perfilado
+Ver [H3-PT07](H3-PT07.md): mismo punto de vista exacto antes/despues de cortes, residuo de movimiento ROI -80.24%, timestamps separados 720p/1080p. Prioridad siguiente composicion del delta de radiancia.

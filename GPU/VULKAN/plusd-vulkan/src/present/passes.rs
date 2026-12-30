@@ -538,7 +538,13 @@ impl<W> Present<W> {
                 ));
                 shadow_reused = reused;
             }
-            let plan = Plan::new(reused, spot.is_some(), planar, self.material_view);
+            let plan = Plan::new(
+                reused,
+                spot.is_some(),
+                planar,
+                self.material_view,
+                t.frame.path_frame.is_some(),
+            );
             // Frame owns the images; recreation resets its stamp. Any replaced
             // mesh receives a new identity. Dynamic/time-dependent inputs fall back.
             t.frame.shadow_stamp = stamp;
@@ -730,7 +736,12 @@ impl<W> Present<W> {
             f.geometry.color_sample_for_compute(command, fused);
             f.motion.color_sample_for_compute(command, fused);
             f.light.color_transition(command, true);
-            if let Some(path) = &f.path_frame {
+            if let Some(timer) = &self.timer {
+                timer.end(command, Pass::Scene);
+            }
+            if plan.runs(Pass::PathFilter)
+                && let Some(path) = &f.path_frame
+            {
                 path.record(
                     &self.device,
                     command,
@@ -740,7 +751,7 @@ impl<W> Present<W> {
                 );
             }
             if let Some(timer) = &self.timer {
-                timer.end(command, Pass::Scene);
+                timer.end(command, Pass::PathFilter);
             }
             // Slots 23 and 24 provided the scene clocks. Composition reads eye height
             // and the reference plane at these same push-constant offsets.

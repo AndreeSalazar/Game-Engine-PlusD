@@ -11,6 +11,9 @@
 // PLUSD_VK_ENTRADA_FIJA blocks input for reproducible captures.
 
 #[cfg(feature = "vulkan-preview")]
+#[path = "../vulkan/cine_temporal_qa.rs"]
+mod cine_temporal_qa;
+#[cfg(feature = "vulkan-preview")]
 #[path = "../vulkan/coast/mod.rs"]
 mod coast;
 #[path = "../vulkan/frame_pacing.rs"]
@@ -319,6 +322,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "vulkan-preview")]
     let mut lv_lifecycle = lv_lifecycle_qa::Lifecycle::from_env(&title, limit)?;
     #[cfg(feature = "vulkan-preview")]
+    let cine_temporal = cine_temporal_qa::TemporalQa::from_env(&title, limit)?;
+    #[cfg(feature = "vulkan-preview")]
     let configured_fps = project.map_or(0, |p| p.max_fps);
     #[cfg(not(feature = "vulkan-preview"))]
     let configured_fps = 0;
@@ -477,9 +482,11 @@ fn run() -> Result<(), Box<dyn Error>> {
                             &mut current.present,
                             window,
                             replay.then_some(current.frames),
-                            lv_lifecycle.is_some(),
+                            lv_lifecycle.is_some() || cine_temporal.is_some(),
                         )?;
                         let lifecycle_capture = if let Some(qa) = &mut lv_lifecycle {
+                            qa.prepare(&mut current.present, current.frames, &mut view)?
+                        } else if let Some(qa) = &cine_temporal {
                             qa.prepare(&mut current.present, current.frames, &mut view)?
                         } else {
                             None
