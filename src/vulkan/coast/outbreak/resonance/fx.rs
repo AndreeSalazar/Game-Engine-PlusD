@@ -2,6 +2,32 @@ use super::{Game, IMPACT, Pulse, V, Vertex, smooth};
 use std::f32::consts::TAU;
 pub(super) struct Batch<'a>(pub &'a mut Vec<Vertex>, pub &'a mut Vec<u32>);
 impl Batch<'_> {
+    pub(super) fn ribbon(&mut self, a: V, b: V, width: f32, color: V) {
+        let dx = b[0] - a[0];
+        let dz = b[2] - a[2];
+        let length = dx.hypot(dz);
+        if length <= 1e-5 || width <= 1e-5 {
+            return;
+        }
+        let p = [-dz * width / length, 0., dx * width / length];
+        let base = self.0.len() as u32;
+        for (q, sign) in [(a, 1.), (a, -1.), (b, 1.), (b, -1.)] {
+            self.0.push([
+                q[0] + sign * p[0],
+                q[1],
+                q[2] + sign * p[2],
+                0.,
+                1.,
+                0.,
+                436.,
+                color[0],
+                color[1],
+                color[2],
+            ]);
+        }
+        self.1
+            .extend([base, base + 2, base + 1, base + 2, base + 3, base + 1]);
+    }
     // A tapered double pyramid. Closed faces keep the streak visible from either shoulder.
     pub(super) fn spark(&mut self, p: V, d: V, r: f32, tint: V) {
         let base = self.0.len() as u32;
@@ -118,6 +144,10 @@ impl Pulse {
                     },
                 );
             }
+        }
+        if let Some(visual) = &self.visual {
+            visual.discharge(self, &mut fx);
+            return;
         }
         let age = t - f32::from(IMPACT);
         if (1.0..16.0).contains(&age) {

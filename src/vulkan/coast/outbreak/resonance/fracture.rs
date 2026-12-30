@@ -179,6 +179,7 @@ impl Pulse {
         }
         indices.truncate(end);
         let mut fx = Batch(v, indices);
+        let scale = self.visual.as_ref().map_or(1., |v| v.debris_scale);
         for shard in &d.releases {
             let u = (e.fall - shard.start) / 0.65;
             if !(0.0..1.0).contains(&u) {
@@ -195,13 +196,18 @@ impl Pulse {
             };
             let q = path(u);
             let last = path((u - 0.025).max(0.));
-            let tail = std::array::from_fn(|a| (q[a] - last[a]) * 0.56);
+            let tail = std::array::from_fn(|a| (q[a] - last[a]) * 0.56 * scale);
             let rgb = if seed.is_multiple_of(4) {
                 [0.25, 0.042, 0.052]
             } else {
                 [[2.5, 0.02, 0.07], [2.1, 0.62, 0.19], [1.42, 0.076, 0.035]][mode]
             };
-            fx.spark(q, tail, (0.021 + 0.043 * noise(seed + 13)) * (1. - u), rgb);
+            fx.spark(
+                q,
+                tail,
+                (0.021 + 0.043 * noise(seed + 13)) * (1. - u) * scale,
+                rgb,
+            );
         }
     }
 }

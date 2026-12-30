@@ -2,6 +2,7 @@
 mod bank;
 mod fracture;
 mod fx;
+mod visual;
 use super::{Enemy, Game, Point, Wall, clear, distance};
 use plusd_audio::{Clip, Output};
 use serde::Deserialize;
@@ -20,6 +21,7 @@ pub(super) struct Pulse {
     name: String,
     range: f32,
     damage: u8,
+    visual: Option<visual::Visual>,
     #[serde(skip)]
     parts: Vec<bank::Part>,
     #[serde(skip)]
@@ -53,6 +55,7 @@ impl Pulse {
             || self.name.trim().is_empty()
             || self.name.len() > 48
             || self.name.chars().any(char::is_control)
+            || self.visual.as_ref().is_some_and(|v| !v.valid())
         {
             return Err("invalid resonance profile".into());
         }

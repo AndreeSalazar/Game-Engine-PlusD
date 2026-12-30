@@ -255,6 +255,8 @@ El [plan H0-H7](docs/PLAN-MADUREZ-HIBRIDA.md) documenta las rutas optativas de R
 
 [CPU-BOUNDS-05](docs/CPU-BOUNDS-05.md): min/max estatico Rust/NASM optativo, fallback conservador.
 
+[VFX procedural M22](docs/VFX-PROCEDURAL-01.md): perfil artistico de Blender, simulacion acotada y control de particulas en Vulkan nativo.
+
 ## Prioridades
 
 1. Cerrar la línea base P0 de Costa con perfiles de día/noche, revisión visual y medición reproducible.

@@ -42,3 +42,22 @@ fn truncated_and_oversized_geometry_fail() {
     assert!(bank::decode(b"PLSPUL01").is_err());
     assert!(bank::decode(b"PLSPUL01\\xff\\xff\\xff\\xff\\x03\\0\\0\\0").is_err());
 }
+
+#[test]
+fn blender_visual_profile_is_bounded_and_emits_valid_geometry() {
+    let json = r#"{"version":1,"rays":96,"ray_length":1.15,"ray_width":0.018,"arc_width":0.028,"jitter":0.26,"warmth":0.78,"debris_scale":1.65}"#;
+    let visual: visual::Visual = serde_json::from_str(json).unwrap();
+    assert!(visual.valid());
+    let bad: visual::Visual = serde_json::from_str(&json.replace("96", "9000")).unwrap();
+    assert!(!bad.valid());
+    let mut p = pulse();
+    p.visual = Some(visual);
+    p.state.tick = IMPACT + 6;
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+    p.draw(&Game::default(), &mut vertices, &mut indices);
+    assert!(!indices.is_empty());
+    assert!(vertices.len() < 4000 && indices.len() < 16000);
+    assert!(vertices.iter().flatten().all(|x| x.is_finite()));
+    assert!(indices.iter().all(|&i| (i as usize) < vertices.len()));
+}
