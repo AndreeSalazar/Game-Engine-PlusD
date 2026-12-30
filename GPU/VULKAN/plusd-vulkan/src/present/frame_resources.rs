@@ -63,13 +63,17 @@ impl SceneFrame {
         planar_enabled: bool,
         winter_enabled: bool,
         glass_enabled: bool,
+        vrs_region: bool,
         scene_probe: &crate::memory::Buffer,
         pool: &Pool,
         queue: vk::Queue,
     ) -> Result<Self, Error> {
-        let planar = planar_enabled
+        let mut planar = planar_enabled
             .then(|| PlanarTarget::new(device, memory, extent))
             .transpose()?;
+        if vrs_region && let Some(target) = &mut planar {
+            target.region = super::vrs_region::load(device, memory, pool, queue, target.extent)?;
+        }
         let hdr = FrameImage::new(device, memory, extent, HDR)?;
         let geometry = FrameImage::new(device, memory, extent, HDR)?;
         let motion = FrameImage::new(device, memory, extent, HDR)?;

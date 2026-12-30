@@ -71,13 +71,13 @@ enum Flavor {
     CinePath,
     Planar,
     PlanarVrs,
+    PlanarRegion,
     Snow,
     Composition,
     CineFilterPass,
     CineDeltaPass,
     GlassPane,
 }
-
 impl Pipeline {
     pub(crate) fn new(
         device: &ash::Device,
@@ -141,6 +141,7 @@ impl Pipeline {
         images: &[vk::ImageView],
         previous_pose: &crate::memory::Buffer,
         vrs: bool,
+        region: bool,
     ) -> Result<Self, Error> {
         Self::create(
             device,
@@ -149,7 +150,9 @@ impl Pipeline {
             images,
             Some(previous_pose),
             None,
-            if vrs {
+            if region {
+                Flavor::PlanarRegion
+            } else if vrs {
                 Flavor::PlanarVrs
             } else {
                 Flavor::Planar
@@ -274,7 +277,6 @@ impl Pipeline {
         assert!(self.palette.is_some() && self.history_palette.is_some());
         std::mem::swap(&mut self.palette, &mut self.history_palette);
     }
-
     fn create(
         device: &ash::Device,
         format: vk::Format,
@@ -288,7 +290,10 @@ impl Pipeline {
         if ray_flavor != ray_geometry.is_some() {
             return Err(Error::Unsupported("contrato de BVH Vulkan"));
         }
-        let planar = matches!(flavor, Flavor::Planar | Flavor::PlanarVrs);
+        let planar = matches!(
+            flavor,
+            Flavor::Planar | Flavor::PlanarVrs | Flavor::PlanarRegion
+        );
         let snow = flavor == Flavor::Snow;
         let terrain = buffer.is_some();
         let shadows = format == DEPTH_FORMAT && terrain;
@@ -549,7 +554,21 @@ impl Pipeline {
                 height: 2,
             })
             .combiner_ops([vk::FragmentShadingRateCombinerOpKHR::KEEP; 2]);
-        if flavor == Flavor::PlanarVrs {
+        if flavor == Flavor::PlanarRegion {
+            vrs = vrs
+                .fragment_size(vk::Extent2D {
+                    width: 1,
+                    height: 1,
+                })
+                .combiner_ops([
+                    vk::FragmentShadingRateCombinerOpKHR::KEEP,
+                    vk::FragmentShadingRateCombinerOpKHR::REPLACE,
+                ]);
+            info = info
+                .push_next(&mut vrs)
+                .flags(vk::PipelineCreateFlags::RENDERING_FRAGMENT_SHADING_RATE_ATTACHMENT_KHR);
+            eprintln!("VRS_REGION active static pipeline attachment");
+        } else if flavor == Flavor::PlanarVrs {
             info = info.push_next(&mut vrs);
             eprintln!("VRS_PLANAR active static pipeline 2x2");
         }

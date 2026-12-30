@@ -44,6 +44,8 @@ mod radiance_temporal;
 #[cfg(feature = "preview")]
 mod retire;
 #[cfg(feature = "preview")]
+mod vrs_region;
+#[cfg(feature = "preview")]
 use radiance_temporal::RadiancePointCache;
 #[cfg(feature = "preview")]
 mod shadow;
@@ -218,6 +220,8 @@ fn storm_budget(snowfall: f32, load: u32) -> f32 {
 
 #[cfg(feature = "preview")]
 struct PlanarTarget {
+    region: Option<FrameImage>,
+    region_anchor: std::cell::RefCell<vrs_region::AnchorState>,
     color: FrameImage,
     depth: FrameImage,
     extent: vk::Extent2D,
@@ -231,6 +235,8 @@ impl PlanarTarget {
             height: extent.height.div_ceil(2),
         };
         Ok(Self {
+            region: None,
+            region_anchor: Default::default(),
             color: FrameImage::new(device, memory, extent, HDR)?,
             depth: FrameImage::new(device, memory, extent, DEPTH_FORMAT)?,
             extent,
@@ -770,6 +776,7 @@ impl<W> Present<W> {
                 terrain.planar_pipeline.is_some(),
                 terrain.winter_footprints.is_some() || terrain.frame.snow.is_some(),
                 self.glass_enabled,
+                self._context.device().vrs_region(),
                 &terrain.previous_pose,
                 &self.pool,
                 self.queue,

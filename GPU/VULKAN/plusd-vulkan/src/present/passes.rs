@@ -666,10 +666,20 @@ impl<W> Present<W> {
                 target.color.color_transition(command, false);
                 let color = [attachment.image_view(target.color.view)];
                 let depth = target.depth.attachment(command);
-                let planar_info = info
+                let mut planar_info = info
                     .render_area(vk::Rect2D::default().extent(target.extent))
                     .color_attachments(&color)
                     .depth_attachment(&depth);
+                let stable = previous.is_some_and(|old| {
+                    old.camera == cam
+                        && old.daylight == self.daylight
+                        && old.actor == self.actor_walk
+                        && old.seconds == seconds
+                });
+                let mut rate = target.rate_attachment(t, &cam, stable, previous.is_none());
+                if let Some(ref mut rate) = rate {
+                    planar_info = planar_info.push_next(rate);
+                }
                 // SAFETY: the reflected pass has one compatible HDR image and a matching depth image.
                 unsafe {
                     self.device.cmd_begin_rendering(command, &planar_info);

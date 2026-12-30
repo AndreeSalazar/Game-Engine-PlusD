@@ -544,6 +544,7 @@ impl<W> Present<W> {
             planar_enabled,
             polished,
             self.glass_enabled,
+            self._context.device().vrs_region(),
             &previous_pose,
             &self.pool,
             self.queue,
@@ -582,6 +583,7 @@ impl<W> Present<W> {
                     &views,
                     &previous_pose,
                     self._context.device().vrs_planar(),
+                    self._context.device().vrs_region(),
                 )
             })
             .transpose()?;

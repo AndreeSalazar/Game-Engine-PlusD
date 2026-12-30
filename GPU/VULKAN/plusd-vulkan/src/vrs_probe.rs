@@ -154,3 +154,41 @@ pub(crate) fn supports_planar(
             && r.sample_counts.contains(vk::SampleCountFlags::TYPE_1)
     }))
 }
+
+#[cfg(feature = "preview")]
+pub(crate) fn supports_region(
+    instance: &Instance,
+    physical: vk::PhysicalDevice,
+) -> Result<bool, Error> {
+    if !supports_planar(instance, physical)? {
+        return Ok(false);
+    }
+    let raw = instance.raw();
+    let mut f = vk::PhysicalDeviceFragmentShadingRateFeaturesKHR::default();
+    let mut l = vk::PhysicalDeviceFragmentShadingRatePropertiesKHR::default();
+    // SAFETY: queried physical device and initialized output structures are live.
+    unsafe {
+        raw.get_physical_device_features2(
+            physical,
+            &mut vk::PhysicalDeviceFeatures2::default().push_next(&mut f),
+        );
+        raw.get_physical_device_properties2(
+            physical,
+            &mut vk::PhysicalDeviceProperties2::default().push_next(&mut l),
+        );
+    }
+    // SAFETY: format property query has no submitted work.
+    let format =
+        unsafe { raw.get_physical_device_format_properties(physical, vk::Format::R8_UINT) };
+    let min = l.min_fragment_shading_rate_attachment_texel_size;
+    let max = l.max_fragment_shading_rate_attachment_texel_size;
+    Ok(f.attachment_fragment_shading_rate == vk::TRUE
+        && min.width <= 16
+        && min.height <= 16
+        && max.width >= 16
+        && max.height >= 16
+        && l.max_fragment_shading_rate_attachment_texel_size_aspect_ratio >= 1
+        && format
+            .optimal_tiling_features
+            .contains(vk::FormatFeatureFlags::FRAGMENT_SHADING_RATE_ATTACHMENT_KHR))
+}

@@ -119,3 +119,7 @@ Ver [H3-PT11](H3-PT11.md): panel dieléctrico nativo con receta, controles ópti
 ### H4-VRS01: VRS óptico selectivo
 
 Ver [H4-VRS01](H4-VRS01.md): 2x2 estático solo planar, 144 capturas, reducción de pase ~66%, FPS local +3.08%. Optativo; no promover ni reducir precisión de G-buffer.
+
+### H4-VRS02: attachment regional artístico
+
+Ver [H4-VRS02](H4-VRS02.md): 1046 coarse/994 full con guarda y revocación, 126 capturas, 4 KiB más rastreados. Ahorro local; falta clasificación dinámica y examen en humo/deformaciones.

@@ -48,6 +48,8 @@ pub(crate) struct Device {
     #[cfg(feature = "preview")]
     vrs_planar: bool,
     #[cfg(feature = "preview")]
+    vrs_region: bool,
+    #[cfg(feature = "preview")]
     indirect_limit: u32,
     #[cfg(feature = "preview")]
     indirect_count: bool,
@@ -147,22 +149,30 @@ impl Device {
         }
 
         #[cfg(feature = "preview")]
-        let vrs_planar = if presentation && std::env::var("PLUSD_VRS_PLANAR").as_deref() == Ok("1")
-        {
-            let supported = crate::vrs_probe::supports_planar(instance, physical).unwrap_or(false);
-            if supported {
+        let (vrs_planar, vrs_region) = if presentation {
+            let mode = std::env::var("PLUSD_VRS_PLANAR").unwrap_or_default();
+            let static_rate = mode == "1"
+                && crate::vrs_probe::supports_planar(instance, physical).unwrap_or(false);
+            let region = mode == "region"
+                && crate::vrs_probe::supports_region(instance, physical).unwrap_or(false);
+            if static_rate || region {
                 extension_names.push(vk::KHR_FRAGMENT_SHADING_RATE_NAME);
-                eprintln!("VRS_PLANAR negotiated pipeline 2x2 sample1");
-            } else {
+                if region {
+                    eprintln!("VRS_REGION negotiated attachment 16x16 2x2 sample1");
+                } else {
+                    eprintln!("VRS_PLANAR negotiated pipeline 2x2 sample1");
+                }
+            } else if mode == "1" || mode == "region" {
                 eprintln!("VRS_PLANAR fallback 1x1: unsupported or query failed");
             }
-            supported
+            (static_rate, region)
         } else {
-            false
+            (false, false)
         };
         #[cfg(feature = "preview")]
         let mut vrs_features = vk::PhysicalDeviceFragmentShadingRateFeaturesKHR::default()
-            .pipeline_fragment_shading_rate(vrs_planar);
+            .pipeline_fragment_shading_rate(vrs_planar || vrs_region)
+            .attachment_fragment_shading_rate(vrs_region);
         let priorities = [1.0f32];
         let queue_info = [vk::DeviceQueueCreateInfo::default()
             .queue_family_index(graphics)
@@ -252,7 +262,7 @@ impl Device {
                 .push_next(&mut features);
         }
         #[cfg(feature = "preview")]
-        if vrs_planar {
+        if vrs_planar || vrs_region {
             create_info = create_info.push_next(&mut vrs_features);
         }
         // SAFETY: la instancia está viva, los punteros de `create_info` y
@@ -272,6 +282,8 @@ impl Device {
             memory_budget,
             #[cfg(feature = "preview")]
             vrs_planar,
+            #[cfg(feature = "preview")]
+            vrs_region,
             #[cfg(feature = "preview")]
             indirect_limit,
             #[cfg(feature = "preview")]
@@ -303,6 +315,11 @@ impl Device {
     #[cfg(feature = "preview")]
     pub(crate) fn vrs_planar(&self) -> bool {
         self.vrs_planar
+    }
+
+    #[cfg(feature = "preview")]
+    pub(crate) fn vrs_region(&self) -> bool {
+        self.vrs_region
     }
 
     pub(crate) fn graphics_queue(&self) -> u32 {
