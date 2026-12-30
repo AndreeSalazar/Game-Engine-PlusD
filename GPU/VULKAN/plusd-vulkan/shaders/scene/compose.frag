@@ -589,7 +589,8 @@ void main(){
  if(settings.materialView==27. || settings.materialView==28. || settings.materialView==47. || settings.materialView==48. || (effects && film>.12)){
     float atlasFaceHit;
     bool atlasDiagnostic=settings.materialView==47. || settings.materialView==48.;
-    vec4 ssr=wetScreen(position,center.xyz,scale,size,sun,keyRight,film,atlasDiagnostic,atlasFaceHit);
+    bool atlasPilot=settings.materialView==0. && mod(settings.oldLens.y,4194304.0)>=2097152.0;
+    vec4 ssr=wetScreen(position,center.xyz,scale,size,sun,keyRight,film,atlasDiagnostic||atlasPilot,atlasFaceHit);
     if(settings.materialView==48.){result=vec4(vec3(atlasFaceHit),1.);return;}
     if(settings.materialView==27. || settings.materialView==47.){
         result=vec4(1.-exp(-ssr.rgb*5.),1.);return;
