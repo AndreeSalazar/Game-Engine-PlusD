@@ -167,6 +167,21 @@ fn main() {
     run(Command::new(tool(&format!("spirv-val{suffix}")))
         .args(["--target-env", &target])
         .arg(&software_ray));
+    // Path experiment has a dedicated fragment module. Normal software RT
+    // never loads its additional traversal code.
+    let cine_path = Path::new(&out).join("terrain-cine-path.frag.spv");
+    run(Command::new(tool(&format!("glslc{suffix}")))
+        .args([
+            &glsl_target,
+            "-DPLUSD_SOFTWARE_RT=1",
+            "-DPLUSD_CINE_PATH=1",
+            "shaders/scene/terrain.frag",
+            "-o",
+        ])
+        .arg(&cine_path));
+    run(Command::new(tool(&format!("spirv-val{suffix}")))
+        .args(["--target-env", &target])
+        .arg(&cine_path));
     // Same material source and descriptors, restricted to opaque world draws.
     let atlas = Path::new(&out).join("world-atlas.frag.spv");
     run(Command::new(tool(&format!("glslc{suffix}")))

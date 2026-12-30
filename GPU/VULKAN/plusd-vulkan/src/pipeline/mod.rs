@@ -68,6 +68,7 @@ type SceneDraw<'a> = (
 enum Flavor {
     Standard,
     SoftwareRay,
+    CinePath,
     Planar,
     Snow,
     Composition,
@@ -111,6 +112,24 @@ impl Pipeline {
         )
     }
 
+    pub(crate) fn new_cine_path(
+        device: &ash::Device,
+        format: vk::Format,
+        buffer: &crate::memory::Buffer,
+        ray_geometry: &crate::memory::Buffer,
+        images: &[vk::ImageView],
+        previous_pose: &crate::memory::Buffer,
+    ) -> Result<Self, Error> {
+        Self::create(
+            device,
+            format,
+            Some(buffer),
+            images,
+            Some(previous_pose),
+            Some(ray_geometry),
+            Flavor::CinePath,
+        )
+    }
     pub(crate) fn new_planar(
         device: &ash::Device,
         format: vk::Format,
@@ -205,7 +224,8 @@ impl Pipeline {
         ray_geometry: Option<&crate::memory::Buffer>,
         flavor: Flavor,
     ) -> Result<Self, Error> {
-        if (flavor == Flavor::SoftwareRay) != ray_geometry.is_some() {
+        let ray_flavor = matches!(flavor, Flavor::SoftwareRay | Flavor::CinePath);
+        if ray_flavor != ray_geometry.is_some() {
             return Err(Error::Unsupported("contrato de BVH Vulkan"));
         }
         let planar = flavor == Flavor::Planar;
@@ -281,6 +301,8 @@ impl Pipeline {
                 include_bytes!(concat!(env!("OUT_DIR"), "/planar.frag.spv"))
             } else if masked_shadows {
                 include_bytes!(concat!(env!("OUT_DIR"), "/prop-mask.frag.spv"))
+            } else if flavor == Flavor::CinePath {
+                include_bytes!(concat!(env!("OUT_DIR"), "/terrain-cine-path.frag.spv"))
             } else if flavor == Flavor::SoftwareRay {
                 include_bytes!(concat!(env!("OUT_DIR"), "/terrain-software-ray.frag.spv"))
             } else if terrain {
@@ -291,11 +313,10 @@ impl Pipeline {
         )?;
         let prepass = terrain
             && !shadows
-            && matches!(flavor, Flavor::SoftwareRay | Flavor::Standard)
+            && (ray_flavor || flavor == Flavor::Standard)
             && std::env::var_os("PLUSD_NO_PREPASS").is_none();
-        let specialize = prepass
-            && flavor == Flavor::SoftwareRay
-            && std::env::var_os("PLUSD_NO_ATLAS_SHADER").is_none();
+        let specialize =
+            prepass && ray_flavor && std::env::var_os("PLUSD_NO_ATLAS_SHADER").is_none();
         let atlas = specialize
             .then(|| {
                 Shader::new(

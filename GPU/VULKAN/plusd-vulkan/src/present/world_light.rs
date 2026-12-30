@@ -126,7 +126,13 @@ impl<W> Present<W> {
                 .as_ref()
                 .map_or(fallback, |target| target.image.view),
         );
-        let pipeline = Pipeline::new_software_ray(
+        let path_variant = layer.authored && (packet[8] & 48) == 48;
+        let create_pipeline = if path_variant {
+            Pipeline::new_cine_path
+        } else {
+            Pipeline::new_software_ray
+        };
+        let pipeline = create_pipeline(
             &self.device,
             HDR,
             &t._palette,
@@ -134,6 +140,9 @@ impl<W> Present<W> {
             &views,
             &t.previous_pose,
         )?;
+        if path_variant {
+            eprintln!("PlusD CINE path: dedicated fragment variant");
+        }
         layer.rays = Some(Rays {
             pipeline,
             _geometry: geometry,
