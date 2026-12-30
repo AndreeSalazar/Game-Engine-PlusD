@@ -526,7 +526,7 @@ impl<W> Present<W> {
 
     #[cfg(feature = "preview")]
     pub fn set_material_view(&mut self, view: u32) {
-        self.material_view = view.min(29);
+        self.material_view = material_view_id(view);
     }
 
     /// Whether the scene owns its geometric local spotlight shadow target.
@@ -818,9 +818,26 @@ fn needs_rebuild(current: [u32; 2], requested: [u32; 2], invalidated: bool) -> b
     !requested.contains(&0) && (invalidated || current != requested)
 }
 
+#[cfg(any(feature = "preview", test))]
+fn material_view_id(view: u32) -> u32 {
+    match view {
+        32..=35 => view,
+        _ => view.min(29),
+    }
+}
 #[cfg(test)]
 mod surface_tests {
-    use super::{Error, classify_present, needs_rebuild, vk};
+    use super::{Error, classify_present, material_view_id, needs_rebuild, vk};
+
+    #[test]
+    fn cine_path_diagnostics_do_not_alias_reserved_views() {
+        for view in 32..=35 {
+            assert_eq!(material_view_id(view), view);
+        }
+        for view in [30, 31, 36, u32::MAX] {
+            assert_eq!(material_view_id(view), 29);
+        }
+    }
 
     #[test]
     fn handles_suboptimal_from_acquire_or_present_and_preserves_errors() {

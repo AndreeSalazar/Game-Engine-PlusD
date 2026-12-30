@@ -75,6 +75,10 @@ fn shadow_stage(stage: &str) -> Result<u32, Box<dyn Error>> {
         "history" => Ok(28),
         "bounce" => Ok(9),
         "ray-hit" => Ok(29),
+        "cine-path-signal" => Ok(32),
+        "cine-path-normal" => Ok(33),
+        "cine-path-depth" => Ok(34),
+        "cine-path-diffuse" => Ok(35),
         _ => Err(format!("unknown shadow diagnostic stage: {stage}").into()),
     }
 }

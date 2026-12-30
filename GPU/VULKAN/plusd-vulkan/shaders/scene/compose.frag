@@ -291,6 +291,9 @@ void main(){
      return;
  }
  vec4 scene=texelFetch(sceneHDR,pixel,0);
+ if(settings.materialView>=32.0 && settings.materialView<=35.0){
+    result=vec4(scene.a<0.0?scene.rgb:vec3(0.),1.);return;
+ }
  vec3 color=scene.rgb;
  if(scene.a<0.0){result=vec4(bounceAuditMode>0u?vec3(0.0):color,1);return;}
  vec4 center=texelFetch(geometry,pixel,0);

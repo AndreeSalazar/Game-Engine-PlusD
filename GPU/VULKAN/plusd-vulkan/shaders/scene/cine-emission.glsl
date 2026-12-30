@@ -82,8 +82,11 @@ vec3 cinePathDiffuse(vec3 p,vec3 n,vec3 diffuse){
             vec3 t=normalize(cross(abs(normal.y)<.95?vec3(0.,1.,0.):vec3(1.,0.,0.),normal));
             vec3 b=cross(normal,t);
             uint seed=271u+path*79u+depth*31u;
-            float u=depth==0u?(float(path)+cineRandom(vec3(0.),seed))*.5:cineRandom(vec3(0.),seed);
-            float phi=6.2831853*cineRandom(vec3(0.),seed+1u);
+            // World-anchored stratification: replace broad coherent patches
+            // with locally varying samples, no extra ray requests.
+            float xi=cineRandom(origin,seed);
+            float u=depth==0u?(float(path)+xi)*.5:xi;
+            float phi=6.2831853*cineRandom(origin,seed+1u);
             vec3 ray=normalize(t*(sqrt(u)*cos(phi))+b*(sqrt(u)*sin(phi))+normal*sqrt(1.-u));
             uint tri;vec2 bary;
             if(!swrtFinite(origin+normal*.004,ray,false,12.,384,tri,bary))break;

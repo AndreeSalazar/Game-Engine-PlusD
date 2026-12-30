@@ -197,8 +197,28 @@ void main() {
         // Opt-in geometric emitter estimator, not a screen-space lookup.
         sceneLight.rgb+=cineEmitterLight(p,n,diffuse);
         // Experimental actual secondary diffuse path, not screen-space reuse.
+#ifdef PLUSD_CINE_PATH
+        vec3 pathSignal=vec3(0.);
+        if(roughness>=0.35 && metal<0.55)
+            pathSignal=cineDiffuseBounce(p,n,diffuse);
+        sceneLight.rgb+=pathSignal;
+        // Diagnostic only: expose the signal independently of material/lighting.
+        // Encoded HDR using a reversible rational mapping before sRGB output.
+        int pathView=int(clock_data.material_view);
+        if(pathView>=32 && pathView<=35){
+            vec3 signal=max(pathSignal,vec3(0.))*4.;
+            vec3 guideNormal=normalize(worldToView*n);
+            float depth=geometry.w;
+            if(pathView==32) target=vec4(signal/(1.+signal),-1.);
+            if(pathView==33) target=vec4(guideNormal*.5+.5,-1.);
+            if(pathView==34) target=vec4(vec3(depth/(depth+10.)),-1.);
+            if(pathView==35) target=vec4(diffuse,-1.);
+            return;
+        }
+#else
         if(roughness>=0.35 && metal<0.55)
             sceneLight.rgb+=cineDiffuseBounce(p,n,diffuse);
+#endif
 #endif
         localDirect=sampleLocalLightsWithF0(p,n,v,diffuse,roughness,false,1.0,f0);
         color=sceneLight.rgb+localDirect+key;
