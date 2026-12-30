@@ -1,146 +1,279 @@
-//! Bounded CPU-side authored-layer prefetch. GPU uploads remain on the render owner.
+//! plusd-loading owns priority and CPU staging reservations; Vulkan retains upload ownership.
 use super::{Layer, inspection::Prepared, surfaces};
+use plusd_loading::{Budget, Completion, Corridor, Rank, Ticket};
 use std::{
     collections::{BTreeMap, BTreeSet},
     io,
     mem::size_of_val,
-    sync::mpsc::{self, Receiver, SyncSender, TryRecvError},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError},
+    },
     thread,
     time::Instant,
 };
 const LIMIT_BYTES: usize = 64 * 1024 * 1024;
 const LIMIT_READY: usize = 4;
-const PREFETCH_METERS: f32 = 128.0;
-
-type Response = (usize, Result<Prepared, String>, u128);
-
+const PREFETCH_METERS: f32 = 128.;
+struct Job {
+    ticket: Ticket,
+    layer: Layer,
+    file_bytes: u64,
+    cancel: Arc<AtomicBool>,
+}
+enum ResultKind {
+    Ready(Prepared),
+    Cancelled,
+    Failed(String),
+}
+type Response = (Ticket, ResultKind, u128);
 pub(super) struct Cache {
-    jobs: SyncSender<(usize, Layer)>,
+    jobs: SyncSender<Job>,
     results: Receiver<Response>,
-    pending: Option<usize>,
+    pending: BTreeMap<usize, (Ticket, Arc<AtomicBool>)>,
     ready: BTreeMap<usize, Prepared>,
     failures: BTreeSet<usize>,
-    bytes: usize,
+    budget: Budget,
+    connected: bool,
 }
-
 fn bytes(mesh: &Prepared) -> usize {
     size_of_val(mesh.vertices.as_slice())
         + size_of_val(mesh.indices.as_slice())
         + mesh.uv.as_deref().map_or(0, size_of_val)
 }
+#[cfg(test)]
 pub(super) fn distance(layer: &Layer, pos: [f32; 2]) -> f32 {
-    let [x, z, xx, zz] = layer.bounds;
-    (pos[0] - pos[0].clamp(x, xx)).hypot(pos[1] - pos[1].clamp(z, zz))
+    plusd_loading::distance(layer.bounds, pos).unwrap_or(f32::INFINITY)
 }
 fn eligible(layer: &Layer) -> bool {
     matches!(layer.material, surfaces::AUTHORED | surfaces::EMISSIVE)
         && !super::voxels::is_volume(layer)
 }
+fn rank(id: usize, layer: &Layer, route: Corridor) -> Option<Rank> {
+    plusd_loading::rank(
+        id,
+        layer.bounds,
+        route,
+        layer.ambient.as_ref().map_or(64., |c| c.radius),
+        PREFETCH_METERS.max(layer.ambient.as_ref().map_or(64., |c| c.radius)),
+    )
+}
+fn run(job: Job) -> Response {
+    let start = Instant::now();
+    let cancelled = || job.cancel.load(Ordering::Acquire);
+    let result = if cancelled() {
+        ResultKind::Cancelled
+    } else if std::fs::metadata(&job.layer.path).map(|m| m.len()).ok() != Some(job.file_bytes) {
+        ResultKind::Failed("source size changed before decode".into())
+    } else {
+        match job.layer.prepare() {
+            Ok(mesh) if !cancelled() => ResultKind::Ready(mesh),
+            Ok(_) => ResultKind::Cancelled,
+            Err(e) => ResultKind::Failed(e.to_string()),
+        }
+    };
+    (job.ticket, result, start.elapsed().as_micros())
+}
 impl Cache {
     pub(super) fn start() -> io::Result<Self> {
-        let (jobs, inbox) = mpsc::sync_channel::<(usize, Layer)>(1);
+        let workers = std::env::var("PLUSD_LOADING_WORKERS")
+            .ok()
+            .and_then(|s| s.parse::<usize>().ok())
+            .unwrap_or(2)
+            .clamp(1, 4);
+        Self::with_workers(workers)
+    }
+    fn with_workers(workers: usize) -> io::Result<Self> {
+        let (jobs, inbox) = mpsc::sync_channel::<Job>(workers);
         let (outbox, results) = mpsc::channel::<Response>();
-        thread::Builder::new()
-            .name("plusd-authored-prefetch".into())
-            .spawn(move || {
-                while let Ok((id, layer)) = inbox.recv() {
-                    let start = Instant::now();
-                    let result = layer.prepare().map_err(|error| error.to_string());
-                    if outbox
-                        .send((id, result, start.elapsed().as_micros()))
-                        .is_err()
-                    {
-                        break;
+        let inbox = Arc::new(Mutex::new(inbox));
+        for n in 0..workers {
+            let rx = inbox.clone();
+            let tx = outbox.clone();
+            thread::Builder::new()
+                .name(format!("plusd-loading-{n}"))
+                .spawn(move || {
+                    loop {
+                        let job = match rx.lock() {
+                            Ok(lock) => lock.recv(),
+                            Err(_) => break,
+                        };
+                        match job {
+                            Ok(job) => {
+                                if tx.send(run(job)).is_err() {
+                                    break;
+                                }
+                            }
+                            Err(_) => break,
+                        }
                     }
-                }
-            })?;
+                })?;
+        }
         Ok(Self {
             jobs,
             results,
-            pending: None,
+            pending: BTreeMap::new(),
             ready: BTreeMap::new(),
             failures: BTreeSet::new(),
-            bytes: 0,
+            budget: Budget::new(LIMIT_BYTES, LIMIT_READY, workers)
+                .ok_or_else(|| io::Error::other("loading budget"))?,
+            connected: true,
         })
     }
     pub(super) fn poll(&mut self, layers: &[Layer], pos: [f32; 2], forecast: [f32; 2]) {
-        let stale: Vec<_> = self
-            .ready
-            .keys()
-            .copied()
-            .filter(|&id| {
-                layers[id].resident
-                    || distance(&layers[id], pos).min(distance(&layers[id], forecast))
-                        > PREFETCH_METERS
-            })
-            .collect();
+        let route = Corridor {
+            current: pos,
+            forecast,
+        };
+        let keep = |id: usize| {
+            layers
+                .get(id)
+                .is_some_and(|l| !l.resident && rank(id, l, route).is_some())
+        };
+        let stale: Vec<_> = self.ready.keys().copied().filter(|id| !keep(*id)).collect();
         for id in stale {
             self.take(id);
         }
-        match self.results.try_recv() {
-            Ok((id, result, micros)) => {
-                self.pending = None;
-                match result {
-                    Ok(mesh) => {
-                        let size = bytes(&mesh);
-                        if layers[id].resident {
-                            return;
-                        }
-                        if size > LIMIT_BYTES
-                            || self.ready.len() == LIMIT_READY
-                            || self.bytes.saturating_add(size) > LIMIT_BYTES
-                        {
-                            self.failures.insert(id);
-                            eprintln!("PlusD prefetch budget skip {id}: {size}");
-                        } else if distance(&layers[id], pos).min(distance(&layers[id], forecast))
-                            <= PREFETCH_METERS
-                        {
-                            self.bytes += size;
-                            self.ready.insert(id, mesh);
-                            eprintln!("PlusD prefetch ready {id}: {size} bytes, {micros} us");
-                        }
+        for (&id, (_, cancel)) in &self.pending {
+            if !keep(id) {
+                cancel.store(true, Ordering::Release);
+            }
+        }
+        loop {
+            match self.results.try_recv() {
+                Ok((ticket, result, micros)) => {
+                    if !self
+                        .pending
+                        .get(&ticket.id)
+                        .is_some_and(|(t, _)| *t == ticket)
+                    {
+                        continue;
                     }
-                    Err(error) => {
-                        self.failures.insert(id);
-                        eprintln!("PlusD prefetch failed {id}: {error}");
+                    let (_, cancel) = self.pending.remove(&ticket.id).unwrap();
+                    match result {
+                        ResultKind::Ready(mesh) => {
+                            let size = bytes(&mesh);
+                            match self.budget.finish(
+                                ticket,
+                                size,
+                                keep(ticket.id) && !cancel.load(Ordering::Acquire),
+                            ) {
+                                Completion::Ready => {
+                                    eprintln!(
+                                        "PlusD loading ready {}: {size} bytes, {micros} us",
+                                        ticket.id
+                                    );
+                                    self.ready.insert(ticket.id, mesh);
+                                }
+                                Completion::EstimateExceeded => {
+                                    self.failures.insert(ticket.id);
+                                    eprintln!("PlusD loading estimate exceeded {}", ticket.id);
+                                }
+                                _ => (),
+                            }
+                        }
+                        ResultKind::Cancelled => {
+                            self.budget.finish(ticket, 0, false);
+                        }
+                        ResultKind::Failed(e) => {
+                            self.budget.finish(ticket, 0, false);
+                            if !cancel.load(Ordering::Acquire) {
+                                self.failures.insert(ticket.id);
+                                eprintln!("PlusD loading failed {}: {e}", ticket.id);
+                            }
+                        }
                     }
                 }
-            }
-            Err(TryRecvError::Empty) => {}
-            Err(TryRecvError::Disconnected) => {
-                self.pending = None;
-                self.failures.extend(0..layers.len());
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    self.connected = false;
+                    for (_, (ticket, cancel)) in std::mem::take(&mut self.pending) {
+                        cancel.store(true, Ordering::Release);
+                        self.budget.finish(ticket, 0, false);
+                    }
+                    break;
+                }
             }
         }
     }
     pub(super) fn take(&mut self, id: usize) -> Option<Prepared> {
+        if let Some((_, cancel)) = self.pending.get(&id) {
+            cancel.store(true, Ordering::Release);
+        }
         let mesh = self.ready.remove(&id)?;
-        self.bytes -= bytes(&mesh);
+        let size = self.budget.take(id);
+        debug_assert_eq!(size, Some(bytes(&mesh)));
         Some(mesh)
     }
     pub(super) fn schedule(&mut self, layers: &[Layer], pos: [f32; 2], forecast: [f32; 2]) {
-        if self.pending.is_some() || self.ready.len() >= LIMIT_READY || self.bytes >= LIMIT_BYTES {
+        if !self.connected || !self.budget.has_capacity() {
             return;
         }
-        let candidate = layers
+        let route = Corridor {
+            current: pos,
+            forecast,
+        };
+        let mut candidates: Vec<_> = layers
             .iter()
             .enumerate()
             .filter(|(id, l)| {
                 eligible(l)
                     && !l.resident
-                    && !self.ready.contains_key(id)
+                    && !self.budget.contains(*id)
                     && !self.failures.contains(id)
             })
-            .map(|(id, l)| (id, distance(l, pos).min(distance(l, forecast))))
-            .filter(|&(_, d)| d <= PREFETCH_METERS)
-            .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
-        if let Some((id, _)) = candidate {
-            if self.jobs.try_send((id, layers[id].clone())).is_ok() {
-                self.pending = Some(id);
-                eprintln!("PlusD prefetch request {id}");
-            } else {
-                self.failures.insert(id);
+            .filter_map(|(id, l)| rank(id, l, route))
+            .collect();
+        candidates.sort_by(Rank::compare);
+        for candidate in candidates {
+            if !self.budget.has_capacity() {
+                break;
             }
+            let id = candidate.id;
+            let size = std::fs::metadata(&layers[id].path).ok().map(|m| m.len());
+            let Some((size, estimate)) =
+                size.and_then(|n| plusd_loading::ash_reservation(n).map(|e| (n, e)))
+            else {
+                self.failures.insert(id);
+                continue;
+            };
+            if estimate > LIMIT_BYTES {
+                self.failures.insert(id);
+                continue;
+            }
+            let Some(ticket) = self.budget.reserve(id, estimate) else {
+                continue;
+            };
+            let cancel = Arc::new(AtomicBool::new(false));
+            let job = Job {
+                ticket,
+                layer: layers[id].clone(),
+                file_bytes: size,
+                cancel: cancel.clone(),
+            };
+            match self.jobs.try_send(job) {
+                Ok(()) => {
+                    self.pending.insert(id, (ticket, cancel));
+                    eprintln!("PlusD loading request {id}, reserve {estimate}");
+                }
+                Err(TrySendError::Full(_)) => {
+                    self.budget.finish(ticket, 0, false);
+                    break;
+                }
+                Err(TrySendError::Disconnected(_)) => {
+                    self.budget.finish(ticket, 0, false);
+                    self.connected = false;
+                    break;
+                }
+            }
+        }
+    }
+}
+impl Drop for Cache {
+    fn drop(&mut self) {
+        for (_, cancel) in self.pending.values() {
+            cancel.store(true, Ordering::Release);
         }
     }
 }
@@ -161,37 +294,52 @@ mod tests {
             cine_ray_group: false,
         }
     }
-    #[test]
-    fn prefetches_real_file_on_worker_and_consumes_once() {
-        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/streaming-triangle.ashmesh");
-        let layers = [layer(
-            path.clone(),
-            [80.0, 0.0, 90.0, 10.0],
-            surfaces::AUTHORED,
-        )];
-        let mut cache = Cache::start().unwrap();
-        cache.schedule(&layers, [0.0, 0.0], [20.0, 0.0]);
+    fn fixture() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/streaming-triangle.ashmesh")
+    }
+    fn drain(cache: &mut Cache, layers: &[Layer], pos: [f32; 2], forecast: [f32; 2]) {
         let start = Instant::now();
-        while cache.pending.is_some() && start.elapsed() < Duration::from_secs(2) {
-            cache.poll(&layers, [0.0, 0.0], [20.0, 0.0]);
+        while !cache.pending.is_empty() && start.elapsed() < Duration::from_secs(2) {
+            cache.poll(layers, pos, forecast);
             thread::sleep(Duration::from_millis(1));
         }
-        let mesh = cache.take(0).expect("worker did not prepare real ASH2");
-        assert_eq!(mesh.indices, [0, 1, 2]);
-        assert_eq!(cache.bytes, 0);
-        assert!(cache.take(0).is_none());
-        drop(cache);
+        assert!(cache.pending.is_empty());
+    }
+    #[test]
+    fn prefetches_two_real_files_on_bounded_workers() {
+        let layers = [
+            layer(fixture(), [80., 0., 90., 10.], surfaces::AUTHORED),
+            layer(fixture(), [90., 0., 100., 10.], surfaces::AUTHORED),
+        ];
+        let mut c = Cache::with_workers(2).unwrap();
+        c.schedule(&layers, [0., 0.], [20., 0.]);
+        assert_eq!(c.pending.len(), 2);
+        assert!(c.budget.usage().reserved_bytes > 0);
+        drain(&mut c, &layers, [0., 0.], [20., 0.]);
+        for id in 0..2 {
+            assert_eq!(c.take(id).unwrap().indices, [0, 1, 2]);
+            assert!(c.take(id).is_none());
+        }
+        assert_eq!(c.budget.usage().ready_bytes, 0);
+        assert_eq!(c.budget.usage().reserved_bytes, 0);
+    }
+    #[test]
+    fn obsolete_route_discards_and_can_retry() {
+        let layers = [layer(fixture(), [80., 0., 90., 10.], surfaces::AUTHORED)];
+        let mut c = Cache::with_workers(1).unwrap();
+        c.schedule(&layers, [0., 0.], [20., 0.]);
+        drain(&mut c, &layers, [500., 500.], [600., 600.]);
+        assert!(c.take(0).is_none());
+        assert_eq!(c.budget.usage().reserved_bytes, 0);
+        c.schedule(&layers, [0., 0.], [20., 0.]);
+        drain(&mut c, &layers, [0., 0.], [20., 0.]);
+        assert!(c.take(0).is_some());
     }
     #[test]
     fn distance_and_eligibility_are_conservative() {
-        let l = layer(
-            PathBuf::new(),
-            [-128.0, -128.0, 0.0, 0.0],
-            surfaces::AUTHORED,
-        );
-        assert_eq!(distance(&l, [-64.0, -64.0]), 0.0);
-        assert_eq!(distance(&l, [3.0, 4.0]), 5.0);
+        let l = layer(PathBuf::new(), [-128., -128., 0., 0.], surfaces::AUTHORED);
+        assert_eq!(distance(&l, [-64., -64.]), 0.);
+        assert_eq!(distance(&l, [3., 4.]), 5.);
         assert!(eligible(&l));
         let mut volume = l.clone();
         volume.file = "world.vxl".into();

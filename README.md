@@ -179,6 +179,10 @@ El papel y el estado de cada backend están detallados en [GPU/README.md](GPU/RE
 
 El [plan H0-H7](docs/PLAN-MADUREZ-HIBRIDA.md) documenta las rutas optativas de RT software, CINE, vidrio, humo y VRS regional. Raster sigue siendo la base; los resultados locales no certifican el juego globalmente. [RVS 0.1](docs/H5-RVS01.md) es la Reconstruccion Visual Selectiva de PlusD: contrato LV y oraculo espacial independiente. [RVS 0.2 GPU](docs/H5-RVS02.md) prueba compute nativo contra CPU, pendiente de integracion al render y ahorro neto. [RVS 0.3](docs/H5-RVS03.md) audita senal real y rechaza radiancia estocastica para RVS espacial. [RVS 0.4](docs/H5-RVS04.md) valida difuso directo e identidad de cara en el recinto CINE. [RVS 0.5](docs/H5-RVS05.md) verifica luces locales y variacion de albedo con diagnostico de 18 bits por canal. [RVS 0.6](docs/H5-RVS06.md) ejecuta shading selectivo residente, fusion sin copias intermedias, y mide el costo neto. [RVS 0.7](docs/H5-RVS07.md) compacta guias y mide costo/precision frente al nativo original. [RVS 0.8](docs/H5-RVS08.md) conecta productor raster y consumidor Vulkan en el frame optativo sin copiar guias. [RVS 0.9](docs/H5-RVS09.md) certifica identidad por capa y cierra el experimento sin promocion por costo neto.
 
+## Carga predictiva en Rust
+
+[plusd-loading 0.1.0](docs/LOADING-01.md) ordena y reserva la precarga de sectores por corredor, con trabajadores CPU acotados y upload Vulkan en el carril propietario. Es optativo hasta verificar C07-L en recorridos reales.
+
 ## Prioridades
 
 1. Cerrar la línea base P0 de Costa con perfiles de día/noche, revisión visual y medición reproducible.

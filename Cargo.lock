@@ -526,6 +526,7 @@ dependencies = [
  "plusd-game",
  "plusd-host-port",
  "plusd-kernel-gpu",
+ "plusd-loading",
  "plusd-physics",
  "plusd-render",
  "plusd-rvs",
@@ -1453,6 +1454,10 @@ dependencies = [
 
 [[package]]
 name = "plusd-kernel-gpu"
+version = "0.1.0"
+
+[[package]]
+name = "plusd-loading"
 version = "0.1.0"
 
 [[package]]
