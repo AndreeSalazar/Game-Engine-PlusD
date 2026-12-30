@@ -148,11 +148,13 @@ fn run() -> Result<(), Box<dyn Error>> {
         let mut args = std::env::args_os().skip(2);
         let packet = args.next().ok_or("RVS packet missing")?;
         let fixture = args.next().ok_or("RVS fixture missing")?;
-        let (tiled, stress_count) = match args.next() {
-            None => (false, 0),
-            Some(v) if v == "tile" => (true, 0),
-            Some(v) if v == "tile4" => (true, 4),
-            Some(v) if v == "tile8" => (true, 8),
+        let (tiled, stress_count, compacted) = match args.next() {
+            None => (false, 0, false),
+            Some(v) if v == "tile" => (true, 0, false),
+            Some(v) if v == "tile4" => (true, 4, false),
+            Some(v) if v == "tile8" => (true, 8, false),
+            Some(v) if v == "compact" => (true, 0, true),
+            Some(v) if v == "compact8" => (true, 8, true),
             _ => return Err("RVS optional tile mode".into()),
         };
         if args.next().is_some() {
@@ -164,7 +166,8 @@ fn run() -> Result<(), Box<dyn Error>> {
                 std::path::Path::new(&packet),
                 std::path::Path::new(&fixture),
                 tiled,
-                stress_count
+                stress_count,
+                compacted
             )?
         );
         return Ok(());

@@ -7,6 +7,8 @@ use crate::{
 use ash::vk;
 const SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rvs-shade.comp.spv"));
 const TILE_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rvs-shade-tile.comp.spv"));
+mod compact;
+const COMPACT_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rvs-shade-compact.comp.spv"));
 type Pixel = [f32; 4];
 pub struct Report {
     pub base: Vec<Pixel>,
@@ -50,7 +52,21 @@ pub fn run(
     guides: &[[u32; 12]],
     lights: &[[f32; 4]],
     tiled: bool,
+    compacted: bool,
 ) -> Result<Report, Error> {
+    if compacted && !tiled {
+        return Err(Error::Unsupported("RVS compact requires tile"));
+    }
+    let packed = if compacted {
+        Some(compact::pack(guides)?)
+    } else {
+        None
+    };
+    let guide_bytes = packed.as_ref().map_or_else(
+        || bytemuck::cast_slice(guides),
+        |p| bytemuck::cast_slice(p.as_slice()),
+    );
+
     let n = extent(w, h)?;
     if guides.len() != n
         || lights.is_empty()
@@ -84,7 +100,7 @@ pub fn run(
     let limit = u64::from(props.limits.max_storage_buffer_range);
     if !q.queue_flags.contains(vk::QueueFlags::COMPUTE)
         || q.timestamp_valid_bits == 0
-        || (n * 48) as u64 > limit
+        || guide_bytes.len() as u64 > limit
     {
         return Err(Error::Unsupported("RVS resident limits"));
     }
@@ -94,7 +110,7 @@ pub fn run(
     let sizes = [
         if tiled { 16 } else { u64::from(sw * sh) * 16 },
         n as u64 * 16,
-        n as u64 * 48,
+        guide_bytes.len() as u64,
         lights.len() as u64 * 16,
     ];
     let a = Buffer::rvs_local(device, memory, sizes[0], usage)?;
@@ -119,7 +135,7 @@ pub fn run(
     let staging_g = Buffer::upload(
         device,
         memory,
-        bytemuck::cast_slice(guides),
+        guide_bytes,
         vk::BufferUsageFlags::TRANSFER_SRC,
     )?;
     let staging_m = Buffer::upload(
@@ -200,7 +216,9 @@ pub fn run(
                 None,
             )
             .map_err(Error::Vulkan)?;
-        let code = ash::util::read_spv(&mut std::io::Cursor::new(if tiled {
+        let code = ash::util::read_spv(&mut std::io::Cursor::new(if compacted {
+            COMPACT_SPV
+        } else if tiled {
             TILE_SPV
         } else {
             SPV
@@ -453,7 +471,7 @@ pub fn run(
 
 #[test]
 fn reject_shapes_before_driver() {
-    assert!(run(0, 1, &[], &[], false).is_err());
-    assert!(run(2, 2, &[[0; 12]; 4], &[], false).is_err());
-    assert!(run(2, 2, &[[0; 12]; 4], &[[0.; 4]; 2], false).is_err());
+    assert!(run(0, 1, &[], &[], false, false).is_err());
+    assert!(run(2, 2, &[[0; 12]; 4], &[], false, false).is_err());
+    assert!(run(2, 2, &[[0; 12]; 4], &[[0.; 4]; 2], false, false).is_err());
 }

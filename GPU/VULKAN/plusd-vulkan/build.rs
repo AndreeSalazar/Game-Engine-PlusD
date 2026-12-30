@@ -84,6 +84,7 @@ fn main() {
         "rvs-reconstruct.comp",
         "rvs-shade.comp",
         "rvs-shade-tile.comp",
+        "rvs-shade-compact.comp",
         "cine-path-filter.comp",
         "cine-path-fused.comp",
         "cine-path-filter.frag",

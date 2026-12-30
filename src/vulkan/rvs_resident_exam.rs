@@ -114,6 +114,7 @@ pub fn run(
     fixture: &Path,
     tiled: bool,
     stress_count: usize,
+    compacted: bool,
 ) -> Result<String, Box<dyn std::error::Error>> {
     let (w, h) = (1280usize, 720usize);
     let n = w * h;
@@ -197,7 +198,55 @@ pub fn run(
         }
         guides.push(words);
     }
-    let report = plusd_vulkan::rvs_resident::run(w as u32, h as u32, &guides, &lights, tiled)?;
+    let full = if compacted {
+        Some(plusd_vulkan::rvs_resident::run(
+            w as u32, h as u32, &guides, &lights, true, false,
+        )?)
+    } else {
+        None
+    };
+    let report =
+        plusd_vulkan::rvs_resident::run(w as u32, h as u32, &guides, &lights, tiled, compacted)?;
+    let mut precision = String::new();
+    if let Some(full) = full {
+        let peak = full
+            .base
+            .iter()
+            .flat_map(|x| x[..3].iter())
+            .copied()
+            .fold(0f32, f32::max);
+        let budget = peak * 0.005;
+        let mut max_native = 0f32;
+        let mut max_final = 0f32;
+        let mut fail_native = 0usize;
+        let mut fail_final = 0usize;
+        for (i, ((a, b), c)) in full
+            .base
+            .iter()
+            .zip(&report.base)
+            .zip(&report.selective)
+            .enumerate()
+        {
+            if guides[i][8] == 0 {
+                continue;
+            }
+            if a[3] != 1. || b[3] != 1. || c[3] < 2. {
+                return Err("RVS packed coverage".into());
+            }
+            let e = (0..3).map(|k| (a[k] - b[k]).abs()).fold(0f32, f32::max);
+            let f = (0..3).map(|k| (a[k] - c[k]).abs()).fold(0f32, f32::max);
+            max_native = max_native.max(e);
+            max_final = max_final.max(f);
+            fail_native += usize::from(e > budget);
+            fail_final += usize::from(f > budget);
+        }
+        precision = format!(
+            "PACKED vs original full: peak={peak:.8} budget={budget:.8} max_native={max_native:.8} fail_native={fail_native} max_selective={max_final:.8} fail_selective={fail_final} full_native_median_ms={:.6} full_tile_median_ms={:.6} full_local_bytes={}\n",
+            percentile(&full.native_ms, 50),
+            percentile(&full.selective_ms, 50),
+            full.local_bytes
+        );
+    }
     let mut count = [0usize; 5];
     let mut errs = Vec::new();
     let mut peak = 0f32;
@@ -250,7 +299,7 @@ pub fn run(
     let base = percentile(&report.native_ms, 50);
     let rvs = percentile(&report.selective_ms, 50);
     Ok(format!(
-        "RVS RESIDENT {w}x{h} tiled={tiled} stress_count={stress_count} actual_anchor_shades={actual_anchors} lights={} receivers={receivers} native_shades={receivers} anchor_shades={} fallback_shades={} reconstructed={} background={} local_logical_bytes={} AA_BB_exact=true\nreference_peak={peak:.8} p95_abs={p95:.8} max_abs={max:.8} error_gt_half_pct_peak={fail}\nBENCH 20 samples per mode native_median_ms={base:.6} native_p95_ms={:.6} selective_median_ms={rvs:.6} selective_p95_ms={:.6} net_delta_percent={:.2}\nnative_ms={:?}\nselective_ms={:?}",
+        "{precision}RVS RESIDENT {w}x{h} tiled={tiled} compacted={compacted} stress_count={stress_count} actual_anchor_shades={actual_anchors} lights={} receivers={receivers} native_shades={receivers} anchor_shades={} fallback_shades={} reconstructed={} background={} local_logical_bytes={} AA_BB_exact=true\nreference_peak={peak:.8} p95_abs={p95:.8} max_abs={max:.8} error_gt_half_pct_peak={fail}\nBENCH 20 samples per mode native_median_ms={base:.6} native_p95_ms={:.6} selective_median_ms={rvs:.6} selective_p95_ms={:.6} net_delta_percent={:.2}\nnative_ms={:?}\nselective_ms={:?}",
         lights.len() / 2,
         count[2],
         count[4],
