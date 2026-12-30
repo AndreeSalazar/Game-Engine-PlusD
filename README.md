@@ -16,6 +16,46 @@ Construir un motor modular que reciba escenas, assets y lógica de juego mediant
 
 La meta inicial no es “tener todos los gráficos de un AAA”. Es completar una escena jugable pequeña —casa, costa, muelle, protagonista y NPC— con controles, interacción, iluminación de día y noche, materiales coherentes y mediciones reproducibles. Ese corte da una base reutilizable para los juegos que se creen después.
 
+### Objetivo de calidad cinematográfica para VOID WORLD
+
+La dirección de arte se construye en Blender y PlusD ejecuta la experiencia en tiempo real. El objetivo de Andreé Salazar es una presentación cinematográfica coherente, manteniendo la identidad voxel, animación, físicas, sonido y control del jugador, sin pantallas de carga visibles cuando el streaming lo permita.
+
+El [Examen CINE de PlusD](docs/EXAMEN-CINE-PLUSD.md) establece diez puertas medibles: luz física, conservación de detalle, estabilidad temporal, caminos trazados reales, vidrio/volumen, cadencia, recursos, variedad, portabilidad y promoción. Se toma inspiración de RenderMan y ReSTIR para estudiar muestreo, iluminación indirecta y reutilización de información válida; el motor conserva su implementación propia.
+
+El modo estándar híbrido se conserva como base; Path Tracing adaptativo y Ultra son objetivos experimentales, no funcionalidades completas ya certificadas. A 1080p el objetivo estricto de 60 FPS exige 16,67 ms por fotograma y evidencia con la misma escena, resolución, configuración y hardware. **Ninguna optimización se promociona solo por subir el promedio de FPS: debe superar también la calidad visual, el examen temporal y el rendimiento sostenido.**
+
+### Laboratorio técnico: qué aprendió PlusD (29 de diciembre de 2026)
+
+El laboratorio cinematográfico y Linterna Vectorial conserva **47 hitos locales**
+de investigación, incluido lo que no produjo una mejora. El código de esos
+experimentos permanece en lab/gi-cine-01; esta consolidación de master
+incorpora su documentación y un analizador independiente, no certifica
+ni habilita los candidatos GPU.
+
+| Línea | Aprendizaje verificado |
+|---|---|
+| Linterna Vectorial GPU | La GPU puede decidir listas indirectas residentes y compactar 225 ranuras a un comando en el banco S17. Oclusión multimalla: 42.768 -> 10.512 índices en un banco controlado. |
+| Iluminación | Transporte geométrico y sondas con máscaras regionales demostrados en laboratorio; todavía no Path Tracing completo ni ganancia global certificada. |
+| VRAM | 160,10–213,58 MiB de VRAM local **trazada** en cuatro bancos, no total del juego/controlador. |
+| Reflejo directo A -> C | Reutilizar imágenes originales y compartir pipeline evita dos copias por cuadro; 240 copias omitidas en 120 cuadros. El coste del pase History casi desaparece en los pilotos, no todo el coste GPU. |
+| Calidad y tiempo | 230 pruebas Rust aprobadas en fe29ebf, cuatro comparaciones visuales 1080p del pipeline compartido; C03 global pendiente por variación del control temporal. |
+
+[Bitácora completa, motivos, resultados y commits](docs/LABORATORIO-CINE-2026-12-29.md)
+· [Ley de Ingeniería de PlusD](docs/LEY-DE-INGENIERIA-PLUSD.md)
+· [Matriz de madurez](docs/MADUREZ-PLUSD.md)
+· [Plan LV-GPU](docs/PLAN-LV-GPU.md)
+· [Examen CINE](docs/EXAMEN-CINE-PLUSD.md)
+
+**C06-U UNCAPPED FPS**, **C06-S cadencia estable** y **C07-L EXTREME LOAD**
+son exámenes distintos: máximo rendimiento, estabilidad y preparación/carga
+del mundo. No se promociona un candidato por un contador aislado ni por
+una prueba breve. Se mantienen riesgos, controles y rutas de respaldo.
+
+**Objetivos provisionales de hardware:** mínimo experimental GT 1030 2 GB,
+720p/30 FPS sin RT; recomendado Ryzen 5 5600X + RTX 3060 12 GB,
+1080p/60 estándar; Ultra opcional para entusiastas. No son requisitos de
+Steam confirmados: deben probarse con un juego final y hardware real.
+
 ### Principios
 
 - **Rust y crates con responsabilidades claras.** El juego compone sistemas; cada crate es dueño de una API pequeña.
