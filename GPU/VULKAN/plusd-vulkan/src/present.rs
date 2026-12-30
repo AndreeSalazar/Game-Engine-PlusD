@@ -303,6 +303,8 @@ pub struct Present<W> {
     #[cfg(feature = "preview")]
     compose_exact_sun: bool,
     #[cfg(feature = "preview")]
+    wet_atlas_reflections: bool,
+    #[cfg(feature = "preview")]
     compose_exact_pcf: bool,
     #[cfg(feature = "preview")]
     compose_pcf_rect: bool,
@@ -456,6 +458,9 @@ impl<W> Present<W> {
             },
             #[cfg(feature = "preview")]
             compose_exact_sun: std::env::var("PLUSD_COMPOSE_EXACT_SUN").as_deref() == Ok("1"),
+            #[cfg(feature = "preview")]
+            wet_atlas_reflections: std::env::var("PLUSD_WET_ATLAS_REFLECTIONS").as_deref()
+                == Ok("1"),
             #[cfg(feature = "preview")]
             compose_exact_pcf: std::env::var("PLUSD_COMPOSE_EXACT_PCF").as_deref() == Ok("1"),
             #[cfg(feature = "preview")]

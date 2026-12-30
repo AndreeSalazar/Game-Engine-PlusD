@@ -27,7 +27,7 @@ Verde local = evidencia delimitada y reproducible. Amarillo = existe base, pendi
 | M08 | Emisivos | Color HDR calibrado, no confundir bloom con iluminacion | Amarillo |
 | M09 | Material mojado y seco | Porosidad, pelicula, refugio, lluvia y transicion; preservar acabado autorado | Amarillo |
 | M10 | Ondulacion/lluvia | Fase estable, huella de pixel, angulos y distancias; sin ruido temporal | Amarillo |
-| M11 | SSR identidad/validez | Cara vertical del atlas no receptora debe poder ser fuente valida; rechazar autorreflejo y superficies no admitidas | Verde local diagnóstico |
+| M11 | SSR identidad/validez | Cara vertical del atlas no receptora debe poder ser fuente valida; rechazar autorreflejo y superficies no admitidas | Verde local piloto optativo |
 | M12 | SSR confianza y bordes | Rechazo de desoclusiones, pantalla y espesor, fallback ambiente suave | Amarillo |
 | M13 | Reflejos planares y agua | Identidad de cámara, agua a varias distancias, evita duplicar fuente de reflejo | Amarillo |
 | M14 | Sondas/reflejo fuera de pantalla | Conservar información de mundo fuera de la cámara; sin luz que desaparece al girar | Amarillo |
@@ -96,3 +96,50 @@ por una imagen. M11 verde local de diagnostico, H1 no cerrado.
 - SHA256 Captures/summary.json: 46D34F6791BB1386BB215E9FAE0F5D2C40BB1BDC7373FB0A8999F3C38B5F9C64
 - SHA256 Wall/summary.json: 9473E22717AA9E937A0F5BACF622D3BD6984A8DF1221513B9F0C9EC82E327A99
 - SHA256 Wall437/summary.json: F6E6C2FB5CDED6D9843E309F7532C4E42650DEC0977BA2CACBC0F2C7B3C77B8A
+
+## M11.02 - 1080p, movimiento y opcion raster (30 diciembre 2026)
+PLUSD_WET_ATLAS_REFLECTIONS=1 solo habilita el candidato de cara vertical 437
+en composicion normal, sin cambiar otros modos ni el numero maximo de pasos.
+Bit 21 entero de oldLens.y separado de flags de rebote, PCF, cobertura y
+cache; se omite cuando night_vision_amount>0 para conservar la fraccion
+de vision nocturna. No se modifica la politica de IOR ni la cantidad
+de energia; M03 y M12 permanecen abiertos. No promocionar por defecto.
+
+RTX3060, 1920x1080 high raster, dos bancos (pared 437 controlada y Encuentro
+lluvioso), 48 cuadros por toma, 12 PNG por corrida A/B/A2/Mask; 96 PNG
+con validacion solicitada, sin VUID/errores observados. Entrada replay
+fija; camara avanza 42 cuadros, lluvia dinamica no bit-exacta.
+Muestra espacial cada 8 pixeles en cuadros 0/20/40 (32.400 por imagen).
+Pared: 320/476/546 muestras de impactos nuevos; diferencia media RGB8
+A/B en la mascara 2.479/2.378/2.858 vs control A/A2 0.017/.370/.894.
+Fuera de mascara A/B .239/1.242/1.395 vs A/A2 .029/.436/.475.
+Encuentro: mascara 0/0/0, ninguna recuperacion demostrada, residuo
+temporal fuera de mascara. No afirmar equivalencia global ni correccion
+del defecto especifico reportado por Eddi.
+
+Medicion separada 1080p IMMEDIATE 120 calientes+240 muestras, A/B/B/A:
+| Banco | FPS A1/A2 | FPS B1/B2 | p95 A1/A2 ms | p95 B1/B2 ms |
+| --- | --- | --- | --- | --- |
+| Pared 437 | 63.59/73.86 | 68.25/74.71 | 17.416/17.374 | 17.465/17.431 |
+| Encuentro | 64.56/71.85 | 69.90/63.85 | 17.185/17.907 | 17.424/17.843 |
+
+Gran variacion entre pasadas, sin mejora global ni empeoramiento
+concluyente por esta serie; C06-S estricto no aprobado. Se conserva
+opcion explicita, desactivada por defecto. Repetir con 3x3600 y escenas
+heterogeneas antes de promocion.
+
+Prueba NW: copia de pared con night_vision=true, vision activa desde
+arranque, tres tomas A/B/A2 con 24 cuadros y validacion. En 32.400
+muestras, MAE RGB8 A/B .503 y A/A2 .353 (lluvia); no prueba igualdad
+binaria. El CPU garantiza que no publica bit 21 mientras NW activo.
+82 backend, 180 app, fmt, Clippy y Release. No se altera partida oficial.
+
+Reproducir: tools/validation/render/wet_atlas_1080.ps1 -Exe RUTA_EXE
+-WallProject RUTA_QA_PARED437 -RainProject RUTA_QA_ENCUENTRO
+-Output RUTA_NUEVA. Evidencia No incluye/H1-RASTER-02/Runtime
+(runs.json, metrics.json), NightVision/summary.json y PNG/logs.
+Siguiente M09-M10: distinguir porosidad/recubrimiento de lluvia activa
+y filtrar ondas subpixel, preservando el acabado mojado autorado.
+- SHA256 Runtime/runs.json: 7F5782256F1DD0B62CBB930023CBDB08FC82E817217F7207F90495F00BBD1448
+- SHA256 Runtime/metrics.json: 714EDA435A06D908D459852C89755F4C42B4946ABCFE3D8817D3E3FEE90384FB
+- SHA256 NightVision/summary.json: 37B16100BB8568FE7A9E7E55148B78C9BEBC804FF3673EAF25F73CF56C9EFDA9

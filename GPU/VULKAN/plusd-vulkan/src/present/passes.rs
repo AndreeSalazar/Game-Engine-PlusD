@@ -783,6 +783,9 @@ impl<W> Present<W> {
                 compose_params[22] += 2048.0 * f32::from(self.compose_ao);
                 compose_params[22] += 8192.0 * f32::from(self.compose_bounce_zero);
                 compose_params[22] += 16384.0 * f32::from(self.compose_coverage);
+                // Bit 21: exclusively normal wet reflection candidate. While NW is active,
+                // retain the original path to preserve the fractional night-vision state.
+                compose_params[22] += 2097152.0 * f32::from(self.wet_atlas_reflections);
             }
             compose_params[23] = cam[0][1];
             compose_params[24] = level;
