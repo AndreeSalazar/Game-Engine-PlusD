@@ -68,11 +68,45 @@ fn compose_profile_excludes_production_and_measurement() {
     assert!(validate_compose_profile(Some("profile"), "unknown").is_err());
 }
 
+fn validate_coverage(mode: &str, frames: u32, capture: bool, fixed: bool, exam: bool) -> Result<(), &'static str> {
+    if !mode.parse::<u8>().is_ok_and(|value| (1..=17).contains(&value))
+        || !(1..=120).contains(&frames) || !capture || !fixed || exam
+    {
+        return Err("PLUSD_COMPOSE_COVERAGE requiere 1..17, captura PNG, entrada fija, 1..120 cuadros, sin UNCAPPED");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn coverage_requires_bounded_capture() {
+    for mode in ["1", "16", "17"] {
+        assert!(validate_coverage(mode, 24, true, true, false).is_ok());
+        assert!(validate_coverage(mode, 24, true, true, true).is_err());
+        assert!(validate_coverage(mode, 24, false, true, false).is_err());
+        assert!(validate_coverage(mode, 24, true, false, false).is_err());
+        assert!(validate_coverage(mode, 121, true, true, false).is_err());
+    }
+    assert!(validate_coverage("0", 24, true, true, false).is_err());
+    assert!(validate_coverage("18", 24, true, true, false).is_err());
+}
+
 pub(super) fn validate_uncapped(
     max_fps: u16,
     limit: u32,
     pacing: bool,
 ) -> Result<(), &'static str> {
+    if let Some(value) = std::env::var_os("PLUSD_COMPOSE_COVERAGE") {
+        validate_coverage(
+            &value.to_string_lossy(), limit,
+            std::env::var_os("PLUSD_VK_CAPTURA_PNG").is_some(),
+            std::env::var_os("PLUSD_VK_ENTRADA_FIJA").is_some(),
+            std::env::var_os("PLUSD_UNCAPPED_EXAM").is_some()
+                || std::env::var_os("PLUSD_GPU_TIMINGS").is_some()
+                || std::env::var_os("PLUSD_COMPOSE_PROFILE").is_some()
+                || pacing,
+        )?;
+    }
     if let Ok(family) = std::env::var("PLUSD_COMPOSE_PROFILE") {
         validate_compose_profile(
             std::env::var("PLUSD_UNCAPPED_EXAM").as_deref().ok(),

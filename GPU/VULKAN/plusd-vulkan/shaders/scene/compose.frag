@@ -256,6 +256,7 @@ void main(){
  bool exactSun=mod(settings.oldLens.y,64.0)>=32.0;
  // Only the explicit, fenced profile command can select a nonzero family.
  int profileFamily=int(mod(floor(settings.oldLens.y/256.0),8.0));
+ bounceAuditMode=uint(floor(settings.oldLens.y/16384.0));
  if(legacyFlags>=2.0){
      vec3 motion=texelFetch(sceneHDR,pixel,0).a==438.0?vec3(0):texelFetch(sceneMotion,pixel,0).xyz;
      float layer=texelFetch(sceneHDR,pixel,0).a;
@@ -270,7 +271,7 @@ void main(){
  }
  vec4 scene=texelFetch(sceneHDR,pixel,0);
  vec3 color=scene.rgb;
- if(scene.a<0.0){result=vec4(color,1);return;}
+ if(scene.a<0.0){result=vec4(bounceAuditMode>0u?vec3(0.0):color,1);return;}
  vec4 center=texelFetch(geometry,pixel,0);
  float scale=0.5*float(size.y)*settings.focal;
  vec2 slope=(gl_FragCoord.xy-vec2(size)*0.5)/scale;
@@ -470,6 +471,15 @@ void main(){
         // world-space fixtures and sky fill rather than recycling screen patches.
         color+=bounce*(1.0-room);
     }
+ }
+ if(bounceAuditMode>0u){
+    bool eligible=center.w>0.0 && scene.a>=0.0 && scene.a!=2.0 &&
+        !(scene.a>=3.0 && scene.a<=6.0);
+    uvec3 bytes=bounceAuditMode==17u?
+        uvec3(bounceAuditCount*15u,eligible?255u:0u,bounceAuditReceiver?255u:0u):
+        uvec3(bounceAuditSource&255u,(bounceAuditSource>>8u)&255u,(bounceAuditSource>>16u)&255u);
+    result=vec4(bounceAuditBytes(bytes),1.0);
+    return;
  }
  // Add only a bounded, confidence-weighted reflection after edge/history
  // and direct/indirect lighting. No hit means no change. This experiment

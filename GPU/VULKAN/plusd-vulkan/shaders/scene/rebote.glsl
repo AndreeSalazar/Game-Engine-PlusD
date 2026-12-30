@@ -1,3 +1,14 @@
+// Private per-fragment diagnostic state, never atomics or persistent memory.
+uint bounceAuditMode=0u;
+uint bounceAuditCount=0u;
+uint bounceAuditSource=0u;
+bool bounceAuditReceiver=false;
+
+vec3 bounceAuditBytes(uvec3 bytes) {
+    vec3 s=vec3(bytes)/255.0;
+    return mix(pow((s+0.055)/1.055,vec3(2.4)),s/12.92,lessThanEqual(s,vec3(0.04045)));
+}
+
 struct BounceLight {
     vec3 sun;
     vec3 lightRight;
@@ -51,6 +62,7 @@ float screenBounceVisibility(vec3 receiver, vec3 emitter, float scale, ivec2 siz
 // view space and are accepted only if both faces point toward each other.
 vec3 sceneBounce(ivec2 pixel, ivec2 size, vec3 receiver, vec3 normal, float scale,
                  vec3 materialAmbient, float ao, BounceLight light) {
+    bounceAuditReceiver=true;
     vec2 screenCenter=0.5*vec2(size);
     vec3 flux=vec3(0.0);
     bool world=light.shadowCascades[0].w>.5;
@@ -153,6 +165,12 @@ vec3 sceneBounce(ivec2 pixel, ivec2 size, vec3 receiver, vec3 normal, float scal
                 visibility*=min(firstHalf,screenBounceVisibility(mid,emitter,scale,size));
             }
             if (visibility<=0.0) continue;
+            // Record only taps that reach the source-radiance evaluation.
+            if(bounceAuditMode>0u){
+                bounceAuditCount++;
+                if(bounceAuditMode==uint(band*8+i+1))
+                    bounceAuditSource=1u+uint(tap.y)*uint(size.x)+uint(tap.x);
+            }
             vec4 layers=texelFetch(sceneLight,tap,0);
             float height=light.eyeHeight+dot(emitter,light.worldUp);
             float fromEye=length(emitter);

@@ -335,6 +335,8 @@ pub struct Present<W> {
     #[cfg(feature = "preview")]
     compose_bounce_zero: bool,
     #[cfg(feature = "preview")]
+    compose_coverage: u8,
+    #[cfg(feature = "preview")]
     cpu_shadow_prep: bool,
     #[cfg(feature = "preview")]
     shadow_prepared: Option<shadow_prepare::PreparedShadow>,
@@ -398,6 +400,24 @@ impl<W> Present<W> {
             size,
             vk::SwapchainKHR::null(),
         )?;
+        #[cfg(feature = "preview")]
+        let compose_coverage = std::env::var("PLUSD_COMPOSE_COVERAGE")
+            .ok()
+            .and_then(|value| value.parse::<u8>().ok())
+            .filter(|mode| (1..=17).contains(mode))
+            .unwrap_or(0);
+        #[cfg(feature = "preview")]
+        if compose_coverage != 0 {
+            let extent = swapchain.extent();
+            if !matches!(swapchain.format(), vk::Format::B8G8R8A8_SRGB | vk::Format::R8G8B8A8_SRGB)
+                || u64::from(extent.width) * u64::from(extent.height) >= (1 << 24)
+                || std::env::var_os("PLUSD_VK_CAPTURA_PNG").is_none()
+                || std::env::var_os("PLUSD_VK_ENTRADA_FIJA").is_none()
+                || std::env::var_os("PLUSD_UNCAPPED_EXAM").is_some()
+            {
+                return Err(Error::Unsupported("cobertura requiere captura fija sRGB, sin UNCAPPED"));
+            }
+        }
         let pool = Pool::create(device, context.graphics_queue())?;
         let sync = Sync::create(device, swapchain.image_count())?;
         #[cfg(feature = "preview")]
@@ -444,6 +464,8 @@ impl<W> Present<W> {
             compose_exact_pcf: std::env::var("PLUSD_COMPOSE_EXACT_PCF").as_deref() == Ok("1"),
             #[cfg(feature = "preview")]
             compose_pcf_rect: std::env::var("PLUSD_COMPOSE_PCF_RECT").as_deref() == Ok("1"),
+            #[cfg(feature = "preview")]
+            compose_coverage,
             #[cfg(feature = "preview")]
             compose_bounce_zero: std::env::var("PLUSD_COMPOSE_BOUNCE_ZERO").as_deref() == Ok("1"),
             #[cfg(feature = "preview")]

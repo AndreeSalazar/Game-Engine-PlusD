@@ -756,6 +756,7 @@ impl<W> Present<W> {
             if self.night_vision_amount == 0.0 {
                 compose_params[22] += 2048.0 * f32::from(self.compose_ao);
                 compose_params[22] += 8192.0 * f32::from(self.compose_bounce_zero);
+                compose_params[22] += 16384.0 * f32::from(self.compose_coverage);
             }
             compose_params[23] = cam[0][1];
             compose_params[24] = level;
@@ -779,6 +780,7 @@ impl<W> Present<W> {
             && let (Some(snow), Some(seed)) = (&t.frame.snow, t.winter_snow_seed)
             && t.winter_weather[0] > 0.015
             && self.material_view == 0
+            && self.compose_coverage == 0
         {
             let [mut lower, mut upper] = t.winter_shelter.unwrap_or_default();
             lower[3] = f32::from_bits(seed);
@@ -817,6 +819,7 @@ impl<W> Present<W> {
         if let (Some(t), Some(camera)) = (&self.terrain, camera)
             && let Some(particles) = &t.frame.snow
             && self.material_view == 0
+            && self.compose_coverage == 0
         {
             for (burst, boot, world) in [
                 (t.fracture_burst, false, None),
