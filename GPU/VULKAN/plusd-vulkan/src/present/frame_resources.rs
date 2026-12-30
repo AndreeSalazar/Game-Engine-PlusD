@@ -106,7 +106,7 @@ impl SceneFrame {
             light.view,
             planar.as_ref().map_or(hdr.view, |target| target.color.view),
         ];
-        let path_frame = crate::cine_path_filter::frame_enabled()
+        let path_frame = (crate::cine_path_filter::frame_enabled() || crate::rvs_live::enabled())
             .then(|| super::path_frame::PathFrame::new(device, memory, extent, views, scene_probe))
             .transpose()?;
         let tile_extent = vk::Extent2D {

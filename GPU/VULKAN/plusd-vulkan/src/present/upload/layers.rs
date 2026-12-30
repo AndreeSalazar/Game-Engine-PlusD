@@ -32,7 +32,7 @@ impl<W> Present<W> {
             material_uv,
             indices,
             (0, 0),
-            fresh_residency,
+            (fresh_residency, Some(id)),
         )?;
         terrain.replace_layer(&self.sync, id, Some(mesh))
     }

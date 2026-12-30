@@ -1,0 +1,36 @@
+{
+  "stage": "H5-RVS07",
+  "gpu": "RTX 3060 Vulkan 1.4.341",
+  "guide_bytes_before": 48,
+  "guide_bytes_after": 16,
+  "logical_buffer_bytes_before": 58982480,
+  "logical_buffer_bytes_after": 29491280,
+  "cases": [
+    {
+      "case": "gradient-compact",
+      "log": "RVS adapter: NVIDIA GeForce RTX 3060 [discreta] Vulkan 1.4.341 driver 2559967232 \u252c\u00c0 cola 0\nRVS adapter: NVIDIA GeForce RTX 3060 [discreta] Vulkan 1.4.341 driver 2559967232 \u252c\u00c0 cola 0\nPACKED vs original full: peak=0.00556693 budget=0.00002783 max_native=0.00000677 fail_native=0 max_selective=0.00000677 fail_selective=0 full_native_median_ms=0.174560 full_tile_median_ms=0.181408 full_local_bytes=58982480\nRVS RESIDENT 1280x720 tiled=true compacted=true stress_count=0 actual_anchor_shades=202230 lights=2 receivers=640860 native_shades=640860 anchor_shades=160160 fallback_shades=104955 reconstructed=375745 background=280740 local_logical_bytes=29491280 AA_BB_exact=true\nreference_peak=0.00557150 p95_abs=0.00000392 max_abs=0.00000705 error_gt_half_pct_peak=0\nBENCH 20 samples per mode native_median_ms=0.089152 native_p95_ms=0.089632 selective_median_ms=0.096224 selective_p95_ms=0.096960 net_delta_percent=7.93\nnative_ms=[0.089312, 0.088992, 0.08911999999999999, 0.089312, 0.088736, 0.089472, 0.089664, 0.089376, 0.089088, 0.088736, 0.089152, 0.089312, 0.089376, 0.0896, 0.08902399999999999, 0.08963199999999999, 0.08902399999999999, 0.088768, 0.088864, 0.08921599999999999]\nselective_ms=[0.095872, 0.09612799999999999, 0.096576, 0.09695999999999999, 0.09712, 0.096608, 0.095744, 0.09648, 0.095872, 0.096352, 0.095744, 0.0968, 0.096928, 0.09644799999999999, 0.09622399999999999, 0.09580799999999999, 0.096, 0.09568, 0.09616, 0.096384]\n"
+    },
+    {
+      "case": "gradient-compact8",
+      "log": "RVS adapter: NVIDIA GeForce RTX 3060 [discreta] Vulkan 1.4.341 driver 2559967232 \u252c\u00c0 cola 0\nRVS adapter: NVIDIA GeForce RTX 3060 [discreta] Vulkan 1.4.341 driver 2559967232 \u252c\u00c0 cola 0\nPACKED vs original full: peak=0.01941244 budget=0.00009706 max_native=0.00002303 fail_native=0 max_selective=0.00002302 fail_selective=0 full_native_median_ms=0.174496 full_tile_median_ms=0.184864 full_local_bytes=58982672\nRVS RESIDENT 1280x720 tiled=true compacted=true stress_count=8 actual_anchor_shades=202230 lights=8 receivers=640860 native_shades=640860 anchor_shades=160160 fallback_shades=120977 reconstructed=359723 background=280740 local_logical_bytes=29491472 AA_BB_exact=true\nreference_peak=0.01942539 p95_abs=0.00001221 max_abs=0.00002432 error_gt_half_pct_peak=0\nBENCH 20 samples per mode native_median_ms=0.091680 native_p95_ms=0.092256 selective_median_ms=0.118720 selective_p95_ms=0.119520 net_delta_percent=29.49\nnative_ms=[0.092, 0.091264, 0.091488, 0.091968, 0.09193599999999999, 0.091712, 0.091808, 0.091296, 0.091296, 0.091968, 0.09151999999999999, 0.091264, 0.092416, 0.092128, 0.091808, 0.09168, 0.09091199999999999, 0.09168, 0.09119999999999999, 0.09225599999999999]\nselective_ms=[0.118144, 0.11827199999999999, 0.11923199999999999, 0.118464, 0.11952, 0.118784, 0.119072, 0.118528, 0.11936, 0.118944, 0.11849599999999999, 0.119296, 0.11891199999999999, 0.11881599999999999, 0.120096, 0.118368, 0.117472, 0.11824, 0.11871999999999999, 0.118432]\n"
+    },
+    {
+      "case": "smooth-compact",
+      "log": "RVS adapter: NVIDIA GeForce RTX 3060 [discreta] Vulkan 1.4.341 driver 2559967232 \u252c\u00c0 cola 0\nRVS adapter: NVIDIA GeForce RTX 3060 [discreta] Vulkan 1.4.341 driver 2559967232 \u252c\u00c0 cola 0\nPACKED vs original full: peak=0.00753376 budget=0.00003767 max_native=0.00000450 fail_native=0 max_selective=0.00000495 fail_selective=0 full_native_median_ms=0.174336 full_tile_median_ms=0.181504 full_local_bytes=58982480\nRVS RESIDENT 1280x720 tiled=true compacted=true stress_count=0 actual_anchor_shades=202230 lights=2 receivers=640860 native_shades=640860 anchor_shades=160160 fallback_shades=124426 reconstructed=356274 background=280740 local_logical_bytes=29491280 AA_BB_exact=true\nreference_peak=0.00753826 p95_abs=0.00000024 max_abs=0.00000140 error_gt_half_pct_peak=0\nBENCH 20 samples per mode native_median_ms=0.089568 native_p95_ms=0.090080 selective_median_ms=0.096032 selective_p95_ms=0.096768 net_delta_percent=7.22\nnative_ms=[0.08902399999999999, 0.09027199999999999, 0.089728, 0.089664, 0.09008, 0.08975999999999999, 0.089664, 0.08921599999999999, 0.089312, 0.089056, 0.089568, 0.089568, 0.089664, 0.08992, 0.089664, 0.089568, 0.08879999999999999, 0.08943999999999999, 0.089312, 0.089792]\nselective_ms=[0.09571199999999999, 0.095872, 0.09712, 0.09603199999999999, 0.096384, 0.095872, 0.096192, 0.095776, 0.09622399999999999, 0.09603199999999999, 0.09612799999999999, 0.095552, 0.09663999999999999, 0.09654399999999999, 0.095968, 0.09584, 0.095584, 0.09631999999999999, 0.096416, 0.09676799999999999]\n"
+    },
+    {
+      "case": "smooth-compact8",
+      "log": "RVS adapter: NVIDIA GeForce RTX 3060 [discreta] Vulkan 1.4.341 driver 2559967232 \u252c\u00c0 cola 0\nRVS adapter: NVIDIA GeForce RTX 3060 [discreta] Vulkan 1.4.341 driver 2559967232 \u252c\u00c0 cola 0\nPACKED vs original full: peak=0.04315436 budget=0.00021577 max_native=0.00002576 fail_native=0 max_selective=0.00002647 fail_selective=0 full_native_median_ms=0.174240 full_tile_median_ms=0.185792 full_local_bytes=58982672\nRVS RESIDENT 1280x720 tiled=true compacted=true stress_count=8 actual_anchor_shades=202230 lights=8 receivers=640860 native_shades=640860 anchor_shades=160160 fallback_shades=142840 reconstructed=337860 background=280740 local_logical_bytes=29491472 AA_BB_exact=true\nreference_peak=0.04318012 p95_abs=0.00000082 max_abs=0.00001403 error_gt_half_pct_peak=0\nBENCH 20 samples per mode native_median_ms=0.091296 native_p95_ms=0.093632 selective_median_ms=0.119296 selective_p95_ms=0.120416 net_delta_percent=30.67\nnative_ms=[0.091488, 0.091296, 0.091072, 0.091296, 0.091296, 0.090816, 0.09161599999999999, 0.091712, 0.091072, 0.091648, 0.09110399999999999, 0.095936, 0.09363199999999999, 0.09142399999999999, 0.09119999999999999, 0.091232, 0.09132799999999999, 0.090752, 0.09168, 0.09174399999999999]\nselective_ms=[0.11913599999999999, 0.11942399999999999, 0.118976, 0.12015999999999999, 0.119104, 0.119104, 0.119168, 0.11936, 0.11974399999999999, 0.118976, 0.120416, 0.11952, 0.120416, 0.11881599999999999, 0.119168, 0.11913599999999999, 0.119296, 0.119712, 0.12025599999999999, 0.11932799999999999]\n"
+    }
+  ],
+  "policy": "native compact wins, RVS not promoted",
+  "tests": {
+    "backend": 77,
+    "app": 173,
+    "rvs": 16,
+    "ignored": 1,
+    "clippy": true
+  },
+  "render_integration": false,
+  "master_unchanged": true
+}

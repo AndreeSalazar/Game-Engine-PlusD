@@ -1,0 +1,269 @@
+{
+  "stage": "H5-RVS05",
+  "gpu": "RTX 3060 Vulkan 1.4.341",
+  "cases": [
+    {
+      "variant": "smooth",
+      "capture": {
+        "mesh_sha256": "1b65db5fd305e98613d85b860305c785033f99946548b34f0816c44fd40bb5ef",
+        "face_topology": "14 disjoint quads, 28 triangles, one provoking vertex per face; normal and PBR channels constant",
+        "variant": "smooth",
+        "color_variants_by_face": {
+          "5": 7158,
+          "9": 262,
+          "49": 101,
+          "41": 79,
+          "33": 92,
+          "1": 466
+        },
+        "capture_sha256": [
+          {
+            "name": "direct",
+            "sha256": "df2496340cdea0805be4f3b6456fefea389e46084f60fe1a38b47fc8684ede33"
+          },
+          {
+            "name": "face",
+            "sha256": "129cde29cb23f68a7508430f58511441c50a3a6d678751cd86452ac17703c215"
+          },
+          {
+            "name": "normal",
+            "sha256": "5061ff80918346d997f8c1156f7f3511230c5f36b3d3160729c00bf0429c82f2"
+          },
+          {
+            "name": "depth",
+            "sha256": "dce309da8aaba4df180e9cabb5184dbd8f8636ea75d61074c9048fbe4ef4c4fd"
+          },
+          {
+            "name": "direct_repeat",
+            "sha256": "df2496340cdea0805be4f3b6456fefea389e46084f60fe1a38b47fc8684ede33"
+          },
+          {
+            "name": "face_repeat",
+            "sha256": "129cde29cb23f68a7508430f58511441c50a3a6d678751cd86452ac17703c215"
+          }
+        ],
+        "id_histogram": {
+          "5": 324346,
+          "9": 63170,
+          "49": 2171,
+          "41": 1086,
+          "33": 14507,
+          "1": 235580
+        },
+        "packet_sha256": "8a59fd775ee7fa566a314f7a2badddac59b5a6614b4a8c6794da03207d357409",
+        "encoding": "sRGB PNG; packed 18-bit face/depth; normalized quantized normals; direct diffuse rational x256",
+        "size": [
+          1280,
+          720
+        ]
+      },
+      "precision": {
+        "source_packet": "8a59fd775ee7fa566a314f7a2badddac59b5a6614b4a8c6794da03207d357409",
+        "packet18_sha256": "91ca89220da99b46392d36f56b0565b25a16223db9d707104747099525ec1e5e",
+        "capture_sha256": [
+          {
+            "name": "r",
+            "sha256": "45e392e6d54cf9c07aaab0d765f5f2ad35410f4208a1b3691d9d350e1135c59b"
+          },
+          {
+            "name": "g",
+            "sha256": "73ec8a713ec278e2551b5c813eeb188c17a1eff5e14833f97de23805fc8f4a80"
+          },
+          {
+            "name": "b",
+            "sha256": "17882e9bd5925f8688782e44cf1211e5ba18c89602fab855038187396c08dbf4"
+          },
+          {
+            "name": "r_repeat",
+            "sha256": "45e392e6d54cf9c07aaab0d765f5f2ad35410f4208a1b3691d9d350e1135c59b"
+          }
+        ],
+        "encoding": "18 bit packed direct RGB per channel, unchanged face/normal/depth"
+      },
+      "lights": [
+        {
+          "position": [
+            -1.4,
+            2.2,
+            -0.8
+          ],
+          "radius": 5.5,
+          "color": [
+            1.0,
+            0.6,
+            0.28
+          ],
+          "lumens": 2.0
+        },
+        {
+          "position": [
+            1.8,
+            1.9,
+            1.2
+          ],
+          "radius": 3.3,
+          "color": [
+            0.3,
+            0.7,
+            1.0
+          ],
+          "lumens": 1.2
+        }
+      ],
+      "rgb8": {
+        "p95": 4.949e-05,
+        "relative_fail": 53773
+      },
+      "rgb18": {
+        "mean": 6e-08,
+        "p95": 2.1e-07,
+        "p99": 4.6e-07,
+        "max": 7.7e-07,
+        "peak": 0.00753415,
+        "relative_fail": 0,
+        "ms": [
+          0.146112,
+          0.143712
+        ]
+      }
+    },
+    {
+      "variant": "gradient",
+      "capture": {
+        "mesh_sha256": "465b820ed74e7213a624e77568ab47a3ccff85cb0c4778d5d7d19f20069a585f",
+        "face_topology": "14 disjoint quads, 28 triangles, one provoking vertex per face; normal and PBR channels constant",
+        "variant": "gradient",
+        "color_variants_by_face": {
+          "5": 424,
+          "9": 206,
+          "49": 547,
+          "41": 171,
+          "33": 967,
+          "1": 2236
+        },
+        "capture_sha256": [
+          {
+            "name": "direct",
+            "sha256": "a0e0060ed3e43d0b6c843cb272c5fb3e40b49dafda8731443a9830492d71c802"
+          },
+          {
+            "name": "face",
+            "sha256": "129cde29cb23f68a7508430f58511441c50a3a6d678751cd86452ac17703c215"
+          },
+          {
+            "name": "normal",
+            "sha256": "5061ff80918346d997f8c1156f7f3511230c5f36b3d3160729c00bf0429c82f2"
+          },
+          {
+            "name": "depth",
+            "sha256": "dce309da8aaba4df180e9cabb5184dbd8f8636ea75d61074c9048fbe4ef4c4fd"
+          },
+          {
+            "name": "direct_repeat",
+            "sha256": "a0e0060ed3e43d0b6c843cb272c5fb3e40b49dafda8731443a9830492d71c802"
+          },
+          {
+            "name": "face_repeat",
+            "sha256": "129cde29cb23f68a7508430f58511441c50a3a6d678751cd86452ac17703c215"
+          }
+        ],
+        "id_histogram": {
+          "5": 324346,
+          "9": 63170,
+          "49": 2171,
+          "41": 1086,
+          "33": 14507,
+          "1": 235580
+        },
+        "packet_sha256": "dffd1d54285885d4f921c23c9b387ddf2371de0e35184ff29082f3bda8e4ba1f",
+        "encoding": "sRGB PNG; packed 18-bit face/depth; normalized quantized normals; direct diffuse rational x256",
+        "size": [
+          1280,
+          720
+        ]
+      },
+      "precision": {
+        "source_packet": "dffd1d54285885d4f921c23c9b387ddf2371de0e35184ff29082f3bda8e4ba1f",
+        "packet18_sha256": "6cddb3349ec81785595968ab9d3b78d9d03d0ec6c1fd8167510e540febb53c88",
+        "capture_sha256": [
+          {
+            "name": "r",
+            "sha256": "b549abbc54168cf0d155677f9e408ee7a743081fa88310ff0073fa4d8a49f339"
+          },
+          {
+            "name": "g",
+            "sha256": "5bae4a4830fea540d32228401a13031cff99ec4e8578531e48a04d716cb9630c"
+          },
+          {
+            "name": "b",
+            "sha256": "8e69cb7bcfb685580e730310d0a3417af6022979127966e0da0db7335a90a060"
+          },
+          {
+            "name": "r_repeat",
+            "sha256": "b549abbc54168cf0d155677f9e408ee7a743081fa88310ff0073fa4d8a49f339"
+          }
+        ],
+        "encoding": "18 bit packed direct RGB per channel, unchanged face/normal/depth"
+      },
+      "lights": [
+        {
+          "position": [
+            -0.4,
+            1.8,
+            0.7
+          ],
+          "radius": 5.5,
+          "color": [
+            1.0,
+            0.6,
+            0.28
+          ],
+          "lumens": 2.0
+        },
+        {
+          "position": [
+            1.1,
+            1.3,
+            -1.2
+          ],
+          "radius": 3.3,
+          "color": [
+            0.3,
+            0.7,
+            1.0
+          ],
+          "lumens": 1.2
+        }
+      ],
+      "rgb8": {
+        "p95": 4.006e-05,
+        "relative_fail": 66107
+      },
+      "rgb18": {
+        "mean": 5e-08,
+        "p95": 1.4e-07,
+        "p99": 3.4e-07,
+        "max": 8.35e-06,
+        "peak": 0.00557274,
+        "relative_fail": 0,
+        "ms": [
+          0.144416,
+          0.144096
+        ]
+      }
+    }
+  ],
+  "native_receiver_nonanchor": 7223,
+  "accepted_nonanchor": 473477,
+  "anchors_receivers": 160160,
+  "gpu_cpu_max_abs": 0,
+  "master_unchanged": true,
+  "render_integration": false,
+  "tests": {
+    "app": 172,
+    "backend": 75,
+    "rvs_previous": 15,
+    "ignored": 1,
+    "clippy": true
+  }
+}

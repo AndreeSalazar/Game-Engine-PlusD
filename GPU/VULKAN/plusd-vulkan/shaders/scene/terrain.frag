@@ -19,7 +19,10 @@ vec4 geometry, motion, sceneLight;
 layout(location = 1) out vec4 geometry;
 layout(location = 2) out vec4 motion;
 layout(location = 3) out vec4 sceneLight;
-#ifdef PLUSD_CINE_FILTER
+#ifdef PLUSD_RVS_LIVE
+layout(location = 4) out uvec4 rvsGuide;
+#include "rvs-guide.glsl"
+#elif defined(PLUSD_CINE_FILTER)
 layout(location = 4) out vec4 pathAux;
 #endif
 #endif
@@ -130,7 +133,9 @@ void main() {
     geometry=vec4(normalize(viewNormal),1.0/gl_FragCoord.w);
     motion=surfaceMotion;
     sceneLight=vec4(0.0);
-#ifdef PLUSD_CINE_FILTER
+#ifdef PLUSD_RVS_LIVE
+    rvsGuide=uvec4(0);
+#elif defined(PLUSD_CINE_FILTER)
     pathAux=vec4(0.);
 #endif
     vec3 direction = normalize(ray);
@@ -187,6 +192,11 @@ void main() {
         float metal=clamp(material_uv.y,0.0,1.0);
         vec3 albedo=clamp(tint,vec3(0.0),vec3(1.0));
         vec3 diffuse=albedo*(1.0-metal);
+#ifdef PLUSD_RVS_LIVE
+        uint face=uint(actorAnchor.y)|(uint(actorAnchor.z)<<16u);
+        bool protect=gl_FragCoord.x>=638. && gl_FragCoord.x<643.;
+        rvsGuide=rvsPackGuide(worldToView*n,geometry.w,diffuse,face,protect);
+#endif
         vec3 f0=mix(vec3(clamp(material_uv.z,0.0,1.0)),albedo,metal);
         vec3 v=-direction;
         vec3 halfVec=normalize(v+sun+vec3(1e-6));
@@ -199,6 +209,38 @@ void main() {
         float graze=pow(1.0-clamp(dot(n,v),0.0,1.0),5.0);
         vec3 skySpec=environment*mix(f0,vec3(1.0),graze)*(1.0-roughness)*0.48;
         sceneLight.rgb=diffuse*skyLight()*hemispheric+skySpec;
+#ifndef PLUSD_PLANAR
+        int rvsView=int(clock_data.material_view);
+        if(rvsView>=36 && rvsView<=42){
+            // Direct diffuse only: no specular or stochastic contribution.
+            vec3 directDiffuse=diffuse*(1.0-fresnel)*max(dot(n,sun),0.0)*direct*keyLight();
+            uint face=uint(actorAnchor.x);
+            vec3 encoded=vec3(0.);
+            if(face>0u && face<262144u) {
+                if(rvsView==36 || rvsView>=40) {
+                    // The authored fixture has no winter/studio/service light effects.
+                    // Preserve the point/area direct diffuse term, zero spec weight.
+                    vec3 localDiffuse=sampleLocalLightsWithF0(p,n,v,diffuse,roughness,false,0.0,f0);
+                    vec3 s=max(directDiffuse+localDiffuse,vec3(0.))*256.;
+                    vec3 mapped=s/(1.+s);
+                    if(rvsView==36) encoded=mapped;
+                    else {
+                        uint value=uint(round(clamp(mapped[rvsView-40],0.,1.)*262143.));
+                        encoded=vec3(value&63u,(value>>6u)&63u,(value>>12u)&63u)/63.;
+                    }
+                } else if(rvsView==37) {
+                    encoded=vec3(face&63u,(face>>6u)&63u,(face>>12u)&63u)/63.;
+                } else if(rvsView==38) {
+                    encoded=normalize(worldToView*n)*.5+.5;
+                } else {
+                    uint d=uint(round(clamp(geometry.w/(geometry.w+10.),0.,1.)*262143.));
+                    encoded=vec3(d&63u,(d>>6u)&63u,(d>>12u)&63u)/63.;
+                }
+            }
+            target=vec4(encoded,-1.);
+            return;
+        }
+#endif
 #ifdef PLUSD_SOFTWARE_RT
         // Opt-in geometric emitter estimator, not a screen-space lookup.
         sceneLight.rgb+=cineEmitterLight(p,n,diffuse);

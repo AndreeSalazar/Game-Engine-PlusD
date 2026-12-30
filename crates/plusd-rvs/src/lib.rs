@@ -49,6 +49,77 @@ pub const NATIVE: Decision = Decision {
     rvs: false,
 };
 
+/// Explicit signal boundary. Spatial RVS is not a general denoiser.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Signal {
+    DirectOpaque,
+    StochasticRadiance,
+    Specular,
+    Transparent,
+    Volumetric,
+    Ui,
+    Unknown,
+}
+
+/// Until qualified independently, only direct opaque color may enter RVS.
+/// Other passes retain their native or dedicated reconstruction route.
+pub fn choose_for_signal(signal: Signal, region: Region, q: Quality) -> Decision {
+    if signal != Signal::DirectOpaque {
+        return NATIVE;
+    }
+    choose(region, q)
+}
+
+/// Measured whole-route admission, not a shading-count estimate.
+/// The caller must separately certify visual/temporal stability and current workload.
+#[derive(Clone, Copy, Debug)]
+pub struct CostEvidence {
+    pub samples: u32,
+    pub workload_matches: bool,
+    pub quality_certified: bool,
+    pub generation: u64,
+    pub native_median_ms: f32,
+    pub native_p95_ms: f32,
+    pub candidate_median_ms: f32,
+    pub candidate_p95_ms: f32,
+    pub max_error: f32,
+    pub error_budget: f32,
+}
+impl CostEvidence {
+    pub fn qualifies(self, generation: u64) -> bool {
+        let times = [
+            self.native_median_ms,
+            self.native_p95_ms,
+            self.candidate_median_ms,
+            self.candidate_p95_ms,
+        ];
+        self.samples >= 20
+            && self.workload_matches
+            && self.quality_certified
+            && generation != 0
+            && self.generation == generation
+            && times.iter().all(|v| v.is_finite() && *v > 0.)
+            && self.native_p95_ms >= self.native_median_ms
+            && self.candidate_p95_ms >= self.candidate_median_ms
+            && self.max_error.is_finite()
+            && self.error_budget.is_finite()
+            && self.max_error >= 0.
+            && self.max_error <= self.error_budget
+            && self.candidate_median_ms <= 0.97 * self.native_median_ms
+            && self.candidate_p95_ms <= 0.97 * self.native_p95_ms
+    }
+}
+/// Demote only RVS on inadequate measured evidence; qualified LOD/VRS survive.
+pub fn choose_measured(
+    signal: Signal,
+    mut region: Region,
+    q: Quality,
+    evidence: Option<CostEvidence>,
+) -> Decision {
+    region.rvs_qualified &= evidence.is_some_and(|e| e.qualifies(region.epoch));
+    choose_for_signal(signal, region, q)
+}
+
 /// Admission for direct opaque/background color only. Other passes stay native.
 pub fn choose(region: Region, q: Quality) -> Decision {
     if [
@@ -248,6 +319,48 @@ mod tests {
         rvs_qualified: true,
         previous: Tier::Medium,
     };
+    #[test]
+    fn signal_contract_rejects_unqualified_passes() {
+        for signal in [
+            Signal::StochasticRadiance,
+            Signal::Specular,
+            Signal::Transparent,
+            Signal::Volumetric,
+            Signal::Ui,
+            Signal::Unknown,
+        ] {
+            assert_eq!(choose_for_signal(signal, R, Q), NATIVE);
+        }
+        assert_eq!(choose_for_signal(Signal::DirectOpaque, R, Q), choose(R, Q));
+    }
+    #[test]
+    fn measured_route_rejects_regression_stale_and_unqualified() {
+        let mut ev = CostEvidence {
+            samples: 20,
+            workload_matches: true,
+            quality_certified: true,
+            generation: 2,
+            native_median_ms: 0.089568,
+            native_p95_ms: 0.090080,
+            candidate_median_ms: 0.096032,
+            candidate_p95_ms: 0.096768,
+            max_error: 0.00000495,
+            error_budget: 0.00003767,
+        };
+        assert!(!ev.qualifies(2));
+        assert!(!choose_measured(Signal::DirectOpaque, R, Q, Some(ev)).rvs);
+        ev.candidate_median_ms = 0.08;
+        ev.candidate_p95_ms = 0.082;
+        assert!(ev.qualifies(2));
+        assert!(choose_measured(Signal::DirectOpaque, R, Q, Some(ev)).rvs);
+        assert!(!ev.qualifies(3));
+        assert!(!choose_measured(Signal::DirectOpaque, R, Q, None).rvs);
+        ev.quality_certified = false;
+        assert!(!ev.qualifies(2));
+        ev.quality_certified = true;
+        ev.max_error = f32::NAN;
+        assert!(!ev.qualifies(2));
+    }
     #[test]
     fn far() {
         let d = choose(R, Q);

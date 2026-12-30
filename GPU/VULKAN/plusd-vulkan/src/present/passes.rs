@@ -758,6 +758,7 @@ impl<W> Present<W> {
                     self.swapchain.extent(),
                     attachment,
                     info,
+                    (&cam, self.material_view),
                 );
             }
             if let Some(timer) = &self.timer {

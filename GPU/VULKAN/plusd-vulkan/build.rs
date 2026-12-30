@@ -81,6 +81,11 @@ fn main() {
     println!("cargo:rerun-if-changed=shaders/scene/materials/winter-wind.glsl");
     for shader in [
         "eyes.comp",
+        "rvs-reconstruct.comp",
+        "rvs-shade.comp",
+        "rvs-shade-tile.comp",
+        "rvs-shade-compact.comp",
+        "rvs-live.comp",
         "cine-path-filter.comp",
         "cine-path-fused.comp",
         "cine-path-filter.frag",
@@ -234,6 +239,20 @@ fn main() {
     run(Command::new(tool(&format!("spirv-val{suffix}")))
         .args(["--target-env", &target])
         .arg(&delta_compose));
+
+    println!("cargo:rerun-if-changed=shaders/scene/rvs-guide.glsl");
+    let rvs_terrain = Path::new(&out).join("terrain-rvs-live.frag.spv");
+    run(Command::new(tool(&format!("glslc{suffix}")))
+        .args([
+            &glsl_target,
+            "-DPLUSD_RVS_LIVE=1",
+            "shaders/scene/terrain.frag",
+            "-o",
+        ])
+        .arg(&rvs_terrain));
+    run(Command::new(tool(&format!("spirv-val{suffix}")))
+        .args(["--target-env", &target])
+        .arg(&rvs_terrain));
     // Additional MRT variants are opt-in. Existing shader binaries stay unchanged.
     for (name, flags) in [
         ("terrain-filter.frag.spv", vec![]),

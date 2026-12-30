@@ -852,7 +852,7 @@ fn needs_rebuild(current: [u32; 2], requested: [u32; 2], invalidated: bool) -> b
 #[cfg(any(feature = "preview", test))]
 fn material_view_id(view: u32) -> u32 {
     match view {
-        32..=35 => view,
+        32..=46 => view,
         _ => view.min(29),
     }
 }
@@ -862,10 +862,10 @@ mod surface_tests {
 
     #[test]
     fn cine_path_diagnostics_do_not_alias_reserved_views() {
-        for view in 32..=35 {
+        for view in 32..=46 {
             assert_eq!(material_view_id(view), view);
         }
-        for view in [30, 31, 36, u32::MAX] {
+        for view in [30, 31, 47, u32::MAX] {
             assert_eq!(material_view_id(view), 29);
         }
     }

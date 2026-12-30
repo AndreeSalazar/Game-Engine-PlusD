@@ -33,6 +33,13 @@ pub(super) struct Session {
 }
 
 impl Session {
+    pub(super) fn audit_position(&self) -> Option<[f32; 2]> {
+        self.coast
+            .as_ref()
+            .filter(|c| c.world_walk)
+            .map(|_| self.xz)
+    }
+
     pub(super) fn settings(&self) -> Option<&Project> {
         self.project.as_ref()
     }

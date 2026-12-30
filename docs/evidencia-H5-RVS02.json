@@ -1,0 +1,89 @@
+{
+  "schema": "plusd.rvs.02.evidence.v1",
+  "date": "2026-12-30",
+  "base_master": "4847f7f",
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "vulkan": "1.4.341",
+  "driver": 2559967232,
+  "mode": "debug host; Vulkan SPIR-V compute",
+  "validation": "PLUSD_VK_VALIDATION=1; VK_LAYER_VALIDATE_SYNC=1; no validation messages observed",
+  "tests": {
+    "backend": 75,
+    "rvs": 14,
+    "app": 170,
+    "ignored": 1,
+    "failed": 0,
+    "clippy": true
+  },
+  "cases": [
+    {
+      "w": 129,
+      "h": 73,
+      "fresh": true,
+      "anchors": 2405,
+      "accepted": 7686,
+      "native": 1731,
+      "error": 0,
+      "ms": [
+        0.006272,
+        0.00688
+      ]
+    },
+    {
+      "w": 128,
+      "h": 72,
+      "fresh": true,
+      "anchors": 2304,
+      "accepted": 7273,
+      "native": 1943,
+      "error": 0,
+      "ms": [
+        0.006208,
+        0.006368
+      ]
+    },
+    {
+      "w": 17,
+      "h": 11,
+      "fresh": true,
+      "anchors": 54,
+      "accepted": 85,
+      "native": 102,
+      "error": 0,
+      "ms": [
+        0.006336,
+        0.006048
+      ]
+    },
+    {
+      "w": 129,
+      "h": 73,
+      "fresh": false,
+      "anchors": 2405,
+      "accepted": 0,
+      "native": 9417,
+      "error": 0,
+      "ms": [
+        0.003552,
+        0.00384
+      ]
+    },
+    {
+      "w": 1920,
+      "h": 1080,
+      "fresh": true,
+      "anchors": 518400,
+      "accepted": 1820224,
+      "native": 253376,
+      "error": 0,
+      "ms": [
+        0.34784,
+        0.351968
+      ]
+    }
+  ],
+  "full_hd_logical_buffer_bytes": 107827200,
+  "renderer_integrated": false,
+  "fps_claim": false,
+  "remote_push": false
+}

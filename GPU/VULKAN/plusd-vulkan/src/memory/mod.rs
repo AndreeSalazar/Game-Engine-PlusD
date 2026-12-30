@@ -1,3 +1,5 @@
+#[cfg(feature = "preview")]
+mod rvs_local;
 mod vrs;
 use ash::vk;
 use ash::vk::Handle;

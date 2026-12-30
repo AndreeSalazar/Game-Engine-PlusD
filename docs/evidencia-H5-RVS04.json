@@ -1,0 +1,72 @@
+{
+  "mesh_sha256": "1b65db5fd305e98613d85b860305c785033f99946548b34f0816c44fd40bb5ef",
+  "face_topology": "14 disjoint quads, 28 triangles, one provoking vertex per face; authored channels constant",
+  "capture_sha256": [
+    {
+      "name": "direct",
+      "sha256": "0cae83aeafcac8e8c1afc2ca1ccd3cb93913441c63b3b3086db6f74b7af67dd1"
+    },
+    {
+      "name": "face",
+      "sha256": "129cde29cb23f68a7508430f58511441c50a3a6d678751cd86452ac17703c215"
+    },
+    {
+      "name": "normal",
+      "sha256": "5061ff80918346d997f8c1156f7f3511230c5f36b3d3160729c00bf0429c82f2"
+    },
+    {
+      "name": "depth",
+      "sha256": "dce309da8aaba4df180e9cabb5184dbd8f8636ea75d61074c9048fbe4ef4c4fd"
+    },
+    {
+      "name": "direct_repeat",
+      "sha256": "0cae83aeafcac8e8c1afc2ca1ccd3cb93913441c63b3b3086db6f74b7af67dd1"
+    },
+    {
+      "name": "face_repeat",
+      "sha256": "129cde29cb23f68a7508430f58511441c50a3a6d678751cd86452ac17703c215"
+    }
+  ],
+  "id_histogram": {
+    "5": 324346,
+    "9": 63170,
+    "49": 2171,
+    "41": 1086,
+    "33": 14507,
+    "1": 235580
+  },
+  "packet_sha256": "c983bb5de080891b25274f6ec71d57ac528ece4c4d5ecb3b90a9fa78453f87ec",
+  "encoding": "sRGB PNG; packed 18-bit face/depth; normalized quantized normals; direct diffuse rational x256",
+  "size": [
+    1280,
+    720
+  ],
+  "gpu": "RTX 3060 Vulkan 1.4.341",
+  "native_receiver_nonanchor": 7223,
+  "accepted_nonanchor": 473477,
+  "anchors_receivers": 160160,
+  "accepted_total": 633637,
+  "native_total": 287963,
+  "dispatch_ms": [
+    0.144896,
+    0.144576
+  ],
+  "max_abs_quantized": 0,
+  "gpu_cpu_max_abs": 0,
+  "aa_exact": true,
+  "direct_nonzero_pixels": 237751,
+  "direct_colors_per_face_max": 1,
+  "raster_rgb_equal_pixels": 921600,
+  "raster_sha256": "4990136ad11fd1eea7102212072fc7b2df09783fcc49ba592dd219228fb67216",
+  "tests": {
+    "backend": 75,
+    "app": 172,
+    "rvs_previous": 15,
+    "ignored": 1,
+    "clippy": true
+  },
+  "debug_scene_stack_overflow": true,
+  "release_validated": true,
+  "renderer_reconstruction_integrated": false,
+  "master_unchanged": true
+}

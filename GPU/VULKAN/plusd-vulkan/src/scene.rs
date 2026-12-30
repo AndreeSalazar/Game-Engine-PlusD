@@ -1,4 +1,5 @@
 use ash::vk;
+mod rvs_identity;
 mod shadow_batches;
 mod vector_plan;
 pub(crate) use shadow_batches::vector_mode;
@@ -112,7 +113,7 @@ impl Mesh {
             material_uv,
             indices,
             ribbons,
-            true,
+            (true, None),
         )
     }
 
@@ -123,8 +124,9 @@ impl Mesh {
         material_uv: Option<&[[f32; 3]]>,
         indices: &[u32],
         ribbons: (usize, usize),
-        fresh_residency: bool,
+        residency: (bool, Option<usize>),
     ) -> Result<Self, Error> {
+        let (fresh_residency, layer) = residency;
         let count = u32::try_from(indices.len())
             .map_err(|_| Error::Unsupported("el tamaño de la malla"))?;
         if count == 0
@@ -148,6 +150,22 @@ impl Mesh {
                 result
             })
             .collect();
+        if crate::rvs_live::enabled()
+            && ribbons.1 == 0
+            && vertices.iter().any(|v| v[6] == 438.)
+            && let (Some(layer), Some(uv)) = (layer, material_uv)
+            && let Some(ids) = rvs_identity::assign(layer, vertices, indices, uv)
+        {
+            let certified = ids.iter().filter(|&&id| id != 0).count();
+            eprintln!(
+                "RVS_ID layer={layer} certified_vertices={certified}/{}",
+                vertices.len()
+            );
+            for (v, id) in packed.iter_mut().zip(ids) {
+                v[10] = (id & 65535) as f32;
+                v[11] = (id >> 16) as f32;
+            }
+        }
         if ribbons.1 != 0 {
             crate::ribbons::prepare(&mut packed, ribbons.0, ribbons.1);
         }

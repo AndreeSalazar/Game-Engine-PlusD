@@ -1,0 +1,72 @@
+#version 450
+layout(local_size_x=8,local_size_y=8) in;
+struct Guide { vec4 geo; vec4 diffuse; uvec4 tag; };
+layout(std430,binding=0) buffer Anchors { vec4 anchors[]; };
+layout(std430,binding=1) buffer Result { vec4 results[]; };
+layout(std430,binding=2) readonly buffer Guides { Guide guides[]; };
+layout(std430,binding=3) readonly buffer Lights { vec4 lights[]; };
+layout(push_constant) uniform Params { uint w; uint h; uint mode; uint light_count; } p;
+// Identical Lambertian direct point-light work in both paths. No shadow/specular.
+vec3 shade(uvec2 xy,uint i) {
+    Guide g=guides[i];
+    vec2 slope=(vec2(xy)+0.5-vec2(p.w,p.h)*.5)/(float(p.h)*1.25);
+    vec3 point=vec3(slope,1.0)*g.geo.w;
+    vec3 sum=vec3(0.);
+    for(uint l=0;l<p.light_count;l++){
+        vec4 source=lights[2u*l], color=lights[2u*l+1u];
+        vec3 offset=source.xyz-point;
+        float d2=dot(offset,offset),rad2=source.w*source.w;
+        if(d2>=rad2 || d2<.04) continue;
+        float ndl=max(dot(g.geo.xyz,offset*inversesqrt(d2)),0.);
+        float edge=1.-d2/rad2;
+        float irradiance=color.w*edge*edge/(12.566371*max(d2,.25));
+        sum+=g.diffuse.rgb*.318309886*color.rgb*(irradiance*ndl);
+    }
+    return sum;
+}
+bool valid(uint i) {
+    Guide g=guides[i];
+    float n=dot(g.geo.xyz,g.geo.xyz);
+    return g.tag.x!=0u && g.tag.y==0u && g.geo.w>0. && n>=.98 && n<=1.02;
+}
+bool compatible(uint i,uint j) {
+    Guide a=guides[i], b=guides[j];
+    return valid(j) && a.tag.x==b.tag.x &&
+      abs(a.geo.w-b.geo.w)<=max(.01,.005*min(a.geo.w,b.geo.w)) &&
+      dot(a.geo.xyz,b.geo.xyz)>=.98;
+}
+bool reconstruct(uvec2 xy,uint i,uvec2 size,out vec3 c) {
+    if(!valid(i)) return false;
+    uvec2 a=xy/2u,b=min(a+1u,size-1u),odd=xy%2u;
+    if((odd.x==1u && a.x==b.x)||(odd.y==1u && a.y==b.y)) return false;
+    vec2 f=vec2(odd)*.5;
+    uvec2 coords[4]=uvec2[4](a,uvec2(b.x,a.y),uvec2(a.x,b.y),b);
+    float weights[4]=float[4]((1.-f.x)*(1.-f.y),f.x*(1.-f.y),(1.-f.x)*f.y,f.x*f.y);
+    c=vec3(0.);
+    for(int k=0;k<4;k++){
+        if(weights[k]==0.) continue;
+        uvec2 v=coords[k];uint j=2u*v.y*p.w+2u*v.x;
+        vec4 anchor=anchors[v.y*size.x+v.x];
+        if(!compatible(i,j) || anchor.w!=1. || any(isnan(anchor.rgb))||any(isinf(anchor.rgb))) return false;
+        c+=weights[k]*anchor.rgb;
+    }
+    return !any(isnan(c))&&!any(isinf(c));
+}
+void main() {
+    uvec2 xy=gl_GlobalInvocationID.xy;
+    uvec2 size=(uvec2(p.w,p.h)+1u)/2u;
+    if(p.mode==1u) {
+        if(any(greaterThanEqual(xy,size))) return;
+        uvec2 pixel=xy*2u; uint i=pixel.y*p.w+pixel.x;
+        anchors[xy.y*size.x+xy.x]=guides[i].tag.x==0u?vec4(0.):vec4(shade(pixel,i),1.);
+        return;
+    }
+    if(xy.x>=p.w || xy.y>=p.h) return;
+    uint i=xy.y*p.w+xy.x;
+    if(guides[i].tag.x==0u){results[i]=vec4(0.);return;}
+    if(p.mode==0u){results[i]=vec4(shade(xy,i),1.);return;}
+    if(all(equal(xy%2u,uvec2(0)))){results[i]=vec4(anchors[(xy.y/2u)*size.x+xy.x/2u].rgb,2.);return;}
+    vec3 c;
+    if(reconstruct(xy,i,size,c)) results[i]=vec4(c,3.);
+    else results[i]=vec4(shade(xy,i),4.);
+}
