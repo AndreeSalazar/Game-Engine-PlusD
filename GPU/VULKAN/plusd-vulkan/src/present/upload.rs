@@ -529,11 +529,12 @@ impl<W> Present<W> {
         );
         let mut extended_uniform = scene_uniform.to_vec();
         extended_uniform.resize(crate::pipeline::SCENE_BUFFER_BYTES / 4, 0.0);
-        let previous_pose = crate::memory::Buffer::upload(
+        let previous_pose = crate::memory::Buffer::upload_scene_uniform(
             &self.device,
             memory,
+            &self.pool,
+            self.queue,
             bytemuck::cast_slice(&extended_uniform),
-            vk::BufferUsageFlags::UNIFORM_BUFFER | vk::BufferUsageFlags::TRANSFER_DST,
         )?;
         let frame = SceneFrame::new(
             &self.device,

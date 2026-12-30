@@ -1,6 +1,8 @@
 use ash::vk;
 use ash::vk::Handle;
 mod trace;
+#[cfg(feature = "preview")]
+mod uniform_local;
 
 use crate::Error;
 fn host() -> vk::MemoryPropertyFlags {
