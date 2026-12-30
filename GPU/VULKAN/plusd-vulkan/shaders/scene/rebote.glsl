@@ -65,7 +65,7 @@ vec3 sourceRadiance(ivec2 tap, vec4 source, vec3 emitter, BounceLight light) {
     bool water=source.a==1.0;
     bool world=light.shadowCascades[0].w>.5;
     bool exactZero=mod(settings.oldLens.y,16384.0)>=8192.0;
-    vec4 layers=texelFetch(sceneLight,tap,0);
+    vec4 layers=pathLight(tap);
     float height=light.eyeHeight+dot(emitter,light.worldUp);
     float fromEye=length(emitter);
     float haze=coastalFog(light.eyeHeight,height,fromEye,light.sea,settings.lightDir);
@@ -106,7 +106,7 @@ vec3 sceneBounce(ivec2 pixel, ivec2 size, vec3 receiver, vec3 normal, float scal
     const float maxDiscardedBound=0.0015;
     // Ambient RGB is a proxy for the receiving material response.
     vec4 authoredMaterial=texelFetch(sceneMotion,pixel,0);
-    bool authored=texelFetch(sceneHDR,pixel,0).a==438.0 && authoredMaterial.w<-.5;
+    bool authored=pathScene(pixel).a==438.0 && authoredMaterial.w<-.5;
     vec3 reflectance=authored?clamp(authoredMaterial.rgb,0.0,1.0):
         clamp(materialAmbient/max(light.sky*0.38,vec3(0.075)),0.0,0.92);
     float receiverScale=max(reflectance.r,max(reflectance.g,reflectance.b))*mix(0.55,1.0,ao)*0.25;
@@ -158,7 +158,7 @@ vec3 sceneBounce(ivec2 pixel, ivec2 size, vec3 receiver, vec3 normal, float scal
                     continue;
                 }
             }
-            vec4 source=texelFetch(sceneHDR,tap,0);
+            vec4 source=pathScene(tap);
             if (source.a<0.0 || source.a==2.0) continue;
             // Existing emissive screen proxy is replaced on authored receivers
             // when the static CINE transport group is explicitly active.
@@ -222,7 +222,7 @@ vec3 sceneBounce(ivec2 pixel, ivec2 size, vec3 receiver, vec3 normal, float scal
                     // the camera, light parameters and unchanged shadow images.
                     valid=all(equal(floatBitsToUint(surface),floatBitsToUint(texelFetch(previousGeometry,tap,0))))
                        && all(equal(floatBitsToUint(source),floatBitsToUint(texelFetch(historyHDR,tap,0))))
-                       && all(equal(floatBitsToUint(texelFetch(sceneLight,tap,0)),floatBitsToUint(texelFetch(radianceTileHint,tap,0))));
+                       && all(equal(floatBitsToUint(pathLight(tap)),floatBitsToUint(texelFetch(radianceTileHint,tap,0))));
                 }
                 radiance=valid?cached.rgb:sourceRadiance(tap,source,emitter,light);
             }else radiance=sourceRadiance(tap,source,emitter,light);

@@ -101,13 +101,18 @@ impl SceneFrame {
             light.view,
             planar.as_ref().map_or(hdr.view, |target| target.color.view),
         ];
+        let path_frame = crate::cine_path_filter::frame_enabled()
+            .then(|| super::path_frame::PathFrame::new(device, memory, extent, views, scene_probe))
+            .transpose()?;
         let tile_extent = vk::Extent2D {
             width: extent.width.div_ceil(4),
             height: extent.height.div_ceil(4),
         };
         // An observed prior visibility mask is only an advisory workload hint.
         // The actual radiance image is recomputed every frame.
-        let radiance_points = if let Some(path) = std::env::var_os("PLUSD_RADIANCE_HINT") {
+        let radiance_points = if let Some(path) =
+            std::env::var_os("PLUSD_RADIANCE_HINT").filter(|_| path_frame.is_none())
+        {
             let expected = u64::from(tile_extent.width) * u64::from(tile_extent.height) * 4;
             let bytes = std::fs::metadata(&path)
                 .ok()
@@ -169,7 +174,9 @@ impl SceneFrame {
             None
         };
         let mut inputs = views.to_vec();
-        if let Some(cache) = &radiance_points {
+        if let Some(path) = &path_frame {
+            inputs.extend(path.compose_views());
+        } else if let Some(cache) = &radiance_points {
             inputs.extend([
                 cache.image.view,
                 cache
@@ -186,7 +193,7 @@ impl SceneFrame {
             .transpose()?;
         let alias_mode = std::env::var("PLUSD_HISTORY_ALIAS").unwrap_or_default();
         let history_alias = if matches!(alias_mode.as_str(), "1" | "2") {
-            if radiance_points.is_some() {
+            if radiance_points.is_some() || path_frame.is_some() {
                 eprintln!("HISTORY_ALIAS fallback: experimental radiance cache pins frame views");
                 None
             } else {
@@ -240,6 +247,7 @@ impl SceneFrame {
         Ok(Self {
             compose,
             radiance_points,
+            path_frame,
             snow,
             history_alias,
             hdr,

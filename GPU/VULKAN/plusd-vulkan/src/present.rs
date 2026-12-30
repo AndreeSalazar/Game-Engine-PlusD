@@ -32,6 +32,8 @@ mod local_shadow;
 #[cfg(feature = "preview")]
 mod passes;
 #[cfg(feature = "preview")]
+mod path_frame;
+#[cfg(feature = "preview")]
 mod radiance_temporal;
 #[cfg(feature = "preview")]
 mod retire;
@@ -232,6 +234,7 @@ impl PlanarTarget {
 struct SceneFrame {
     compose: Pipeline,
     radiance_points: Option<RadiancePointCache>,
+    path_frame: Option<path_frame::PathFrame>,
     snow: Option<Pipeline>,
     history_alias: Option<frame_resources::HistoryAlias>,
     hdr: FrameImage,
@@ -339,6 +342,14 @@ impl<W> Present<W> {
         let entry = context.instance().entry();
         let device = context.device().raw();
         let physical = context.device().physical();
+        #[cfg(feature = "preview")]
+        if crate::cine_path_filter::frame_enabled() {
+            // SAFETY: physical belongs to the live context.
+            let limits = unsafe { instance.get_physical_device_properties(physical) }.limits;
+            if limits.max_color_attachments < 5 {
+                return Err(Error::Unsupported("CINE path needs five scene attachments"));
+            }
+        }
         let mut budget_trace = budget::BudgetTrace::new(context.device().memory_budget());
         if let Some(trace) = &mut budget_trace {
             trace.phase(instance, physical, device, "open");

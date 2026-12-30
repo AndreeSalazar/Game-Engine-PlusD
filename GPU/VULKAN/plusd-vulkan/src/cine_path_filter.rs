@@ -7,6 +7,15 @@ use crate::{
 use ash::vk;
 const SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/cine-path-filter.comp.spv"));
 type Pixel = [f32; 4];
+/// Fixed process startup policy; normal raster never allocates the extra images.
+pub(crate) fn frame_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        std::env::var("PLUSD_CINE_FILTER").as_deref() == Ok("1")
+            && std::env::var("PLUSD_CINE_EMISSION").as_deref() == Ok("4")
+            && std::env::var("PLUSD_CINE_INDIRECT").as_deref() == Ok("3")
+    })
+}
 
 struct Handles {
     device: ash::Device,

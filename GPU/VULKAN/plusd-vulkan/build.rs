@@ -82,6 +82,7 @@ fn main() {
     for shader in [
         "eyes.comp",
         "cine-path-filter.comp",
+        "cine-path-filter.frag",
         "snow.vert",
         "snow.frag",
         "compose.vert",
@@ -183,6 +184,36 @@ fn main() {
     run(Command::new(tool(&format!("spirv-val{suffix}")))
         .args(["--target-env", &target])
         .arg(&cine_path));
+
+    // Additional MRT variants are opt-in. Existing shader binaries stay unchanged.
+    for (name, flags) in [
+        ("terrain-filter.frag.spv", vec![]),
+        ("terrain-ray-filter.frag.spv", vec!["-DPLUSD_SOFTWARE_RT=1"]),
+        (
+            "terrain-path-filter.frag.spv",
+            vec!["-DPLUSD_SOFTWARE_RT=1", "-DPLUSD_CINE_PATH=1"],
+        ),
+        (
+            "world-atlas-filter.frag.spv",
+            vec!["-DPLUSD_SOFTWARE_RT=1", "-DPLUSD_ATLAS_ONLY=1"],
+        ),
+        ("compose-path-filter.frag.spv", vec![]),
+    ] {
+        let file = Path::new(&out).join(name);
+        let source = if name.starts_with("compose") {
+            "shaders/scene/compose.frag"
+        } else {
+            "shaders/scene/terrain.frag"
+        };
+        run(Command::new(tool(&format!("glslc{suffix}")))
+            .args([&glsl_target, "-DPLUSD_CINE_FILTER=1"])
+            .args(flags)
+            .args([source, "-o"])
+            .arg(&file));
+        run(Command::new(tool(&format!("spirv-val{suffix}")))
+            .args(["--target-env", &target])
+            .arg(&file));
+    }
     // Same material source and descriptors, restricted to opaque world draws.
     let atlas = Path::new(&out).join("world-atlas.frag.spv");
     run(Command::new(tool(&format!("glslc{suffix}")))

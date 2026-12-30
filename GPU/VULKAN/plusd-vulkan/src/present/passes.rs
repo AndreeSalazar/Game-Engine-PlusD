@@ -697,7 +697,7 @@ impl<W> Present<W> {
             f.geometry.color_transition(command, false);
             f.motion.color_transition(command, false);
             f.light.color_transition(command, false);
-            let targets = [
+            let mut targets = vec![
                 attachment.image_view(f.hdr.view),
                 attachment
                     .image_view(f.geometry.view)
@@ -715,6 +715,16 @@ impl<W> Present<W> {
                         color: vk::ClearColorValue { float32: [0.0; 4] },
                     }),
             ];
+            if let Some(path) = &f.path_frame {
+                path.raw.color_transition(command, false);
+                targets.push(
+                    attachment
+                        .image_view(path.raw.view)
+                        .clear_value(vk::ClearValue {
+                            color: vk::ClearColorValue { float32: [0.; 4] },
+                        }),
+                );
+            }
             let depth = t.depth.attachment(command);
             let scene_info = info.color_attachments(&targets).depth_attachment(&depth);
             unsafe {
@@ -746,6 +756,15 @@ impl<W> Present<W> {
             f.geometry.color_transition(command, true);
             f.motion.color_transition(command, true);
             f.light.color_transition(command, true);
+            if let Some(path) = &f.path_frame {
+                path.record(
+                    &self.device,
+                    command,
+                    self.swapchain.extent(),
+                    attachment,
+                    info,
+                );
+            }
             if let Some(timer) = &self.timer {
                 timer.end(command, Pass::Scene);
             }

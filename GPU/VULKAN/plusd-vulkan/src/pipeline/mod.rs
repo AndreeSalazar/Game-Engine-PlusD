@@ -72,6 +72,7 @@ enum Flavor {
     Planar,
     Snow,
     Composition,
+    CineFilterPass,
 }
 
 impl Pipeline {
@@ -165,6 +166,23 @@ impl Pipeline {
         )
     }
 
+    pub(crate) fn new_cine_filter_pass(
+        device: &ash::Device,
+        format: vk::Format,
+        images: &[vk::ImageView],
+        probe: &crate::memory::Buffer,
+    ) -> Result<Self, Error> {
+        Self::create(
+            device,
+            format,
+            None,
+            images,
+            Some(probe),
+            None,
+            Flavor::CineFilterPass,
+        )
+    }
+
     pub(crate) fn new_snow(
         device: &ash::Device,
         format: vk::Format,
@@ -232,6 +250,9 @@ impl Pipeline {
         let snow = flavor == Flavor::Snow;
         let terrain = buffer.is_some();
         let shadows = format == DEPTH_FORMAT && terrain;
+        let filter_frame = crate::cine_path_filter::frame_enabled();
+        let extra_target = filter_frame && terrain && !shadows && !planar;
+        let scene_targets = 4 + usize::from(extra_target);
         let cull_ranges = terrain
             && std::env::var_os(if shadows {
                 "PLUSD_SHADOW_UNCULLED"
@@ -247,7 +268,7 @@ impl Pipeline {
         let external_image = post && matches!(images.len(), 1 | 2);
         let palette = if terrain || post {
             // Composition: 0..9 frame images, 10 probe, 11..12 point cache and hint.
-            let probe_binding = if flavor == Flavor::Composition {
+            let probe_binding = if matches!(flavor, Flavor::Composition | Flavor::CineFilterPass) {
                 if images.len() != COMPOSITION_IMAGES || buffer.is_some() || previous_pose.is_none()
                 {
                     return Err(Error::Unsupported("contrato de composición Vulkan"));
@@ -295,12 +316,22 @@ impl Pipeline {
                 include_bytes!(concat!(env!("OUT_DIR"), "/external-overlay.frag.spv"))
             } else if external_image {
                 include_bytes!(concat!(env!("OUT_DIR"), "/external.frag.spv"))
+            } else if flavor == Flavor::CineFilterPass {
+                include_bytes!(concat!(env!("OUT_DIR"), "/cine-path-filter.frag.spv"))
+            } else if post && filter_frame {
+                include_bytes!(concat!(env!("OUT_DIR"), "/compose-path-filter.frag.spv"))
             } else if post {
                 include_bytes!(concat!(env!("OUT_DIR"), "/compose.frag.spv"))
             } else if planar {
                 include_bytes!(concat!(env!("OUT_DIR"), "/planar.frag.spv"))
             } else if masked_shadows {
                 include_bytes!(concat!(env!("OUT_DIR"), "/prop-mask.frag.spv"))
+            } else if extra_target && flavor == Flavor::CinePath {
+                include_bytes!(concat!(env!("OUT_DIR"), "/terrain-path-filter.frag.spv"))
+            } else if extra_target && flavor == Flavor::SoftwareRay {
+                include_bytes!(concat!(env!("OUT_DIR"), "/terrain-ray-filter.frag.spv"))
+            } else if extra_target {
+                include_bytes!(concat!(env!("OUT_DIR"), "/terrain-filter.frag.spv"))
             } else if flavor == Flavor::CinePath {
                 include_bytes!(concat!(env!("OUT_DIR"), "/terrain-cine-path.frag.spv"))
             } else if flavor == Flavor::SoftwareRay {
@@ -321,7 +352,11 @@ impl Pipeline {
             .then(|| {
                 Shader::new(
                     device,
-                    include_bytes!(concat!(env!("OUT_DIR"), "/world-atlas.frag.spv")),
+                    if extra_target {
+                        include_bytes!(concat!(env!("OUT_DIR"), "/world-atlas-filter.frag.spv"))
+                    } else {
+                        include_bytes!(concat!(env!("OUT_DIR"), "/world-atlas.frag.spv"))
+                    },
                 )
             })
             .transpose()?;
@@ -396,7 +431,7 @@ impl Pipeline {
         let samples = vk::PipelineMultisampleStateCreateInfo::default()
             .rasterization_samples(vk::SampleCountFlags::TYPE_1);
         let mut colors = [vk::PipelineColorBlendAttachmentState::default()
-            .color_write_mask(vk::ColorComponentFlags::RGBA); 4];
+            .color_write_mask(vk::ColorComponentFlags::RGBA); 5];
         if snow {
             colors[0] = colors[0]
                 .blend_enable(true)
@@ -410,18 +445,18 @@ impl Pipeline {
         let blend = vk::PipelineColorBlendStateCreateInfo::default().attachments(if shadows {
             &[]
         } else if terrain && !planar {
-            &colors
+            &colors[..scene_targets]
         } else {
             &colors[..1]
         });
         let states = [vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR];
         let dynamic = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&states);
-        let formats = [format; 4];
+        let formats = [format; 5];
         let mut rendering =
             vk::PipelineRenderingCreateInfo::default().color_attachment_formats(if shadows {
                 &[]
             } else if terrain && !planar {
-                &formats
+                &formats[..scene_targets]
             } else {
                 &formats[..1]
             });
@@ -455,8 +490,9 @@ impl Pipeline {
         let biased = raster
             .depth_bias_enable(true)
             .depth_bias_constant_factor(2.0);
-        let disabled = [vk::PipelineColorBlendAttachmentState::default(); 4];
-        let no_color = vk::PipelineColorBlendStateCreateInfo::default().attachments(&disabled);
+        let disabled = [vk::PipelineColorBlendAttachmentState::default(); 5];
+        let no_color = vk::PipelineColorBlendStateCreateInfo::default()
+            .attachments(&disabled[..scene_targets]);
         let depth_info = info
             .stages(&stages[..1])
             .rasterization_state(&biased)

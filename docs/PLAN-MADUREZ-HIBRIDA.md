@@ -91,3 +91,6 @@ selectivo no implica cobertura de cada evento, espejo o personaje.
 Ejemplo de proyecto: {"graphics":{"preset":"balanced","world_lighting":"raster"}}.
 Para la capa PBR elegible, seleccionar surface_quality "high" y
 world_lighting "selective". ALTO no fuerza RT, tampoco Ultra.
+
+### H3-PT05: filtro de radiancia dentro del frame (laboratorio)
+Ver [H3-PT05](H3-PT05.md) y evidencia-H3-PT05.json: integracion optativa, examen A/A y A/B UNCAPPED 720p y memoria. Promocion global pendiente de C02/C03, C06 y escena real.
