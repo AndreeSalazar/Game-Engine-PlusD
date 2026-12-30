@@ -37,6 +37,8 @@ pub(super) struct Cache {
     deferred_speculation: BTreeSet<usize>,
     budget: Budget,
     connected: bool,
+    gpu_enabled: bool,
+    gpu_stage: plusd_loading::gpu::GpuStage,
 }
 fn bytes(mesh: &Prepared) -> usize {
     size_of_val(mesh.vertices.as_slice())
@@ -121,6 +123,8 @@ impl Cache {
             budget: Budget::new(LIMIT_BYTES, LIMIT_READY, workers)
                 .ok_or_else(|| io::Error::other("loading budget"))?,
             connected: true,
+            gpu_enabled: std::env::var("PLUSD_LOADING_GPU_STAGE").as_deref() == Ok("1"),
+            gpu_stage: plusd_loading::gpu::GpuStage::new(16 * 1024 * 1024, 2, 8 * 1024 * 1024),
         })
     }
     pub(super) fn poll(&mut self, layers: &[Layer], pos: [f32; 2], forecast: [f32; 2]) {
@@ -207,6 +211,72 @@ impl Cache {
             }
         }
     }
+    pub(super) fn gpu_contains(&self, id: usize) -> bool {
+        self.gpu_stage.contains(id)
+    }
+    pub(super) fn gpu_release(&mut self, id: usize) {
+        self.gpu_stage.release(id);
+    }
+    pub(super) fn gpu_disable(&mut self) {
+        self.gpu_enabled = false;
+    }
+    pub(super) fn gpu_expired(
+        &self,
+        layers: &[Layer],
+        pos: [f32; 2],
+        forecast: [f32; 2],
+    ) -> Vec<usize> {
+        let route = Corridor {
+            current: pos,
+            forecast,
+        };
+        self.gpu_stage
+            .ids()
+            .filter(|&id| rank(id, &layers[id], route).is_none())
+            .collect()
+    }
+    /// At most one hidden upload per invocation; only static authored/emissive crossings.
+    pub(super) fn gpu_next(
+        &mut self,
+        layers: &[Layer],
+        pos: [f32; 2],
+        forecast: [f32; 2],
+    ) -> Option<(usize, Prepared)> {
+        if !self.gpu_enabled {
+            return None;
+        }
+        let route = Corridor {
+            current: pos,
+            forecast,
+        };
+        let (id, n) = self
+            .ready
+            .iter()
+            .filter_map(|(&id, mesh)| {
+                let layer = &layers[id];
+                if layer.ambient.is_some() || layer.cine_ray_group || layer.resident {
+                    return None;
+                }
+                let r = rank(id, layer, route)?;
+                let n = plusd_loading::gpu::packed_geometry_bytes(
+                    mesh.vertices.len(),
+                    mesh.indices.len(),
+                )?;
+                (!r.speculative() && self.gpu_stage.can_reserve(id, n)).then_some((r, n))
+            })
+            .min_by(|(a, _), (b, _)| a.compare(b))
+            .map(|(r, n)| (r.id, n))?;
+        if !self.gpu_stage.reserve(id, n) {
+            return None;
+        }
+        match self.take(id) {
+            Some(mesh) => Some((id, mesh)),
+            None => {
+                self.gpu_stage.release(id);
+                None
+            }
+        }
+    }
     pub(super) fn take(&mut self, id: usize) -> Option<Prepared> {
         if let Some((_, cancel)) = self.pending.get(&id) {
             cancel.store(true, Ordering::Release);
@@ -230,6 +300,7 @@ impl Cache {
             .filter(|(id, l)| {
                 eligible(l)
                     && !l.resident
+                    && !self.gpu_stage.contains(*id)
                     && !self.budget.contains(*id)
                     && !self.failures.contains(id)
             })
@@ -311,6 +382,12 @@ impl Drop for Cache {
             "C07_LOADING_BUDGET peak_estimated_bytes={} limit_bytes={LIMIT_BYTES}",
             self.budget.peak_bytes()
         );
+        if self.gpu_stage.peak() > 0 {
+            eprintln!(
+                "C07_GPU_BUDGET peak_payload_bytes={}",
+                self.gpu_stage.peak()
+            );
+        }
         for (_, cancel) in self.pending.values() {
             cancel.store(true, Ordering::Release);
         }
@@ -403,6 +480,23 @@ mod tests {
         drain(&mut c, &layers, [0., 0.], [60., 0.]);
         assert!(c.take(victim).is_some());
         assert!(c.budget.peak_bytes() <= LIMIT_BYTES);
+    }
+    #[test]
+    fn gpu_stage_does_not_request_same_sector_twice() {
+        let layers = [layer(fixture(), [80., 0., 90., 10.], surfaces::AUTHORED)];
+        let mut c = Cache::with_workers(1).unwrap();
+        c.gpu_enabled = true;
+        c.schedule(&layers, [0., 0.], [20., 0.]);
+        drain(&mut c, &layers, [0., 0.], [20., 0.]);
+        let (id, mesh) = c.gpu_next(&layers, [0., 0.], [20., 0.]).unwrap();
+        assert_eq!(id, 0);
+        assert_eq!(mesh.indices, [0, 1, 2]);
+        assert!(c.gpu_contains(0));
+        c.schedule(&layers, [0., 0.], [20., 0.]);
+        assert!(c.pending.is_empty());
+        assert_eq!(c.gpu_expired(&layers, [400., 0.], [410., 0.]), vec![0]);
+        c.gpu_release(0);
+        assert!(!c.gpu_contains(0));
     }
     #[test]
     fn distance_and_eligibility_are_conservative() {

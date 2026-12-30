@@ -10,6 +10,7 @@ use local_lights::{AreaShape, ScenePointLight};
 mod outbreak;
 mod palms;
 mod probe_bake;
+mod stream_runtime;
 mod streaming;
 mod surfaces;
 mod voxels;
@@ -557,115 +558,6 @@ impl Coast {
         (self.shape[axis] - 1) as f32 * 0.5 * self.step[axis]
     }
 
-    pub fn stream(
-        &mut self,
-        pos: [f32; 2],
-        forecast: [f32; 2],
-        present: &mut Present<Window>,
-    ) -> Result<(), Box<dyn Error>> {
-        if let Some(cache) = &mut self.stream_cache {
-            cache.poll(&self.layers, pos, forecast);
-        }
-        for (id, layer) in self.layers.iter_mut().enumerate() {
-            let [x, z, xx, zz] = layer.bounds;
-            let distance = (pos[0] - pos[0].clamp(x, xx)).hypot(pos[1] - pos[1].clamp(z, zz));
-            let radius = layer.ambient.as_ref().map_or(64.0, |c| c.radius);
-            if distance < radius && !layer.resident {
-                let timing = self.loading_audit.then(std::time::Instant::now);
-                let ready = self.stream_cache.as_mut().and_then(|cache| cache.take(id));
-                let hit = ready.is_some();
-                let mesh = match ready {
-                    Some(mesh) => {
-                        eprintln!("PlusD prefetch hit {id}");
-                        mesh
-                    }
-                    None => {
-                        if self.stream_cache.is_some() {
-                            eprintln!("PlusD stream synchronous fallback {id}");
-                        }
-                        layer.prepare()?
-                    }
-                };
-                let prepare_us = timing.map_or(0, |t| t.elapsed().as_micros());
-                let upload = self.loading_audit.then(std::time::Instant::now);
-                present.load_world_layer_with_uv(
-                    id,
-                    &mesh.vertices,
-                    &mesh.indices,
-                    mesh.uv.as_deref(),
-                )?;
-                if world_lighting_eligible(layer) {
-                    match self.world_lighting {
-                        WorldLighting::Classic => eprintln!("PlusD · iluminación clásica"),
-                        WorldLighting::Raster | WorldLighting::Selective => {
-                            if let Err(error) = present.light_world_layer(
-                                id,
-                                &mesh.vertices,
-                                &mesh.indices,
-                                self.world_lighting == WorldLighting::Selective,
-                            ) {
-                                eprintln!("PlusD · rayos desactivados, sigue raster · {error}");
-                            }
-                        }
-                    }
-                }
-                if let Some(t) = upload {
-                    eprintln!(
-                        "C07_STREAM id={id} hit={hit} prepare_us={prepare_us} upload_us={} pos_x={} pos_z={}",
-                        t.elapsed().as_micros(),
-                        pos[0],
-                        pos[1]
-                    );
-                }
-                layer.resident = true;
-                eprintln!(
-                    "Paseo · cargar {} · {} triángulos",
-                    layer.file,
-                    mesh.indices.len() / 3
-                );
-            } else if distance > radius + 16.0 && layer.resident {
-                present.release_world_layer(id)?;
-                layer.resident = false;
-                if let Some(c) = &mut layer.ambient {
-                    c.last = None;
-                }
-                eprintln!("Paseo · descargar {}", layer.file);
-            }
-        }
-        self.refresh_cine_group(present)?;
-        for (id, layer) in self
-            .layers
-            .iter_mut()
-            .enumerate()
-            .filter(|(_, l)| l.resident)
-        {
-            if let Some(clip) = &mut layer.ambient {
-                let (first, count) = clip.window(self.ambient_seconds);
-                if clip.last != Some(first) {
-                    present.set_world_layer_animated_window(id, first, count)?;
-                    if clip.last.is_none() {
-                        eprintln!(
-                            "PlusD ambient active {} frames={} indices={count}",
-                            layer.file, clip.frames
-                        );
-                    }
-                    clip.last = Some(first);
-                }
-            }
-        }
-        if let Some(cache) = &mut self.stream_cache {
-            cache.schedule(&self.layers, pos, forecast);
-        }
-        if let Some(mission) = &mut self.outbreak {
-            mission.upload(present)?;
-        }
-        if let Some(mut life) = self.life.take() {
-            let result = life.upload(pos, present, |p| self.ground(p));
-            self.life = Some(life);
-            result?;
-        }
-        Ok(())
-    }
     pub fn upload(&self, present: &mut Present<Window>) -> Result<(), Box<dyn Error>> {
         present.configure_glass(self.glass_pane.is_some());
         if let Some(sun) = &self.daylight {
