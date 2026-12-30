@@ -221,10 +221,32 @@ impl PlanarTarget {
     }
 }
 #[cfg(feature = "preview")]
+fn compact_radiance_tiles(mask: &[u8]) -> (Vec<u8>, u32) {
+    let mut list = vec![0; mask.len()];
+    let mut count = 0u32;
+    for (index, texel) in mask.as_chunks::<4>().0.iter().enumerate() {
+        if texel[0] >= 128 {
+            let start = count as usize * 4;
+            list[start..start + 4].copy_from_slice(&(index as u32).to_le_bytes());
+            count += 1;
+        }
+    }
+    (list, count)
+}
+#[cfg(all(test, feature = "preview"))]
+#[test]
+fn radiance_tile_list_keeps_original_ids() {
+    let (list, n) = compact_radiance_tiles(&[255, 0, 0, 0, 0, 0, 0, 0, 128, 0, 0, 0, 127, 0, 0, 0]);
+    assert_eq!(n, 2);
+    assert_eq!(&list[..8], &[0, 0, 0, 0, 2, 0, 0, 0]);
+    assert_eq!(compact_radiance_tiles(&[0; 4]).1, 0);
+}
+#[cfg(feature = "preview")]
 struct RadiancePointCache {
     prepare: Pipeline,
     image: FrameImage,
     _hint: FrameImage,
+    compact_count: Option<u32>,
 }
 #[cfg(feature = "preview")]
 struct SceneFrame {
@@ -314,6 +336,13 @@ impl SceneFrame {
                 .and_then(|_| std::fs::read(&path).ok())
                 .filter(|b| b.len() as u64 == expected);
             if let Some(bytes) = bytes {
+                let (bytes, compact_count) =
+                    if std::env::var("PLUSD_RADIANCE_COMPACT").as_deref() == Ok("1") {
+                        let (list, count) = compact_radiance_tiles(&bytes);
+                        (list, Some(count))
+                    } else {
+                        (bytes, None)
+                    };
                 let hint = FrameImage::upload_rgba(
                     device,
                     memory,
@@ -337,10 +366,14 @@ impl SceneFrame {
                     "RADIANCE_POINTS ready {}x{} hint {}x{}",
                     extent.width, extent.height, tile_extent.width, tile_extent.height
                 );
+                if let Some(count) = compact_count {
+                    eprintln!("RADIANCE_POINTS compact tiles={count}");
+                }
                 Some(RadiancePointCache {
                     prepare,
                     image,
                     _hint: hint,
+                    compact_count,
                 })
             } else {
                 eprintln!("RADIANCE_POINTS hint absent or incompatible; exact fallback");

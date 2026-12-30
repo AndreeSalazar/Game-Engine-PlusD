@@ -762,7 +762,12 @@ impl Pipeline {
                         bytemuck::bytes_of(daylight),
                     );
                 }
-                self.device.cmd_draw(command, 3, 1, 0, 0);
+                if compose_params[5] == 31.0 && self.format == vk::Format::R32G32B32A32_SFLOAT {
+                    self.device
+                        .cmd_draw(command, 6, compose_params[11] as u32, 0, 0);
+                } else {
+                    self.device.cmd_draw(command, 3, 1, 0, 0);
+                }
             }
         }
     }

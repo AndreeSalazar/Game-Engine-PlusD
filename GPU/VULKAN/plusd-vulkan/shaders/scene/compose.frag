@@ -260,8 +260,8 @@ void main(){
  int profileFamily=int(mod(floor(settings.oldLens.y/256.0),8.0));
  bounceAuditMode=uint(mod(floor(settings.oldLens.y/16384.0),32.0));
  bool pointCache=mod(settings.oldLens.y,1048576.0)>=524288.0;
- if(settings.materialView==30.0){
-     if(texelFetch(radianceTileHint,pixel/4,0).r<.5){result=vec4(0);return;}
+ if(settings.materialView==30.0 || settings.materialView==31.0){
+     if(settings.materialView==30.0 && texelFetch(radianceTileHint,pixel/4,0).r<.5){result=vec4(0);return;}
      vec4 surface=texelFetch(geometry,pixel,0);
      vec4 source=texelFetch(sceneHDR,pixel,0);
      if(surface.w<=0. || source.a<0. || source.a==2. ||

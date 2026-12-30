@@ -110,7 +110,13 @@ impl PaletteSet {
                     .binding(image_binding(i))
                     .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
                     .descriptor_count(1)
-                    .stage_flags(vk::ShaderStageFlags::FRAGMENT),
+                    .stage_flags(
+                        if first_image == 0 && probe_binding == 10 && image_binding(i) == 12 {
+                            vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT
+                        } else {
+                            vk::ShaderStageFlags::FRAGMENT
+                        },
+                    ),
             );
         }
         if !images.is_empty() {

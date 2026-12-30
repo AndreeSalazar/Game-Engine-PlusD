@@ -776,9 +776,16 @@ impl<W> Present<W> {
         {
             let mut packet = compose_params;
             packet[5] = 30.0;
+            if let Some(count) = cache.compact_count {
+                packet[5] = 31.0;
+                packet[9] = self.swapchain.extent().width as f32;
+                packet[10] = self.swapchain.extent().height as f32;
+                packet[11] = count as f32;
+            }
             cache.image.color_transition(command, false);
             let target = [attachment
                 .image_view(cache.image.view)
+                .load_op(vk::AttachmentLoadOp::CLEAR)
                 .clear_value(vk::ClearValue {
                     color: vk::ClearColorValue { float32: [0.0; 4] },
                 })];
