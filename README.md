@@ -195,6 +195,8 @@ El [plan H0-H7](docs/PLAN-MADUREZ-HIBRIDA.md) documenta las rutas optativas de R
 
 [CPU-ASH-02](docs/CPU-ASH-02.md): lectura por bloques y kernel ASH2 verificado, modo experimental.
 
+[CPU-BOUNDS-05](docs/CPU-BOUNDS-05.md): min/max estatico Rust/NASM optativo, fallback conservador.
+
 ## Prioridades
 
 1. Cerrar la línea base P0 de Costa con perfiles de día/noche, revisión visual y medición reproducible.

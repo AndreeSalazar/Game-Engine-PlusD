@@ -81,3 +81,38 @@ pub(crate) fn decode_ash2(
         Err(DecodeError::NonFinite)
     }
 }
+
+#[cfg(plusd_nasm_bounds_win64)]
+unsafe extern "C" {
+    fn plusd_bounds_win64(
+        v: *const crate::bounds::Vertex,
+        indices: *const u32,
+        n: usize,
+        out: *mut crate::bounds::Bounds3,
+    );
+}
+#[cfg(plusd_nasm_bounds_win64)]
+pub(crate) fn bounds(
+    input: &crate::bounds::Indexed<'_>,
+    per_batch: usize,
+) -> Option<Vec<crate::bounds::Bounds3>> {
+    if !available() || per_batch == 0 {
+        return None;
+    }
+    let mut out = Vec::new();
+    for chunk in input.indices().chunks(per_batch) {
+        let mut result = std::mem::MaybeUninit::<crate::bounds::Bounds3>::uninit();
+        // SAFETY: Indexed construction checked finite xyz and every index; chunk nonempty.
+        // ABI repr(C) has exactly six f32; leaf writes each, no alias; AVX2 detected.
+        unsafe {
+            plusd_bounds_win64(
+                input.vertices().as_ptr(),
+                chunk.as_ptr(),
+                chunk.len(),
+                result.as_mut_ptr(),
+            );
+            out.push(result.assume_init());
+        }
+    }
+    Some(out)
+}

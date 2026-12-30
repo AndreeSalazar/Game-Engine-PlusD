@@ -53,6 +53,60 @@ fn displacement(material: f32) -> Option<[f32; 3]> {
     }
 }
 
+// CPU kernel has no shader/material semantics. Unknown or moving material
+// always follows the original conservative displacement policy.
+fn static_batches(
+    vertices: &[[f32; 10]],
+    indices: &[u32],
+    indices_per_batch: usize,
+    backend: plusd_cpu_kernels::bounds::Backend,
+) -> Option<(Vec<Batch>, plusd_cpu_kernels::bounds::Backend)> {
+    if !vertices.iter().all(|v| displacement(v[6]) == Some([0.; 3])) {
+        return None;
+    }
+    let input = plusd_cpu_kernels::bounds::Indexed::new(vertices, indices).ok()?;
+    let (bounds, actual) = input.reduce(indices_per_batch, backend).ok()?;
+    let batches = bounds
+        .into_iter()
+        .enumerate()
+        .map(|(i, b)| {
+            let first = i * indices_per_batch;
+            Batch {
+                first: first as u32,
+                count: (indices.len() - first).min(indices_per_batch) as u32,
+                lo: b.lo,
+                hi: b.hi,
+                bounded: true,
+            }
+        })
+        .collect();
+    Some((batches, actual))
+}
+#[test]
+fn static_numerical_bounds_preserve_legacy_and_reject_wind() {
+    let mut v = (0..9)
+        .map(|i| [i as f32, -(i as f32), -0., 0., 1., 0., 438., 1., 1., 1.])
+        .collect::<Vec<_>>();
+    let i = (0..27).map(|i| (i % 9) as u32).collect::<Vec<_>>();
+    let expected = build(&v, &i, 9);
+    for backend in [
+        plusd_cpu_kernels::bounds::Backend::Rust,
+        plusd_cpu_kernels::bounds::Backend::Nasm,
+    ] {
+        let (actual, _) = static_batches(&v, &i, 9, backend).unwrap();
+        assert_eq!(expected.len(), actual.len());
+        for (a, b) in expected.iter().zip(actual) {
+            assert_eq!(
+                (a.first, a.count, a.lo, a.hi, a.bounded),
+                (b.first, b.count, b.lo, b.hi, b.bounded)
+            );
+        }
+    }
+    v[0][6] = 17.;
+    assert!(static_batches(&v, &i, 9, plusd_cpu_kernels::bounds::Backend::Nasm).is_none());
+    v[0][6] = 12345.;
+    assert!(static_batches(&v, &i, 9, plusd_cpu_kernels::bounds::Backend::Nasm).is_none());
+}
 pub(super) fn build(
     vertices: &[[f32; 10]],
     indices: &[u32],
@@ -61,6 +115,31 @@ pub(super) fn build(
     debug_assert!(indices_per_batch > 0 && indices_per_batch.is_multiple_of(3));
     if indices.len() <= indices_per_batch {
         return Vec::new();
+    }
+    let audit = std::env::var_os("PLUSD_CPU_BOUNDS_AUDIT").is_some();
+    let start = audit.then(std::time::Instant::now);
+    let mode = std::env::var("PLUSD_CPU_BOUNDS").unwrap_or_default();
+    if matches!(mode.as_str(), "rust" | "nasm")
+        && let Some((batches, actual)) = static_batches(
+            vertices,
+            indices,
+            indices_per_batch,
+            if mode == "nasm" {
+                plusd_cpu_kernels::bounds::Backend::Nasm
+            } else {
+                plusd_cpu_kernels::bounds::Backend::Rust
+            },
+        )
+    {
+        if let Some(t) = start {
+            eprintln!(
+                "C07_CPU_BOUNDS mode={actual:?} vertices={} indices={} elapsed_ns={}",
+                vertices.len(),
+                indices.len(),
+                t.elapsed().as_nanos()
+            );
+        }
+        return batches;
     }
     let batches: Vec<_> = indices
         .chunks(indices_per_batch)
@@ -92,6 +171,14 @@ pub(super) fn build(
             }
         })
         .collect();
+    if let Some(t) = start {
+        eprintln!(
+            "C07_CPU_BOUNDS mode=Legacy vertices={} indices={} elapsed_ns={}",
+            vertices.len(),
+            indices.len(),
+            t.elapsed().as_nanos()
+        );
+    }
     if batches.iter().any(|batch| batch.bounded) {
         batches
     } else {
