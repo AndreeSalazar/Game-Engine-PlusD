@@ -155,8 +155,8 @@ fn hunger_is_an_opt_in_yellow_presentation_only() {
         let (mut v, mut i) = (vec![], vec![]);
         p.hunger_marker(ammo, &mut super::super::fx::Batch(&mut v, &mut i));
         if ammo <= 6 {
-            assert_eq!(v.len(), 18);
-            assert_eq!(i.len(), 72);
+            assert_eq!(v.len(), 128);
+            assert_eq!(i.len(), 384);
             assert!(v.iter().all(|x| x[7] > x[8] && x[8] > x[9]));
         } else {
             assert!(v.is_empty() && i.is_empty());

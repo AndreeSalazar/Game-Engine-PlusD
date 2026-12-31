@@ -166,19 +166,18 @@ impl Pulse {
             .held(c, self.state.player, self.state.yaw);
         let [x, y, z] = q.center;
         let (s, k) = self.state.yaw.sin_cos();
-        let yellow = [3.4, 2.5, 0.08];
-        for j in -1..=1 {
-            let u = j as f32 * 0.09;
-            b.spark(
-                [
-                    x + k * u,
-                    y + 0.31 + 0.025 * (1. - (j as f32).abs()),
-                    z - s * u,
-                ],
-                [0., 0.025, 0.],
-                0.028,
-                yellow,
-            );
+        // Two opposing amber arcs; the open center stays clear of the model.
+        let yellow = [2.85, 1.75, 0.045];
+        let point = |side: f32, theta: f32| {
+            let u = 0.22 + side * 0.125 * theta.cos();
+            [x + k * u, y + 0.31 + 0.125 * theta.sin(), z - s * u]
+        };
+        for side in [-1., 1.] {
+            for j in 0..8 {
+                let a = -0.86 + 1.72 * j as f32 / 8.;
+                let end = -0.86 + 1.72 * (j + 1) as f32 / 8.;
+                b.filament(point(side, a), point(side, end), 0.010, yellow);
+            }
         }
     }
     pub(in super::super) fn companion_effects(&self, q: &Pose, b: &mut Batch<'_>) {
