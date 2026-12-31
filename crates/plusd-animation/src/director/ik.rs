@@ -13,6 +13,27 @@ impl Director {
         pole: [f32; 3],
         weight: f32,
     ) -> Result<(), &'static str> {
+        self.solve_two_bone_internal(chain, target, pole, weight, false)
+    }
+    /// Contacts keep the authored end-effector orientation while translating it
+    /// via the upper and lower bones. The torso and root stay untouched.
+    pub fn solve_two_bone_contact(
+        &mut self,
+        chain: [usize; 3],
+        target: [f32; 3],
+        pole: [f32; 3],
+        weight: f32,
+    ) -> Result<(), &'static str> {
+        self.solve_two_bone_internal(chain, target, pole, weight, true)
+    }
+    fn solve_two_bone_internal(
+        &mut self,
+        chain: [usize; 3],
+        target: [f32; 3],
+        pole: [f32; 3],
+        weight: f32,
+        preserve_end: bool,
+    ) -> Result<(), &'static str> {
         let [a, b, c] = chain;
         if self.joint_parent(b) != Some(Some(a))
             || self.joint_parent(c) != Some(Some(b))
@@ -52,8 +73,8 @@ impl Director {
         let mb = m(b);
         let mc = m(c);
         let ar = rigid_rotation(ma)?;
-        let _ = rigid_rotation(mb)?;
-        let _ = rigid_rotation(mc)?;
+        let br = rigid_rotation(mb)?;
+        let cr = rigid_rotation(mc)?;
         let parent = self.model.nodes[a]
             .parent
             .map_or(Ok(Quat::IDENTITY), |p| rigid_rotation(m(p)))?;
@@ -103,6 +124,13 @@ impl Director {
         .normalize();
         if !qa.is_finite() || !qb.is_finite() {
             return Err("invalid IK solution");
+        }
+        let end_rotation = ((rot2 * rot1 * br).conjugate() * cr).normalize();
+        if preserve_end && !end_rotation.is_finite() {
+            return Err("invalid preserved end rotation");
+        }
+        if preserve_end {
+            self.mixed.transforms[c].rotation = end_rotation.to_array();
         }
         self.mixed.transforms[a].rotation = qa.to_array();
         self.mixed.transforms[b].rotation = qb.to_array();

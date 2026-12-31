@@ -269,6 +269,22 @@ impl Session {
             }
             view.eye = q;
         }
+        let turn = f32::from(u8::from(self.held[4])) - f32::from(u8::from(self.held[5]));
+        if let Some(d) = self
+            .coast
+            .as_mut()
+            .and_then(|c| c.animation_director.as_mut())
+        {
+            d.tick(crate::coast::director::MotionInput {
+                dt,
+                side,
+                front,
+                turn,
+                speed: self.walk_weight,
+                run: self.run_held,
+                turn_delta: turn * dt * self.controller.turn_speed,
+            });
+        }
         self.follow_eye = Some(view.eye);
         TerrainView {
             basis: [

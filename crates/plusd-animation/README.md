@@ -202,3 +202,37 @@ Prueba local: 390 cuadros y ocho estados, sin mensajes VUID/SYNC en el registro;
 (720p, RTX 3060, validacion habilitada; no equivale a certificacion global).
 Pendiente: contactos IK en terreno irregular, capas de acciones adicionales,
 y validacion visual de cada clip; no se amplian las reglas de juego.
+### M53: cierre del laboratorio de animación
+
+- Contactos: `FootContacts` calibra dos sondas por pie en bind pose y recibe
+  suelo/transformación world-space del host. Apoyos autorales por estado, histéresis,
+  ancla temporal acotada, descarte de teletransporte y límites de corrección. IK
+  conserva orientación del pie y no escribe posición, física o cámara. Se probó
+  pendiente en fixture CPU, no se afirma alineación de suela perfecta en toda malla.
+- `GripContact` captura una relación de agarre del clip de referencia. La mano
+  secundaria sigue esa referencia con límite y peso; la principal no se mueve.
+  La capa opcional de torso respeta máscaras; acciones PAC conservan apoyos negativos.
+- Eventos visuales de arranque, frenada y giro de 180° consumen señales existentes.
+  Vault, vuelo, caída y recepción leen la fase de travesía ya existente; el host
+  sigue decidiendo la trayectoria. El resto de acciones conserva fallback PAC.
+- `RetargetPlan` valida nombres/alias, jerarquía, orientación y escala de bind;
+  permite exportación offline con `director_retarget`, manifiestos SHA256 y salidas
+  nuevas. Verificado en rig sintético diferente e identidad de rig real; una nueva
+  criatura real exige un mapeo y revisión artística, no un resultado automático perfecto.
+- Taller: marcadores editables y vista previa del fundido real Rust, scrubbing,
+  fase, pose de origen, alturas y velocidades de sondas en espacio modelo.
+- Banco de prueba real: 49 clips/2.943 muestras, 49/49 reproducidos en Vulkan.
+  Seis señales de transición observadas. Eventos externos 15/15 idénticos,
+  rutas de travesía 6/6 y 8/8 idénticas. Error acumulado de sonda en 280 soluciones
+  7.71441→1.47273; 34 agarres 0.35230→0.13198, sin afirmar contacto perfecto.
+  Replay 720p validado 180.76→178.08 FPS. Sin errores VUID/SYNC en registros.
+- Resistencia de reloj acelerada: 216.000 ticks (60 minutos simulados), 8/8 estados,
+  119 transiciones, 43 cambios de variante, paleta de 115 filas sin crecimiento ni
+  valores no finitos. No equivale a 30/60 minutos de ejecución GPU reales.
+
+    cargo run --offline --release -p plusd-animation --features recipe --example director_endurance -- BANK GRAPH MOTION 60
+    cargo run --offline --release -p plusd-animation --features recipe --example director_retarget -- SOURCE_BANK SOURCE_MANIFEST TARGET_BANK TARGET_MANIFEST CLIP OUTPUT_BANK [ALIASES_JSON] [NEW_CLIP_NAME]
+
+La producción de futuras acciones y el retarget de una criatura concreta siguen
+siendo autoría, no reglas de motor; no se introduce lógica de juego. Los datos
+artísticos, el banco y su receta se versionan en el proyecto propietario.

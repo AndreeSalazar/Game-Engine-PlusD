@@ -316,6 +316,8 @@ impl Session {
                 self.held[3] |= (390..490).contains(&frames);
                 self.held[0] |= (390..435).contains(&frames);
                 self.held[1] |= (435..490).contains(&frames);
+                self.held[4] |= (510..660).contains(&frames);
+                self.held[5] |= (680..830).contains(&frames);
             }
             // Only in an explicitly bounded fixed-input loading QA project.
             if std::env::var_os("PLUSD_LOADING_REPLAY").is_some()
@@ -387,6 +389,7 @@ impl Session {
             present.set_smoke_trail(Some(trail))?;
         }
         let mut travel_weight = 1.;
+        let mut director_actor = None;
         if let Some(time) = self
             .coast
             .as_ref()
@@ -402,14 +405,16 @@ impl Session {
             // movement, collision, and camera retain their original values.
             let mut visual_actor = self.actor_delta;
             if self.free_eye.is_none()
+                && traversal.is_none()
                 && self
                     .coast
                     .as_ref()
-                    .is_some_and(|c| c.animation_director.is_some())
+                    .is_some_and(|c| c.animation_director.is_some() && c.training_tower.is_none())
             {
                 visual_actor[3] = self.yaw;
             }
             travel_weight = body.weight;
+            director_actor = Some(visual_actor);
             present.set_actor_locomotion(visual_actor, body.travel, body.weight, body.idle);
         }
 
@@ -418,7 +423,14 @@ impl Session {
                 std::env::var_os("PLUSD_ANIMATION_GALLERY").is_some()
                     && std::env::var_os("PLUSD_VK_ENTRADA_FIJA").is_some()
             });
-            c.queue_director(present, traversal.or(action), travel_weight, gallery)?;
+            c.queue_director(
+                present,
+                traversal.or(action),
+                travel_weight,
+                gallery,
+                traversal,
+                director_actor,
+            )?;
         }
         Ok(view)
     }
@@ -716,7 +728,15 @@ impl Session {
             if dt > 0.0 {
                 self.walk_weight = (distance / (pace * dt)).min(1.0);
                 if let Some(d) = c.animation_director.as_mut() {
-                    d.tick(dt, side, front, axis(4, 5), self.walk_weight, self.run_held);
+                    d.tick(coast::director::MotionInput {
+                        dt,
+                        side,
+                        front,
+                        turn: axis(4, 5),
+                        speed: self.walk_weight,
+                        run: self.run_held,
+                        turn_delta: axis(4, 5) * dt * self.controller.turn_speed,
+                    });
                 }
             }
             if distance > 0.0 {

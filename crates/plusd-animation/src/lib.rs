@@ -6,6 +6,14 @@ extern crate alloc;
 use alloc::{vec, vec::Vec};
 use glam::{Mat4, Quat, Vec3};
 
+mod retarget;
+pub use retarget::{JointAlias, RetargetPlan, RetargetScratch};
+mod grip;
+pub use grip::GripContact;
+mod contact;
+pub use contact::{
+    ContactFrame, ContactProbe, ContactReport, ContactSettings, FootContacts, FootSpec,
+};
 mod baked_actions;
 pub use baked_actions::BakedActions;
 mod bank;
@@ -80,6 +88,10 @@ struct Clip {
 }
 
 impl Animator {
+    /// Read-only reference skeleton, used by the offline retarget workshop.
+    pub fn nodes(&self) -> &[Node] {
+        &self.nodes
+    }
     pub fn new(nodes: Vec<Node>, tracks: Vec<Vec<Track>>) -> Result<Self, &'static str> {
         if tracks.is_empty() {
             return Err("animation needs at least one clip");

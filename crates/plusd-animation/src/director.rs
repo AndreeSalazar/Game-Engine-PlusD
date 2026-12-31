@@ -222,6 +222,10 @@ impl Director {
         d.evaluate();
         d
     }
+    /// Read-only animation source for offline tools such as retarget baking.
+    pub fn source_animator(&self) -> &Animator {
+        &self.model
+    }
     pub fn clip_count(&self) -> usize {
         self.model.clips.len()
     }

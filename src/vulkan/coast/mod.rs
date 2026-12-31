@@ -223,9 +223,36 @@ impl Coast {
         action: Option<f32>,
         travel: f32,
         gallery: Option<u32>,
+        traversal: Option<f32>,
+        actor: Option<[f32; 4]>,
     ) -> Result<(), Box<dyn Error>> {
-        if let Some(d) = self.animation_director.as_mut() {
-            present.set_director_palette(d.palette(&self.motion, action, travel, gallery)?)?;
+        if let Some(mut d) = self.animation_director.take() {
+            let frame = actor.map(|a| plusd_animation::ContactFrame {
+                origin: core::array::from_fn(|i| {
+                    self.actor_position[i] + a[i] + f32::from_bits(self.motion[5 + i])
+                }),
+                yaw: a[3],
+                dt: 0.,
+                enabled: traversal.is_none(),
+                support: [None; 2],
+            });
+            let result = (|| -> Result<(), Box<dyn Error>> {
+                let rows = d.palette(
+                    &self.motion,
+                    director::PaletteInput {
+                        action,
+                        travel,
+                        gallery,
+                        traversal,
+                        frame,
+                    },
+                    |xz| Some(self.walk_height(xz)),
+                )?;
+                present.set_director_palette(rows)?;
+                Ok(())
+            })();
+            self.animation_director = Some(d);
+            result?;
         }
         Ok(())
     }

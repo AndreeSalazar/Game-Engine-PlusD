@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory=$true)][string]$Manifest,
     [Parameter(Mandatory=$true)][string]$Bank,
     [Parameter(Mandatory=$true)][string]$Validator,
-    [string]$Capture,
+    [string]$Capture, [string]$BlendCapture,
     [switch]$SelfTest
 )
 $ErrorActionPreference='Stop'
@@ -37,6 +37,7 @@ $xaml=@"
       <StackPanel Margin="0,6,0,0"><TextBlock Text="Fase" Foreground="#9CB4CC"/><ComboBox Name="StatePhase"><ComboBoxItem Content="restart"/><ComboBoxItem Content="preserve"/></ComboBox></StackPanel>
      </UniformGrid>
      <Label Content="Interpolacion del clip" Foreground="#9CB4CC"/><ComboBox Name="StateInterpolation"><ComboBoxItem Content="step"/><ComboBoxItem Content="linear"/></ComboBox>
+     <UniformGrid Columns="2" Margin="0,6,0,0"><StackPanel Margin="0,0,5,0"><TextBlock Text="Contacto A (fase)" Foreground="#9CB4CC"/><TextBox Name="MarkerOne"/></StackPanel><StackPanel><TextBlock Text="Contacto B (fase)" Foreground="#9CB4CC"/><TextBox Name="MarkerTwo"/></StackPanel></UniformGrid>
      <Label Content="Variantes de ciclo (un clip por linea)" Foreground="#9CB4CC"/><TextBox Name="StateVariants" AcceptsReturn="True" MinHeight="42" VerticalScrollBarVisibility="Auto"/>
      <Label Content="Cambiar cada N ciclos" Foreground="#9CB4CC"/><TextBox Name="VariantCycles" Text="1"/>
      <UniformGrid Columns="2" Margin="0,9,0,5"><Button Name="ApplyState" Content="Aplicar estado" Margin="0,0,4,4"/><Button Name="AddState" Content="Nuevo estado" Margin="0,0,0,4"/><Button Name="RemoveState" Content="Quitar estado" Margin="0,0,4,0"/><Button Name="Initial" Content="Estado inicial"/></UniformGrid>
@@ -49,6 +50,7 @@ $xaml=@"
       <StackPanel><TextBlock Text="Fase" Foreground="#9CB4CC"/><ComboBox Name="EdgePhase" SelectedIndex="1"><ComboBoxItem Content="restart"/><ComboBoxItem Content="preserve"/></ComboBox></StackPanel>
      </UniformGrid>
      <UniformGrid Columns="2" Margin="0,9,0,0"><Button Name="ApplyEdge" Content="Añadir / ajustar" Margin="0,0,4,0"/><Button Name="RemoveEdge" Content="Quitar conexión"/></UniformGrid>
+     <Button Name="PreviewBlend" Content="Vista previa de fundido y contactos" Margin="0,8,0,0"/>
      <TextBlock Margin="0,10,0,0" Text="Los cambios quedan en la receta privada; no se aplican a la partida." TextWrapping="Wrap" Foreground="#9CB4CC"/>
     </StackPanel></ScrollViewer>
    </Border>
@@ -70,6 +72,8 @@ $script:StateRate=$window.FindName('StateRate')
 $script:StateFade=$window.FindName('StateFade')
 $script:StatePhase=$window.FindName('StatePhase')
 $script:StateInterpolation=$window.FindName('StateInterpolation')
+$script:MarkerOne=$window.FindName('MarkerOne')
+$script:MarkerTwo=$window.FindName('MarkerTwo')
 $script:StateVariants=$window.FindName('StateVariants')
 $script:VariantCycles=$window.FindName('VariantCycles')
 $script:From=$window.FindName('From')
@@ -144,6 +148,8 @@ function Load-State{
     $StateName.Text=$st.name;Pick-Combo $StateClip $st.clip;Pick-Combo $StateMode $st.playback;Pick-Combo $StatePhase $st.phase
     $StateRate.Text=([double]$st.rate).ToString($Culture);$StateFade.Text=([double]$st.fade).ToString($Culture)
     Pick-Combo $StateInterpolation ($(if($st.interpolation){$st.interpolation}else{'step'}))
+    $MarkerOne.Text=if($st.markers){([double]$st.markers[0]).ToString($Culture)}else{''}
+    $MarkerTwo.Text=if($st.markers){([double]$st.markers[1]).ToString($Culture)}else{''}
     $StateVariants.Text=(@($st.variants)|Where-Object {$_}) -join "`r`n"
     $VariantCycles.Text=if($st.variation_cycles){[string]$st.variation_cycles}else{'1'};Draw-Graph
 }
@@ -170,6 +176,10 @@ function Make-State{
     $interpolation=Selected-Value $StateInterpolation
     if($interpolation -notin @('step','linear')){throw 'Selecciona interpolacion'}
     $result|Add-Member -NotePropertyName interpolation -NotePropertyValue $interpolation
+    if($MarkerOne.Text -or $MarkerTwo.Text){
+        if($mode -ne 'loop' -or !$MarkerOne.Text -or !$MarkerTwo.Text){throw 'Los dos contactos requieren un estado en loop'}
+        $result|Add-Member -NotePropertyName markers -NotePropertyValue @((Number $MarkerOne.Text 0 .999999),(Number $MarkerTwo.Text 0 .999999))
+    }
     $variants=@($StateVariants.Text -split '\r?\n' | ForEach-Object {$_.Trim()} | Where-Object {$_})
     if($variants.Count){
         if($mode -ne 'loop'){throw 'Variantes requieren modo loop'}
@@ -207,9 +217,7 @@ $window.FindName('ApplyState').Add_Click({
         if($StateList.SelectedIndex -lt 0){throw 'Selecciona estado'}
         $old=$Data.states[$StateList.SelectedIndex];$new=Make-State
         if($new.name -cne $old.name -and @($Data.states|Where-Object {$_.name -ceq $new.name}).Count){throw 'Nombre duplicado'}
-        if($old.clip -ceq $new.clip -and $new.playback -eq 'loop' -and $old.PSObject.Properties.Name -contains 'markers'){
-            $new|Add-Member -NotePropertyName markers -NotePropertyValue $old.markers
-        }
+
         foreach($e in $Data.edges){if($e.from -ceq $old.name){$e.from=$new.name};if($e.to -ceq $old.name){$e.to=$new.name}}
         if($Data.initial -ceq $old.name){$Data.initial=$new.name}
         $Data.states[$StateList.SelectedIndex]=$new;Refresh-Lists $new.name;Mark-Dirty
@@ -238,6 +246,18 @@ $window.FindName('RemoveEdge').Add_Click({
     $f=[string]$From.SelectedItem;$t=[string]$To.SelectedItem
     $Data.edges=@($Data.edges|Where-Object {$_.from -cne $f -or $_.to -cne $t});Mark-Dirty
 })
+$window.FindName('PreviewBlend').Add_Click({
+    $candidate=$RecipePath+'.'+[guid]::NewGuid().ToString('N')+'.preview.json'
+    try {
+        $f=[string]$From.SelectedItem;$t=[string]$To.SelectedItem
+        if(!$f -or !$t -or $f -ceq $t){throw 'Selecciona una transicion'}
+        $previewExe=Join-Path (Split-Path -Parent $Validator) 'director_blend_preview.exe'
+        if(!(Test-Path -LiteralPath $previewExe)){throw 'Falta compilar director_blend_preview'}
+        [IO.File]::WriteAllText($candidate,($Data|ConvertTo-Json -Depth 18),[Text.UTF8Encoding]::new($false))
+        $extra=@{};if($BlendCapture){$extra.Capture=$BlendCapture}
+        & (Join-Path $PSScriptRoot 'DirectorBlendPreview.ps1') -Bank $Bank -Recipe $candidate -Manifest $Manifest -Evaluator $previewExe -From $f -To $t @extra
+    }catch{$Status.Text=$_.Exception.Message}finally{if(Test-Path -LiteralPath $candidate){Remove-Item -LiteralPath $candidate}}
+})
 $window.FindName('Validate').Add_Click({Check-Recipe $false})
 $window.FindName('Save').Add_Click({Check-Recipe $true})
 Refresh-Lists $Data.initial
@@ -259,6 +279,7 @@ if($Capture){
         $after=Get-Content -LiteralPath $RecipePath -Raw -Encoding UTF8|ConvertFrom-Json
         $edge=@($after.edges|Where-Object {$_.from -eq 'Idle' -and $_.to -eq 'Walk'})[0]
         if($edge.fade -ne 0.22 -or (Get-FileHash -LiteralPath $RecipePath).Hash -eq $before){throw 'Save not verified'}
+        if($BlendCapture){$window.FindName('PreviewBlend').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent));if(!(Test-Path -LiteralPath $BlendCapture)){throw 'Blend preview did not render'}}
     }else{Check-Recipe $false}
     Draw-Graph;$Root.UpdateLayout()
     $bitmap=[Windows.Media.Imaging.RenderTargetBitmap]::new(1198,730,96,96,[Windows.Media.PixelFormats]::Pbgra32);$bitmap.Render($Root)

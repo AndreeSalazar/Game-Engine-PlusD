@@ -4,6 +4,9 @@ use plusd_animation::{
     BakedActions, DirectorBank, GraphRecipe, JointPalette, PhaseLayer, StateGraph,
 };
 use serde::Deserialize;
+mod presentation;
+use plusd_animation::ContactFrame;
+use presentation::{Presentation, PresentationRecipe};
 use std::{error::Error, fs::File, io::Read, path::Path};
 
 #[derive(Deserialize)]
@@ -12,6 +15,24 @@ pub(super) struct Recipe {
     bank: String,
     graph: String,
     states: [String; 8], // idle,forward,back,left,right,turn_left,turn_right,run
+    #[serde(default)]
+    presentation: Option<PresentationRecipe>,
+}
+pub(crate) struct MotionInput {
+    pub dt: f32,
+    pub side: f32,
+    pub front: f32,
+    pub turn: f32,
+    pub speed: f32,
+    pub run: bool,
+    pub turn_delta: f32,
+}
+pub(super) struct PaletteInput {
+    pub action: Option<f32>,
+    pub travel: f32,
+    pub gallery: Option<u32>,
+    pub traversal: Option<f32>,
+    pub frame: Option<ContactFrame>,
 }
 pub(crate) struct Runtime {
     recipe: GraphRecipe,
@@ -27,6 +48,7 @@ pub(crate) struct Runtime {
     gallery_last: Option<usize>,
     diagonal: Option<usize>,
     diagonal_weight: f32,
+    presentation: Option<Presentation>,
 }
 fn bounded(dir: &Path, name: &str, limit: u64) -> Result<Vec<u8>, Box<dyn Error>> {
     if Path::new(name).file_name().and_then(|s| s.to_str()) != Some(name) {
@@ -63,7 +85,11 @@ impl Runtime {
             actions.as_ref().map_or(0, BakedActions::slots),
             names.len()
         );
-        let graph = recipe.bind(bank)?;
+        let mut graph = recipe.bind(bank)?;
+        let presentation = config
+            .presentation
+            .map(|c| Presentation::new(c, &recipe, &mut graph, &names))
+            .transpose()?;
         let mut slots = [0; 8];
         for (slot, name) in slots.iter_mut().zip(config.states) {
             *slot = recipe
@@ -117,17 +143,19 @@ impl Runtime {
             gallery_last: None,
             diagonal: None,
             diagonal_weight: 0.,
+            presentation,
         })
     }
-    pub(crate) fn tick(
-        &mut self,
-        dt: f32,
-        side: f32,
-        front: f32,
-        turn: f32,
-        speed: f32,
-        run: bool,
-    ) {
+    pub(crate) fn tick(&mut self, input: MotionInput) {
+        let MotionInput {
+            dt,
+            side,
+            front,
+            turn,
+            speed,
+            run,
+            turn_delta,
+        } = input;
         if dt <= 0. {
             return;
         }
@@ -177,6 +205,7 @@ impl Runtime {
         }
         let desired = self.slots[slot];
         let current = self.graph.current();
+        let before_clip = self.graph.director().active_base();
         if let Some(target) = self.next[current][desired]
             && let Some(rate) = self.recipe.state_rate(target)
             && self.graph.request(target, rate).is_ok()
@@ -185,15 +214,36 @@ impl Runtime {
         {
             eprintln!("Director state: {}", self.graph.current_name());
         }
+        if current == self.graph.current()
+            && before_clip != self.graph.director().active_base()
+            && std::env::var_os("PLUSD_ANIMATION_CONTACT_AUDIT").is_some()
+        {
+            eprintln!(
+                "Director automatic variant: {} -> {}",
+                before_clip,
+                self.graph.director().active_base()
+            );
+        }
         self.last = slot;
+        if let Some(p) = self.presentation.as_mut() {
+            p.tick(dt, side, front, turn_delta, speed, run);
+        }
     }
-    pub(crate) fn palette(
+    pub(super) fn palette(
         &mut self,
         motion: &[u32],
-        action: Option<f32>,
-        travel: f32,
-        gallery: Option<u32>,
+        input: PaletteInput,
+        ground: impl FnMut([f32; 2]) -> Option<f32>,
     ) -> Result<&[[f32; 12]], &'static str> {
+        let PaletteInput {
+            action,
+            travel,
+            gallery,
+            traversal,
+            frame,
+        } = input;
+        let mut protection = 0.;
+        let mut traversal_replaced = false;
         if let Some(frame) = gallery {
             // Fixed-input QA only, source clips in bank order. Do not request a
             // gameplay state, adjust simulation, or advance a second clock.
@@ -211,6 +261,22 @@ impl Runtime {
                     weight: 1.,
                     mask: &self.full_mask,
                 }])?;
+        } else if let Some(p) = self.presentation.as_mut() {
+            let diagonal = self
+                .diagonal
+                .filter(|_| self.diagonal_weight > 0.)
+                .and_then(|s| self.graph.aligned_sample(s))
+                .map(|(i, phase)| (i, phase, self.diagonal_weight));
+            (protection, traversal_replaced) = p.compose(
+                &mut self.graph,
+                &self.full_mask,
+                diagonal,
+                action,
+                travel,
+                traversal,
+                frame,
+                ground,
+            )?;
         } else if self.diagonal_weight > 0.
             && let Some((clip, phase)) = self.diagonal.and_then(|s| self.graph.aligned_sample(s))
         {
@@ -226,9 +292,15 @@ impl Runtime {
         self.palette
             .write_rows(self.graph.director().pose(), &mut self.rows)?;
         if gallery.is_none()
+            && !traversal_replaced
             && let (Some(bank), Some(phase)) = (&self.actions, action)
         {
-            bank.apply(motion, phase, travel.clamp(0., 1.), &mut self.rows)?;
+            bank.apply(
+                motion,
+                phase,
+                travel.max(protection * 0.8).clamp(0., 1.),
+                &mut self.rows,
+            )?;
         }
         Ok(&self.rows)
     }
