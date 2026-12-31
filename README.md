@@ -317,6 +317,8 @@ El [plan H0-H7](docs/PLAN-MADUREZ-HIBRIDA.md) documenta las rutas optativas de R
 
 [Estabilidad dura](docs/ESTABILIDAD-DURA-01.md): examen continuo automatizado, presupuestos, percentiles y puerta de misión.
 
+[M42 Marcha viva](docs/M42-MARCHA-VIVA.md): pulido de locomocion equipada, banco Blender y comparacion Vulkan.
+
 ## Prioridades
 
 1. Cerrar la línea base P0 de Costa con perfiles de día/noche, revisión visual y medición reproducible.
