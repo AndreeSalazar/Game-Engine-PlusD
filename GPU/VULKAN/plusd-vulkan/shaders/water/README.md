@@ -58,3 +58,27 @@ planar. Los contratos de descriptores están en `scene/README.md`.
 - No hay estela ligada a botes, spray, espuma de impacto ni partículas de lluvia
   sobre la superficie. Esos sistemas requieren emisores de escena con velocidad,
   vida, máscara de agua y composición temporal.
+## Contrato de calidad visual cercana/lejana (LVC agua 0.1)
+
+- La espuma no depende únicamente de poca profundidad: el gradiente del lecho
+  en metros de mundo distingue una lámina plana de una costa inclinada.
+- De cerca, conservar el espectro de normales y la espuma resuelta de la costa;
+  de lejos, filtrar las componentes subpíxel de las ondas y la espuma según
+  huella de píxel, sin discontinuidades por distancia o FOV.
+- Mantener Fresnel, transmisión, refracción, SSR y reflejo planar; no se cambia
+  el contrato de buffers/descriptores, ni se elimina geometría por distancia.
+- Una playa perfectamente plana o un borde vertical necesita una máscara de
+  orilla explícita; la heurística de gradiente no certifica esos casos.
+
+Prueba física local 2026-12-31, RTX 3060, Vulkan nativo, 1280x720, 60 FPS
+objetivo: control/candidato, campo LVC de 16 cadenas, 480 frames cada uno,
+tres escenarios (lámina plana de 1,8 cm, pendiente del 2%, agua de 3,018 m).
+Seis ejecuciones/2.880 frames presentados, sin errores de validación detectados;
+18 capturas (tres por ejecución). En la lámina se eliminaron las manchas
+blancas mientras se conservaron los reflejos de las torres. En la pendiente
+se conserva la espuma cercana y se filtra al fondo. En agua profunda la
+apariencia se conserva (diferencia media absoluta RGB cercana 0,035/255 en
+frame 159). No se certifican todos los ángulos, materiales ni estabilidad larga.
+El coste de escena observado plano 2,522 -> 2,617 ms; no es un benchmark
+controlado de rendimiento ni una promesa de ahorro. Evidencia local aislada:
+`No incluye/LVC/WaterNearFar-20261231-1252`.

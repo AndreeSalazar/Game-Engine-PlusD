@@ -3,18 +3,22 @@ float waveSlope(float phase) {
     return cos(phase)*(1.0-smoothstep(0.55,2.2,fwidth(phase)));
 }
 
-// Intersect the refracted ray with a local plane derived from mesh depths.
-float waterBedDistance(vec2 metres, float depth, vec3 refracted) {
+// Recover the bed gradient in world metres, independent of camera angle.
+vec2 waterBedGradient(vec2 metres, float depth) {
     vec2 dx=dFdx(metres), dy=dFdy(metres);
     float determinant=dx.x*dy.y-dx.y*dy.x;
     vec2 depthSlope=vec2(dFdx(depth),dFdy(depth));
-    float flatRate=max(0.32,-refracted.y);
-    float depthRate=flatRate;
     if(abs(determinant)>1e-5*length(dx)*length(dy)) {
-        vec2 gradient=(depthSlope.x*vec2(dy.y,-dy.x)+depthSlope.y*vec2(-dx.y,dx.x))
-                      /determinant;
-        depthRate=clamp(flatRate-dot(gradient,refracted.xz),flatRate*0.65,flatRate*1.65);
+        return (depthSlope.x*vec2(dy.y,-dy.x)+depthSlope.y*vec2(-dx.y,dx.x))
+               /determinant;
     }
+    return vec2(0.0);
+}
+
+// Intersect the refracted ray with a local plane derived from mesh depths.
+float waterBedDistance(float depth, vec3 refracted, vec2 gradient) {
+    float flatRate=max(0.32,-refracted.y);
+    float depthRate=clamp(flatRate-dot(gradient,refracted.xz),flatRate*0.65,flatRate*1.65);
     return depth/depthRate;
 }
 
@@ -49,7 +53,8 @@ vec3 shadeCoastalWater(vec3 point, float depth, vec3 direction, vec3 sun,
     vec3 refracted=refract(direction,normal,1.0/1.333);
     float ndv=clamp(dot(normal,-direction),0.0,1.0);
     float fresnel=0.02+0.98*pow(1.0-ndv,5.0);
-    float path=waterBedDistance(metres,depth,refracted);
+    vec2 bedGradient=waterBedGradient(metres,depth);
+    float path=waterBedDistance(depth,refracted,bedGradient);
     vec2 bed=metres+refracted.xz*min(path,8.0);
     vec3 extinction=vec3(0.66,0.29,0.19);
     vec3 transmission=exp(-extinction*path);
@@ -92,12 +97,20 @@ vec3 shadeCoastalWater(vec3 point, float depth, vec3 direction, vec3 sun,
     vec3 localGlints=sampleLocalLights(point,normal,-direction,vec3(0.0),gloss,false);
     color+=localGlints;
 
-    // Depth contours keep the wash parallel to the actual shore.
+    // A flat shallow film is not a coast. Require a measured bed incline;
+    // an authored shoreline mask is needed for flat shelves/vertical edges.
+    float shore=smoothstep(0.001,0.02,length(bedGradient));
     float tide=depth+0.085*sin(swell)+0.06*sin(crossed);
-    float edge=(1.0-smoothstep(0.06,0.54,tide));
-    float breakup=groundNoise(metres*5.8+vec2(time*0.3,-time*0.17));
-    float lace=smoothstep(0.35,0.73,breakup+0.17*sin(tide*29.0-time*2.1));
-    float foam=clamp(edge*lace*0.77,0.0,1.0);
+    float edge=1.0-smoothstep(0.06,0.54,tide);
+    vec2 foamUV=metres*5.8+vec2(time*0.3,-time*0.17);
+    float foamPhase=tide*29.0-time*2.1;
+    float breakup=groundNoise(foamUV);
+    float lace=smoothstep(0.35,0.73,breakup+0.17*sin(foamPhase));
+    // Keep resolved lace near the eye; fade unresolved detail to mean coverage
+    // by pixel footprint (also handles FOV, grazing angle and fast movement).
+    float foamFootprint=max(max(length(dFdx(foamUV)),length(dFdy(foamUV))),fwidth(foamPhase));
+    lace=mix(lace,0.5,smoothstep(0.45,1.8,foamFootprint));
+    float foam=clamp(shore*edge*lace*0.77,0.0,1.0);
     env+=localGlints;
     reflection=vec4(env, fresnel*(1.0-foam));
     return mix(color,vec3(0.77,0.83,0.79)*skyLight(),foam);
