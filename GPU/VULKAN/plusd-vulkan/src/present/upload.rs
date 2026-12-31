@@ -354,12 +354,7 @@ impl<W> Present<W> {
                 return Err(Error::Unsupported("cabecera de animación inválida"));
             }
             let extra = &words[9 + 5 * count + 12 * joints * frames..];
-            if !extra.is_empty()
-                && (extra.len() < 2
-                    || !(2..=4096).contains(&extra[0])
-                    || !(0.001..=3600.0).contains(&f32::from_bits(extra[1]))
-                    || extra.len() != 2 + 12 * joints * extra[0] as usize)
-            {
+            if !valid_motion_tail(extra, joints) {
                 return Err(Error::Unsupported("clip de reposo inválido"));
             }
             for row in words[9..9 + 5 * count].as_chunks::<5>().0 {
@@ -660,4 +655,53 @@ impl<W> Present<W> {
         }));
         Ok(())
     }
+}
+
+// Optional action payload after the legacy idle clip. The base and idle wire
+// layouts are unchanged. Payload uses normalized phase, not a gameplay clock.
+const ACTION_CLIP_MAGIC: u32 = 0x5041_4331;
+fn valid_motion_tail(extra: &[u32], joints: usize) -> bool {
+    if extra.is_empty() {
+        return true;
+    }
+    if extra.len() < 2
+        || !(2..=4096).contains(&extra[0])
+        || !(0.001..=3600.0).contains(&f32::from_bits(extra[1]))
+    {
+        return false;
+    }
+    let idle_end = 2 + 12 * joints * extra[0] as usize;
+    if extra.len() == idle_end {
+        return true;
+    }
+    let Some(action) = extra.get(idle_end..) else {
+        return false;
+    };
+    action.len() >= 2
+        && action[0] == ACTION_CLIP_MAGIC
+        && (2..=4096).contains(&action[1])
+        && action.len() == 2 + joints + 12 * joints * action[1] as usize
+        && action[2..2 + joints]
+            .iter()
+            .all(|v| (0.0..=1.0).contains(&f32::from_bits(*v)))
+        && action[2 + joints..].iter().all(|v| {
+            let x = f32::from_bits(*v);
+            x.is_finite() && x.abs() <= 20.0
+        })
+}
+#[cfg(test)]
+#[test]
+fn validates_optional_action_tail_without_breaking_legacy_idle() {
+    let mut idle = vec![2, 1.0f32.to_bits()];
+    idle.extend([0; 24]);
+    assert!(valid_motion_tail(&idle, 1));
+    let mut action = idle.clone();
+    action.extend([ACTION_CLIP_MAGIC, 2, 1.0f32.to_bits()]);
+    action.extend([0; 24]);
+    assert!(valid_motion_tail(&action, 1));
+    action.pop();
+    assert!(!valid_motion_tail(&action, 1));
+    action.push(f32::NAN.to_bits());
+    assert!(!valid_motion_tail(&action, 1));
+    assert!(!valid_motion_tail(&idle[..10], 1));
 }

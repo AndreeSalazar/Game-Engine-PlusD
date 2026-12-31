@@ -3,6 +3,7 @@ mod bank;
 mod fracture;
 mod fx;
 mod physics;
+mod presentation;
 mod visual;
 use super::{Enemy, Game, Point, Wall, clear, distance};
 use plusd_audio::{Clip, Output};
@@ -25,6 +26,7 @@ pub(super) struct Pulse {
     visual: Option<visual::Visual>,
     physics: Option<physics::Physics>,
     organic: Option<Organic>,
+    presentation: Option<presentation::Profile>,
     #[serde(skip)]
     parts: Vec<bank::Part>,
     #[serde(skip)]
@@ -39,6 +41,7 @@ struct State {
     yaw: f32,
     deaths: Vec<Death>,
     physical: physics::State,
+    meter: presentation::Meter,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -76,6 +79,7 @@ impl Pulse {
             || self.visual.as_ref().is_some_and(|v| !v.valid())
             || self.physics.as_ref().is_some_and(|v| !v.valid())
             || self.organic.as_ref().is_some_and(|v| !v.valid())
+            || self.presentation.as_ref().is_some_and(|v| !v.valid())
         {
             return Err("invalid resonance profile".into());
         }
@@ -112,6 +116,7 @@ impl Pulse {
     pub(super) fn start(&mut self) {
         if self.state.tick == 0 {
             self.state.tick = 1;
+            self.state.meter.begin();
             self.play(0);
             eprintln!("PlusD · {} · carga", self.name);
         }
@@ -125,7 +130,42 @@ impl Pulse {
     pub(super) fn organic_enabled(&self) -> bool {
         self.organic.is_some()
     }
-    pub(super) fn cue(&self) -> &'static str {
+    pub(super) fn presentation_enabled(&self) -> bool {
+        self.presentation.is_some()
+    }
+    pub(super) fn presentation(&self) -> (Option<f32>, Option<f32>) {
+        let Some(p) = &self.presentation else {
+            return (None, None);
+        };
+        (
+            (p.action && self.active()).then(|| f32::from(self.state.tick) / f32::from(RETURN)),
+            Some(self.state.meter.fraction()),
+        )
+    }
+    pub(super) fn aura_scale(&self) -> f32 {
+        self.presentation.as_ref().map_or(1., |p| {
+            1. + (p.aura_peak - 1.) * self.state.meter.visual_fraction()
+        })
+    }
+    pub(super) fn hud_cue(&self) -> String {
+        let Some(p) = &self.presentation else {
+            return self.cue().into();
+        };
+        let i = match self.state.tick {
+            0 if self.state.meter.full() => 4,
+            0 => 0,
+            1..IMPACT => 1,
+            IMPACT..=RETURN if self.state.meter.release_full() => 5,
+            IMPACT..=RETURN => 2,
+            _ => 3,
+        };
+        format!(
+            " | {} | {:03}%",
+            p.labels[i],
+            (self.state.meter.fraction() * 100.).round() as u32
+        )
+    }
+    fn cue(&self) -> &'static str {
         match self.state.tick {
             0 => " · B resonancia",
             1..IMPACT => " · Absorbiendo",
@@ -159,6 +199,7 @@ impl Pulse {
         g.dirty = true;
         if self.state.tick == IMPACT {
             self.play(1);
+            self.state.meter.at_release();
             let (s, c) = yaw.sin_cos();
             let mouth = self.center();
             let was_live = !g.enemies.is_empty();
@@ -173,6 +214,9 @@ impl Pulse {
                 if e.health == 0 {
                     let mode = (e.encounter_id + g.wave) % 3;
                     e.hit = false;
+                    if let Some(p) = &self.presentation {
+                        self.state.meter.event(p.gain_per_event);
+                    }
                     self.state.deaths.push(Death {
                         releases: Vec::with_capacity(72),
                         id: e.encounter_id,

@@ -137,7 +137,7 @@ impl Pulse {
         let t = f32::from(self.state.tick);
         let (s, c) =
             (self.state.yaw - 0.48 - 2.32 * k + 2.05 * smooth((t - 18.) / 6.) * k).sin_cos();
-        let scale = 1.06 + k * (3.64 + beat * 0.23);
+        let scale = (1.06 + k * (3.64 + beat * 0.23)) * (1. + k * 0.25 * (self.aura_scale() - 1.));
         let jaw = 0.05 + beat * 0.105 + k * (1.12 + 0.14 * (t * 0.72).sin());
         for (idx, part) in self.parts.iter().enumerate() {
             let base = v.len() as u32;
@@ -204,7 +204,10 @@ impl Pulse {
                 let u = (j as f32 / count as f32 - time * 0.71).rem_euclid(1.);
                 let angle = TAU * arm as f32 / 6. + time * 2.2 + u * 2.57;
                 let (sn, cs) = angle.sin_cos();
-                let r = k * (0.4 + 1.67 * u) * self.organic.as_ref().map_or(1., |a| a.corona);
+                let r = k
+                    * (0.4 + 1.67 * u)
+                    * self.organic.as_ref().map_or(1., |a| a.corona)
+                    * self.aura_scale();
                 let p = [
                     ctr[0] + cs * r * c + s * u,
                     ctr[1] + r * sn,
@@ -232,7 +235,8 @@ impl Pulse {
                     let angle = TAU * j as f32 / 48. + time * (1.4 + band as f32 * 0.4);
                     let r = k
                         * (1.55 + 0.36 * band as f32 + 0.09 * (angle * 7. + time).sin())
-                        * art.corona;
+                        * art.corona
+                        * self.aura_scale();
                     let a = 0.10 * (angle * 3.).cos();
                     [
                         ctr[0] + angle.cos() * r * c - s * a,

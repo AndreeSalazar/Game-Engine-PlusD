@@ -1,17 +1,9 @@
 use super::{
     CameraData, Present,
+    frame_history::FrameHistory,
     graph::{Pass, Plan},
 };
 use ash::vk;
-
-#[derive(Clone, Copy)]
-pub(super) struct FrameHistory {
-    camera: CameraData,
-    daylight: [u32; 5],
-    material_view: u32,
-    seconds: f32,
-    actor: [f32; 7],
-}
 
 impl<W> Present<W> {
     pub(super) fn record_preview_passes(
@@ -49,6 +41,7 @@ impl<W> Present<W> {
                 material_view: self.material_view,
                 seconds,
                 actor: self.actor_walk,
+                action: self.actor_action,
             };
             if t.frame.previous.get().is_none() {
                 t.frame.history.prepare_history(command);
@@ -110,7 +103,9 @@ impl<W> Present<W> {
             compose_params[6..9].copy_from_slice(&view_axis(right));
             let valid_pose = f32::from(
                 compose_params[1] > 0.5
+                    && self.actor_action == 0.0
                     && previous
+                        .filter(|f| f.action == 0.0)
                         .is_some_and(|frame| (frame.actor[4] < 0.0) == (self.actor_walk[4] < 0.0)),
             );
             let pose = [
@@ -125,7 +120,7 @@ impl<W> Present<W> {
                 prior_eye[0],
                 prior_eye[1],
                 prior_eye[2],
-                0.0,
+                self.actor_action,
             ];
             let buffer = t.previous_pose.raw;
             let audit = &t.frame.uniform_audit;
@@ -513,6 +508,7 @@ impl<W> Present<W> {
                 self.actor_walk,
                 self.daylight,
             );
+            let stamp = stamp.filter(|_| self.actor_action == 0.0);
             let reused = stamp.is_some() && t.frame.shadow_stamp == stamp;
             // Positive infinity is a winter atmosphere tag, not a water plane.
             let level = t.water_level.unwrap_or(if t.winter_footprints.is_some() {
@@ -674,6 +670,7 @@ impl<W> Present<W> {
                     old.camera == cam
                         && old.daylight == self.daylight
                         && old.actor == self.actor_walk
+                        && old.action == self.actor_action
                         && old.seconds == seconds
                 });
                 let mut rate = target.rate_attachment(t, &cam, stable, previous.is_none());

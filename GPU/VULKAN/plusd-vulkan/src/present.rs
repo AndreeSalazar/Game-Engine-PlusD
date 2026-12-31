@@ -32,6 +32,8 @@ mod transfer;
 #[cfg(feature = "preview")]
 pub use eyes::EyeStats;
 #[cfg(feature = "preview")]
+mod frame_history;
+#[cfg(feature = "preview")]
 mod local_shadow;
 #[cfg(feature = "preview")]
 mod passes;
@@ -266,7 +268,7 @@ struct SceneFrame {
     static_stamps: [Option<shadow_cache::StaticStamp>; 3],
     static_observed: [Option<shadow_cache::StaticStamp>; 3],
     static_counts: [u64; 2],
-    previous: std::cell::Cell<Option<passes::FrameHistory>>,
+    previous: std::cell::Cell<Option<frame_history::FrameHistory>>,
     uniform_audit: uniform_audit::Audit,
 }
 
@@ -292,6 +294,8 @@ pub struct Present<W> {
     capture: Option<crate::memory::Buffer>,
     #[cfg(feature = "preview")]
     actor_walk: [f32; 7],
+    #[cfg(feature = "preview")]
+    actor_action: f32,
     #[cfg(feature = "preview")]
     replay: bool,
     #[cfg(feature = "preview")]
@@ -508,6 +512,8 @@ impl<W> Present<W> {
             #[cfg(feature = "preview")]
             actor_walk: [0.0, 0.0, 0.0, 0.0, -1.0, 1.0, 0.0],
             #[cfg(feature = "preview")]
+            actor_action: 0.0,
+            #[cfg(feature = "preview")]
             timer: GpuTimer::new(device, instance, physical, context.graphics_queue())?,
             #[cfg(feature = "preview")]
             timing_pending: false,
@@ -597,6 +603,20 @@ impl<W> Present<W> {
                 weight.clamp(0.0, 1.0),
                 idle_time,
             ];
+        }
+    }
+
+    /// Optional normalized action pose and a generic normalized screen meter.
+    /// None preserves the original rendering and animation contracts.
+    #[cfg(feature = "preview")]
+    pub fn set_actor_presentation(&mut self, action: Option<f32>, meter: Option<f32>) {
+        self.actor_action = action
+            .filter(|v| v.is_finite())
+            .map_or(0.0, |v| 1.0 + v.clamp(0.0, 1.0));
+        if let Some(t) = &mut self.terrain {
+            t.refuge_route[1][3] = meter
+                .filter(|v| v.is_finite())
+                .map_or(0.0, |v| 1.0 + v.clamp(0.0, 1.0));
         }
     }
 

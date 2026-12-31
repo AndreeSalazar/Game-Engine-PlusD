@@ -636,5 +636,20 @@ void main(){
  if(settings.materialView==0.0 && nightVision>0.0) color=neuronalNightVision(color,nightVision);
  if(probeData.refugeRoute[1].z>0.5)
      color=composeRefugeMap(color,gl_FragCoord.xy,vec2(size));
+ // Optional generic meter, drawn in final display space after scene effects.
+ if(settings.materialView==0. && probeData.refugeRoute[1].w>=1.){
+    vec2 screen=gl_FragCoord.xy/vec2(size);
+    vec2 q=(screen-vec2(.055,.887))/vec2(.27,.023);
+    if(all(greaterThanEqual(q,vec2(-.025,-.18)))&&all(lessThanEqual(q,vec2(1.025,1.18)))){
+        vec3 border=vec3(.07,.42,.51);vec3 background=vec3(.015,.025,.035);
+        if(q.x<0.||q.x>1.||q.y<0.||q.y>1.) color=border;
+        else{
+            float f=clamp(probeData.refugeRoute[1].w-1.,0.,1.);
+            float seg=fract(q.x*10.);
+            vec3 tint=mix(vec3(.16,.75,.93),vec3(1.,.19,.62),smoothstep(.4,1.,f));
+            color=(q.x<=f&&seg<.88)?tint:background;
+        }
+    }
+ }
  result=vec4(color,1);
 }

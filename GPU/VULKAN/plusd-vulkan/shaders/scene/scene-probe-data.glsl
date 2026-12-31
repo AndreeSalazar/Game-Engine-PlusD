@@ -19,7 +19,7 @@ struct ScenePointLight {
 layout(set=0,binding=SCENE_PROBE_BINDING,std140) uniform SceneProbeData {
     vec4 transform;
     vec4 animation;
-    vec4 eye;
+    vec4 eye; // xyz: previous eye; w: optional normalized action phase + 1, zero disabled
     vec4 header;
     IrradianceProbe probes[16];
     ProbeBlocker blockers[16];
@@ -47,7 +47,7 @@ layout(set=0,binding=SCENE_PROBE_BINDING,std140) uniform SceneProbeData {
     vec4 refugeCup;       // cup slide and shadow toggle, then case slide and shadow toggle
     vec4 refugeWetBounds; // min xz, max xz; empty when all marks are dry
     vec4 refugeWetFeet[16]; // pairs of xz/wet/slush and heading/foot/pressure
-    vec4 refugeRoute[2]; // shelter xz, portal xz; relay in portal-relative chart, enabled, reserved
+    vec4 refugeRoute[2]; // shelter xz, portal xz; relay chart, enabled, optional screen meter + 1
     vec4 serviceLights[5]; // state, bloom bypass, count, enabled; then four xyz/radius bulbs
     vec4 winterNight; // night factor, valley floor, storm, advected travel
     vec4 winterMoonClock; // moon direction and flags: fog, pools, color script, material debug

@@ -489,6 +489,11 @@ impl Mission {
         }
     }
 
+    pub(crate) fn actor_presentation(&self) -> (Option<f32>, Option<f32>) {
+        self.resonance
+            .as_ref()
+            .map_or((None, None), resonance::Pulse::presentation)
+    }
     pub fn hud(&mut self, window: &Window) {
         let g = &mut self.game;
         let label = if g.life == 0 {
@@ -511,8 +516,8 @@ impl Mission {
         let cue = self
             .resonance
             .as_ref()
-            .filter(|_| g.playing() && !g.enemies.is_empty())
-            .map_or("", resonance::Pulse::cue);
+            .filter(|p| g.playing() && (!g.enemies.is_empty() || p.presentation_enabled()))
+            .map_or_else(String::new, resonance::Pulse::hud_cue);
         let text = format!(
             "{}{cue} · {label} · Vida {} · Munición {} · Oleada {}/{} · {} infectados",
             self.title.as_deref().unwrap_or("PlusD"),

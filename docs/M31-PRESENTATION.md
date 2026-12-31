@@ -1,0 +1,7 @@
+# M31 — generic optional action presentation
+
+The authored project can append a third normalized animation clip, with a finite per-joint weight mask, to the existing validated walk/idle payload. Its optional phase is passed via a reserved uniform word; no push-constant expansion. A separate reserved word carries an optional normalized generic screen meter. Old projects neither append the clip nor enable the meter. An authored skin flag hides independent accessories only while the alternate action is active. The same vertex deformation is used by color and shadow passes; moving override poses invalidate previous actor reprojection and exact directional-depth reuse.
+
+The existing optional articulated effect accepts a data-authored presentation profile: state captions, event gain, bounded aesthetic scale and action flag. The host only accumulates accepted events; damage and reach are unchanged. VOID WORLD owns the labels, gain and clip/mask preparation in GameLogic/PresentacionAXIOM.json and preparar_presentacion.py. This does not link the whole GameLogic crate into the runtime.
+
+Validation: 188 app tests, optional tail unit test, Clippy -D warnings, StructureOnly. RTX 3060 Vulkan 1280x720, 288-frame deterministic encounter: three accepted events, 75% visible meter, alternate pose and hidden primary accessory, no VUID in validation log. Short capture run is not sustained FPS. Candidate SHA AA059F937C277878BBEEDEB714C77F64C5803DD802DBCB4AF61F3E5F040BC9BE. Prior M29 executable and scene retained.

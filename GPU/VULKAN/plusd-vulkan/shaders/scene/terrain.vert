@@ -64,11 +64,26 @@ mat4 sampleJointAt(uint joint,float phase,vec3 animation) {
     mat4 walking=mat4(0.0);
     if (!blend || weight>0.0)
         walking=(1.0-fract(phase))*jointPose(base,joint,a)+fract(phase)*jointPose(base,joint,min(a+1u,frames-1u));
-    if (!blend) return walking;
-    uint count=motion.data[extra];
-    float t=fract(animation.z/uintBitsToFloat(motion.data[extra+1u]))*float(count-1u);
-    mat4 idle=(1.0-fract(t))*jointPose(extra+2u,joint,uint(t))+fract(t)*jointPose(extra+2u,joint,min(uint(t)+1u,count-1u));
-    return idle*(1.0-weight)+walking*weight;
+    mat4 locomotion=walking;
+    if(blend){
+        uint count=motion.data[extra];
+        float t=fract(animation.z/uintBitsToFloat(motion.data[extra+1u]))*float(count-1u);
+        mat4 idle=(1.0-fract(t))*jointPose(extra+2u,joint,uint(t))+fract(t)*jointPose(extra+2u,joint,min(uint(t)+1u,count-1u));
+        locomotion=idle*(1.0-weight)+walking*weight;
+    }
+    if(probeData.eye.w>=1.0 && extra+1u<uint(motion.data.length())){
+        uint action=extra+2u+12u*motion.data[2]*motion.data[extra];
+        if(action+1u<uint(motion.data.length()) && motion.data[action]==0x50414331u){
+            float u=clamp(probeData.eye.w-1.,0.,1.);
+            uint n=motion.data[action+1u];
+            float frame=u*float(n-1u);
+            uint clipBase=action+2u+motion.data[2];
+            mat4 pose=(1.-fract(frame))*jointPose(clipBase,joint,uint(frame))+fract(frame)*jointPose(clipBase,joint,min(uint(frame)+1u,n-1u));
+            float envelope=smoothstep(0.,.08,u)*(1.-smoothstep(.88,1.,u))*uintBitsToFloat(motion.data[action+2u+joint]);
+            locomotion=locomotion*(1.-envelope)+pose*envelope;
+        }
+    }
+    return locomotion;
 }
 mat4 sampleBodyPose(uvec4 joints, vec4 weights, float phase, vec3 animation) {
     mat4 pose=mat4(0.0);
@@ -297,8 +312,12 @@ void main() {
             uvec4 ids=uvec4(packed.x&65535u,packed.x>>16,packed.y&65535u,packed.y>>16);
             vec4 weights=vec4(unpackUnorm2x16(motion.data[k+2u]),unpackUnorm2x16(motion.data[k+3u]));
             weights/=max(dot(weights,vec4(1.0)),0.00001);
+            uint skinKind=motion.data[k+4u];
+            // Authored optional prop visibility during a pose override; all its
+            // triangles are independently marked in the asset.
+            if(probeData.eye.w>=1.0 && (skinKind&0x80000000u)!=0u){gl_Position=vec4(2,2,0,1);return;}
             pose=sampleBodyPose(ids,weights,phase,animation);
-            kind=float(motion.data[k+4u]);
+            kind=float(skinKind&0x7fffffffu);
             trackSurface=camera.up_near.w>=0.0 && probeData.animation.w>0.5 &&
                       (kind==3.0 || kind==4.0 || kind==5.0) && strandFrame.w==0.0;
             if(trackSurface){

@@ -303,6 +303,12 @@ impl Session {
                 mission.hud(window);
             }
         }
+        let (action, meter) = self
+            .coast
+            .as_ref()
+            .and_then(|c| c.outbreak.as_ref())
+            .map_or((None, None), |m| m.actor_presentation());
+        present.set_actor_presentation(action, meter);
         if let Some(trail) = self.smoke_trail {
             present.set_smoke_trail(Some(trail))?;
         }
