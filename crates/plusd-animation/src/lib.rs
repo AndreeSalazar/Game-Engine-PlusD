@@ -25,8 +25,9 @@ mod bank;
 pub use bank::DirectorBank;
 mod director;
 pub use director::{
-    BridgeReport, Director, FollowJoint, FollowRecipe, FollowReport, LoopReport, LoopVelocity,
-    PhaseLayer, PhasePolicy, PoseBridge, SecondaryPose,
+    AnimationEvents, AnimationMarker, BridgeReport, Director, FollowJoint, FollowRecipe,
+    FollowReport, LoopReport, LoopVelocity, MarkerHit, MarkerReport, MarkerTrack, PhaseLayer,
+    PhasePolicy, PoseBridge, SecondaryPose,
 };
 mod state_graph;
 pub use state_graph::{CycleMarkers, GraphState, GraphTransition, StateGraph, StateId};

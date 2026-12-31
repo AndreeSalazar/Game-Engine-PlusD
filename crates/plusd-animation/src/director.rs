@@ -144,8 +144,10 @@ impl LocalPose {
 }
 
 mod bridge;
+mod events;
 mod follow;
 pub use bridge::{BridgeReport, PoseBridge};
+pub use events::{AnimationEvents, AnimationMarker, MarkerHit, MarkerReport, MarkerTrack};
 pub use follow::{FollowJoint, FollowRecipe, FollowReport, SecondaryPose};
 
 #[derive(Clone, Copy)]

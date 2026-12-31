@@ -1,6 +1,6 @@
 //! Data-driven bridge between host decisions and the single existing Director.
 //! A graph never decides game rules (speed, input, damage, contacts or camera).
-use crate::{Director, DirectorBank, PhasePolicy, Playback};
+use crate::{AnimationEvents, Director, DirectorBank, MarkerReport, PhasePolicy, Playback};
 use alloc::{string::String, vec::Vec};
 
 pub type StateId = usize;
@@ -328,8 +328,29 @@ impl StateGraph {
         Ok(())
     }
     pub fn advance(&mut self, dt: f32) -> Result<(), &'static str> {
+        self.advance_impl(dt, None).map(|_| ())
+    }
+    /// Opt-in marker publication from the actual base cursor. Auto-variants
+    /// are selected at the same boundaries as ordinary advance.
+    pub fn advance_marked(
+        &mut self,
+        dt: f32,
+        events: &mut AnimationEvents,
+    ) -> Result<MarkerReport, &'static str> {
+        self.advance_impl(dt, Some(events))
+    }
+    fn advance_impl(
+        &mut self,
+        dt: f32,
+        events: Option<&mut AnimationEvents>,
+    ) -> Result<MarkerReport, &'static str> {
         let cycles = self.bank.director.completed_cycles(dt);
-        self.bank.director.advance(dt)?;
+        let report = if let Some(events) = events {
+            self.bank.director.advance_marked(dt, events)?
+        } else {
+            self.bank.director.advance(dt)?;
+            MarkerReport::default()
+        };
         let state = &self.states[self.current];
         if cycles > 0 && state.variants.len() > 1 {
             self.cycle_count = self.cycle_count.saturating_add(cycles);
@@ -350,7 +371,7 @@ impl StateGraph {
                 )?;
             }
         }
-        Ok(())
+        Ok(report)
     }
 }
 
@@ -409,6 +430,43 @@ mod tests {
             phase: PhasePolicy::PreserveNormalized,
             markers,
         }
+    }
+    #[test]
+    fn marked_graph_preserves_variant_selection_and_captures_base_events() {
+        use crate::{AnimationMarker, MarkerTrack};
+        use alloc::vec;
+        let mut g = StateGraph::bind(bank(), &[spec("rest", "idle", None)], 0).unwrap();
+        let mut plain = StateGraph::bind(bank(), &[spec("rest", "idle", None)], 0).unwrap();
+        for graph in [&mut g, &mut plain] {
+            graph.configure_variants(0, &["walk"], 1).unwrap();
+        }
+        let mut events = AnimationEvents::new(
+            g.director(),
+            vec![
+                MarkerTrack {
+                    clip: 0,
+                    markers: vec![AnimationMarker { phase: 0.5, id: 11 }],
+                },
+                MarkerTrack {
+                    clip: 1,
+                    markers: vec![AnimationMarker { phase: 0.5, id: 22 }],
+                },
+            ],
+            16,
+        )
+        .unwrap();
+        let mut hits = vec![];
+        for _ in 0..20 {
+            g.request(0, 1.).unwrap();
+            plain.request(0, 1.).unwrap();
+            g.advance_marked(0.125, &mut events).unwrap();
+            plain.advance(0.125).unwrap();
+            hits.extend(events.hits().iter().map(|h| h.id));
+            assert_eq!(g.director().active_base(), plain.director().active_base());
+            assert_eq!(g.director().base_phase(), plain.director().base_phase());
+            assert_eq!(g.director().pose(), plain.director().pose());
+        }
+        assert_eq!(hits, vec![11, 22, 11]);
     }
     #[test]
     fn variants_rotate_only_after_completed_cycles() {

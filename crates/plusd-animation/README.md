@@ -290,3 +290,24 @@ joints filtrados, retraso maximo 0.049436 rad y 18 joints protegidos + raiz
 identicos. Banco candidato 100 clips y 4.686 muestras, 8 slots PAC; 6 nuevos
 clips no presentaron penetraciones segun sondas. No es un simulador de ropa ni
 un cambio de GameLogic. El seguimiento complementa, no sustituye al clip autoral.
+
+### M63: pistas de marcadores del reloj autoral
+
+`AnimationEvents`/`MarkerTrack` permiten a un host asociar IDs opacos a fases
+normalizadas de clips. Opt-in mediante `Director::advance_marked` o
+`StateGraph::advance_marked`; la seleccion de variantes y los relojes originales
+no cambian. Entrada al frame cero, cruces, cierre y vuelta de bucle se ordenan;
+pausa y seek no retroemiten. El buffer acotado se reserva una vez, limita
+emisiones por tick y contabiliza descartes, incluso varios bucles en un salto.
+Una tolerancia numerica inferior a una millonecima de fase evita duplicar o
+retrasar cruces por redondeo. Los layers de fase externa y el reproductor de
+inspeccion son silenciosos; el host es quien consume los marcadores y decide
+si representan audio, VFX u otra presentacion. No se agrega ningun efecto,
+regla de juego ni trigger de daño al motor.
+
+Auditoria de cinco marcadores de una frase Blender real de 73 cuadros: 5/5
+IDs exactos por reloj a 24, 60 y 120 Hz; cuantizacion maxima 0.001 ms, 8.333 ms,
+0.001 ms respectivamente en ese banco (no latencia del juego). Pruebas de
+pausa, seek, overflow y giro de variantes conservan el reloj y matrices del
+Director original. El despacho es de base; las capas externas requeriran
+un seguimiento explicito independiente si se necesitan eventos de capa.
