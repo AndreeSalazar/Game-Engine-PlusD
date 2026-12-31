@@ -522,6 +522,14 @@ impl Mission {
             .as_ref()?
             .ink_phase(self.game.accumulator / STEP)
     }
+    pub(crate) fn charge(&self) -> f32 {
+        if !self.game.playing() {
+            return 0.;
+        }
+        self.resonance
+            .as_ref()
+            .map_or(0., |p| p.charge(self.game.accumulator / STEP))
+    }
     pub(crate) fn actor_presentation(&self) -> (Option<f32>, Option<f32>) {
         self.resonance
             .as_ref()

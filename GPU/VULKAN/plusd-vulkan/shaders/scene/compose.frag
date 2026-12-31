@@ -638,7 +638,14 @@ void main(){
  }else if(((settings.lightDir>>24)&3u)==2u) color=filmicAces(color);
  float nightVision=fract(settings.oldLens.y)*4.0;
  if(settings.materialView==0.0 && nightVision>0.0) color=neuronalNightVision(color,nightVision);
- if(settings.materialView==0. && probeData.refugeRoute[1].z<=-1.)
+ if(settings.materialView==0. && probeData.refugeRoute[1].z<=-3. && nightVision<=0.){
+     vec2 p=gl_FragCoord.xy/vec2(size)-vec2(.49,.47);
+     float dim=smoothstep(.11,.65,length(p));
+     float heat=smoothstep(.025,.27,color.r-max(color.g,color.b*.85));
+     vec3 shade=color*vec3(.24,.39,.48)*(1.-dim*.65);
+     vec3 hot=color*vec3(1.37,1.03,.87)+vec3(.16,.009,.002);
+     color=mix(color,mix(shade,hot,heat),clamp(-3.-probeData.refugeRoute[1].z,0.,1.));
+ }else if(settings.materialView==0. && probeData.refugeRoute[1].z<=-1. && probeData.refugeRoute[1].z>=-2.)
      color=inkImpact(color,gl_FragCoord.xy,vec2(size),-1.-probeData.refugeRoute[1].z);
  if(probeData.refugeRoute[1].z>0.5)
      color=composeRefugeMap(color,gl_FragCoord.xy,vec2(size));

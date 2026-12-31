@@ -19,6 +19,8 @@ pub(super) struct Profile {
     giant_metres: f32,
     #[serde(default)]
     ink_impact: bool,
+    #[serde(default)]
+    charge_tension: bool,
     sounds: [String; 5],
     paths: [Vec<[f32; 5]>; 4],
     #[serde(skip)]
@@ -101,6 +103,15 @@ impl State {
     }
 }
 impl Pulse {
+    pub(super) fn tension(&self, tick: f32) -> f32 {
+        if !self.companion.as_ref().is_some_and(|p| p.charge_tension) {
+            return 0.;
+        }
+        super::smooth((tick - 3.) / 10.) * (1. - super::smooth((tick - 17.) / 5.))
+    }
+    pub(in super::super) fn charge(&self, alpha: f32) -> f32 {
+        self.tension(f32::from(self.state.tick) + alpha.clamp(0., 1.))
+    }
     pub(in super::super) fn ink_phase(&self, alpha: f32) -> Option<f32> {
         let a = &self.state.autonomous;
         if !self.companion.as_ref()?.ink_impact || a.mode != Mode::Return || !a.giant {

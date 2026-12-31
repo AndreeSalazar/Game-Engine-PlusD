@@ -73,13 +73,13 @@ mat4 sampleJointAt(uint joint,float phase,vec3 animation) {
     }
     if(probeData.eye.w>=1.0 && extra+1u<uint(motion.data.length())){
         uint action=extra+2u+12u*motion.data[2]*motion.data[extra];
-        if(action+1u<uint(motion.data.length()) && motion.data[action]>=0x50414331u && motion.data[action]<=0x50414333u){
+        if(action+1u<uint(motion.data.length()) && motion.data[action]>=0x50414331u && motion.data[action]<=0x50414334u){
             float u=clamp(probeData.eye.w-1.,0.,1.);
             uint n=motion.data[action+1u];
             uint clipBase=action+2u+motion.data[2];
             // PAC2 / PAC3 have four / eight independent ranges.
             if(motion.data[action]!=0x50414331u){
-                uint count=motion.data[action]==0x50414333u?8u:4u;
+                uint count=motion.data[action]>=0x50414333u?8u:4u;
                 uint slot=min(uint(u*float(count)),count-1u);
                 n/=count;
                 clipBase+=slot*n*motion.data[2]*12u;
@@ -87,7 +87,10 @@ mat4 sampleJointAt(uint joint,float phase,vec3 animation) {
             }
             float frame=u*float(n-1u);
             mat4 pose=(1.-fract(frame))*jointPose(clipBase,joint,uint(frame))+fract(frame)*jointPose(clipBase,joint,min(uint(frame)+1u,n-1u));
-            float envelope=smoothstep(0.,.08,u)*(1.-smoothstep(.88,1.,u))*uintBitsToFloat(motion.data[action+2u+joint]);
+            // PAC4 marks planted joints with a negative mask. Strides take priority.
+            float mask=uintBitsToFloat(motion.data[action+2u+joint]);
+            if(mask<0.) mask=-mask*(1.-smoothstep(0.,.8,weight));
+            float envelope=smoothstep(0.,.08,u)*(1.-smoothstep(.88,1.,u))*mask;
             locomotion=locomotion*(1.-envelope)+pose*envelope;
         }
     }
@@ -306,6 +309,7 @@ void main() {
         if(deformableBeam && fract(code)>0.65) kind=12.0;
     }
     if(material==3.0 && motion.data[1]>0u && uint(gl_VertexIndex)>=motion.data[0]){
+        actorAnchor.w=-1.; // Skinned lead. The atlas and the crowd use separate paths.
         uint vertex=uint(gl_VertexIndex)-motion.data[0];
         vec3 animation=vec3(camera.walk_time,camera.walk_weight,camera.idle_time);
         float phase=walkPhase(animation.x,camera.seconds);

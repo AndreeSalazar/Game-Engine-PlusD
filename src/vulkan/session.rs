@@ -333,6 +333,9 @@ impl Session {
                 .and_then(|c| c.outbreak.as_ref())
                 .and_then(|m| m.ink_phase()),
         );
+        if let Some(m) = self.coast.as_ref().and_then(|c| c.outbreak.as_ref()) {
+            present.set_charge_intensity(m.charge());
+        }
         if let Some(trail) = self.smoke_trail {
             present.set_smoke_trail(Some(trail))?;
         }

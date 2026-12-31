@@ -59,6 +59,92 @@ impl Track {
     pub(super) fn tethers(&self, p: &Pulse, pose: &Pose, b: &mut Batch<'_>) {
         let row = self.sample(p);
         let f = row[5];
+        let t = f32::from(p.state.tick);
+        let pull = p.tension(t) * f;
+        if pull > 0. {
+            // Asymmetric arcs from the actual finger anchors to the living chamber.
+            let (sn, cs) = pose.heading.sin_cos();
+            let (sp, cp) = pose.pitch.sin_cos();
+            let tip = 0.39 * pose.scale;
+            let core = [
+                pose.center[0] - sn * cp * tip,
+                pose.center[1] + sp * tip,
+                pose.center[2] - cs * cp * tip,
+            ];
+            let (s, c) = p.state.yaw.sin_cos();
+            for (i, v) in row[6..].as_chunks::<3>().0.iter().enumerate() {
+                let hand = world(p, v[0], v[1], v[2]);
+                let sign = if i == 0 { 1. } else { -1. };
+                let red = [4.1, 0.015, 0.041];
+                let strand = |j: usize| {
+                    let u = j as f32 / 22.;
+                    let bow = 4. * u * (1. - u);
+                    let d = sign * bow * (0.43 + 0.18 * (t * 0.61 - u * 8.).sin());
+                    let mut q: V = std::array::from_fn(|k| hand[k] + u * (core[k] - hand[k]));
+                    q[0] += c * d;
+                    q[2] -= s * d;
+                    q[1] += bow * (0.41 * sign + 0.085 * (u * 11. + t * 0.73).sin());
+                    q
+                };
+                b.spark(hand, [0.; 3], 0.067 * pull, red);
+                // Wind the glove shadow backwards. Its tip trails the wrist.
+                let smoke = |j: usize| {
+                    let u = j as f32 / 18.;
+                    let drift = 0.16 * (u * 8. - t * 0.69 + sign).sin();
+                    let lateral = sign * (0.85 * u + drift * u);
+                    let back = u * (0.36 + 0.49 * u);
+                    [
+                        hand[0] + c * lateral + s * back,
+                        hand[1] + u * (0.77 + drift + 0.24 * (u * 9. - t * 0.38).cos()),
+                        hand[2] - s * lateral + c * back,
+                    ]
+                };
+                for j in 0..18 {
+                    let w = 1. - j as f32 / 18.;
+                    let a = smoke(j);
+                    let end = smoke(j + 1);
+                    b.filament(a, end, pull * w * 0.061, [0.001, 0.001, 0.004]);
+                    if j % 3 == 0 {
+                        let q = [a[0], a[1] + 0.09 * w, a[2]];
+                        b.spark(q, [0.018 * sign, 0.056 * w, 0.], 0.011 * pull, red);
+                    }
+                }
+                for j in 0..14 {
+                    let f = j as f32;
+                    let u = (f * 0.62 + t * 0.087).fract();
+                    let dx = sign * (0.16 + 0.29 * (f * 8.1).sin().abs() + u * 0.21);
+                    let z = 0.34 * (f * 3.7).cos();
+                    let pos = world(p, dx, 0.06 + u * 1.21, z);
+                    b.spark(
+                        pos,
+                        [0.014 * sign, 0.064 * pull, 0.],
+                        0.024 * pull * (1. - u),
+                        [0.005, 0.003, 0.01],
+                    );
+                }
+                for j in 0..22 {
+                    let surge = (j as f32 / 22. - t * 0.19).rem_euclid(1.);
+                    b.filament(
+                        strand(j),
+                        strand(j + 1),
+                        pull * (0.009 + 0.02 * surge.powi(5)),
+                        if surge > 0.92 { [5., 1.52, 0.15] } else { red },
+                    );
+                }
+            }
+            let hot = super::smooth((t - 11.) / 7.);
+            let radius = pose.scale * pull * (0.019 + 0.081 * hot);
+            b.spark(core, [0.; 3], radius, [6., 2.1, 0.12]);
+            for j in 0..27 {
+                let u = (j as f32 * 0.618 - t * 0.112).rem_euclid(1.);
+                let a = j as f32 * 2.4 + u * 2.9;
+                let r = radius + u * u * (0.76 + 0.12 * (j % 6) as f32);
+                let dir = [a.cos(), a.sin(), (a * 1.8).sin()];
+                let q = std::array::from_fn(|k| core[k] + dir[k] * r);
+                let end = std::array::from_fn(|k| q[k] + dir[k] * (0.06 + 0.28 * u));
+                b.filament(q, end, 0.016 * pull * (1. - u), [5., 0.54, 0.062]);
+            }
+        }
         if f <= 0. || f >= 1. {
             return;
         }

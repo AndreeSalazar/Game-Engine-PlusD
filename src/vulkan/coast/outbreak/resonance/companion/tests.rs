@@ -14,6 +14,7 @@ fn setup() -> (Pulse, Game) {
         sizes: [0.64, 1., 3.8],
         giant_metres: 30.,
         ink_impact: true,
+        charge_tension: true,
         span: 0.85,
         paths: std::array::from_fn(|_| vec![[0.2, 1.26, 0.4, 0.4, 0.]; 50]),
         sounds: Default::default(),
@@ -42,6 +43,38 @@ fn advance(p: &mut Pulse, g: &mut Game, n: usize) {
             assert!(i.iter().all(|&x| (x as usize) < v.len()));
         }
     }
+}
+#[test]
+fn charge_is_bounded_and_does_not_leak_into_recall() {
+    let (mut p, _) = setup();
+    let mut clip = vec![[0.; 12]; 50];
+    for row in &mut clip[5..35] {
+        row[5] = 1.;
+    }
+    let data = serde_json::json!({"version":1,"scale":1.,"clips":vec![clip;4]});
+    let track = super::super::grip::decode(data.to_string().as_bytes()).unwrap();
+    p.quartet = true;
+    for i in 0..4 {
+        p.state.gesture.slot = i;
+        for t in 0..=49 {
+            p.state.tick = t;
+            let strength = p.charge(0.);
+            assert!((0.0..=1.0).contains(&strength));
+            assert_eq!(strength > 0., (4..22).contains(&t));
+            let (mut vertices, mut indices) = (vec![], vec![]);
+            track.tethers(
+                &p,
+                &p.pose(p.pullback(), 0.),
+                &mut super::super::fx::Batch(&mut vertices, &mut indices),
+            );
+            assert_eq!(!vertices.is_empty(), (5..22).contains(&t));
+            assert!(vertices.len() < 1280 && vertices.iter().flatten().all(|x| x.is_finite()));
+            assert!(indices.iter().all(|x| (*x as usize) < vertices.len()));
+        }
+    }
+    p.state.tick = 15;
+    p.companion.as_mut().unwrap().charge_tension = false;
+    assert_eq!(p.charge(0.), 0.);
 }
 #[test]
 fn eats_each_contact_once_refills_and_resets() {

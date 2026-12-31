@@ -752,6 +752,18 @@ void main() {
         sceneLight.rgb-=blocked;
         color-=blocked;
     }
+    // Carve out the player silhouette while the charge is held, before fog.
+    if(actorAnchor.w<0. && clock_data.material_view==0. && probeData.refugeRoute[1].z<-3.) {
+        float load=clamp(-3.-probeData.refugeRoute[1].z,0.,1.);
+        vec3 axis=normalize(surface_normal);
+        float edge=1.-smoothstep(.18,.68,abs(dot(axis,direction)));
+        float crown=smoothstep(.54,.91,axis.y);
+        float left=clamp(dot(axis,vec3(.71,.04,-.68))*.5+.5,0.,1.);
+        vec3 rim=mix(vec3(.06,.31,.61),vec3(1.,.124,.024),left);
+        vec3 shadow=color*.175+rim*(.24*edge+.16*crown);
+        color=mix(color,shadow,load);
+        sceneLight.rgb=mix(sceneLight.rgb,shadow,load);
+    }
     float distance=length(ray);
     float origin=clock_data.eye.y;
 #ifdef PLUSD_PLANAR

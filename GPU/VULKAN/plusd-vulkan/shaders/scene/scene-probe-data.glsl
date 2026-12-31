@@ -47,7 +47,7 @@ layout(set=0,binding=SCENE_PROBE_BINDING,std140) uniform SceneProbeData {
     vec4 refugeCup;       // cup slide and shadow toggle, then case slide and shadow toggle
     vec4 refugeWetBounds; // min xz, max xz; empty when all marks are dry
     vec4 refugeWetFeet[16]; // pairs of xz/wet/slush and heading/foot/pressure
-    vec4 refugeRoute[2]; // shelter xz, portal xz; relay chart, map (1) or ink (-1-phase), meter + 1
+    vec4 refugeRoute[2]; // shelter xz, portal xz; chart, map (1), ink (-1-phase) or charge (-3-amount), meter + 1
     vec4 serviceLights[5]; // state, bloom bypass, count, enabled; then four xyz/radius bulbs
     vec4 winterNight; // night factor, valley floor, storm, advected travel
     vec4 winterMoonClock; // moon direction and flags: fog, pools, color script, material debug

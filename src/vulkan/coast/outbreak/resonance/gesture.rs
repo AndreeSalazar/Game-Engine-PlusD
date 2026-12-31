@@ -50,11 +50,11 @@ fn motion_kind(w: &[u32]) -> Option<u32> {
 impl Pulse {
     pub(in super::super) fn bind_motion(&mut self, w: &[u32]) -> Result<(), &'static str> {
         let kind = motion_kind(w);
-        if (kind == Some(0x50414333)) != self.companion.is_some() {
-            return Err("companion requires paired PAC3 actions");
+        if matches!(kind, Some(0x50414333 | 0x50414334)) != self.companion.is_some() {
+            return Err("companion requires paired PAC3 or PAC4 actions");
         }
         self.quartet = self.presentation.as_ref().is_some_and(|p| p.action)
-            && matches!(kind, Some(0x50414332 | 0x50414333));
+            && matches!(kind, Some(0x50414332..=0x50414334));
         if self.grip.is_some() && !self.quartet {
             return Err("grip track requires four masked actions");
         }
@@ -152,7 +152,13 @@ impl Pulse {
                 },
             ],
         };
-        [k * (back + 0.32 * kick), k * lift, k * (pan + q.bias * 0.6)]
+        let brace = self.tension(t);
+        let k = k * (1. - if q.slot == 3 { 0.28 } else { 0.56 } * brace);
+        [
+            k * (back + 0.32 * kick),
+            k * lift - 0.15 * brace,
+            k * (pan + q.bias * 0.6),
+        ]
     }
     pub(super) fn pose(&self, k: f32, beat: f32) -> Pose {
         let q = &self.state.gesture;
@@ -230,6 +236,10 @@ impl Pulse {
         };
         if let Some(track) = &self.grip {
             track.attach(self, &mut pose);
+            let effort = self.tension(t) * track.free(self);
+            pose.pitch += effort * (0.043 * (2.27 * t).sin() - 0.06);
+            pose.jaw += effort * (0.12 * (2.68 * t).sin() - 0.25);
+            pose.center[1] += effort * (0.051 * (2.04 * t).cos() - 0.21);
         }
         pose
     }

@@ -648,6 +648,21 @@ impl<W> Present<W> {
         }
     }
 
+    /// Charge grade shares the optional display channel. Map and ink win.
+    #[cfg(feature = "preview")]
+    pub fn set_charge_intensity(&mut self, amount: f32) {
+        if let Some(t) = &mut self.terrain {
+            let z = &mut t.refuge_route[1][2];
+            if *z == 0. || *z <= -3. {
+                *z = if amount.is_finite() && amount > 0. {
+                    -3. - amount.min(1.)
+                } else {
+                    0.
+                };
+            }
+        }
+    }
+
     /// CPU-only hint from prior recorded camera state. Not a visibility proof;
     /// consumers must prioritize mandatory work independently of this hint.
     #[cfg(feature = "preview")]

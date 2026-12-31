@@ -662,6 +662,7 @@ impl<W> Present<W> {
 const ACTION_CLIP_MAGIC: u32 = 0x5041_4331;
 const ACTION_QUARTET: u32 = 0x5041_4332;
 const ACTION_OCTET: u32 = 0x5041_4333;
+const ACTION_SUPPORT: u32 = 0x5041_4334;
 fn valid_motion_tail(extra: &[u32], joints: usize) -> bool {
     if extra.is_empty() {
         return true;
@@ -682,12 +683,15 @@ fn valid_motion_tail(extra: &[u32], joints: usize) -> bool {
     action.len() >= 2
         && (action[0] == ACTION_CLIP_MAGIC
             || (action[0] == ACTION_QUARTET && action[1] >= 8 && action[1].is_multiple_of(4))
-            || (action[0] == ACTION_OCTET && action[1] >= 16 && action[1].is_multiple_of(8)))
+            || (matches!(action[0], ACTION_OCTET | ACTION_SUPPORT)
+                && action[1] >= 16
+                && action[1].is_multiple_of(8)))
         && (2..=4096).contains(&action[1])
         && action.len() == 2 + joints + 12 * joints * action[1] as usize
-        && action[2..2 + joints]
-            .iter()
-            .all(|v| (0.0..=1.0).contains(&f32::from_bits(*v)))
+        && action[2..2 + joints].iter().all(|v| {
+            let min = if action[0] == ACTION_SUPPORT { -1. } else { 0. };
+            (min..=1.0).contains(&f32::from_bits(*v))
+        })
         && action[2 + joints..].iter().all(|v| {
             let x = f32::from_bits(*v);
             x.is_finite() && x.abs() <= 20.0
@@ -715,6 +719,15 @@ fn validates_optional_action_tail_without_breaking_legacy_idle() {
     octet[idle.len() + 1] = 16;
     octet.extend([0; 96]);
     assert!(valid_motion_tail(&octet, 1));
+    let mut support = octet.clone();
+    support[idle.len() + 2] = (-1f32).to_bits();
+    assert!(!valid_motion_tail(&support, 1));
+    support[idle.len()] = ACTION_SUPPORT;
+    assert!(valid_motion_tail(&support, 1));
+    for invalid in [-1.1f32, f32::NAN, 1.1] {
+        support[idle.len() + 2] = invalid.to_bits();
+        assert!(!valid_motion_tail(&support, 1));
+    }
     octet[idle.len() + 1] = 20;
     octet.extend([0; 48]);
     assert!(!valid_motion_tail(&octet, 1));
