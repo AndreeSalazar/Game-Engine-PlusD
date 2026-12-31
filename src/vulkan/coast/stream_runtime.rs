@@ -8,6 +8,9 @@ impl Coast {
         present: &mut Present<Window>,
     ) -> Result<(), Box<dyn Error>> {
         if let Some(cache) = &mut self.stream_cache {
+            if cache.vectorial_enabled() {
+                cache.observe_previous_view(pos, present.previous_scene_view());
+            }
             cache.poll(&self.layers, pos, forecast);
             for id in cache.gpu_expired(&self.layers, pos, forecast) {
                 present.release_world_layer(id)?;

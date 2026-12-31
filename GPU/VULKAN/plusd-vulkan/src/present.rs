@@ -620,6 +620,22 @@ impl<W> Present<W> {
         }
     }
 
+    /// CPU-only hint from prior recorded camera state. Not a visibility proof;
+    /// consumers must prioritize mandatory work independently of this hint.
+    #[cfg(feature = "preview")]
+    pub fn previous_scene_view(&self) -> Option<(TerrainView, f32)> {
+        let c = self.terrain.as_ref()?.frame.previous.get()?.camera;
+        Some((
+            TerrainView {
+                basis: c.map(|v| [v[0], v[1], v[2]]),
+                focal: c[1][3],
+                near: c[2][3],
+                far: c[3][3],
+            },
+            c[0][3],
+        ))
+    }
+
     /// Takes the previous submitted frame's three GPU pass times (milliseconds),
     /// available after the next draw reads its completed timestamp queries.
     #[cfg(feature = "preview")]

@@ -5,6 +5,7 @@
 pub mod assets;
 pub mod gpu;
 pub mod payload;
+pub mod visual_priority;
 use std::{cmp::Ordering, collections::BTreeMap};
 
 #[derive(Clone, Copy, Debug)]

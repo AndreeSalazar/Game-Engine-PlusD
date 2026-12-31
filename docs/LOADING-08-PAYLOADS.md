@@ -93,3 +93,6 @@ Comandos: cargo test -p plusd-loading --locked --offline; build Release
 de plusd-vulkan y plusd-loader-pcm-exam con vulkan-preview; herramientas
 tools/validation/loading_asset_costs.py y loading_pcm_blocks.py.
 Runtime oficial intacto.
+
+
+Continuación: [L08.V1 Linterna Vectorial y precarga física comprobada](LOADING-09-VECTORIAL.md). Variantes LOD y promoción conjunta pendientes.

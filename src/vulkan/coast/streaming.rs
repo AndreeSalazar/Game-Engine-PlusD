@@ -1,6 +1,9 @@
 //! plusd-loading owns priority and CPU staging reservations; Vulkan retains upload ownership.
 use super::{Layer, inspection::Prepared, surfaces};
-use plusd_loading::{Budget, Completion, Corridor, Rank, Ticket};
+use plusd_loading::{
+    Budget, Completion, Corridor, Rank, Ticket,
+    visual_priority::{ViewHint, VisualRank, predict_forward, speculative_rank},
+};
 use std::{
     collections::{BTreeMap, BTreeSet},
     io,
@@ -37,6 +40,12 @@ pub(super) struct Cache {
     deferred_speculation: BTreeSet<usize>,
     budget: Budget,
     connected: bool,
+    vectorial_enabled: bool,
+    vectorial_grace: bool,
+    view_hint: Option<ViewHint>,
+    previous_forward: Option<([f32; 2], Instant)>,
+    vectorial_ranked: u64,
+    vectorial_deferred: u64,
     gpu_enabled: bool,
     gpu_burst: bool,
     gpu_cap: usize,
@@ -162,6 +171,12 @@ impl Cache {
             budget: Budget::new(LIMIT_BYTES, LIMIT_READY, workers)
                 .ok_or_else(|| io::Error::other("loading budget"))?,
             connected: true,
+            vectorial_enabled: std::env::var("PLUSD_LOADING_VECTORIAL").as_deref() == Ok("1"),
+            vectorial_grace: true,
+            view_hint: None,
+            previous_forward: None,
+            vectorial_ranked: 0,
+            vectorial_deferred: 0,
             gpu_enabled: std::env::var("PLUSD_LOADING_GPU_STAGE").as_deref() == Ok("1"),
             gpu_burst: std::env::var("PLUSD_LOADING_GPU_BURST").as_deref() == Ok("1"),
             gpu_cap: std::env::var("PLUSD_LOADING_GPU_CAP_MIB")
@@ -173,6 +188,38 @@ impl Cache {
             last_gpu_denied: None,
             gpu_stage: plusd_loading::gpu::GpuStage::new(64 * 1024 * 1024, 24, 8 * 1024 * 1024),
         })
+    }
+    pub(super) fn vectorial_enabled(&self) -> bool {
+        self.vectorial_enabled
+    }
+    pub(super) fn observe_previous_view(
+        &mut self,
+        pos: [f32; 2],
+        view: Option<(plusd_vulkan::TerrainView, f32)>,
+    ) {
+        self.view_hint = None;
+        let Some((view, aspect)) = view else {
+            self.previous_forward = None;
+            return;
+        };
+        // Previous-frame camera is a hint only. After teleport/reset discard it.
+        if (pos[0] - view.basis[0][0]).hypot(pos[1] - view.basis[0][2]) > 8. {
+            self.previous_forward = None;
+            return;
+        }
+        let forward = [view.basis[3][0], view.basis[3][2]];
+        let now = Instant::now();
+        let predicted = self
+            .previous_forward
+            .and_then(|(old, t)| {
+                predict_forward(forward, old, now.saturating_duration_since(t).as_secs_f32())
+            })
+            .unwrap_or(forward);
+        self.view_hint = ViewHint::new(pos, forward, predicted, view.focal, aspect);
+        if self.view_hint.is_some() {
+            self.vectorial_grace = true;
+        }
+        self.previous_forward = self.view_hint.as_ref().map(|_| (forward, now));
     }
     pub(super) fn poll(&mut self, layers: &[Layer], pos: [f32; 2], forecast: [f32; 2]) {
         let route = Corridor {
@@ -404,9 +451,43 @@ impl Cache {
             })
             .filter_map(|(id, l)| rank(id, l, route))
             .filter(|r| !r.speculative() || !self.deferred_speculation.contains(&r.id))
+            .map(|r| {
+                let hint = if self.vectorial_enabled && r.speculative() {
+                    self.view_hint.as_ref()
+                } else {
+                    None
+                };
+                let visual = speculative_rank(hint, layers[r.id].bounds);
+                (r, visual)
+            })
             .collect();
-        candidates.sort_by(Rank::compare);
-        for candidate in candidates {
+        if self.vectorial_enabled && self.view_hint.is_none() && self.vectorial_grace {
+            // One frame to obtain the first recorded camera after reset.
+            // A missing camera beyond that reverts to the original ranking.
+            self.vectorial_grace = false;
+            candidates.retain(|(r, _)| !r.speculative());
+        }
+        if self.vectorial_enabled && self.view_hint.is_some() {
+            self.vectorial_ranked = self
+                .vectorial_ranked
+                .saturating_add(candidates.iter().filter(|(r, _)| r.speculative()).count() as u64);
+            self.vectorial_deferred = self.vectorial_deferred.saturating_add(
+                candidates
+                    .iter()
+                    .filter(|(r, v)| r.speculative() && *v == VisualRank::Deferred)
+                    .count() as u64,
+            );
+            // Never defer an actual or forecast crossing for camera orientation.
+            candidates.retain(|(r, v)| !r.speculative() || *v != VisualRank::Deferred);
+        }
+        candidates.sort_by(|(a, av), (b, bv)| {
+            if a.speculative() && b.speculative() {
+                av.cmp(bv).then_with(|| a.compare(b))
+            } else {
+                a.compare(b)
+            }
+        });
+        for (candidate, visual) in candidates {
             if !self.budget.worker_available() {
                 break;
             }
@@ -465,6 +546,9 @@ impl Cache {
                 Ok(()) => {
                     self.pending.insert(id, (ticket, cancel));
                     eprintln!("PlusD loading request {id}, reserve {estimate}");
+                    if self.vectorial_enabled && candidate.speculative() {
+                        eprintln!("C07_LV_LOADING id={id} priority={visual:?}");
+                    }
                 }
                 Err(TrySendError::Full(_)) => {
                     self.budget.finish(ticket, 0, false);
@@ -485,6 +569,12 @@ impl Drop for Cache {
             "C07_LOADING_BUDGET peak_estimated_bytes={} limit_bytes={LIMIT_BYTES}",
             self.budget.peak_bytes()
         );
+        if self.vectorial_enabled {
+            eprintln!(
+                "C07_LV_LOADING_SUMMARY ranked_observations={} deferred_observations={}",
+                self.vectorial_ranked, self.vectorial_deferred
+            );
+        }
         if self.gpu_stage.peak() > 0 {
             eprintln!(
                 "C07_GPU_BUDGET peak_payload_bytes={}",
@@ -586,6 +676,51 @@ mod tests {
         c.budget.set_admission(LIMIT_BYTES, 1);
         c.schedule(&layers, [0., 0.], [20., 0.]);
         drain(&mut c, &layers, [0., 0.], [20., 0.]);
+        assert!(c.take(0).is_some());
+    }
+    #[test]
+    fn vectorial_prepares_dominant_front_and_recovers_after_turn() {
+        let layers = [
+            layer(fixture(), [-1., 110., 1., 111.], surfaces::AUTHORED),
+            layer(fixture(), [-1., -115., 1., -114.], surfaces::AUTHORED),
+        ];
+        let mut c = Cache::with_workers(1).unwrap();
+        c.vectorial_enabled = true;
+        c.view_hint = ViewHint::new([0.; 2], [0., -1.], [0., -1.], 1., 1.);
+        c.schedule(&layers, [0.; 2], [0.; 2]);
+        assert!(c.pending.contains_key(&1));
+        assert!(!c.pending.contains_key(&0));
+        drain(&mut c, &layers, [0.; 2], [0.; 2]);
+        assert!(c.ready.contains_key(&1));
+        c.schedule(&layers, [0.; 2], [0.; 2]);
+        assert!(c.pending.is_empty());
+        assert!(!c.failures.contains(&0));
+        c.view_hint = ViewHint::new([0.; 2], [0., 1.], [0., 1.], 1., 1.);
+        c.schedule(&layers, [0.; 2], [0.; 2]);
+        drain(&mut c, &layers, [0.; 2], [0.; 2]);
+        assert!(c.ready.contains_key(&0));
+        assert!(c.ready.contains_key(&1));
+    }
+    #[test]
+    fn vectorial_missing_camera_waits_one_opportunity_then_falls_back() {
+        let layers = [layer(fixture(), [-1., 110., 1., 111.], surfaces::AUTHORED)];
+        let mut c = Cache::with_workers(1).unwrap();
+        c.vectorial_enabled = true;
+        c.schedule(&layers, [0.; 2], [0.; 2]);
+        assert!(c.pending.is_empty());
+        c.schedule(&layers, [0.; 2], [0.; 2]);
+        assert!(c.pending.contains_key(&0));
+        drain(&mut c, &layers, [0.; 2], [0.; 2]);
+    }
+    #[test]
+    fn vectorial_must_not_defer_predicted_crossing_behind_camera() {
+        let layers = [layer(fixture(), [-1., 110., 1., 111.], surfaces::AUTHORED)];
+        let mut c = Cache::with_workers(1).unwrap();
+        c.vectorial_enabled = true;
+        c.view_hint = ViewHint::new([0.; 2], [0., -1.], [0., -1.], 1., 1.);
+        c.schedule(&layers, [0.; 2], [0., 80.]);
+        assert!(c.pending.contains_key(&0));
+        drain(&mut c, &layers, [0.; 2], [0., 80.]);
         assert!(c.take(0).is_some());
     }
     #[test]
