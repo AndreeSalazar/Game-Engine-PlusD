@@ -134,3 +134,37 @@ validación Vulkan con GPU activa, una celda con >8 emisores (medir presencia de
 luz en superficies separadas, no sumar al UBO), teletransporte fuera de ventana,
 comparar ruta deshabilitada con baseline, tiempos GPU p50/p95. No se afirma
 resultado visual ni rendimiento hasta esa prueba.
+
+
+### Evidencia física RTX 3060 (fase 0.2, directo/raster)
+
+Build Release del commit a060040, `cargo build --locked --offline -j 2
+--release --no-default-features --features vulkan-preview --bin plusd-vulkan`;
+SHA256 binario DAD61FC91B8F7A4DEF42E2D128E3F36C92E61D461F0744641E612D2B76252398.
+GPU NVIDIA GeForce RTX 3060, Vulkan 1.4.341, 640x360 B8G8R8A8_SRGB;
+`PLUSD_VK_VALIDATION=1`, `PLUSD_VK_FRAMES=12`, `PLUSD_VK_ENCUENTRO=1`,
+`PLUSD_VK_ENTRADA_FIJA=1`, captura PNG y selector `PLUSD_CLUSTERED_LIGHTS=0/1`.
+Iluminación direccional/ambiente cero, cámara autorada inmóvil, placa mate gris,
+ocho fuentes de color cálido y cuatro fuentes azules extra. Geometría y
+exposición constantes entre pares. Los tres fixtures fueron admitidos por
+inspector CPU: Inside8 max 8/celda, Inside12 max 12/celda (8 celdas >8),
+Outside12 trasladado a X48 fuera de ventana, max0 dentro. El Director admitió
+8/12 fuentes cálidas fuera de ventana al actualizar cámara.
+
+| Comparación real | Píxeles distintos | Resultado |
+| --- | ---: | --- |
+| Inside8 off vs off repetición | 0 | PNG SHA idéntico |
+| Inside8 off vs on | 0 | Sin duplicación de fuentes |
+| Inside8 off vs Inside12 off | 0 | Legacy excluye 4 fuentes extra |
+| Inside12 off vs on | 32,485 | Aporte azul de 4 fuentes adicionales |
+| Outside12 off vs on | 0 | Fallback, ambos con 8 IDs iguales |
+
+Inside12: ROI central (224,115)-(416,244) media RGB8 148.18/136.05/106.83
+->149.61/142.58/136.33; azul +29.50/255, delta máximo 37 en toda la imagen.
+22,506 píxeles ROI modificados. Es una imagen de placa real iluminada, no
+un test negro ni cambio de cámara. Hay 7 logs con 12 frames presentados,
+0 mensajes `Validation Error`, VUID, device lost o VK_ERROR. No se midió
+rendimiento por carriles concurrentes. Evidencia local: `No incluye/Clustered-Lights-02`
+(fixture, generador, script, inspecciones, logs, PNGs y `Captures/Analysis.json`).
+El semáforo físico del fixture directo/raster es verde; contenido real, movimiento
+entre ventanas, costes GPU y demás pases especializados quedan amarillos.
