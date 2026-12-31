@@ -18,6 +18,8 @@ pub(super) struct Session {
     yaw: f32,
     pitch: f32,
     orbit_distance: f32,
+    follow_eye: Option<[f32; 3]>,
+    free_eye: Option<[f32; 3]>,
     actor_delta: [f32; 4],
     walk_weight: f32,
     idle_time: f32,
@@ -151,6 +153,15 @@ impl Session {
         self.tick = None;
         self.held.fill(false);
         self.hold_pose = false;
+        self.follow_eye = None;
+        self.free_eye = None;
+    }
+
+    fn toggle_free_camera(&mut self) -> bool {
+        if self.free_eye.take().is_none() {
+            self.free_eye = self.follow_eye;
+        }
+        self.free_eye.is_some()
     }
 
     pub(super) fn upload(
@@ -353,6 +364,16 @@ impl Session {
         window: &Window,
         present: Option<&mut Present<Window>>,
     ) {
+        if matches!(key, Key::F3) && self.coast.as_ref().is_some_and(|c| c.world_walk) {
+            if pressed && !repeat && std::env::var_os("PLUSD_VK_ENTRADA_FIJA").is_none() {
+                let free = self.toggle_free_camera();
+                eprintln!(
+                    "PlusD camera F3: {}",
+                    if free { "fixed eye" } else { "follow" }
+                );
+            }
+            return;
+        }
         if matches!(key, Key::M) && self.night_vision.available() {
             if std::env::var_os("PLUSD_VK_ENTRADA_FIJA").is_none() {
                 self.night_vision_event(pressed, repeat, window);
@@ -421,6 +442,8 @@ impl Session {
             yaw: 0.0,
             pitch: 0.11,
             orbit_distance: 3.0,
+            follow_eye: None,
+            free_eye: None,
             actor_delta: [0.0; 4],
             walk_weight: 0.0,
             idle_time: 0.0,
@@ -508,7 +531,12 @@ impl Session {
         if let Some(c) = &mut self.coast
             && c.world_walk
         {
-            c.fight(dt, self.xz, self.yaw);
+            let facing = if self.free_eye.is_some() {
+                self.actor_delta[3]
+            } else {
+                self.yaw
+            };
+            c.fight(dt, self.xz, facing);
             let dt = if self.hold_pose || c.outbreak.as_ref().is_some_and(|m| !m.moving()) {
                 0.0
             } else {
@@ -561,8 +589,17 @@ impl Session {
             let mut target = [self.xz[0], y + self.controller.height, self.xz[1]];
             let expansion = c.outbreak.as_ref().map_or(0., |m| m.pullback());
             target[1] += expansion * 0.52;
-            if c.outbreak.is_some() {
+            if c.outbreak.is_some() && self.free_eye.is_none() {
                 self.actor_delta[3] = self.yaw;
+            }
+            if let Some(eye) = self.free_eye {
+                view.eye = eye;
+                return TerrainView {
+                    basis: [view.eye, view.right, view.up, view.forward],
+                    focal: 1.0 / (self.controller.vertical_fov_deg.to_radians() * 0.5).tan(),
+                    near: 0.08,
+                    far: 3000.0,
+                };
             }
             if self.controller.shoulder != 0.0 {
                 let shoulder = [
@@ -589,6 +626,7 @@ impl Session {
                 }
             }
             view.eye[1] = view.eye[1].max(c.walk_height([view.eye[0], view.eye[2]]) + 0.3);
+            self.follow_eye = Some(view.eye);
             return TerrainView {
                 basis: [view.eye, view.right, view.up, view.forward],
                 focal: 1.0 / (self.controller.vertical_fov_deg.to_radians() * 0.5).tan(),
@@ -694,4 +732,29 @@ fn coastal_walk_reaches_the_pier_and_stops_at_the_drop() {
     assert!((-10.0..-9.63).contains(&v.xz[1]), "pier end at {:?}", v.xz);
     assert!((v.coast.as_ref().unwrap().walk_height(v.xz) - 11.01).abs() < 0.001);
     assert_eq!(v.walk_weight, 0.0);
+}
+
+#[cfg(test)]
+#[test]
+fn fixed_eye_camera_moves_actor_independently_and_returns_to_follow() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("projects/Zona Cero");
+    let (project, scene) =
+        Project::open(&root, crate::project::graphics::Settings::default()).unwrap();
+    let mut s = Session::from_scene(scene, Some(project));
+    let initial = s.advance(0.0).basis[0];
+    assert!(s.toggle_free_camera());
+    s.click();
+    let position = s.xz;
+    s.held[1] = true;
+    for _ in 0..8 {
+        let v = s.advance(0.05);
+        assert_eq!(v.basis[0], initial);
+    }
+    assert_ne!(s.xz, position);
+    assert!(s.actor_delta[3].abs() > 0.1);
+    s.held[1] = false;
+    assert!(!s.toggle_free_camera());
+    assert_ne!(s.advance(0.05).basis[0], initial);
+    s.reset_camera();
+    assert!(s.free_eye.is_none());
 }
