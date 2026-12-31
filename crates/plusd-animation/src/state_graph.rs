@@ -1,6 +1,9 @@
 //! Data-driven bridge between host decisions and the single existing Director.
 //! A graph never decides game rules (speed, input, damage, contacts or camera).
-use crate::{AnimationEvents, Director, DirectorBank, MarkerReport, PhasePolicy, Playback};
+use crate::{
+    AlignmentMethod, AnimationEvents, CycleLandmarks, Director, DirectorBank, MarkerReport,
+    PhasePolicy, Playback,
+};
 use alloc::{string::String, vec::Vec};
 
 pub type StateId = usize;
@@ -73,6 +76,7 @@ struct BoundState {
     fade: f32,
     phase: PhasePolicy,
     markers: Option<CycleMarkers>,
+    landmarks: Option<CycleLandmarks>,
     variants: Vec<usize>,
     variation_cycles: u32,
     interpolation: Option<crate::Interpolation>,
@@ -119,6 +123,7 @@ impl StateGraph {
                 fade: state.fade,
                 phase: state.phase,
                 markers: state.markers,
+                landmarks: None,
                 variants: Vec::new(),
                 variation_cycles: 1,
                 interpolation: None,
@@ -189,7 +194,12 @@ impl StateGraph {
         every: u32,
     ) -> Result<(), &'static str> {
         let spec = self.states.get(state).ok_or("unknown variant state")?;
-        if spec.playback != Playback::Loop || clips.len() > 16 || every == 0 || every > 1000 {
+        if spec.playback != Playback::Loop
+            || clips.len() > 16
+            || every == 0
+            || every > 1000
+            || (spec.landmarks.is_some() && !clips.is_empty())
+        {
             return Err("invalid loop variants");
         }
         let mut variants = alloc::vec![spec.clip];
@@ -266,18 +276,59 @@ impl StateGraph {
     pub fn current_name(&self) -> &str {
         &self.states[self.current].name
     }
-    /// Secondary clip and phase aligned with the primary state. This is a
-    /// presentation query; the state and its clock remain unchanged.
-    pub fn aligned_sample(&self, state: StateId) -> Option<(usize, f32)> {
+    /// Bind artist-declared landmarks to one loop. Variants need their own
+    /// timing tracks, so this API deliberately declines multi-variant states.
+    pub fn configure_cycle_landmarks(
+        &mut self,
+        state: StateId,
+        landmarks: CycleLandmarks,
+    ) -> Result<(), &'static str> {
+        let spec = self.states.get(state).ok_or("unknown landmark state")?;
+        if spec.playback != Playback::Loop
+            || spec.variants.len() > 1
+            || self.states.iter().enumerate().any(|(i, other)| {
+                i != state
+                    && other.clip == spec.clip
+                    && other.landmarks.as_ref().is_some_and(|x| x != &landmarks)
+            })
+        {
+            return Err("incompatible cycle landmark state");
+        }
+        self.states[state].landmarks = Some(landmarks);
+        Ok(())
+    }
+    /// Returns mapped phase and the strength of the available alignment.
+    /// An incompatible landmark topology falls back only to the old paired
+    /// markers if both states declare them, else normalized phase.
+    pub fn phase_alignment(&self, state: StateId) -> Option<(f32, AlignmentMethod)> {
         let from = self.states.get(self.current)?;
         let to = self.states.get(state)?;
         let phase = self.bank.director.base_phase();
+        if state == self.current {
+            return Some((phase, AlignmentMethod::Normalized));
+        }
+        if let (Some(a), Some(b)) = (&from.landmarks, &to.landmarks)
+            && let Some(p) = a.map_to(b, phase)
+        {
+            return Some((p, AlignmentMethod::Landmarks));
+        }
+        if let (Some(a), Some(b)) = (from.markers, to.markers) {
+            return Some((a.map_to(b, phase)?, AlignmentMethod::PairedMarkers));
+        }
+        Some((phase, AlignmentMethod::Normalized))
+    }
+    /// Secondary clip and phase aligned with the primary state. Presentation
+    /// query only: the state and its clock remain unchanged.
+    pub fn aligned_sample(&self, state: StateId) -> Option<(usize, f32)> {
+        let to = self.states.get(state)?;
+        let phase = self.phase_alignment(state)?.0;
         Some((
-            to.clip,
-            match (from.markers, to.markers) {
-                (Some(a), Some(b)) => a.map_to(b, phase)?,
-                _ => phase,
+            if state == self.current {
+                self.bank.director.active_base()
+            } else {
+                to.clip
             },
+            phase,
         ))
     }
     pub fn director(&self) -> &Director {
@@ -291,7 +342,6 @@ impl StateGraph {
 
     pub fn request(&mut self, state: StateId, rate: f32) -> Result<(), &'static str> {
         let to = self.states.get(state).ok_or("unknown graph state")?;
-        let from = &self.states[self.current];
         let (fade, policy) = if self.current != state {
             if let Some(edges) = &self.edges {
                 let edge = edges
@@ -305,12 +355,10 @@ impl StateGraph {
         } else {
             (to.fade, to.phase)
         };
-        let phase = match (from.markers, to.markers, policy) {
-            (Some(a), Some(b), PhasePolicy::PreserveNormalized) if self.current != state => a
-                .map_to(b, self.bank.director.base_phase())
-                .ok_or("invalid cycle sync")?,
-            (_, _, PhasePolicy::PreserveNormalized) => self.bank.director.base_phase(),
-            _ => 0.,
+        let phase = if policy == PhasePolicy::PreserveNormalized {
+            self.phase_alignment(state).ok_or("invalid cycle sync")?.0
+        } else {
+            0.
         };
         let clip = if self.current == state && !to.variants.is_empty() {
             to.variants[self.variant_cursor]
@@ -527,6 +575,52 @@ mod tests {
         assert_eq!(g.current(), 1);
         assert_eq!(pose, g.director().pose()[0]);
         assert_eq!(g.director().loop_report(1).unwrap().translation, 0.);
+    }
+
+    #[test]
+    fn landmark_alignment_is_used_by_queries_and_transitions() {
+        use crate::AnimationMarker;
+        let track = |phases: [f32; 4], ids: [u32; 4]| {
+            CycleLandmarks::new(
+                phases
+                    .into_iter()
+                    .zip(ids)
+                    .map(|(phase, id)| AnimationMarker { phase, id })
+                    .collect(),
+            )
+            .unwrap()
+        };
+        let pair = Some(CycleMarkers {
+            first: 0.,
+            second: 0.5,
+        });
+        let mut g = StateGraph::bind(
+            bank(),
+            &[spec("a", "idle", pair), spec("b", "walk", pair)],
+            0,
+        )
+        .unwrap();
+        g.configure_cycle_landmarks(0, track([0., 0.25, 0.5, 0.75], [1, 2, 3, 4]))
+            .unwrap();
+        g.configure_cycle_landmarks(1, track([0.1, 0.4, 0.6, 0.9], [1, 2, 3, 4]))
+            .unwrap();
+        g.advance(0.25).unwrap();
+        assert_eq!(
+            g.phase_alignment(1),
+            Some((0.4, AlignmentMethod::Landmarks))
+        );
+        assert_eq!(g.aligned_sample(1), Some((1, 0.4)));
+        g.request(1, 1.).unwrap();
+        assert_eq!(g.director().base_phase(), 0.4);
+        g.request(1, 2.).unwrap();
+        assert_eq!(g.director().base_phase(), 0.4);
+        g.configure_cycle_landmarks(0, track([0., 0.25, 0.5, 0.75], [1, 3, 2, 4]))
+            .unwrap();
+        assert_eq!(
+            g.phase_alignment(0),
+            Some((0.4, AlignmentMethod::PairedMarkers))
+        );
+        assert!(g.configure_variants(0, &["walk"], 1).is_err());
     }
 
     #[test]

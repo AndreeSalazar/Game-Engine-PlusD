@@ -359,3 +359,33 @@ recipe, 228 del binario Vulkan, Clippy y estructura aprobados. API optativa
 en el Director original; no se activa aun una receta en el juego oficial.
 
     cargo run --offline --release -p plusd-animation --example director_additive_audit -- BANK_M62
+
+### M66: sincronizacion por varios hitos de ciclo
+
+`CycleLandmarks` acepta de 2 a 16 IDs autorales unicos (fases ordenadas de
+0 a menos de 1). Mapea de forma circular el intervalo entre hitos equivalentes,
+incluyendo el cruce de vuelta. Si los IDs o el orden ciclico no coinciden,
+el grafo conserva el fallback de dos `CycleMarkers`, y en ausencia de
+ambos usa fase normalizada. `phase_alignment` informa cual se uso; la
+consulta de capa diagonal y la solicitud de estado comparten la misma
+ruta. No cambia la duracion ni la velocidad de las reglas del host, ni
+reinicia una solicitud repetida. El JSON de estado acepta `landmarks`;
+la variante de clip con otro timing requiere su propia pista y queda
+intencionadamente fuera de esta union.
+
+Auditoria real M62: cinco ciclos (marcha, carrera, retroceso, izquierda,
+derecha). Dos sondas por pie, umbrales de la receta 0.035/0.065 en modelo
+y muestreo autoral; IDs 0/1 entrada/salida pie 0, 2/3 pie 1. Las cinco
+pistas candidatas tienen cuatro eventos y el mismo orden ciclico.
+2400 cambios de estado con fase alineada, 2400 entradas de fundido
+identicas a la pose anterior, 24000 ticks de fundido finitos y 80 hitos
+exactos. Receta candidata separada: 8 estados, 24 rutas, 115 huesos,
+2880 ticks nativos CPU, escrituras repetidas estables. 55 pruebas de
+Animation con recipe, 53 sin recipe, 228 binario; Clippy y estructura.
+Los pasos laterales tienen sondas bajo el plano modelo hasta -0.024 m;
+la sincronizacion de fase NO demuestra ausencia de patinaje, penetracion
+ni calidad artistica. Falta revisar apoyo mundo/IK, cambios bruscos e
+integrar la receta candidata si supera la inspeccion visual. No cambia
+la escena oficial ni el runtime instalado.
+
+    cargo run --offline --release -p plusd-animation --features recipe --example director_gait_audit -- BANK PATIO_RECIPE [GRAPH_IN GRAPH_CANDIDATE_OUT]

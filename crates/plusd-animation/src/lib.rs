@@ -30,6 +30,8 @@ pub use director::{
     LoopVelocity, MarkerHit, MarkerReport, MarkerTrack, PhaseLayer, PhasePolicy, PoseBridge,
     PriorityLayer, SecondaryPose,
 };
+mod cycle;
+pub use cycle::{AlignmentMethod, CycleLandmarks};
 mod state_graph;
 pub use state_graph::{CycleMarkers, GraphState, GraphTransition, StateGraph, StateId};
 #[cfg(feature = "recipe")]

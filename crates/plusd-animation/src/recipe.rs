@@ -1,7 +1,8 @@
 //! Optional shared recipe decoder. The editor and native host use the same
 //! validation and state mapping, while the core remains usable without serde.
 use crate::{
-    CycleMarkers, DirectorBank, GraphState, GraphTransition, PhasePolicy, Playback, StateGraph,
+    AnimationMarker, CycleLandmarks, CycleMarkers, DirectorBank, GraphState, GraphTransition,
+    PhasePolicy, Playback, StateGraph,
 };
 use alloc::{string::String, vec::Vec};
 use serde::Deserialize;
@@ -24,6 +25,8 @@ struct State {
     phase: String,
     #[serde(default)]
     markers: Option<[f32; 2]>,
+    #[serde(default)]
+    landmarks: Option<Vec<AnimationMarker>>,
     #[serde(default)]
     variants: Vec<String>,
     #[serde(default)]
@@ -73,6 +76,9 @@ impl GraphRecipe {
             }
             mode(&s.playback)?;
             phase(&s.phase)?;
+            if let Some(markers) = &s.landmarks {
+                CycleLandmarks::new(markers.clone())?;
+            }
         }
         for e in &recipe.edges {
             phase(&e.phase)?;
@@ -127,6 +133,11 @@ impl GraphRecipe {
             }
         }
         for (i, s) in self.states.iter().enumerate() {
+            if let Some(markers) = &s.landmarks {
+                graph.configure_cycle_landmarks(i, CycleLandmarks::new(markers.clone())?)?;
+            }
+        }
+        for (i, s) in self.states.iter().enumerate() {
             let mode = match s.interpolation.as_deref().unwrap_or("step") {
                 "step" => crate::Interpolation::Step,
                 "linear" => crate::Interpolation::Linear,
@@ -140,6 +151,13 @@ impl GraphRecipe {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn accepts_landmarks_and_rejects_duplicate_ids() {
+        let ok = br#"{"version":1,"initial":"walk","states":[{"name":"walk","clip":"walk","rate":1,"fade":0.2,"phase":"preserve","playback":"loop","landmarks":[{"id":1,"phase":0.1},{"id":2,"phase":0.4},{"id":3,"phase":0.6},{"id":4,"phase":0.8}]}],"edges":[]}"#;
+        assert!(GraphRecipe::decode(ok).is_ok());
+        let bad = br#"{"version":1,"initial":"walk","states":[{"name":"walk","clip":"walk","rate":1,"fade":0.2,"phase":"preserve","playback":"loop","landmarks":[{"id":1,"phase":0.1},{"id":1,"phase":0.4}]}],"edges":[]}"#;
+        assert!(GraphRecipe::decode(bad).is_err());
+    }
     #[test]
     fn rejects_unbounded_unknown_and_bad_modes() {
         assert!(
