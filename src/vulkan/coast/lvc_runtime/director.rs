@@ -130,6 +130,7 @@ impl Director {
         forecast: [f32; 2],
     ) -> Result<(), Box<dyn Error>> {
         let [width, height] = present.extent();
+        let reflection = present.planar_water_level().map(f64::from);
         let now = Instant::now();
         let pair = present.previous_scene_view().map(|(v, _)| {
             let pred = predict(v, self.previous, now, pos, forecast);
@@ -144,8 +145,8 @@ impl Director {
             .iter_mut()
             .filter_map(|p| {
                 let (a, f) = pair?;
-                let a = a.project(p.recipe.bounds)?;
-                let f = f.and_then(|v| v.project(p.recipe.bounds));
+                let a = a.project_with_reflection(p.recipe.bounds, reflection)?;
+                let f = f.and_then(|v| v.project_with_reflection(p.recipe.bounds, reflection));
                 let mut d =
                     Demand::make(p.id, p.recipe.chain, p.policy, p.controller.active(), a, f)?;
                 // An earlier malformed high tier need not disable a valid medium.

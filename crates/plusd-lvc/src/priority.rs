@@ -48,6 +48,49 @@ impl ScreenRect {
     }
 }
 impl Camera {
+    /// The reflected observer uses the same mirrored basis as Vulkan Planar.
+    /// This is a conservative demand hint, not proof that water is visible.
+    pub fn reflected(mut self, level: f64) -> Option<Self> {
+        if !level.is_finite() {
+            return None;
+        }
+        self.basis[0][1] = 2. * level - self.basis[0][1];
+        for axis in &mut self.basis[1..] {
+            axis[1] = -axis[1];
+        }
+        Some(self)
+    }
+
+    /// Choose the most demanding projected error and footprint of either view.
+    /// Only objects above the plane can contribute to the reflected pass.
+    pub fn project_with_reflection(
+        self,
+        bounds: [[f32; 3]; 2],
+        level: Option<f64>,
+    ) -> Option<Projection> {
+        let direct = self.project(bounds)?;
+        let Some(mirror) = level
+            .filter(|l| f64::from(bounds[1][1]) > *l)
+            .and_then(|l| self.reflected(l))
+            .and_then(|c| c.project(bounds))
+            .filter(|p| p.visible)
+        else {
+            return Some(direct);
+        };
+        if !direct.visible {
+            return Some(mirror);
+        }
+        Some(Projection {
+            view: if direct.view.near_depth_m <= mirror.view.near_depth_m {
+                direct.view
+            } else {
+                mirror.view
+            },
+            visible: true,
+            footprint: direct.footprint.max(mirror.footprint),
+        })
+    }
+
     pub fn project(self, bounds: [[f32; 3]; 2]) -> Option<Projection> {
         if self.width == 0
             || self.height == 0
@@ -136,6 +179,33 @@ impl Camera {
         })
     }
 }
+#[test]
+fn mirrored_projection_preserves_an_offscreen_reflection() {
+    let (s, c) = 30_f64.to_radians().sin_cos();
+    let camera = Camera {
+        basis: [[-12., 1.5, -5.], [1., 0., 0.], [0., c, -s], [0., -s, -c]],
+        focal: 3.,
+        width: 1280,
+        height: 720,
+    };
+    let bounds = [[-14.925, 0., -29.925], [-9.075, 16.515, -24.075]];
+    assert!(!camera.project(bounds).unwrap().visible);
+    let mirrored = camera.project_with_reflection(bounds, Some(0.018)).unwrap();
+    assert!(mirrored.visible && mirrored.footprint > 100.);
+    assert!(
+        !camera
+            .project_with_reflection(bounds, None)
+            .unwrap()
+            .visible
+    );
+    assert!(
+        !camera
+            .project_with_reflection(bounds, Some(100.))
+            .unwrap()
+            .visible
+    );
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Demand {
     pub id: usize,

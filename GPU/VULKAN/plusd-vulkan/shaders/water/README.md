@@ -105,3 +105,25 @@ de coste. SSR sin plano conserva su algoritmo; variación RGB media global
 bit a bit. Falta certificar salida de encuadre con actor dinámico, vidrio,
 agua profunda y reflejo temporal combinado. Evidencia local:
 `No incluye/LVC/ReflectionPresence-20261231-1307`.
+## Director de reflejo LVC 0.3
+
+La demanda de geometría se calcula desde la cámara principal y, si existe
+el target planar activo sobre el agua, desde la cámara reflejada. Se toma
+el mayor footprint y la menor profundidad de las proyecciones visibles,
+excluyendo objetos enteramente bajo el plano. No se suman coberturas ni se
+reserva una malla duplicada; permanece el presupuesto LVC y la retirada
+por fence. La cadencia temporal de un clip es la más exigente de ambos
+observadores y su predicción; utiliza una sola fase/pose autorada.
+
+RTX 3060, 720p, 60 objetivo: torre autorada fuera de frustum directo pero
+visible en agua (pitch 30°, focal 3). Control 252 triángulos; candidato
+1.484 (High, `LVC_SWAP`); con planar desactivado permanece en 252 y el
+reflejo desaparece. 3 ejecuciones finales de 240 cuadros (control anterior,
+final planar/sin plano), validación sin errores detectados. Regresión
+cadencia de clips: 640 cuadros, conserva 24/12/6 y vuelve a nativa en giro
+rápido. 33 pruebas plusd-lvc y controles ash completos. Evidencia:
+`No incluye/LVC/ReflectionDirector-20261231-1313`.
+
+Es una demanda conservadora, no prueba de visibilidad de cada píxel de
+agua; refleja geometría residente, no implementa reflejo de todo el mundo
+ni certifica las poses y materiales de Rei en una misión real.

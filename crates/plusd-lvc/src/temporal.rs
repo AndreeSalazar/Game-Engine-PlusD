@@ -116,6 +116,39 @@ pub fn predicted_cadence(
         actual
     }
 }
+/// Both camera paths use one authored pose. Reflection is not an independent
+/// simulation and must never lower the direct-view sampling cadence.
+pub fn reflected_cadence(
+    camera: Camera,
+    bounds: [[f32; 3]; 2],
+    step_m: f64,
+    fast: bool,
+    forecast: [f64; 2],
+    level: Option<f64>,
+) -> Cadence {
+    let direct = predicted_cadence(camera, bounds, step_m, fast, forecast);
+    let Some(mirror) = level
+        .filter(|l| f64::from(bounds[1][1]) > *l)
+        .and_then(|l| camera.reflected(l))
+    else {
+        return direct;
+    };
+    let mut future = mirror;
+    future.basis[0][0] += forecast[0];
+    future.basis[0][2] += forecast[1];
+    if !mirror.project(bounds).is_some_and(|p| p.visible)
+        && !future.project(bounds).is_some_and(|p| p.visible)
+    {
+        return direct;
+    }
+    let reflected = predicted_cadence(mirror, bounds, step_m, fast, forecast);
+    if reflected.stride() < direct.stride() {
+        reflected
+    } else {
+        direct
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -152,6 +185,37 @@ mod tests {
             ),
             Cadence::Native
         );
+    }
+    #[test]
+    fn mirrored_pose_cadence_never_lowers_direct_requirement() {
+        let (sn, cs) = 30_f64.to_radians().sin_cos();
+        let camera = Camera {
+            basis: [
+                [-12., 1.5, -5.],
+                [1., 0., 0.],
+                [0., cs, -sn],
+                [0., -sn, -cs],
+            ],
+            focal: 3.,
+            width: 1280,
+            height: 720,
+        };
+        let bounds = [[-14.925, 0., -29.925], [-9.075, 16.515, -24.075]];
+        assert_eq!(
+            reflected_cadence(camera, bounds, 0.01, false, [0.; 2], Some(0.018)),
+            Cadence::Native
+        );
+        for a in [cam(), camera] {
+            for level in [None, Some(0.018), Some(-2.)] {
+                let b = [[-1., 0., -81.], [1., 2., -79.]];
+                let direct = predicted_cadence(a, b, 0.01, false, [0.; 2]);
+                let reflected = reflected_cadence(a, b, 0.01, false, [0.; 2], level);
+                assert!(reflected.stride() <= direct.stride());
+                if level.is_none() {
+                    assert_eq!(direct, reflected);
+                }
+            }
+        }
     }
     #[test]
     fn invalid_motion_and_fast_turn_are_native() {

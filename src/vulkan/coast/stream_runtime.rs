@@ -130,6 +130,7 @@ impl Coast {
         } else {
             None
         };
+        let reflection_level = present.planar_water_level().map(f64::from);
         let forecast_delta = [
             f64::from(forecast[0] - pos[0]),
             f64::from(forecast[1] - pos[1]),
@@ -141,8 +142,12 @@ impl Coast {
             .filter(|(_, l)| l.resident)
         {
             if let Some(clip) = &mut layer.ambient {
-                let (first, count, mode) =
-                    clip.visual_window(self.ambient_seconds, temporal_view, forecast_delta);
+                let (first, count, mode) = clip.visual_window(
+                    self.ambient_seconds,
+                    temporal_view,
+                    forecast_delta,
+                    reflection_level,
+                );
                 if let Some(mode) = mode {
                     eprintln!(
                         "LVC_TEMPORAL id={id} stride={} clock={:.4}",

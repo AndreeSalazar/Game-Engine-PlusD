@@ -1,7 +1,7 @@
 //! Authored ambient clips: bounded samples, world-clock phase, resident index windows.
 use plusd_lvc::{
     priority::Camera,
-    temporal::{Cadence, fast_view, predicted_cadence},
+    temporal::{Cadence, fast_view, reflected_cadence},
 };
 use serde::Deserialize;
 
@@ -135,6 +135,7 @@ impl Clip {
         seconds: f64,
         camera: Option<Camera>,
         forecast: [f64; 2],
+        reflection_level: Option<f64>,
     ) -> (u32, u32, Option<Cadence>) {
         let (base, count) = self.window(seconds);
         let Some(t) = &self.temporal else {
@@ -145,12 +146,13 @@ impl Clip {
                 .last_view
                 .map_or((None, 0.), |(v, at)| (Some(v), seconds - at));
             self.last_view = Some((c, seconds));
-            predicted_cadence(
+            reflected_cadence(
                 c,
                 t.bounds3,
                 t.max_step_m,
                 fast_view(old, c, dt, forecast[0].hypot(forecast[1])),
                 forecast,
+                reflection_level,
             )
         } else {
             self.last_view = None;
@@ -269,16 +271,16 @@ mod tests {
             height: 720,
         };
         assert_eq!(
-            c.visual_window(0.99, Some(camera), [0.; 2]).2,
+            c.visual_window(0.99, Some(camera), [0.; 2], None).2,
             Some(Cadence::Native)
         );
         assert_eq!(
-            c.visual_window(1.01, Some(camera), [0.; 2]).2,
+            c.visual_window(1.01, Some(camera), [0.; 2], None).2,
             Some(Cadence::Quarter)
         );
         let mut fast = camera;
         fast.basis[0][0] = 1.;
-        let (first, _, mode) = c.visual_window(1.03, Some(fast), [0.; 2]);
+        let (first, _, mode) = c.visual_window(1.03, Some(fast), [0.; 2], None);
         assert_eq!(mode, Some(Cadence::Native));
         assert_eq!(first, c.window(1.03).0);
     }

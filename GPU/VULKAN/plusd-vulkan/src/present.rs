@@ -545,6 +545,17 @@ impl<W> Present<W> {
         self.planar_reflections && std::env::var_os("PLUSD_VK_SIN_REFLEJO_PLANAR").is_none()
     }
 
+    /// Actual planar target level, usable as an additional visual demand hint.
+    #[cfg(feature = "preview")]
+    pub fn planar_water_level(&self) -> Option<f32> {
+        let t = self.terrain.as_ref()?;
+        t.frame.planar.as_ref()?;
+        t.planar_pipeline.as_ref()?;
+        let level = t.water_level.filter(|v| v.is_finite())?;
+        let camera = t.frame.previous.get()?.camera;
+        (camera[0][1] > level + 0.02 && self.daylight[0] & 0x0400_0000 == 0).then_some(level)
+    }
+
     /// Select planar reflections before uploading a scene. Changing it does not rebuild an active scene.
     #[cfg(feature = "preview")]
     pub fn set_planar_reflections(&mut self, enabled: bool) {
