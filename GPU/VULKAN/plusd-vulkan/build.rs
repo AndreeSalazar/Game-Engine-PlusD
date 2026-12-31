@@ -73,6 +73,7 @@ fn main() {
         "refuge-lamp.glsl",
         "refuge-night.glsl",
         "refuge-map.glsl",
+        "ink-impact.glsl",
     ] {
         println!("cargo:rerun-if-changed=shaders/scene/{include}");
     }

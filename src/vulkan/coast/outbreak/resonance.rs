@@ -1,5 +1,6 @@
 //! Optional articulated cone attack. The sector supplies geometry, two sounds and combat tuning.
 mod bank;
+mod companion;
 mod fracture;
 mod fx;
 mod gesture;
@@ -29,6 +30,9 @@ pub(super) struct Pulse {
     physics: Option<physics::Physics>,
     organic: Option<Organic>,
     presentation: Option<presentation::Profile>,
+    companion_file: Option<String>,
+    #[serde(skip)]
+    companion: Option<companion::Profile>,
     #[serde(skip)]
     grip: Option<grip::Track>,
     #[serde(skip)]
@@ -49,6 +53,7 @@ struct State {
     physical: physics::State,
     meter: presentation::Meter,
     gesture: gesture::Gesture,
+    autonomous: companion::State,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -102,7 +107,8 @@ impl Pulse {
             Ok(Clip::from_wav(&bank::read(dir, file, 1_000_000)?)?)
         });
         let [a, b] = clips;
-        let clips = vec![a?, b?];
+        let mut clips = vec![a?, b?];
+        self.load_companion(dir, &mut clips)?;
         if std::env::var_os("PLUSD_VK_FRAMES").is_none()
             && std::env::var_os("PLUSD_MUTE_FX").is_none()
         {
@@ -128,6 +134,10 @@ impl Pulse {
         self.state = State::default();
     }
     pub(super) fn start(&mut self) {
+        if self.away() {
+            self.recall();
+            return;
+        }
         if self.state.tick == 0 {
             self.state.tick = 1;
             self.state.meter.begin();
@@ -139,7 +149,7 @@ impl Pulse {
         matches!(self.state.tick, 1..=RETURN)
     }
     pub(super) fn has_visuals(&self) -> bool {
-        self.active() || self.state.physical.visible()
+        self.active() || self.state.physical.visible() || self.companion_phase().is_some()
     }
     pub(super) fn organic_enabled(&self) -> bool {
         self.organic.is_some()
@@ -152,7 +162,9 @@ impl Pulse {
             return (None, None);
         };
         (
-            (p.action && self.active()).then(|| self.phase()),
+            (p.action && self.active())
+                .then(|| self.phase())
+                .or_else(|| self.companion_phase()),
             Some(self.state.meter.fraction()),
         )
     }
@@ -162,6 +174,9 @@ impl Pulse {
         })
     }
     pub(super) fn hud_cue(&self) -> String {
+        if let Some(cue) = self.companion_cue() {
+            return cue;
+        }
         let Some(p) = &self.presentation else {
             return self.cue().into();
         };

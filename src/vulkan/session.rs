@@ -246,9 +246,27 @@ impl Session {
                     self.held[0] = frames < 11;
                     self.held[1] = (503..529).contains(&frames);
                 }
-                let study = std::env::var("PLUSD_VK_ENCUENTRO").as_deref() == Ok("pulse-study")
-                    && std::env::var("PLUSD_PULSE_PRACTICE").as_deref() == Ok("1");
-                if study {
+                let scene = std::env::var("PLUSD_VK_ENCUENTRO").unwrap_or_default();
+                let practice = std::env::var("PLUSD_PULSE_PRACTICE").as_deref() == Ok("1");
+                if practice && matches!(scene.as_str(), "companion-study" | "companion-call") {
+                    self.held.fill(false);
+                    hz = 60.;
+                    self.held[3] =
+                        frames < 43 || (scene == "companion-study" && (370..575).contains(&frames));
+                    self.held[0] = scene == "companion-study" && (374..432).contains(&frames);
+                    self.held[1] = scene == "companion-study" && (746..815).contains(&frames);
+                    if matches!(frames, 50 | 62) {
+                        self.click();
+                    }
+                    if let Some(m) = self.coast.as_mut().and_then(|c| c.outbreak.as_mut()) {
+                        if frames == 73 {
+                            m.input(Key::R, true);
+                        }
+                        if frames == 172 || (scene == "companion-call" && frames == 405) {
+                            m.input(Key::B, true);
+                        }
+                    }
+                } else if practice && scene == "pulse-study" {
                     self.held.fill(false);
                     hz = 120.;
                     self.held[3] = frames < 86;
@@ -309,6 +327,12 @@ impl Session {
             .and_then(|c| c.outbreak.as_ref())
             .map_or((None, None), |m| m.actor_presentation());
         present.set_actor_presentation(action, meter);
+        present.set_ink_impact(
+            self.coast
+                .as_ref()
+                .and_then(|c| c.outbreak.as_ref())
+                .and_then(|m| m.ink_phase()),
+        );
         if let Some(trail) = self.smoke_trail {
             present.set_smoke_trail(Some(trail))?;
         }

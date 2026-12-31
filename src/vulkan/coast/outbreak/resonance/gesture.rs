@@ -35,7 +35,7 @@ pub(super) struct Pose {
 }
 // The GPU validates all dimensions and transforms. Look only at the exact tail
 // after skin weights, walk and idle, never at an arbitrary word inside a pose.
-fn has_quartet(w: &[u32]) -> Option<bool> {
+fn motion_kind(w: &[u32]) -> Option<u32> {
     let joints = *w.get(2)? as usize;
     let stride = joints.checked_mul(12)?;
     let walk = (*w.get(3)? as usize).checked_mul(stride)?;
@@ -45,12 +45,16 @@ fn has_quartet(w: &[u32]) -> Option<bool> {
     let tail = idle
         .checked_add(2)?
         .checked_add((*w.get(idle)? as usize).checked_mul(stride)?)?;
-    Some(*w.get(tail)? == 0x50414332)
+    w.get(tail).copied()
 }
 impl Pulse {
     pub(in super::super) fn bind_motion(&mut self, w: &[u32]) -> Result<(), &'static str> {
-        self.quartet =
-            self.presentation.as_ref().is_some_and(|p| p.action) && has_quartet(w) == Some(true);
+        let kind = motion_kind(w);
+        if (kind == Some(0x50414333)) != self.companion.is_some() {
+            return Err("companion requires paired PAC3 actions");
+        }
+        self.quartet = self.presentation.as_ref().is_some_and(|p| p.action)
+            && matches!(kind, Some(0x50414332 | 0x50414333));
         if self.grip.is_some() && !self.quartet {
             return Err("grip track requires four masked actions");
         }
@@ -59,7 +63,8 @@ impl Pulse {
     pub(super) fn phase(&self) -> f32 {
         let u = f32::from(self.state.tick) / f32::from(RETURN);
         if self.quartet {
-            (self.state.gesture.slot as f32 + u.min(0.9999)) * 0.25
+            (self.state.gesture.slot as f32 + u.min(0.9999))
+                / if self.companion.is_some() { 8. } else { 4. }
         } else {
             u
         }
@@ -118,6 +123,9 @@ impl Pulse {
         );
     }
     pub(in super::super) fn framing(&self, alpha: f32) -> V {
+        if let Some(frame) = self.companion_frame(alpha) {
+            return frame;
+        }
         if !self.quartet {
             let k = self.pullback();
             return [2.45 * k, 0.52 * k, 0.];

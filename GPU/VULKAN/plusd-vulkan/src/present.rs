@@ -635,6 +635,19 @@ impl<W> Present<W> {
         }
     }
 
+    /// Optional screen print in the final compose pass. The map takes precedence.
+    #[cfg(feature = "preview")]
+    pub fn set_ink_impact(&mut self, phase: Option<f32>) {
+        if let Some(t) = &mut self.terrain {
+            let channel = &mut t.refuge_route[1][2];
+            if *channel <= 0.0 {
+                *channel = phase
+                    .filter(|x| (0.0..=1.0).contains(x))
+                    .map_or(0.0, |x| -1.0 - x);
+            }
+        }
+    }
+
     /// CPU-only hint from prior recorded camera state. Not a visibility proof;
     /// consumers must prioritize mandatory work independently of this hint.
     #[cfg(feature = "preview")]

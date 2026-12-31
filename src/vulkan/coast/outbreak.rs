@@ -76,6 +76,7 @@ struct Game {
     ammo: u8,
     trigger: bool,
     single: bool,
+    fired: bool,
     cooldown: f32,
     reload: f32,
     hurt: f32,
@@ -300,8 +301,11 @@ impl Mission {
     pub fn input(&mut self, key: Key, pressed: bool) {
         let g = &mut self.game;
         match key {
-            Key::B if pressed && g.playing() && !g.enemies.is_empty() => {
-                if let Some(pulse) = &mut self.resonance {
+            Key::B if pressed && g.playing() => {
+                if let Some(pulse) = &mut self.resonance
+                    && (pulse.away()
+                        || (!g.enemies.is_empty() && (!pulse.autonomous() || g.reload <= 0.)))
+                {
                     pulse.start();
                 }
             }
@@ -316,7 +320,15 @@ impl Mission {
                 g.trigger = false;
                 g.single = false;
             }
-            Key::R if pressed && g.ammo < self.rules.magazine && g.reload <= 0.0 => {
+            Key::R
+                if pressed
+                    && g.ammo < self.rules.magazine
+                    && g.reload <= 0.0
+                    && !self
+                        .resonance
+                        .as_ref()
+                        .is_some_and(resonance::Pulse::unavailable) =>
+            {
                 g.reload = self.rules.reload_seconds
             }
             _ => {}
@@ -428,6 +440,12 @@ impl Mission {
             let before = g.fallen.len();
             if let Some(pulse) = &mut self.resonance {
                 pulse.tick(g, player, yaw, walls, self.rules.wave_delay);
+                if pulse.autonomous() {
+                    if g.enemies.is_empty() {
+                        g.advance_ammo(self.rules);
+                    }
+                    pulse.advance_companion(g, self.rules);
+                }
             }
             if g.enemies.is_empty() && before == g.fallen.len() {
                 if g.wave + 1 == self.waves.len() {
@@ -445,6 +463,11 @@ impl Mission {
             let animated = self.models.first().is_some_and(|m| m.rig.is_some());
             if !g.enemies.is_empty() {
                 g.fight(player, yaw, walls, self.rules, animated);
+            }
+            if let Some(pulse) = &mut self.resonance
+                && pulse.autonomous()
+            {
+                pulse.observe(g, before);
             }
             for e in g.enemies.iter_mut().chain(&mut g.fallen[before..]) {
                 if std::mem::take(&mut e.shell_contact)
@@ -491,6 +514,14 @@ impl Mission {
         }
     }
 
+    pub(crate) fn ink_phase(&self) -> Option<f32> {
+        if !self.game.playing() {
+            return None;
+        }
+        self.resonance
+            .as_ref()?
+            .ink_phase(self.game.accumulator / STEP)
+    }
     pub(crate) fn actor_presentation(&self) -> (Option<f32>, Option<f32>) {
         self.resonance
             .as_ref()
@@ -724,8 +755,7 @@ impl Game {
         costs
     }
 
-    fn fight(&mut self, p: Point, yaw: f32, walls: &[Wall], rules: Combat, animated: bool) {
-        self.hurt -= STEP;
+    fn advance_ammo(&mut self, rules: Combat) {
         self.cooldown -= STEP;
         if self.reload > 0.0 {
             self.reload -= STEP;
@@ -733,12 +763,18 @@ impl Game {
                 self.ammo = rules.magazine;
             }
         }
+    }
+    fn fight(&mut self, p: Point, yaw: f32, walls: &[Wall], rules: Combat, animated: bool) {
+        self.hurt -= STEP;
+        self.advance_ammo(rules);
+        self.fired = false;
         for e in &mut self.enemies {
             e.hit = false;
             e.recoil = (e.recoil - STEP).max(0.);
         }
         if (self.trigger || self.single) && self.cooldown <= 0.0 && self.reload <= 0.0 {
             self.single = false;
+            self.fired = true;
             self.cooldown = rules.shot_interval;
             self.ammo -= 1;
             if self.ammo == 0 {

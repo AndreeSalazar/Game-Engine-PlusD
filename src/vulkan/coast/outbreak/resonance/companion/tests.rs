@@ -1,0 +1,110 @@
+use super::*;
+fn setup() -> (Pulse, Game) {
+    let mut pulse: Pulse = serde_json::from_str(
+        r#"{"mesh":"m","name":"pilot","inhale":"a","blast":"b","range":18.0,"damage":4}"#,
+    )
+    .unwrap();
+    let profile = Profile {
+        version: 1,
+        capacity: 3,
+        grant: 6,
+        leash: 8.,
+        delay_ticks: [12, 36],
+        bite_ticks: 13,
+        sizes: [0.64, 1., 3.8],
+        giant_metres: 30.,
+        ink_impact: true,
+        span: 0.85,
+        paths: std::array::from_fn(|_| vec![[0.2, 1.26, 0.4, 0.4, 0.]; 50]),
+        sounds: Default::default(),
+    };
+    assert!(profile.valid());
+    pulse.companion = Some(profile);
+    pulse.state.autonomous.seed = 77;
+    let mut g = Game {
+        life: 100,
+        ammo: 5,
+        model_count: 1,
+        ..Default::default()
+    };
+    g.spawn(&[[0., -3., 1.], [1., -5., 1.], [-1., -9., 1.]]);
+    g.fallen = std::mem::take(&mut g.enemies);
+    pulse.observe(&mut g, 0);
+    (pulse, g)
+}
+fn advance(p: &mut Pulse, g: &mut Game, n: usize) {
+    for _ in 0..n {
+        p.advance_companion(g, Combat::default());
+        if let Some(q) = p.companion_pose() {
+            let (mut v, mut i) = (Vec::new(), Vec::new());
+            p.companion_effects(&q, &mut super::super::fx::Batch(&mut v, &mut i));
+            assert!(v.len() < 2000 && v.iter().flatten().all(|x| x.is_finite()));
+            assert!(i.iter().all(|&x| (x as usize) < v.len()));
+        }
+    }
+}
+#[test]
+fn eats_each_contact_once_refills_and_resets() {
+    let (mut p, mut g) = setup();
+    g.trigger = true;
+    g.single = true;
+    advance(&mut p, &mut g, 1);
+    assert!(p.away() && !g.trigger && !g.single);
+    advance(&mut p, &mut g, 23);
+    assert_eq!(p.state.autonomous.full, 1);
+    assert_eq!(g.ammo, 11);
+    advance(&mut p, &mut g, 26);
+    assert_eq!(p.state.autonomous.mode, Mode::Belch);
+    assert_eq!(g.ammo, Combat::default().magazine);
+    advance(&mut p, &mut g, 110);
+    assert!(!p.away());
+    assert_eq!(p.state.autonomous.count, 0);
+    p.reset();
+    assert!(p.companion_phase().is_none());
+}
+#[test]
+fn manual_call_interrupts_without_granting_uneaten_food() {
+    let (mut p, mut g) = setup();
+    advance(&mut p, &mut g, 13);
+    p.start();
+    advance(&mut p, &mut g, 1);
+    assert_eq!(p.state.autonomous.mode, Mode::Return);
+    assert!(
+        p.companion
+            .as_ref()
+            .unwrap()
+            .sizes
+            .contains(&p.state.autonomous.peak)
+    );
+    assert_eq!(g.ammo, 5);
+    assert!(!p.active());
+    advance(&mut p, &mut g, 21);
+    assert!(!p.away());
+}
+#[test]
+fn distance_schedules_one_measured_return() {
+    let (mut p, mut g) = setup();
+    advance(&mut p, &mut g, 1);
+    p.state.player = [9., 0.];
+    advance(&mut p, &mut g, 1);
+    let delay = p.state.autonomous.delayed.unwrap();
+    assert!((11..=35).contains(&delay));
+    advance(&mut p, &mut g, delay as usize + 20);
+    let pose = p.companion_pose().unwrap();
+    assert!((pose.scale * 0.85 - 30.).abs() < 0.001);
+    assert!(p.ink_phase(0.5).is_some());
+    p.companion.as_mut().unwrap().ink_impact = false;
+    assert!(p.ink_phase(0.).is_none());
+    advance(&mut p, &mut g, 32);
+    assert!(!p.away());
+}
+#[test]
+fn invalid_track_and_reversed_delay_are_rejected() {
+    let (mut p, _) = setup();
+    let c = p.companion.as_mut().unwrap();
+    c.delay_ticks = [12, 5];
+    assert!(!c.valid());
+    c.delay_ticks = [1, 1];
+    c.paths[3].clear();
+    assert!(!c.valid());
+}

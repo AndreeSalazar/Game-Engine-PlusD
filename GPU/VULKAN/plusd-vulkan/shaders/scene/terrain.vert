@@ -73,16 +73,17 @@ mat4 sampleJointAt(uint joint,float phase,vec3 animation) {
     }
     if(probeData.eye.w>=1.0 && extra+1u<uint(motion.data.length())){
         uint action=extra+2u+12u*motion.data[2]*motion.data[extra];
-        if(action+1u<uint(motion.data.length()) && (motion.data[action]==0x50414331u || motion.data[action]==0x50414332u)){
+        if(action+1u<uint(motion.data.length()) && motion.data[action]>=0x50414331u && motion.data[action]<=0x50414333u){
             float u=clamp(probeData.eye.w-1.,0.,1.);
             uint n=motion.data[action+1u];
             uint clipBase=action+2u+motion.data[2];
-            // PAC2 uses four independent ranges. Never interpolate into the next action.
-            if(motion.data[action]==0x50414332u){
-                uint slot=min(uint(u*4.),3u);
-                n/=4u;
+            // PAC2 / PAC3 have four / eight independent ranges.
+            if(motion.data[action]!=0x50414331u){
+                uint count=motion.data[action]==0x50414333u?8u:4u;
+                uint slot=min(uint(u*float(count)),count-1u);
+                n/=count;
                 clipBase+=slot*n*motion.data[2]*12u;
-                u=u*4.-float(slot);
+                u=u*float(count)-float(slot);
             }
             float frame=u*float(n-1u);
             mat4 pose=(1.-fract(frame))*jointPose(clipBase,joint,uint(frame))+fract(frame)*jointPose(clipBase,joint,min(uint(frame)+1u,n-1u));

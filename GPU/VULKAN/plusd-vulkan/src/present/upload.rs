@@ -661,6 +661,7 @@ impl<W> Present<W> {
 // layouts are unchanged. Payload uses normalized phase, not a gameplay clock.
 const ACTION_CLIP_MAGIC: u32 = 0x5041_4331;
 const ACTION_QUARTET: u32 = 0x5041_4332;
+const ACTION_OCTET: u32 = 0x5041_4333;
 fn valid_motion_tail(extra: &[u32], joints: usize) -> bool {
     if extra.is_empty() {
         return true;
@@ -680,7 +681,8 @@ fn valid_motion_tail(extra: &[u32], joints: usize) -> bool {
     };
     action.len() >= 2
         && (action[0] == ACTION_CLIP_MAGIC
-            || (action[0] == ACTION_QUARTET && action[1] >= 8 && action[1].is_multiple_of(4)))
+            || (action[0] == ACTION_QUARTET && action[1] >= 8 && action[1].is_multiple_of(4))
+            || (action[0] == ACTION_OCTET && action[1] >= 16 && action[1].is_multiple_of(8)))
         && (2..=4096).contains(&action[1])
         && action.len() == 2 + joints + 12 * joints * action[1] as usize
         && action[2..2 + joints]
@@ -707,6 +709,15 @@ fn validates_optional_action_tail_without_breaking_legacy_idle() {
     quartet[idle.len() + 1] = 8;
     quartet.extend([0; 72]);
     assert!(valid_motion_tail(&quartet, 1));
+    let mut octet = quartet.clone();
+    octet[idle.len()] = ACTION_OCTET;
+    assert!(!valid_motion_tail(&octet, 1));
+    octet[idle.len() + 1] = 16;
+    octet.extend([0; 96]);
+    assert!(valid_motion_tail(&octet, 1));
+    octet[idle.len() + 1] = 20;
+    octet.extend([0; 48]);
+    assert!(!valid_motion_tail(&octet, 1));
     quartet[idle.len() + 1] = 9;
     quartet.extend([0; 12]);
     assert!(!valid_motion_tail(&quartet, 1));

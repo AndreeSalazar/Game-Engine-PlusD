@@ -242,6 +242,7 @@ float winterSkyNoise(vec2 p){
 #include "scene-probe-data.glsl"
 #include "refuge-room.glsl"
 #include "refuge-map.glsl"
+#include "ink-impact.glsl"
 bool hasCycle(){return settings.lightDir!=0u;}
 vec3 skyLight(){vec4 s=unpackUnorm4x8(settings.skyAmbient);return hasCycle()?s.rgb*(5.0*s.a):vec3(1.0);}
 vec3 keyLight(){return hasCycle()?unpackUnorm4x8(settings.keyCloud).rgb*settings.strength:vec3(1.0);}
@@ -637,6 +638,8 @@ void main(){
  }else if(((settings.lightDir>>24)&3u)==2u) color=filmicAces(color);
  float nightVision=fract(settings.oldLens.y)*4.0;
  if(settings.materialView==0.0 && nightVision>0.0) color=neuronalNightVision(color,nightVision);
+ if(settings.materialView==0. && probeData.refugeRoute[1].z<=-1.)
+     color=inkImpact(color,gl_FragCoord.xy,vec2(size),-1.-probeData.refugeRoute[1].z);
  if(probeData.refugeRoute[1].z>0.5)
      color=composeRefugeMap(color,gl_FragCoord.xy,vec2(size));
  // Optional generic meter, drawn in final display space after scene effects.

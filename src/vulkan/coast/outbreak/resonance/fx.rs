@@ -119,14 +119,16 @@ impl Pulse {
             rest.resize(v.len(), [-1., -1., 0.]);
         }
         // A skinned compact prop is already visible in the actor pass outside the cast.
-        if !self.active() && (self.grip.is_some() || g.enemies.is_empty()) {
+        let extra = self.companion_pose();
+        if extra.is_none() && !self.active() && (self.grip.is_some() || g.enemies.is_empty()) {
             return;
         }
         let k = self.pullback();
         let time = g.clock;
         let beat = (time * 8.).sin().max(0.).powi(4);
         let t = f32::from(self.state.tick);
-        let pose = self.pose(k, beat);
+        let independent = extra.is_some();
+        let pose = extra.unwrap_or_else(|| self.pose(k, beat));
         let ctr = pose.center;
         let (s, c) = pose.heading.sin_cos();
         let (sp, cp) = pose.pitch.sin_cos();
@@ -186,6 +188,10 @@ impl Pulse {
                 ]);
             }
             i.extend(part.i.iter().map(|n| base + n));
+        }
+        if independent {
+            self.companion_effects(&pose, &mut Batch(v, i));
+            return;
         }
         if let Some(track) = &self.grip {
             track.tethers(self, &pose, &mut Batch(v, i));
