@@ -1,6 +1,6 @@
-# MASTER CPU 0.1 — estándares de equipo y simulación adaptativa
+# MASTER CPU 0.2 — estándares de equipo y simulación adaptativa
 
-Fecha: 31/12/2026. Estado: **amarillo — contrato de diseño; no implementado ni certificado**.
+Fecha: 31/12/2026. Estado: **amarillo — contrato de diseño; política adaptativa aún no implementada ni certificada**.
 Autor del motor: Eddi Andreé Salazar Matos. Carril H4/H5, independiente del director M35.
 
 ## 1. Referencia de mercado, no requisitos comerciales
@@ -52,7 +52,7 @@ se eligen por separado, porque una CPU potente puede acompañar una GPU modesta.
 
 La máquina de desarrollo (Ryzen 5600X 6C/12T, RTX 3060 12 GB) cruza
 categorías: CPU estándar y GPU con capacidad de memoria superior; no se activa
-automáticamente el modo entusiasta. RAM real aún debe medirse. No asignar tantos
+automáticamente el modo entusiasta. RAM visible medida: 16.309,59 MiB; véase MCPU-P02.1. No asignar tantos
 workers disponibles que desplacen carriles críticos. Inicial: reservar al menos
 2 lógicos fuera del pool; limitar por disponibilidad del proceso, dejar margen
 para audio/ventana/render y no crear un pool por subsistema. En 1–2 lógicos,
@@ -178,3 +178,7 @@ solo por un preset. Distinguir individuos activos, renderizados y agregados.
 
 Primer paso: P01 y P02. M35 tiene su propio examen de regresión; no mezclar
 las modificaciones ni sustituir el Runtime oficial hasta pasar sus gates.
+
+## 6. Ampliación 0.2: medición y leyes 25–32
+
+[MCPU-P02.1](MASTER-CPU-MEDICION-01.md) contiene ocho reglas adicionales de evidencia, resultados de RAM/VRAM/CPU/GPU medidos en el proceso y prioridades por carril. El clasificador y la política adaptativa aún no se han implementado.

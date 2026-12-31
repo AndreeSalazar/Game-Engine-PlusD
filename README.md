@@ -72,7 +72,23 @@ El objetivo "sin pantallas de carga" debe probarse con movimiento, tren, puerto,
 
 ### MASTER CPU: estándar de hardware y simulación adaptativa
 
-[Contrato MASTER CPU 0.1](docs/MASTER-CPU-ESTANDAR.md): encuesta Steam, perfiles independientes, 24 leyes y examen de carga. Estado amarillo: diseño, no runtime activado.
+[Contrato MASTER CPU 0.2](docs/MASTER-CPU-ESTANDAR.md): encuesta Steam, perfiles independientes, 32 leyes y siete exámenes. Política adaptativa en diseño; P02 tiene una medición corta real, no certificar aún.
+
+**MCPU-P02.1, 31/12/2026 — RTX 3060 12 GiB, Ryzen 5600X 6C/12T, RAM visible 15,93 GiB.** AXIOM M01, 1080p raster/high, 1800 cuadros sin límite en 18,681 s (96,36 FPS medio), exit 0; no VUID observado. Siete muestras estables:
+
+| Recurso | Medición real | Estado / límite |
+|---|---|---|
+| RAM física del proceso | 290,38 MiB; pico 432,35 MiB | Verde local; persistencia de 30 min pendiente |
+| Memoria privada comprometida | 481,33 MiB; máximo muestreado 564,79 MiB | Verde local, bajo objetivo estándar 4 GiB |
+| VRAM dedicada del proceso | 242,12 MiB; máximo muestreado 247,65 MiB | Verde local; comparar presupuesto dinámico de heap |
+| GPU compartida del proceso | 21,88 MiB | Verde local; no sumar con RAM a ciegas |
+| CPU del proceso | 2,19% medio; hilo más activo 21,51–28,92% de un lógico | Verde local; perfilar tareas y camino crítico |
+| GPU | Global 80–88%; motor WDDM del PID 74,86–82,40% | Amarillo; medir tiempos GPU por pase |
+| Cadencia | 96,36 FPS promedio en banco corto | Amarillo global: p95/p99 y 30 min pendientes |
+
+No sumar RAM privada/física ni GPU compartida. La memoria GPU nominal no equivale al presupuesto válido. [Método, fuentes de contadores, límites, prioridades y estado P01–P07](docs/MASTER-CPU-MEDICION-01.md).
+
+**M36**: cuatro gestos contextuales, ondas y cámara descritos en [contrato M36](docs/M36-GESTOS.md), 192 pruebas de aplicación y 83 de backend informadas en su evidencia. M35 director nativo sigue separado hasta cerrar regresión. La prioridad de MASTER CPU es instrumentación y clasificación antes de ampliar densidad, seguida de simulación escalable y Loader L08/L09. No cambiar el render estable por acumular técnicas.
 
 ### CPU crítico: Rust + NASM (plusd-cpu-kernels 0.1.3)
 
