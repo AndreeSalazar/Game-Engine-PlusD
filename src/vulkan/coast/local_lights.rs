@@ -162,10 +162,77 @@ fn cross(a: Vec3, b: Vec3) -> Vec3 {
     ]
 }
 
+#[derive(Clone, Copy)]
+struct ViewHint {
+    basis: [[f32; 3]; 4],
+    focal: f32,
+    aspect: f32,
+    water: Option<f32>,
+}
+impl ViewHint {
+    fn valid(self) -> bool {
+        self.basis.iter().flatten().all(|v| v.is_finite())
+            && (0.2..=12.).contains(&self.focal)
+            && (0.5..=4.).contains(&self.aspect)
+            && self.water.is_none_or(f32::is_finite)
+    }
+    fn similar(self, old: Self) -> bool {
+        dot(
+            sub(self.basis[0], old.basis[0]),
+            sub(self.basis[0], old.basis[0]),
+        ) < 0.64
+            && (1..4).all(|i| dot(self.basis[i], old.basis[i]) > 0.98)
+            && (self.focal - old.focal).abs() < 0.02 * old.focal
+            && (self.aspect - old.aspect).abs() < 0.01
+            && self.water == old.water
+    }
+    fn point(self, d: f32, x: f32, y: f32) -> Vec3 {
+        std::array::from_fn(|i| {
+            self.basis[0][i]
+                + self.basis[3][i] * d
+                + self.basis[1][i] * x * d * self.aspect / self.focal
+                + self.basis[2][i] * y * d / self.focal
+        })
+    }
+    fn samples(self) -> Vec<(Vec3, f32, bool)> {
+        let mut samples = Vec::with_capacity(24);
+        let [x, y, z] = self.basis[0];
+        samples.extend([
+            (self.basis[0], 1., true),
+            ([x, y - 1.25, z], 1., true),
+            (self.point(4., 0., 0.), 1., true),
+            (self.point(8., 0., 0.), 1., true),
+        ]);
+        for (d, w) in [(12., 0.85), (26., 0.55)] {
+            for (x, y) in [(0., 0.), (-0.72, 0.), (0.72, 0.), (0., 0.55), (0., -0.55)] {
+                samples.push((self.point(d, x, y), w, false));
+            }
+        }
+        // A mirror observer is a demand hint; never allocate a second set.
+        if let Some(level) = self.water {
+            let mut mirror = self;
+            mirror.basis[0][1] = 2. * level - mirror.basis[0][1];
+            for a in &mut mirror.basis[1..] {
+                a[1] = -a[1];
+            }
+            for d in [12., 26.] {
+                for x in [-0.72, 0., 0.72] {
+                    let p = mirror.point(d, x, 0.);
+                    if p[1] >= level {
+                        samples.push((p, 0.65, false));
+                    }
+                }
+            }
+        }
+        samples
+    }
+}
+
 pub(super) struct Adaptive {
     pool: Vec<ScenePointLight>,
     active: Vec<usize>,
     last: Option<(Vec3, Vec3)>,
+    last_view: Option<ViewHint>,
 }
 impl Adaptive {
     fn selected(&self) -> Vec<ScenePointLight> {
@@ -217,6 +284,59 @@ impl Adaptive {
             ahead(10.),
         ])
     }
+    /// Bounded heuristic for the eight resident slots. Near lights reserve
+    /// at most two seats; other seats admit lateral, upper and reflected demand.
+    fn update_view(&mut self, hint: ViewHint) -> bool {
+        if !hint.valid() {
+            self.last_view = None;
+            return self.update(hint.basis[0], hint.basis[3]);
+        }
+        if self.last_view.is_some_and(|old| hint.similar(old)) {
+            return false;
+        }
+        self.last_view = Some(hint);
+        let samples = hint.samples();
+        let mut scores: Vec<_> = self
+            .pool
+            .iter()
+            .enumerate()
+            .filter_map(|(id, light)| {
+                let mut best = 0.0f32;
+                let mut near = 0.0f32;
+                for &(p, weight, critical) in &samples {
+                    let s = light.score(p);
+                    best = best.max(s * weight);
+                    if critical {
+                        near = near.max(s);
+                    }
+                }
+                let stable = if self.active.contains(&id) { 1.2 } else { 1. };
+                (best > 0.).then_some((id, best * stable, near * stable))
+            })
+            .collect();
+        scores.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.0.cmp(&b.0)));
+        let mut next: Vec<_> = scores
+            .iter()
+            .filter(|v| v.2 > 0.)
+            .take(2)
+            .map(|v| v.0)
+            .collect();
+        scores.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        for &(id, _, _) in &scores {
+            if next.len() == MAX_ACTIVE {
+                break;
+            }
+            if !next.contains(&id) {
+                next.push(id);
+            }
+        }
+        next.sort_unstable();
+        if next == self.active {
+            return false;
+        }
+        self.active = next;
+        true
+    }
     pub(super) fn count(&self) -> usize {
         self.pool.len()
     }
@@ -251,6 +371,7 @@ fn parse(
                 pool: pool.lights,
                 active: Vec::new(),
                 last: None,
+                last_view: None,
             };
             let [x, y, z] = origin;
             state.rank(&[[x, y, z], [x, y + 1.3, z]]);
@@ -290,8 +411,24 @@ impl Coast {
         basis: [[f32; 3]; 4],
         present: &mut Present<Window>,
     ) -> Result<(), Box<dyn Error>> {
+        let use_view = std::env::var_os("PLUSD_LIGHT_VIEW").is_some_and(|v| v == "1");
+        let hint = if use_view {
+            let [w, h] = present.extent();
+            let focal = present.previous_scene_view().map_or(1., |(v, _)| v.focal);
+            Some(ViewHint {
+                basis,
+                focal,
+                aspect: w as f32 / h.max(1) as f32,
+                water: present.planar_water_level(),
+            })
+        } else {
+            None
+        };
         if let Some(state) = &mut self.adaptive_lights
-            && state.update(basis[0], basis[3])
+            && match hint {
+                Some(h) => state.update_view(h),
+                None => state.update(basis[0], basis[3]),
+            }
         {
             let next = state.selected();
             let packets: Vec<_> = next.iter().map(ScenePointLight::packet).collect();
@@ -328,6 +465,7 @@ mod tests {
             pool: (0..18).map(|n| point(n as f32 * 2.)).collect(),
             active: vec![],
             last: None,
+            last_view: None,
         };
         assert!(a.update([2., 1., 0.], [1., 0., 0.]));
         assert!(a.active.len() <= 8);
@@ -339,6 +477,72 @@ mod tests {
         assert!(a.active.windows(2).all(|p| p[0] < p[1]));
         assert!(a.update([100., 1., 0.], [1., 0., 0.]));
         assert!(a.active.is_empty());
+    }
+    #[test]
+    fn view_director_keeps_near_and_admits_lateral_lights() {
+        let make = |p: Vec3, r: f32| ScenePointLight {
+            position: p,
+            radius: r,
+            color: [1.; 3],
+            lumens: 400.,
+            area: None,
+            shadow: None,
+        };
+        let pool = vec![
+            make([0., 3., -2.], 6.),
+            make([0., 3., -5.], 6.),
+            make([-15., 2., -12.], 4.),
+            make([15., 2., -12.], 4.),
+            make([80., 2., -12.], 2.),
+        ];
+        let mut legacy = Adaptive {
+            pool: pool.clone(),
+            active: vec![],
+            last: None,
+            last_view: None,
+        };
+        let mut view = Adaptive {
+            pool,
+            active: vec![],
+            last: None,
+            last_view: None,
+        };
+        let hint = ViewHint {
+            basis: [[0., 2., 0.], [1., 0., 0.], [0., 1., 0.], [0., 0., -1.]],
+            focal: 1.,
+            aspect: 16. / 9.,
+            water: None,
+        };
+        assert!(legacy.update(hint.basis[0], hint.basis[3]));
+        assert_eq!(legacy.active, vec![0, 1]);
+        assert!(view.update_view(hint));
+        assert_eq!(view.active, vec![0, 1, 2, 3]);
+        assert!(!view.update_view(hint));
+        let zoom = ViewHint { focal: 4., ..hint };
+        assert!(view.update_view(zoom));
+        assert_eq!(view.active, vec![0, 1]);
+    }
+    #[test]
+    fn reflected_hint_adds_above_plane_samples_only() {
+        let hint = ViewHint {
+            basis: [
+                [0., 2., 0.],
+                [1., 0., 0.],
+                [0., 0.8, -0.6],
+                [0., -0.6, -0.8],
+            ],
+            focal: 1.,
+            aspect: 16. / 9.,
+            water: Some(0.),
+        };
+        let plain = ViewHint {
+            water: None,
+            ..hint
+        };
+        let a = plain.samples();
+        let b = hint.samples();
+        assert!(b.len() > a.len() && b.len() <= 24);
+        assert!(b[a.len()..].iter().all(|v| v.0[1] >= 0. && !v.2));
     }
     #[test]
     fn area_direction_footprint_and_shape_packet_are_preserved() {

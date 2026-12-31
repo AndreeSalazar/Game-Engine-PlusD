@@ -61,6 +61,8 @@ Balance: 1 verde local, 6 amarillos, 1 pendiente de cierre. No es un porcentaje 
 
 [RT-LOD optativo 0.1/0.2](docs/RT-LOD.md): proxy de interseccion certificado y presupuesto de rayos secundarios por huella, pruebas RTX 3060 y limites. No sustituye Raster ni certifica RT global.
 
+[Director de luz espacial 0.1](docs/DIRECTOR-LUZ-ESPACIAL.md): seleccion optativa hasta 8 luces relevantes de pool 256, evidencia Vulkan y futuras puertas de luces/sombras.
+
 ### Loader 0.2.2: qué falta terminar
 
 | Ley | Estado | Evidencia / cierre |
