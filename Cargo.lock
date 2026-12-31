@@ -528,6 +528,7 @@ dependencies = [
  "plusd-host-port",
  "plusd-kernel-gpu",
  "plusd-loading",
+ "plusd-lvc",
  "plusd-physics",
  "plusd-render",
  "plusd-rvs",
@@ -1465,6 +1466,10 @@ version = "0.1.0"
 [[package]]
 name = "plusd-loading"
 version = "0.2.2"
+
+[[package]]
+name = "plusd-lvc"
+version = "0.1.0"
 
 [[package]]
 name = "plusd-physics"

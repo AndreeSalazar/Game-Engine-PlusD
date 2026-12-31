@@ -88,3 +88,5 @@ admitido y estado preparado/residente/fence, integrar frustum actual
 del host cuando esté libre su carril, escena con giro de 180° y titanes
 dominantes. No sustituir assets críticos ni cargar variantes de máxima
 calidad por el simple hecho de tener VRAM libre.
+
+Continuación: [LVC 0.1](LOADING-10-LVC.md), contrato y banco de representaciones con coste tipado. Integración visual pendiente.

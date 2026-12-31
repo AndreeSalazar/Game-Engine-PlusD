@@ -1,0 +1,9 @@
+[package]
+name = "plusd-lvc"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "LOD Vectorial Continuo: error proyectado y ciclo de representacion"
+
+[lints]
+workspace = true

@@ -19,6 +19,7 @@ members = [
     "crates/plusd-shadow",
     "crates/plusd-rvs",
     "crates/plusd-loading",
+    "crates/plusd-lvc",
     "crates/plusd-vfx",
     "crates/plusd-cpu-kernels",
 ]
@@ -56,6 +57,7 @@ vulkan-preview = [
     "plusd-vulkan/preview",
     "dep:plusd-rvs",
     "dep:plusd-loading",
+    "dep:plusd-lvc",
     "dep:plusd-vfx",
     "dep:plusd-cpu-kernels",
     "dep:plusd-destruction",
@@ -83,6 +85,11 @@ name = "plusd-vulkan"
 path = "src/bin/plusd-vulkan.rs"
 required-features = ["vulkan-preview"]
 
+[[bin]]
+name = "plusd-lvc-exam"
+path = "src/bin/plusd-lvc-exam.rs"
+required-features = ["vulkan-preview"]
+
 [[example]]
 name = "host_port_dx12"
 path = "GPU/D3D12/host_port_dx12.rs"
@@ -96,6 +103,7 @@ required-features = ["wgpu-game"]
 [dependencies]
 plusd-rvs = { path = "crates/plusd-rvs", optional = true }
 plusd-loading = { path = "crates/plusd-loading", optional = true }
+plusd-lvc = { path = "crates/plusd-lvc", optional = true }
 plusd-vfx = { path = "crates/plusd-vfx", optional = true }
 plusd-cpu-kernels = { path = "crates/plusd-cpu-kernels", optional = true }
 plusd-physics = { path = "crates/plusd-physics", optional = true }

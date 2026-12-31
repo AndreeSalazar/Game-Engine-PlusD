@@ -285,6 +285,8 @@ El [plan H0-H7](docs/PLAN-MADUREZ-HIBRIDA.md) documenta las rutas optativas de R
 
 [VFX Maestro](docs/VFX-MAESTRO.md): 16 leyes, crate Rust y carriles de calidad, visibilidad e instancias.
 
+[LVC 0.1](docs/LOADING-10-LVC.md): regla de error proyectado, transición y ciclo de representaciones compatible con Loader; render en desarrollo.
+
 ## Prioridades
 
 1. Cerrar la línea base P0 de Costa con perfiles de día/noche, revisión visual y medición reproducible.
