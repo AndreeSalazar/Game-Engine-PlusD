@@ -252,9 +252,25 @@ y antebrazos; los contactos de pies ya tienen su propia capa M53.
 
 Prueba con 49 clips, 2.943 muestras autorales, 26/26 poses detectadas corregidas
 por las sondas (0.794807 a 0.000000). Ocho comparaciones de imagen y cuatro
-vistas reales de malla via SUPER GRAFO. En Vulkan 2.940 cuadros de galeria:
+vistas reales de malla via SUPER GRAFO. En Vulkan 2.940 cuadros de replay:
 60 correcciones, 14.728252 a 1.322055, 0 rechazos y 0 fallback. Replay de 858
 cuadros: 36 correcciones, 8.768084 a 0.778730; 15/15 eventos externos identicos.
 Sin VUID ni SYNC; 173.44 FPS sin guardia vs 161.36 con guardia (una pasada,
 720p, no una certificacion de rendimiento). La resistencia continua queda
 pendiente, y nuevas criaturas requieren calibracion de sus propios volumenes.
+
+
+### M56: transiciones de capas externas
+
+`PoseBridge` guarda la ultima pose compuesta (TRS local) y funde hacia el
+nuevo objetivo incluso al interrumpir la transicion. Conserva la raiz objetivo,
+no reinicia reloj ni mueve al actor. Se aplica antes de contactos/agarre; la
+receta `presentation.traversal_fade` es optativa. Los cues opcionales
+`walk_to_run` y `run_to_walk` distinguen cambio de marcha de arranque/frenada.
+El inspector y auditor pueden revisar una pose central por clip desde cuatro
+vistas (`PLUSD_ANIMATION_AUDIT_ALL_VIEWS`). No añade reglas de juego.
+Banco real 93 clips, 4.319 muestras, 8 slots PAC. Galeria 5.580 cuadros,
+93/93 clips registrados, 61 cuadros con contacto y 110 correcciones,
+1.844692 a 0.000000 segun sondas, cero VUID/SYNC. Pistas de travesia
+6/6 y 8/8 identicas, 9 puentes observados; 15/15 eventos de patio identicos.
+Resistencia de 30/60 minutos y contactos de accesorios complejos pendientes.

@@ -327,6 +327,23 @@ mod audit {
                 n += u64::from(r.before.count > 0);
                 c += u64::from(r.accepted > 0);
                 rejects += u64::from(r.rejected);
+                // Optional contact-sheet samples of every clip at normalized phase 1/2.
+                // Use identical cameras and transforms before/after; output remains explicit.
+                if f == count / 2 && env::var_os("PLUSD_ANIMATION_AUDIT_ALL_VIEWS").is_some() {
+                    let sample = Shot {
+                        clip: i,
+                        frame: f,
+                        phase,
+                        before: original.clone(),
+                        after: pose.clone(),
+                        gain: 0.,
+                        raw: r.before.total,
+                        left: r.after.total,
+                        world: None,
+                        bx: None,
+                    };
+                    pictures(out, &format!("clip-{i:03}"), &sample, &mut mesh)?;
+                }
                 let gain = r.before.total - r.after.total;
                 if gain > 0. && shot.as_ref().is_none_or(|s| gain > s.gain) {
                     shot = Some(Shot {

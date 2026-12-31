@@ -2,7 +2,7 @@
 //! and traversal signals; never decides movement, damage or world state.
 use plusd_animation::{
     ContactFrame, ContactSettings, FootContacts, FootSpec, GraphRecipe, GripContact, Interpolation,
-    PhaseLayer, StateGraph,
+    PhaseLayer, PoseBridge, StateGraph,
 };
 use serde::Deserialize;
 
@@ -16,6 +16,7 @@ pub(super) struct PresentationRecipe {
     traversal: Option<[Option<String>; 8]>,
     #[serde(default)]
     air_tail: Option<String>,
+    traversal_fade: Option<f32>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -57,6 +58,8 @@ struct TransitionsRecipe {
     stop_run: String,
     turn_left: String,
     turn_right: String,
+    walk_to_run: Option<String>,
+    run_to_walk: Option<String>,
 }
 #[derive(Clone, Copy)]
 struct Cue {
@@ -95,7 +98,8 @@ pub(super) struct Presentation {
     support: Vec<(usize, [f32; 2], f32)>,
     hold: Option<Hold>,
     grip: Option<Grip>,
-    cues: Option<[(usize, f32); 6]>,
+    cues: Option<[(usize, f32); 8]>,
+    switch_cues: bool,
     cue: Option<Cue>,
     previous: Option<Cue>,
     moving: bool,
@@ -104,6 +108,7 @@ pub(super) struct Presentation {
     traversal: [Option<usize>; 8],
     air_tail: Option<usize>,
     last_traversal: Option<usize>,
+    traversal_bridge: Option<PoseBridge>,
     clock: f32,
     dt: f32,
     audit: bool,
@@ -208,8 +213,15 @@ impl Presentation {
             });
         }
         let mut cues = None;
+        let mut switch_cues = false;
         if let Some(t) = c.transitions {
-            let mut slots = [(0, 0.); 6];
+            let mut slots = [(0, 0.); 8];
+            switch_cues = t.walk_to_run.is_some() && t.run_to_walk.is_some();
+            if t.walk_to_run.is_some() != t.run_to_walk.is_some() {
+                return Err("gait switch cues require both directions");
+            }
+            let wtr = t.walk_to_run.unwrap_or_else(|| t.start_run.clone());
+            let rtw = t.run_to_walk.unwrap_or_else(|| t.start_walk.clone());
             for (slot, name) in slots.iter_mut().zip([
                 t.start_walk,
                 t.stop_walk,
@@ -217,6 +229,8 @@ impl Presentation {
                 t.stop_run,
                 t.turn_left,
                 t.turn_right,
+                wtr,
+                rtw,
             ]) {
                 let i = clip(names, &name)?;
                 let d = graph.director_mut();
@@ -243,12 +257,17 @@ impl Presentation {
                 .director_mut()
                 .set_clip_interpolation(i, Interpolation::Linear)?;
         }
+        let traversal_bridge = c
+            .traversal_fade
+            .map(|seconds| PoseBridge::new(graph.director(), seconds))
+            .transpose()?;
         Ok(Self {
             contacts,
             support,
             hold,
             grip,
             cues,
+            switch_cues,
             cue: None,
             previous: None,
             moving: false,
@@ -257,6 +276,7 @@ impl Presentation {
             traversal,
             air_tail,
             last_traversal: None,
+            traversal_bridge,
             clock: 0.,
             dt: 0.,
             audit: std::env::var_os("PLUSD_ANIMATION_CONTACT_AUDIT").is_some(),
@@ -295,7 +315,9 @@ impl Presentation {
             }
         }
         let moving = side.abs() + front.abs() > 0.01;
-        let mut event = if moving && (!self.moving || run != self.running) {
+        let mut event = if self.switch_cues && moving && self.moving && run != self.running {
+            Some(if run { 6 } else { 7 })
+        } else if moving && (!self.moving || run != self.running) {
             Some(if run { 2 } else { 0 })
         } else if !moving && self.moving {
             Some(if self.running { 3 } else { 1 })
@@ -432,6 +454,20 @@ impl Presentation {
         }
         let active = frame.is_some_and(|f| f.enabled) && traversal.is_none();
         graph.director_mut().compose_phase_layers(&layers[..len])?;
+        if let Some(bridge) = &mut self.traversal_bridge {
+            let report = bridge.apply(
+                graph.director_mut(),
+                traversal_sample.map(|(slot, _, _)| slot as u32),
+                dt,
+            )?;
+            if self.audit && report.started {
+                eprintln!(
+                    "Director presentation bridge key={:?} progress={:.3}",
+                    traversal_sample.map(|(slot, _, _)| slot),
+                    report.progress
+                );
+            }
+        }
         let mut protection = 0.;
         if let Some(contacts) = &mut self.contacts {
             if let Some(mut f) = frame.filter(|_| active) {
