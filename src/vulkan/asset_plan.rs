@@ -216,12 +216,19 @@ fn cost_report(root: &Path, g: &Graph) -> Result<Value, Box<dyn Error>> {
 }
 
 pub(crate) fn report(directory: &Path) -> Result<Value, Box<dyn Error>> {
-    report_inner(directory, false)
+    report_inner(directory, false, false)
 }
 pub(crate) fn report_costs(directory: &Path) -> Result<Value, Box<dyn Error>> {
-    report_inner(directory, true)
+    report_inner(directory, true, false)
 }
-fn report_inner(directory: &Path, include_costs: bool) -> Result<Value, Box<dyn Error>> {
+pub(crate) fn verify_lvc(directory: &Path) -> Result<Value, Box<dyn Error>> {
+    report_inner(directory, true, true)
+}
+fn report_inner(
+    directory: &Path,
+    include_costs: bool,
+    verify_lvc: bool,
+) -> Result<Value, Box<dyn Error>> {
     let root = directory.canonicalize()?;
     let manifest = root.join("ProjectSettings/Project.json").canonicalize()?;
     if !manifest.starts_with(root.join("ProjectSettings")) {
@@ -262,10 +269,34 @@ fn report_inner(directory: &Path, include_costs: bool) -> Result<Value, Box<dyn 
         )?;
     }
     let high = matches!(project.surface_quality, SurfaceQuality::High);
+    let mut lvc_rows = Vec::new();
     if let Some(layers) = v.get("layers").and_then(Value::as_array) {
         for (n, layer) in layers.iter().enumerate() {
             let name = field(layer, "file").ok_or("layer file missing")?;
             let (id, path) = geometry(&mut b, base, name, scene, Demand::Near)?;
+            if let Some(mut recipe) = crate::coast::lvc_manifest::Recipe::parse(base, layer)? {
+                if lvc_rows.len() >= 256 {
+                    return Err("too many LVC chains".into());
+                }
+                let lo = b.file(
+                    &recipe.candidates[0].path,
+                    Kind::Geometry,
+                    Demand::Deferred,
+                    &[scene],
+                )?;
+                let med = b.file(
+                    &recipe.candidates[1].path,
+                    Kind::Geometry,
+                    Demand::Deferred,
+                    &[scene],
+                )?;
+                let mut row = recipe.report([lo, med, id]);
+                row["layer"] = json!(n);
+                if verify_lvc {
+                    row["validation"] = recipe.verify()?;
+                }
+                lvc_rows.push(row);
+            }
             if high && layer.get("material").and_then(Value::as_u64) == Some(437) {
                 let mut deps = vec![id];
                 deps.extend(atlas(&mut b, &path, scene, Demand::Near)?);
@@ -356,6 +387,12 @@ fn report_inner(directory: &Path, include_costs: bool) -> Result<Value, Box<dyn 
     let mut report = json!({"schema":"plusd.loader.metadata.v1","project":project.name,"source_bytes":total,"source_budget_per_wave":32*1024*1024,
     "declared_high":high,"max_jobs":4,"nodes":nodes,"waves":plan.batches,"blocked":plan.blocked.iter().map(|(i,b)|json!({"id":i,"reason":format!("{b:?}")})).collect::<Vec<_>>(),
     "unmodeled":unknown,"runtime_streaming":false,"note":"Declared source bytes only; proposed priority, not runtime RAM/VRAM or readiness."});
+    if verify_lvc && lvc_rows.is_empty() {
+        return Err("no authored LVC chain".into());
+    }
+    if !lvc_rows.is_empty() {
+        report["lvc_chains"] = json!(lvc_rows);
+    }
     if include_costs {
         report["schema"] = json!("plusd.loader.metadata.v2");
         report["payload_plan"] = cost_report(&b.root, &g)?;

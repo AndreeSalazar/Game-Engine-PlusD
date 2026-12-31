@@ -69,3 +69,5 @@ bytes. Pico simultáneo 51.472 bytes, dentro del límite declarado.
 La referencia baja tiene 93,75% menos triángulos que la alta en este banco.
 La prueba no mide render, latencia, VRAM real ni garantiza ausencia de popping.
 Evidencia local: No incluye\LVC\20261231-104845-995/result.json, SHA256 CB2AE70FE0EA5DB06CFC2D8CCF3F97062D7B532D28B9264C3B895D7A3AE7C850.
+
+V2: [cadena de autor y validación real de Loader](LOADING-11-LVC-MANIFEST.md). Pendientes admisión global y sustitución runtime.

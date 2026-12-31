@@ -7,6 +7,7 @@ mod glass;
 mod grass;
 mod inspection;
 mod local_lights;
+pub(crate) mod lvc_manifest;
 use local_lights::{AreaShape, ScenePointLight};
 mod outbreak;
 mod palms;

@@ -189,6 +189,43 @@ impl Cache {
             gpu_stage: plusd_loading::gpu::GpuStage::new(64 * 1024 * 1024, 24, 8 * 1024 * 1024),
         })
     }
+    // Host-only LVC validation using the exact existing queue/reservation/decode.
+    pub(super) fn lvc_exam() -> io::Result<Self> {
+        Self::with_workers(2)
+    }
+    pub(super) fn lvc_exam_peak(&self) -> usize {
+        self.budget.peak_bytes()
+    }
+    pub(super) fn lvc_exam_take(
+        &mut self,
+        layers: &mut [Layer; 3],
+        id: usize,
+    ) -> io::Result<Prepared> {
+        if id >= layers.len() || !self.pending.is_empty() || !self.ready.is_empty() {
+            return Err(io::Error::other("LVC exam busy or invalid candidate"));
+        }
+        for (i, l) in layers.iter_mut().enumerate() {
+            l.resident = i != id;
+        }
+        let b = layers[id].bounds;
+        let center = [b[0] * 0.5 + b[2] * 0.5, b[1] * 0.5 + b[3] * 0.5];
+        self.schedule(layers, center, center);
+        let mut mesh = None;
+        let start = Instant::now();
+        while start.elapsed() < std::time::Duration::from_secs(10) {
+            self.poll(layers, center, center);
+            if self.ready.contains_key(&id) {
+                mesh = self.take(id);
+                break;
+            }
+            if self.pending.is_empty() {
+                break;
+            }
+            thread::sleep(std::time::Duration::from_millis(1));
+        }
+        mesh.ok_or_else(|| io::Error::other("LVC candidate failed or exceeded staging/deadline"))
+    }
+
     pub(super) fn vectorial_enabled(&self) -> bool {
         self.vectorial_enabled
     }
