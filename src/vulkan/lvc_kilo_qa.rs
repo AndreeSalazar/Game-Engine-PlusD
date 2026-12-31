@@ -10,6 +10,9 @@ pub(crate) fn prepare<W>(
     v: &mut TerrainView,
     out: &Path,
 ) -> Result<Option<PathBuf>, Box<dyn Error>> {
+    if std::env::var("PLUSD_SHADOW_CASCADE_QA").as_deref() == Ok("1") {
+        return shadow_cadence(p, frame, v, out);
+    }
     if std::env::var("PLUSD_TEMPORAL_LOD_QA").as_deref() == Ok("1") {
         return temporal(frame, v, out);
     }
@@ -103,6 +106,47 @@ fn temporal(
     if frame % 80 == 79 {
         eprintln!("LVC_TEMPORAL_QA frame={frame} z={z}");
         Ok(Some(out.join(format!("temporal-{frame:03}.png"))))
+    } else {
+        Ok(None)
+    }
+}
+
+fn shadow_cadence<W>(
+    p: &mut Present<W>,
+    frame: u32,
+    v: &mut TerrainView,
+    out: &Path,
+) -> Result<Option<PathBuf>, Box<dyn Error>> {
+    // Bank contains only static geometry; freeze the unused actor clock for A/B.
+    p.set_actor_locomotion([0.; 4], 0., 0., 0.);
+    // Motion in the directional-light plane; far texels are larger.
+    let r = [-0.85_f32, 0.44];
+    let n = r[0].hypot(r[1]);
+    let (offset, yaw) = match frame {
+        0..80 => (0., 0.),
+        80..160 => ((frame - 80) as f32 * 0.006, 0.),
+        160..240 => (
+            0.48 + (frame - 160) as f32 * 0.04,
+            0.002 * (frame - 160) as f32,
+        ),
+        _ => (4.0, 0.15),
+    };
+    let (s, c) = yaw.sin_cos();
+    v.basis = [
+        [offset * r[0] / n, 2.2, offset * r[1] / n],
+        [c, 0., s],
+        [0., 1., 0.],
+        [s, 0., -c],
+    ];
+    v.focal = 1.;
+    v.near = 0.1;
+    v.far = 300.;
+    if std::env::var_os("PLUSD_SHADOW_CASCADE_DIAG").is_some() {
+        p.set_material_view(13);
+    }
+    if frame % 80 == 79 {
+        eprintln!("LVC_SHADOW_QA frame={frame} offset={offset}");
+        Ok(Some(out.join(format!("shadow-{frame:03}.png"))))
     } else {
         Ok(None)
     }

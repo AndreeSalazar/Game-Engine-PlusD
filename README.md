@@ -293,6 +293,8 @@ El [plan H0-H7](docs/PLAN-MADUREZ-HIBRIDA.md) documenta las rutas optativas de R
 
 [LVC V6.2](docs/LOADING-18-LVC-TEMPORAL.md): cadencia visual regional de clips ambientales certificados, aceleración anticipada y reloj del mundo intacto.
 
+[LVC V6.3](docs/LOADING-19-LVC-SHADOW-CADENCE.md): cadencia GPU global por cascada de sombras, certificación exacta y fallback.
+
 ## Prioridades
 
 1. Cerrar la línea base P0 de Costa con perfiles de día/noche, revisión visual y medición reproducible.

@@ -45,6 +45,42 @@ impl Stamp {
         })
     }
 }
+/// Each directional image has independent projection. Common inputs must
+/// still agree exactly: any geometry, pose or light change invalidates all.
+pub(super) fn cascade_hits(
+    previous: Option<&Stamp>,
+    current: Option<&Stamp>,
+    regional: bool,
+) -> [bool; 3] {
+    let (Some(a), Some(b)) = (previous, current) else {
+        return [false; 3];
+    };
+    if !regional {
+        return [a == b; 3];
+    }
+    if a.actor.map(f32::to_bits) != b.actor.map(f32::to_bits)
+        || a.daylight != b.daylight
+        || a.casters != b.casters
+    {
+        return [false; 3];
+    }
+    std::array::from_fn(|i| {
+        a.cameras[i].map(|r| r.map(f32::to_bits)) == b.cameras[i].map(|r| r.map(f32::to_bits))
+    })
+}
+pub(super) fn observe(previous: Option<&Stamp>, current: Option<&Stamp>) -> [bool; 3] {
+    let regional = std::env::var("PLUSD_SHADOW_CASCADE_CACHE").as_deref() == Ok("1");
+    let mask = cascade_hits(previous, current, regional);
+    if std::env::var("PLUSD_SHADOW_CASCADE_TRACE").as_deref() == Ok("1") {
+        eprintln!(
+            "LVC_SHADOW_CADENCE near={} mid={} far={}",
+            u8::from(mask[0]),
+            u8::from(mask[1]),
+            u8::from(mask[2])
+        );
+    }
+    mask
+}
 #[derive(PartialEq, Clone, Debug)]
 pub(super) struct StaticStamp {
     camera: CameraData,
@@ -136,5 +172,29 @@ mod tests {
         let mut b = a.clone();
         b.casters[0].1 = Some((0, 3));
         assert_ne!(a, b);
+    }
+    #[test]
+    fn individual_cascades_are_reused_only_with_matching_projections() {
+        let a = Stamp {
+            cameras: [[[0.; 4]; 4]; 3],
+            actor: [0.; 7],
+            daylight: [0; 5],
+            casters: vec![(1, None)],
+        };
+        let mut b = a.clone();
+        b.cameras[0][0][0] = 0.01;
+        assert_eq!(cascade_hits(Some(&a), Some(&b), true), [false, true, true]);
+        assert_eq!(cascade_hits(Some(&a), Some(&b), false), [false; 3]);
+        b.cameras[1][2][1] = 0.2;
+        assert_eq!(cascade_hits(Some(&a), Some(&b), true), [false, false, true]);
+        b.daylight[1] = 1;
+        assert_eq!(cascade_hits(Some(&a), Some(&b), true), [false; 3]);
+        b = a.clone();
+        b.casters[0].1 = Some((0, 3));
+        assert_eq!(cascade_hits(Some(&a), Some(&b), true), [false; 3]);
+        b = a.clone();
+        b.actor[4] = 0.25;
+        assert_eq!(cascade_hits(Some(&a), Some(&b), true), [false; 3]);
+        assert_eq!(cascade_hits(None, Some(&a), true), [false; 3]);
     }
 }

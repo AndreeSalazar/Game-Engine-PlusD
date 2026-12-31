@@ -4,7 +4,6 @@ use super::{
     graph::{Pass, Plan},
 };
 use ash::vk;
-
 impl<W> Present<W> {
     pub(super) fn record_preview_passes(
         &mut self,
@@ -509,7 +508,9 @@ impl<W> Present<W> {
                 self.daylight,
             );
             let stamp = stamp.filter(|_| self.actor_action == 0.0);
-            let reused = stamp.is_some() && t.frame.shadow_stamp == stamp;
+            let cascade_hits =
+                super::shadow_cache::observe(t.frame.shadow_stamp.as_ref(), stamp.as_ref());
+            let reused = cascade_hits.iter().all(|&hit| hit);
             // Positive infinity is a winter atmosphere tag, not a water plane.
             let level = t.water_level.unwrap_or(if t.winter_footprints.is_some() {
                 f32::INFINITY
@@ -557,6 +558,9 @@ impl<W> Present<W> {
             if plan.runs(Pass::Sun) {
                 for (index, (shadow, shadow_size, light_cam)) in directional.chain(spot).enumerate()
                 {
+                    if index < 3 && cascade_hits[index] {
+                        continue;
+                    }
                     if index == 3
                         && let Some(timer) = &self.timer
                     {
@@ -939,7 +943,6 @@ impl<W> Present<W> {
         }
         // SAFETY: el mismo command buffer tiene una instancia de rendering abierta.
         unsafe { self.device.cmd_end_rendering(command) };
-
         // Publish this frame as history after composition finishes reading it.
         if let Some(t) = &self.terrain {
             if let Some(timer) = &self.timer {
