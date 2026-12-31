@@ -23,9 +23,13 @@ fn cover_cone_range_and_recovery() {
         p.tick(&mut g, [0.; 2], 0., &walls, 3.);
     }
     assert_eq!(g.enemies.len(), 5);
+    g.enemies[0].recoil = 0.08;
     p.tick(&mut g, [0.; 2], 0., &walls, 3.);
     assert_eq!(g.fallen.len(), 1);
     assert_eq!(g.fallen[0].encounter_id, 0);
+    assert_eq!(g.fallen[0].recoil, 0.08);
+    assert_eq!(g.enemies[2].recoil_duration, 0.42);
+    assert_eq!(g.enemies[2].recoil, 0.42);
     assert_eq!(g.enemies[2].health, 13);
     p.start();
     assert_eq!(p.state.tick, IMPACT + 1);

@@ -118,7 +118,8 @@ impl Pulse {
         if self.organic.is_some() {
             rest.resize(v.len(), [-1., -1., 0.]);
         }
-        if !self.active() && g.enemies.is_empty() {
+        // A skinned compact prop is already visible in the actor pass outside the cast.
+        if !self.active() && (self.grip.is_some() || g.enemies.is_empty()) {
             return;
         }
         let k = self.pullback();
@@ -185,6 +186,12 @@ impl Pulse {
                 ]);
             }
             i.extend(part.i.iter().map(|n| base + n));
+        }
+        if let Some(track) = &self.grip {
+            track.tethers(self, &pose, &mut Batch(v, i));
+            if track.free(self) < 0.05 {
+                return;
+            }
         }
         if k < 0.01 {
             return;

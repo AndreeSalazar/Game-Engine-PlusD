@@ -3,6 +3,7 @@ mod bank;
 mod fracture;
 mod fx;
 mod gesture;
+mod grip;
 mod physics;
 mod presentation;
 mod visual;
@@ -28,6 +29,8 @@ pub(super) struct Pulse {
     physics: Option<physics::Physics>,
     organic: Option<Organic>,
     presentation: Option<presentation::Profile>,
+    #[serde(skip)]
+    grip: Option<grip::Track>,
     #[serde(skip)]
     parts: Vec<bank::Part>,
     #[serde(skip)]
@@ -88,6 +91,13 @@ impl Pulse {
             return Err("invalid resonance profile".into());
         }
         self.parts = bank::decode(&bank::read(dir, &self.mesh, 2_000_000)?)?;
+        if let Some(name) = self
+            .presentation
+            .as_ref()
+            .and_then(|p| p.grip_track.as_ref())
+        {
+            self.grip = Some(grip::decode(&bank::read(dir, name, 65536)?)?);
+        }
         let clips = [&self.inhale, &self.blast].map(|file| -> Result<_, Box<dyn Error>> {
             Ok(Clip::from_wav(&bank::read(dir, file, 1_000_000)?)?)
         });
@@ -220,7 +230,11 @@ impl Pulse {
                     self.state.gesture.contact(e);
                 }
                 e.health = e.health.saturating_sub(self.damage);
-                e.recoil = 0.42;
+                // A lethal hit hands the actual pre-impact pose to the ragdoll.
+                if e.health > 0 {
+                    e.recoil = 0.42;
+                    e.recoil_duration = e.recoil;
+                }
                 if e.health == 0 {
                     let mode = (e.encounter_id + g.wave) % 3;
                     e.hit = false;

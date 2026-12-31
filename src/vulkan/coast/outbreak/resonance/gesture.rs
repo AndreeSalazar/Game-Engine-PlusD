@@ -5,7 +5,7 @@ mod tests;
 mod wave;
 #[derive(Default)]
 pub(super) struct Gesture {
-    slot: usize,
+    pub(super) slot: usize,
     casts: u32,
     size: f32,
     bias: f32,
@@ -48,9 +48,13 @@ fn has_quartet(w: &[u32]) -> Option<bool> {
     Some(*w.get(tail)? == 0x50414332)
 }
 impl Pulse {
-    pub(in super::super) fn bind_motion(&mut self, w: &[u32]) {
+    pub(in super::super) fn bind_motion(&mut self, w: &[u32]) -> Result<(), &'static str> {
         self.quartet =
             self.presentation.as_ref().is_some_and(|p| p.action) && has_quartet(w) == Some(true);
+        if self.grip.is_some() && !self.quartet {
+            return Err("grip track requires four masked actions");
+        }
+        Ok(())
     }
     pub(super) fn phase(&self) -> f32 {
         let u = f32::from(self.state.tick) / f32::from(RETURN);
@@ -204,7 +208,7 @@ impl Pulse {
         let side = 0.48 + (side - 0.48) * k;
         let ahead = 0.38 + (forward - 0.38) * k;
         let [x, z] = self.state.player;
-        Pose {
+        let mut pose = Pose {
             center: [
                 x + c * side - s * ahead,
                 1.26 + (up - 1.26) * k,
@@ -215,6 +219,10 @@ impl Pulse {
             scale: (1.06 + k * (size - 1.06 + beat * 0.23))
                 * (1. + k * 0.25 * (self.aura_scale() - 1.)),
             jaw: 0.05 + beat * 0.105 + k * jaw,
+        };
+        if let Some(track) = &self.grip {
+            track.attach(self, &mut pose);
         }
+        pose
     }
 }

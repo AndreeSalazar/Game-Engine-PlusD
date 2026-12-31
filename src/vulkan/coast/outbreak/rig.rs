@@ -263,20 +263,23 @@ impl Rig {
     }
     pub(super) fn pose(&self, e: &Enemy) -> Blend<'_> {
         let walk = self.sample(0, e.stride);
+        let reaction = |remaining: f32| {
+            (
+                2,
+                1. - remaining / e.recoil_duration,
+                (remaining / 0.12).min(1.),
+            )
+        };
         let (clip, t, mix) = if let Some(fall) = &e.physics {
             if fall.live_recoil > 0. {
-                (
-                    2,
-                    1. - fall.live_recoil / 0.27,
-                    (fall.live_recoil / 0.12).min(1.),
-                )
+                reaction(fall.live_recoil)
             } else {
                 (1, e.attack / 0.94, e.blend)
             }
         } else if e.health == 0 {
             (3, e.fall / 0.78, (e.fall / 0.16).min(1.))
         } else if e.recoil > 0. {
-            (2, 1. - e.recoil / 0.27, (e.recoil / 0.12).min(1.))
+            reaction(e.recoil)
         } else {
             (1, e.attack / 0.94, e.blend)
         };

@@ -15,7 +15,7 @@ fn encounter(wave: &[V]) -> (Pulse, Game) {
 fn quartet_tag_must_follow_idle() {
     let (mut p, _) = encounter(&[]);
     for w in [&[][..], &[0x50414332], &[u32::MAX; 20]] {
-        p.bind_motion(w);
+        p.bind_motion(w).unwrap();
         assert!(!p.quartet);
     }
     let mut w = vec![0; 9 + 5 + 24 + 2 + 24];
@@ -24,10 +24,10 @@ fn quartet_tag_must_follow_idle() {
     w[3] = 2;
     w[38] = 2;
     w.push(0x50414331);
-    p.bind_motion(&w);
+    p.bind_motion(&w).unwrap();
     assert!(!p.quartet);
     *w.last_mut().unwrap() = 0x50414332;
-    p.bind_motion(&w);
+    p.bind_motion(&w).unwrap();
     assert!(p.quartet);
 }
 #[test]

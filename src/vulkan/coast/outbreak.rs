@@ -105,6 +105,7 @@ struct Enemy {
     attack: f32,
     blend: f32,
     recoil: f32,
+    recoil_duration: f32,
     fall: f32,
     physics: Option<fall::Fall>,
     shell: Vec<shell::State>,
@@ -176,7 +177,7 @@ impl Mission {
             .to_owned();
         if let Some(pulse) = &mut self.resonance {
             pulse.load(&directory)?;
-            pulse.bind_motion(&coast.motion);
+            pulse.bind_motion(&coast.motion)?;
         }
         self.models = models::load(
             &directory,
@@ -686,6 +687,7 @@ impl Game {
                     attack: 0.,
                     blend: 0.,
                     recoil: 0.,
+                    recoil_duration: 0.27,
                     fall: 0.,
                     physics: None,
                     shell: Vec::new(),
@@ -763,6 +765,7 @@ impl Game {
                     self.fallen.push(body);
                 }
                 e.recoil = 0.27;
+                e.recoil_duration = e.recoil;
             }
             self.enemies.retain(|e| e.health > 0);
             if self.enemies.is_empty() {

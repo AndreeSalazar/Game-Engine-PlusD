@@ -5,13 +5,17 @@ use serde::Deserialize;
 #[serde(deny_unknown_fields)]
 pub(super) struct Profile {
     pub action: bool,
+    pub grip_track: Option<String>,
     pub gain_per_event: u16,
     pub aura_peak: f32,
     pub labels: [String; 6],
 }
 impl Profile {
     pub(super) fn valid(&self) -> bool {
-        (1..=1000).contains(&self.gain_per_event)
+        self.grip_track
+            .as_ref()
+            .is_none_or(|s| self.action && !s.is_empty() && s.len() <= 128)
+            && (1..=1000).contains(&self.gain_per_event)
             && (1.0..=2.0).contains(&self.aura_peak)
             && self
                 .labels
