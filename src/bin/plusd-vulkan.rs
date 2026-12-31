@@ -463,6 +463,21 @@ fn run() -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "vulkan-preview")]
     let mut lv_lifecycle = lv_lifecycle_qa::Lifecycle::from_env(&title, limit)?;
     #[cfg(feature = "vulkan-preview")]
+    let lvc_qa = if std::env::var("PLUSD_LVC_QA").as_deref() == Ok("1") {
+        if title != "QA-LVC-V3"
+            || limit != 240
+            || std::env::var("PLUSD_LVC").as_deref() != Ok("1")
+            || std::env::var_os("PLUSD_VK_ENTRADA_FIJA").is_none()
+        {
+            return Err("invalid LVC hardware QA invocation".into());
+        }
+        Some(std::path::PathBuf::from(
+            std::env::var_os("PLUSD_LVC_QA_OUTPUT").ok_or("missing LVC QA output")?,
+        ))
+    } else {
+        None
+    };
+    #[cfg(feature = "vulkan-preview")]
     let cine_temporal = cine_temporal_qa::TemporalQa::from_env(&title, limit)?;
     #[cfg(feature = "vulkan-preview")]
     let configured_fps = project.map_or(0, |p| p.max_fps);
@@ -693,6 +708,30 @@ fn run() -> Result<(), Box<dyn Error>> {
                         }
                         let lifecycle_capture = if let Some(qa) = &mut lv_lifecycle {
                             qa.prepare(&mut current.present, current.frames, &mut view)?
+                        } else if let Some(out) = &lvc_qa {
+                            let phase = current.frames / 60;
+                            view.basis = [
+                                [0., 15., [1000., 120., 20., 1000.][phase as usize]],
+                                [1., 0., 0.],
+                                [0., 1., 0.],
+                                [0., 0., -1.],
+                            ];
+                            view.focal = 1.;
+                            view.near = 0.03;
+                            view.far = 2000.;
+                            let n = current
+                                .present
+                                .world_layer_indices(0)
+                                .ok_or("LVC missing representation")?;
+                            if ![96, 384, 1536].contains(&n) {
+                                return Err("LVC unknown representation".into());
+                            }
+                            if current.frames % 60 == 59 {
+                                eprintln!("LVC_QA frame={} indices={n}", current.frames);
+                                Some(out.join(format!("frame-{:03}.png", current.frames)))
+                            } else {
+                                None
+                            }
                         } else if let Some(qa) = &cine_temporal {
                             qa.prepare(&mut current.present, current.frames, &mut view)?
                         } else {

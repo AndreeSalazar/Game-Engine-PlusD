@@ -93,6 +93,17 @@ impl Terrain {
 }
 
 impl<W> Present<W> {
+    pub fn world_layer_mesh_token(&self, id: usize) -> Option<u64> {
+        self.terrain.as_ref()?.layers.get(&id).map(|m| m.shadow_id)
+    }
+    /// Observe actual ownership; no extra fence wait. Deferred meshes remain until successful wait.
+    pub fn world_mesh_released(&self, token: u64) -> bool {
+        self.terrain.as_ref().is_some_and(|t| {
+            !t.layers.values().any(|m| m.shadow_id == token)
+                && !t.retired.meshes.iter().any(|m| m.shadow_id == token)
+        })
+    }
+
     pub(super) fn collect_retired(&mut self, reason: &str) {
         if let Some(t) = &mut self.terrain {
             t.retired.clear(&self.sync, reason);

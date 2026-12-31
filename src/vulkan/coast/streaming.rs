@@ -16,6 +16,7 @@ use std::{
     thread,
     time::Instant,
 };
+const LVC_SLOT: usize = usize::MAX;
 const LIMIT_BYTES: usize = 64 * 1024 * 1024;
 const LIMIT_READY: usize = 4;
 const PREFETCH_METERS: f32 = 128.;
@@ -226,6 +227,48 @@ impl Cache {
         mesh.ok_or_else(|| io::Error::other("LVC candidate failed or exceeded staging/deadline"))
     }
 
+    pub(super) fn lvc_request(&mut self, layer: &Layer) -> bool {
+        let id = LVC_SLOT;
+        if !self.connected || self.budget.contains(id) || self.failures.contains(&id) {
+            return false;
+        }
+        let Ok(meta) = std::fs::metadata(&layer.path) else {
+            return false;
+        };
+        let Some(estimate) = plusd_loading::ash_reservation(meta.len()) else {
+            return false;
+        };
+        let Some(ticket) = self.budget.reserve(id, estimate) else {
+            return false;
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        let job = Job {
+            ticket,
+            layer: layer.clone(),
+            file_bytes: meta.len(),
+            cancel: cancel.clone(),
+        };
+        match self.jobs.try_send(job) {
+            Ok(()) => {
+                self.pending.insert(id, (ticket, cancel));
+                true
+            }
+            Err(_) => {
+                self.budget.finish(ticket, 0, false);
+                false
+            }
+        }
+    }
+    pub(super) fn lvc_finished(&self) -> bool {
+        self.ready.contains_key(&LVC_SLOT)
+            || self.failures.contains(&LVC_SLOT)
+            || !self.pending.contains_key(&LVC_SLOT)
+    }
+    pub(super) fn lvc_take(&mut self) -> Option<Prepared> {
+        self.failures.remove(&LVC_SLOT);
+        self.take(LVC_SLOT)
+    }
+
     pub(super) fn vectorial_enabled(&self) -> bool {
         self.vectorial_enabled
     }
@@ -272,6 +315,9 @@ impl Cache {
                 .is_some_and(|r| r.speculative())
         });
         let keep = |id: usize| {
+            if id == LVC_SLOT {
+                return true;
+            }
             layers
                 .get(id)
                 .is_some_and(|l| !l.resident && rank(id, l, route).is_some())
@@ -412,7 +458,7 @@ impl Cache {
         self.ready
             .iter()
             .filter_map(|(&id, mesh)| {
-                let layer = &layers[id];
+                let layer = layers.get(id)?;
                 if layer.ambient.is_some() || layer.cine_ray_group || layer.resident {
                     return None;
                 }
@@ -532,7 +578,7 @@ impl Cache {
                 && !self
                     .ready
                     .keys()
-                    .filter_map(|&i| rank(i, &layers[i], route))
+                    .filter_map(|&i| layers.get(i).and_then(|l| rank(i, l, route)))
                     .any(|r| candidate.more_urgent(&r))
             {
                 continue;
@@ -561,7 +607,7 @@ impl Cache {
                 let victim = self
                     .ready
                     .keys()
-                    .filter_map(|&i| rank(i, &layers[i], route))
+                    .filter_map(|&i| layers.get(i).and_then(|l| rank(i, l, route)))
                     .filter(|r| candidate.more_urgent(r))
                     .max_by(Rank::compare);
                 let Some(victim) = victim else { break };

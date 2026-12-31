@@ -8,6 +8,7 @@ mod grass;
 mod inspection;
 mod local_lights;
 pub(crate) mod lvc_manifest;
+mod lvc_runtime;
 use local_lights::{AreaShape, ScenePointLight};
 mod outbreak;
 mod palms;
@@ -81,6 +82,8 @@ pub struct Coast {
     life: Option<world_life::World>,
     #[serde(skip)]
     stream_cache: Option<streaming::Cache>,
+    #[serde(skip)]
+    lvc_pilot: Option<lvc_runtime::Pilot>,
     #[serde(skip)]
     loading_audit: bool,
     #[serde(skip)]
@@ -423,6 +426,17 @@ impl Coast {
         }
         if std::env::var_os("PLUSD_STREAM_ASYNC").is_some() {
             coast.stream_cache = Some(streaming::Cache::start()?);
+        }
+        if std::env::var("PLUSD_LVC").as_deref() == Ok("1") {
+            if coast.stream_cache.is_none() {
+                return Err("LVC pilot requires PLUSD_STREAM_ASYNC".into());
+            }
+            let root = path
+                .canonicalize()?
+                .parent()
+                .ok_or("scene parent")?
+                .to_path_buf();
+            coast.lvc_pilot = lvc_runtime::Pilot::parse(&root, &bytes)?;
         }
         coast.loading_audit = std::env::var_os("PLUSD_LOADING_AUDIT").is_some();
         Ok(coast)

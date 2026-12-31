@@ -239,6 +239,20 @@ impl Controller {
         self.phase = Phase::Loading(t);
         Ok(Admission::Request(t))
     }
+    /// V3 atomic replacement after successful installation. V4 uses ready/advance.
+    pub fn commit_atomic(&mut self, ticket: Ticket) -> Result<(), Error> {
+        if self.phase != Phase::Loading(ticket) {
+            return Err(Error::Stale);
+        }
+        let old = self.active;
+        self.active = ticket.tier;
+        self.phase = Phase::Retire(Ticket {
+            generation: ticket.generation,
+            tier: old,
+        });
+        Ok(())
+    }
+
     /// Call only after decode, upload and synchronization are complete.
     /// If demand changed, discard via retirement rather than showing stale quality.
     pub fn ready(&mut self, ticket: Ticket, desired_now: Tier) -> Result<(), Error> {

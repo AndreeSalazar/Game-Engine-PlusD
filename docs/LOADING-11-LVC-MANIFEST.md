@@ -61,3 +61,5 @@ V3 pendiente: integrar el selector Controller con la cola de runtime
 por identificador de variante, admisión global y sustitución residente
 por fence. V4 transición visual con Vulkan; comprobar sombra/reflejo
 y cambios de cámara; V5 autoría real en Blender para titanes.
+
+V3: [piloto de sustitución residente en Vulkan](LOADING-12-LVC-VULKAN.md), una cadena, fade V4 pendiente.

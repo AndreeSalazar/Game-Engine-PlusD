@@ -36,8 +36,8 @@ pub(crate) struct Candidate {
 pub(crate) struct Recipe {
     pub candidates: [Candidate; 3],
     pub bounds: [[f32; 3]; 2],
-    layers: [Layer; 3],
-    chain: Chain,
+    pub(super) layers: [Layer; 3],
+    pub(super) chain: Chain,
 }
 fn relative(base: &Path, name: &str) -> Result<PathBuf, Box<dyn Error>> {
     let p = Path::new(name);
@@ -147,7 +147,7 @@ impl Recipe {
         )
     }
 }
-fn verify_bounds(
+pub(super) fn verify_bounds(
     mesh: &Prepared,
     declared: [[f32; 3]; 2],
     error_m: f64,

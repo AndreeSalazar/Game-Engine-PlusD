@@ -19,7 +19,16 @@ impl Coast {
             }
         }
         let mut mandatory_upload = false;
+        if let Some(pilot) = &mut self.lvc_pilot
+            && !pilot.ensure_base(&mut self.layers, present)?
+        {
+            self.lvc_pilot = None;
+        }
+        let lvc_id = self.lvc_pilot.as_ref().map(|p| p.id);
         for (id, layer) in self.layers.iter_mut().enumerate() {
+            if Some(id) == lvc_id {
+                continue;
+            }
             let [x, z, xx, zz] = layer.bounds;
             let distance = (pos[0] - pos[0].clamp(x, xx)).hypot(pos[1] - pos[1].clamp(z, zz));
             let radius = layer.ambient.as_ref().map_or(64.0, |c| c.radius);
@@ -163,6 +172,9 @@ impl Coast {
                 }
             }
             cache.schedule(&self.layers, pos, forecast);
+            if let Some(pilot) = &mut self.lvc_pilot {
+                pilot.update(cache, present, !mandatory_upload)?;
+            }
         }
         if let Some(mission) = &mut self.outbreak {
             mission.upload(present)?;

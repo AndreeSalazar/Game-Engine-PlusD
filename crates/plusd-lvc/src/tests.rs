@@ -217,3 +217,17 @@ fn rapid_reversal_keeps_a_draw() {
         }
     }
 }
+
+#[test]
+fn atomic_replacement_keeps_old_reservation_until_fence() {
+    let mut c = controller();
+    let t = request(&mut c, Tier::High, 110);
+    assert_eq!(c.draw().base, Tier::Low);
+    c.commit_atomic(t).unwrap();
+    assert_eq!(c.draw().base, Tier::High);
+    assert_eq!(c.reserved_bytes(), Ok(110));
+    assert_eq!(c.request(Tier::Low, 110), Ok(Admission::Busy));
+    assert_eq!(c.commit_atomic(t), Err(Error::Stale));
+    c.retired(c.retirement().unwrap()).unwrap();
+    assert_eq!(c.reserved_bytes(), Ok(100));
+}
