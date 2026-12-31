@@ -70,6 +70,10 @@ Balance: 1 verde local, 6 amarillos, 1 pendiente de cierre. No es un porcentaje 
 
 El objetivo "sin pantallas de carga" debe probarse con movimiento, tren, puerto, teleport y regreso, no sólo por tiempo hasta el primer cuadro. No saturar memoria deliberadamente ni confundir bytes fuente con consumo real de RAM/VRAM.
 
+### MASTER CPU: estándar de hardware y simulación adaptativa
+
+[Contrato MASTER CPU 0.1](docs/MASTER-CPU-ESTANDAR.md): encuesta Steam, perfiles independientes, 24 leyes y examen de carga. Estado amarillo: diseño, no runtime activado.
+
 ### CPU crítico: Rust + NASM (plusd-cpu-kernels 0.1.3)
 
 | Hitos | Estado | Decisión |
