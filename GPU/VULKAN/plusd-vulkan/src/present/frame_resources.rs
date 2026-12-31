@@ -75,11 +75,12 @@ impl SceneFrame {
             target.region = super::vrs_region::load(device, memory, pool, queue, target.extent)?;
         }
         let hdr = FrameImage::new(device, memory, extent, HDR)?;
-        let geometry = FrameImage::new(device, memory, extent, HDR)?;
+        let geometry = FrameImage::new(device, memory, extent, crate::memory::geometry_format())?;
         let motion = FrameImage::new(device, memory, extent, HDR)?;
         let light = FrameImage::new(device, memory, extent, HDR)?;
         let history = FrameImage::new(device, memory, extent, HDR)?;
-        let previous_geometry = FrameImage::new(device, memory, extent, HDR)?;
+        let previous_geometry =
+            FrameImage::new(device, memory, extent, crate::memory::geometry_format())?;
         let split = std::env::var_os("PLUSD_SHADOW_STATIC_SPLIT").is_some();
         let make_shadow = |i| {
             if split {

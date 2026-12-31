@@ -20,7 +20,21 @@ float coastalFog(float eyeHeight, float hitHeight, float distance, float sea, ui
     // The limit as slope approaches zero avoids cancellation on level rays.
     float average = slope<0.01 ? 1.0-0.5*slope : (1.0-exp(-slope))/slope;
     float layer = span<0.0001 ? startDensity : (below+above*startDensity*average)/span;
-    float extinction = 0.00042+layer*mix(0.0026,0.0070,rain);
+    // Coastal aerosol is unchanged for the original local scenes (<=4 km).
+    // Above that band the background layer thins with altitude; integrate
+    // exponential density along the same ray instead of constant extinction
+    // through interplanetary-scale lengths. Artistic model, not full scattering.
+    float background=0.00042;
+    if(top>4000.0){
+        float a=max(bottom-4000.0,0.0), b=max(top-4000.0,0.0);
+        float highSpan=b-a;
+        float density=exp(-a/8000.0);
+        float s=highSpan/8000.0;
+        float mean=s<0.01?1.0-0.5*s:(1.0-exp(-s))/s;
+        background*=span<0.0001?density:(max(span-highSpan,0.0)+highSpan*density*mean)/span;
+    }
+    float extinction = background+layer*mix(0.0026,0.0070,rain);
+
     return 1.0-exp(-distance*extinction);
 }
 

@@ -250,6 +250,29 @@ impl Device {
                 return Err(Error::Unsupported("CINE fused compute capabilities"));
             }
         }
+        #[cfg(feature = "preview")]
+        if presentation && crate::memory::geometry_format() == vk::Format::R32G32B32A32_SFLOAT {
+            if crate::rvs_live::enabled() || crate::cine_path_filter::frame_enabled() {
+                return Err(Error::Unsupported(
+                    "large-world geometry excluded from RVS/CINE diagnostics",
+                ));
+            }
+            // SAFETY: selected physical and format are live.
+            let format = unsafe {
+                raw_instance.get_physical_device_format_properties(
+                    physical,
+                    vk::Format::R32G32B32A32_SFLOAT,
+                )
+            };
+            let required = vk::FormatFeatureFlags::COLOR_ATTACHMENT
+                | vk::FormatFeatureFlags::SAMPLED_IMAGE
+                | vk::FormatFeatureFlags::TRANSFER_SRC
+                | vk::FormatFeatureFlags::TRANSFER_DST;
+            if !format.optimal_tiling_features.contains(required) {
+                return Err(Error::Unsupported("float32 world geometry attachment"));
+            }
+            eprintln!("LVC_WORLD_GEOMETRY RGBA32F");
+        }
         let enabled = vk::PhysicalDeviceFeatures::default()
             .multi_draw_indirect(multi_draw)
             .shader_storage_image_extended_formats(fused);

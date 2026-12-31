@@ -516,7 +516,7 @@ impl Pipeline {
         });
         let states = [vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR];
         let dynamic = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&states);
-        let mut formats = [format; 5];
+        let mut formats = crate::memory::scene_formats(format, terrain && !shadows && !planar);
         if live_rvs && extra_target {
             formats[4] = vk::Format::R32G32B32A32_UINT;
         }

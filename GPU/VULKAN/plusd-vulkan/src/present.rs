@@ -50,6 +50,8 @@ mod retire;
 #[cfg(feature = "preview")]
 mod vrs_region;
 #[cfg(feature = "preview")]
+mod world_scale;
+#[cfg(feature = "preview")]
 use radiance_temporal::RadiancePointCache;
 #[cfg(feature = "preview")]
 mod shadow;

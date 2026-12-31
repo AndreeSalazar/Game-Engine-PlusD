@@ -1,0 +1,67 @@
+//! Extreme-scale physical QA: 180 km tall ASH2; far clip 6,000 km.
+use plusd_vulkan::{Present, TerrainView};
+use std::{
+    error::Error,
+    path::{Path, PathBuf},
+};
+pub(crate) fn prepare<W>(
+    p: &mut Present<W>,
+    frame: u32,
+    v: &mut TerrainView,
+    out: &Path,
+) -> Result<Option<PathBuf>, Box<dyn Error>> {
+    if std::env::var("PLUSD_LVC_GROUND").as_deref() == Ok("1") {
+        return ground(p, frame, v, out);
+    }
+    let phase = frame / 80;
+    let z = [4_000_000., 600_000., 120_000., 4_000_000.][phase as usize];
+    v.basis = [[0., 90_000., z], [1., 0., 0.], [0., 1., 0.], [0., 0., -1.]];
+    v.focal = 1.;
+    v.near = 2000.;
+    v.far = 6_000_000.;
+    let n = p.world_layer_indices(0).ok_or("kilo missing base")?;
+    if ![1116, 2268, 7452].contains(&n) {
+        return Err("kilo invalid representation".into());
+    }
+    if std::env::var_os("PLUSD_LVC_KILO_ALBEDO").is_some() {
+        p.set_material_view(1);
+    }
+    if frame % 80 == 79 {
+        // Previous frame was rendered at the same stationary checkpoint.
+        let (depth, covered) = p.world_scale_depth_probe()?;
+        eprintln!(
+            "LVC_KILO_QA frame={frame} indices={n} depth={depth:?} covered={covered} camera_z={z}"
+        );
+        Ok(Some(out.join(format!("kilo-{frame:03}.png"))))
+    } else {
+        Ok(None)
+    }
+}
+
+fn ground<W>(
+    p: &mut Present<W>,
+    frame: u32,
+    v: &mut TerrainView,
+    out: &Path,
+) -> Result<Option<PathBuf>, Box<dyn Error>> {
+    let phase = (frame / 80) as usize;
+    let z = [125_000., 125_000., 240_000., 240_000.][phase];
+    let pitch = [22_f32, 65., 30., 30.][phase].to_radians();
+    let (s, c) = pitch.sin_cos();
+    v.basis = [[0., 1.7, z], [1., 0., 0.], [0., c, s], [0., s, -c]];
+    v.focal = 0.68;
+    v.near = 0.5;
+    v.far = 700_000.;
+    if phase == 3 {
+        p.set_material_view(1);
+    }
+    if frame % 80 == 79 {
+        let (depth, covered) = p.world_scale_depth_probe()?;
+        eprintln!(
+            "LVC_GROUND frame={frame} eye_y=1.7 camera_z={z} pitch={pitch} depth={depth:?} covered={covered}"
+        );
+        Ok(Some(out.join(format!("ground-{frame:03}.png"))))
+    } else {
+        Ok(None)
+    }
+}

@@ -31,6 +31,9 @@ mod lv_lifecycle_qa;
 #[path = "../vulkan/lvc_field_qa.rs"]
 mod lvc_field_qa;
 #[cfg(feature = "vulkan-preview")]
+#[path = "../vulkan/lvc_kilo_qa.rs"]
+mod lvc_kilo_qa;
+#[cfg(feature = "vulkan-preview")]
 #[path = "../vulkan/master_telemetry.rs"]
 mod master_telemetry;
 #[cfg(feature = "vulkan-preview")]
@@ -118,10 +121,8 @@ fn shadow_stage(stage: &str) -> Result<u32, Box<dyn Error>> {
         _ => Err(format!("unknown shadow diagnostic stage: {stage}").into()),
     }
 }
-
 /// Color sólido de la prueba: azul noche, distinto del fondo de wgpu.
 const COLOR: [f32; 4] = [0.055, 0.085, 0.14, 1.0];
-
 /// Señal interna para detener el bucle sin imprimir un error.
 #[derive(Debug)]
 struct Done;
@@ -469,8 +470,13 @@ fn run() -> Result<(), Box<dyn Error>> {
     let lvc_qa = if std::env::var("PLUSD_LVC_QA").as_deref() == Ok("1") {
         if !matches!(
             title.as_str(),
-            "QA-LVC-V3" | "QA-LVC-Multi" | "QA-LVC-Field"
-        ) || limit != if title == "QA-LVC-Field" { 480 } else { 240 }
+            "QA-LVC-V3" | "QA-LVC-Multi" | "QA-LVC-Field" | "QA-LVC-Kilo"
+        ) || limit
+            != match title.as_str() {
+                "QA-LVC-Field" => 480,
+                "QA-LVC-Kilo" => 320,
+                _ => 240,
+            }
             || std::env::var("PLUSD_LVC").as_deref() != Ok("1")
             || std::env::var_os("PLUSD_VK_ENTRADA_FIJA").is_none()
         {
@@ -713,6 +719,15 @@ fn run() -> Result<(), Box<dyn Error>> {
                         }
                         let lifecycle_capture = if let Some(qa) = &mut lv_lifecycle {
                             qa.prepare(&mut current.present, current.frames, &mut view)?
+                        } else if let Some(out) = &lvc_qa
+                            && title == "QA-LVC-Kilo"
+                        {
+                            lvc_kilo_qa::prepare(
+                                &mut current.present,
+                                current.frames,
+                                &mut view,
+                                out,
+                            )?
                         } else if let Some(out) = &lvc_qa
                             && title == "QA-LVC-Field"
                         {

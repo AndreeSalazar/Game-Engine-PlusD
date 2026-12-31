@@ -6,6 +6,10 @@ use ash::vk::Handle;
 mod trace;
 #[cfg(feature = "preview")]
 mod uniform_local;
+#[cfg(feature = "preview")]
+mod world_scale;
+#[cfg(feature = "preview")]
+pub(crate) use world_scale::{geometry_format, scene_formats};
 
 use crate::Error;
 fn host() -> vk::MemoryPropertyFlags {
