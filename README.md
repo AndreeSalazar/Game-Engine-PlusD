@@ -297,6 +297,8 @@ El [plan H0-H7](docs/PLAN-MADUREZ-HIBRIDA.md) documenta las rutas optativas de R
 
 [LVC V6.4](docs/LOADING-20-LVC-WORLD.md): dependencias persistentes de sondas en el mundo, sombra fuera de cámara y puertas de calidad/rendimiento.
 
+[Estabilidad dura](docs/ESTABILIDAD-DURA-01.md): examen continuo automatizado, presupuestos, percentiles y puerta de misión.
+
 ## Prioridades
 
 1. Cerrar la línea base P0 de Costa con perfiles de día/noche, revisión visual y medición reproducible.

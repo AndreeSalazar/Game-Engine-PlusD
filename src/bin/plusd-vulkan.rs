@@ -473,7 +473,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             "QA-LVC-V3" | "QA-LVC-Multi" | "QA-LVC-Field" | "QA-LVC-Kilo"
         ) || limit
             != match title.as_str() {
-                "QA-LVC-Field" => 480,
+                "QA-LVC-Field" => lvc_field_qa::frame_limit(limit),
                 "QA-LVC-Kilo" => 320,
                 _ => 240,
             }

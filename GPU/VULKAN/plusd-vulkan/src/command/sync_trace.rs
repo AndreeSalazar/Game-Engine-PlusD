@@ -43,6 +43,7 @@ pub(super) struct TraceSync {
     fence: u64,
     submitted: AtomicU64,
     completed: AtomicU64,
+    retire_only: bool,
 }
 impl TraceSync {
     pub(super) fn new(device: &ash::Device, fence: vk::Fence) -> Option<Self> {
@@ -53,6 +54,7 @@ impl TraceSync {
             fence: fence.as_raw(),
             submitted: AtomicU64::new(0),
             completed: AtomicU64::new(0),
+            retire_only: std::env::var("PLUSD_FENCE_RETIRE_ONLY").as_deref() == Ok("1"),
         };
         t.record("create", 0, 0, None, "create");
         Some(t)
@@ -68,6 +70,9 @@ impl TraceSync {
         mesh: Option<(u64, u64, u64, usize)>,
         site: &str,
     ) {
+        if self.retire_only && matches!(event, "wait" | "reset" | "submit") {
+            return;
+        }
         let Some(writer) = WRITER.get_or_init(open) else {
             return;
         };

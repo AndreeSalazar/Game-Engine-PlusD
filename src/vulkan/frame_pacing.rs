@@ -4,6 +4,8 @@ use std::time::{Duration, Instant};
 
 const WARMUP: u32 = 120;
 const MAX: u32 = 100_000;
+const MAX_SOAK: u32 = 864_000;
+const MAX_WINDOW: u32 = 7200;
 
 /// Preserve an absolute cadence across small scheduler overshoots.
 /// Never attempt a burst after a missed deadline; re-anchor after half a period.
@@ -156,6 +158,16 @@ pub(super) fn validate_uncapped(
             &family,
         )?;
     }
+    if std::env::var("PLUSD_SOAK").as_deref() == Ok("1")
+        && (!pacing
+            || std::env::var_os("PLUSD_UNCAPPED_EXAM").is_some()
+            || std::env::var("PLUSD_SOAK_HZ")
+                .ok()
+                .and_then(|v| v.parse::<u16>().ok())
+                != Some(max_fps))
+    {
+        return Err("SOAK requires fixed target cap and separate pacing");
+    }
     let mode = match std::env::var("PLUSD_UNCAPPED_EXAM") {
         Err(std::env::VarError::NotPresent) => return Ok(()),
         Ok(s) if s == "measure" => Exam::Measure,
@@ -191,6 +203,31 @@ pub(super) fn validate_uncapped(
     Ok(())
 }
 
+#[derive(Debug)]
+struct Soak {
+    hz: u16,
+    frames: usize,
+    windows: u32,
+    seconds: f64,
+    late: usize,
+    severe: usize,
+    worst99: f64,
+    max: f64,
+}
+impl Soak {
+    fn new(hz: u16) -> Self {
+        Self {
+            hz,
+            frames: 0,
+            windows: 0,
+            seconds: 0.,
+            late: 0,
+            severe: 0,
+            worst99: 0.,
+            max: 0.,
+        }
+    }
+}
 pub(super) struct Probe {
     last: Option<Instant>,
     warmup: u32,
@@ -200,12 +237,32 @@ pub(super) struct Probe {
     remainder: Vec<Duration>,
     draw_wait: Vec<Duration>,
     target: usize,
+    soak: Option<Soak>,
 }
 
 impl Probe {
     pub(super) fn from_env(limit: u32) -> Result<Option<Self>, &'static str> {
         if std::env::var_os("PLUSD_FRAME_PACING").is_none() {
             return Ok(None);
+        }
+        if std::env::var("PLUSD_SOAK").as_deref() == Ok("1") {
+            let hz = std::env::var("PLUSD_SOAK_HZ")
+                .map_err(|_| "SOAK requires target Hz")?
+                .parse::<u16>()
+                .map_err(|_| "invalid SOAK Hz")?;
+            let window = std::env::var("PLUSD_SOAK_WINDOW")
+                .map_err(|_| "SOAK requires window")?
+                .parse::<u32>()
+                .map_err(|_| "invalid SOAK window")?;
+            if !(30..=240).contains(&hz)
+                || !(120..=MAX_WINDOW).contains(&window)
+                || !(WARMUP + 2..=MAX_SOAK).contains(&limit)
+            {
+                return Err("invalid bounded SOAK configuration");
+            }
+            let mut probe = Self::new(WARMUP + 1 + window);
+            probe.soak = Some(Soak::new(hz));
+            return Ok(Some(probe));
         }
         if !(WARMUP + 2..=MAX).contains(&limit) {
             return Err("PLUSD_FRAME_PACING requiere PLUSD_VK_FRAMES entre 122 y 100000");
@@ -224,10 +281,14 @@ impl Probe {
             remainder: Vec::with_capacity(target),
             draw_wait: Vec::with_capacity(target),
             target,
+            soak: None,
         }
     }
 
     pub(super) fn begin(&mut self, now: Instant) {
+        if self.soak.is_some() && self.periods.len() == self.target {
+            self.flush_soak();
+        }
         if self.warmup > 0 {
             self.warmup -= 1;
         } else if let Some(start) = self.last.replace(now)
@@ -254,7 +315,72 @@ impl Probe {
         }
     }
 
+    /// Bounded fixed-size windows; no growing telemetry vectors in the long exam.
+    /// Global p99 is not inferred from window percentiles.
+    fn flush_soak(&mut self) {
+        let Some(s) = &mut self.soak else { return };
+        let n = self.periods.len();
+        if n == 0 {
+            return;
+        }
+        let seconds = self.periods.iter().sum::<Duration>().as_secs_f64();
+        self.periods.sort_unstable();
+        self.prepare.sort_unstable();
+        self.wait.sort_unstable();
+        self.remainder.sort_unstable();
+        self.draw_wait.sort_unstable();
+        let deadline = 1. / f64::from(s.hz);
+        let late = self
+            .periods
+            .iter()
+            .filter(|d| d.as_secs_f64() > deadline)
+            .count();
+        let severe = self
+            .periods
+            .iter()
+            .filter(|d| d.as_secs_f64() > 2. * deadline)
+            .count();
+        let p = |q| percentile_ms(&self.periods, q);
+        s.frames += n;
+        s.windows += 1;
+        s.seconds += seconds;
+        s.late += late;
+        s.severe += severe;
+        s.worst99 = s.worst99.max(p(99));
+        s.max = s.max.max(p(100));
+        eprintln!(
+            "PLUSD_SOAK_WINDOW window={} samples={n} seconds={seconds:.6} fps={:.3} target_hz={} p50_ms={:.3} p95_ms={:.3} p99_ms={:.3} max_ms={:.3} late={late} severe={severe} prepare_p95_ms={:.3} fence_p95_ms={:.3}",
+            s.windows,
+            n as f64 / seconds,
+            s.hz,
+            p(50),
+            p(95),
+            p(99),
+            p(100),
+            percentile_ms(&self.prepare, 95),
+            percentile_ms(&self.wait, 95)
+        );
+        self.periods.clear();
+        self.prepare.clear();
+        self.wait.clear();
+        self.remainder.clear();
+        self.draw_wait.clear();
+    }
     pub(super) fn report(&mut self) {
+        if self.soak.is_some() {
+            self.flush_soak();
+            let s = self.soak.as_ref().expect("soak state");
+            let fps = if s.seconds > 0. {
+                s.frames as f64 / s.seconds
+            } else {
+                0.
+            };
+            eprintln!(
+                "PLUSD_SOAK_TOTAL samples={} windows={} seconds={:.6} fps={:.3} target_hz={} late={} severe={} worst_window_p99_ms={:.3} max_ms={:.3}",
+                s.frames, s.windows, s.seconds, fps, s.hz, s.late, s.severe, s.worst99, s.max
+            );
+            return;
+        }
         let n = self.periods.len();
         if n == 0 {
             return;
@@ -391,5 +517,24 @@ mod tests {
         assert_eq!(percentile_ms(&probe.periods, 50), 11.);
         assert_eq!(percentile_ms(&probe.periods, 99), 40.);
         assert_eq!(percentile_ms(&[], 95), 0.);
+    }
+    #[test]
+    fn soak_windows_preserve_all_intervals_and_memory_bound() {
+        let now = Instant::now();
+        let mut p = Probe::new(WARMUP + 1 + 120);
+        p.soak = Some(Soak::new(120));
+        for _ in 0..WARMUP {
+            p.begin(now)
+        }
+        for i in 0..=250u64 {
+            p.begin(now + Duration::from_millis(9 * i));
+        }
+        assert_eq!(p.periods.len(), 10);
+        p.flush_soak();
+        let s = p.soak.as_ref().unwrap();
+        assert_eq!((s.frames, s.windows, s.late, s.severe), (250, 3, 250, 0));
+        assert!((s.seconds - 2.25).abs() < 1e-6);
+        assert_eq!(s.max, 9.);
+        assert!(p.periods.is_empty() && p.periods.capacity() <= 120);
     }
 }

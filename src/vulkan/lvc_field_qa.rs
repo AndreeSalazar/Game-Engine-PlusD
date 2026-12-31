@@ -4,13 +4,25 @@ use std::{
     error::Error,
     path::{Path, PathBuf},
 };
+pub(crate) fn frame_limit(limit: u32) -> u32 {
+    if std::env::var("PLUSD_SOAK").as_deref() == Ok("1")
+        && (480..=864_000).contains(&limit)
+        && limit.is_multiple_of(480)
+    {
+        limit
+    } else {
+        480
+    }
+}
 pub(crate) fn prepare<W>(
     p: &Present<W>,
     frame: u32,
     v: &mut TerrainView,
     out: &Path,
 ) -> Result<Option<PathBuf>, Box<dyn Error>> {
-    let phase = frame / 160;
+    let soak = std::env::var("PLUSD_SOAK").as_deref() == Ok("1");
+    let frame_local = if soak { frame % 480 } else { frame };
+    let phase = frame_local / 160;
     let t = (frame % 160) as f32;
     let (z, sign) = match phase {
         0 => (0., 1.),
@@ -33,7 +45,11 @@ pub(crate) fn prepare<W>(
     }
     if frame % 160 == 159 {
         eprintln!("LVC_FIELD_QA frame={frame} indices={counts:?}");
-        Ok(Some(out.join(format!("field-{frame:03}.png"))))
+        if soak {
+            Ok(None)
+        } else {
+            Ok(Some(out.join(format!("field-{frame:03}.png"))))
+        }
     } else {
         Ok(None)
     }

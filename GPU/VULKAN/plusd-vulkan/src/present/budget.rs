@@ -6,14 +6,15 @@ use std::time::Instant;
 
 const EVERY: u64 = 8;
 const MAX_SAMPLES: u64 = 100_000;
-fn sampled(frame: u64) -> bool {
-    frame == 1 || (frame != 0 && frame.is_multiple_of(EVERY))
+fn sampled(frame: u64, every: u64) -> bool {
+    frame == 1 || (frame != 0 && frame.is_multiple_of(every))
 }
 pub(super) struct BudgetTrace {
     writer: BufWriter<File>,
     start: Instant,
     samples: u64,
     submitted: u64,
+    every: u64,
     failed: bool,
 }
 impl BudgetTrace {
@@ -44,11 +45,18 @@ impl BudgetTrace {
             eprintln!("PlusD budget trace: invalid header");
             return None;
         }
+        let every = std::env::var("PLUSD_VK_BUDGET_EVERY")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .filter(|v| (8..=3600).contains(v))
+            .unwrap_or(EVERY);
+        eprintln!("PlusD budget trace cadence={every}");
         Some(Self {
             writer,
             start: Instant::now(),
             samples: 0,
             submitted: 0,
+            every,
             failed: false,
         })
     }
@@ -124,7 +132,7 @@ impl BudgetTrace {
         device: &ash::Device,
     ) {
         let frame = self.submitted.saturating_add(1);
-        if sampled(frame) {
+        if sampled(frame, self.every) {
             self.sample(instance, physical, device, "before_record", frame);
         }
     }
@@ -138,7 +146,7 @@ impl BudgetTrace {
         device: &ash::Device,
     ) {
         let frame = self.submitted;
-        if sampled(frame) {
+        if sampled(frame, self.every) {
             self.sample(instance, physical, device, "after_present", frame);
         }
     }
@@ -149,7 +157,7 @@ mod tests {
     #[test]
     fn bounded_sampling_cadence() {
         assert_eq!(
-            (0..=25).filter(|&f| sampled(f)).collect::<Vec<_>>(),
+            (0..=25).filter(|&f| sampled(f, EVERY)).collect::<Vec<_>>(),
             vec![1, 8, 16, 24]
         );
     }
