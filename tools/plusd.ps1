@@ -158,6 +158,13 @@ function Assert-CrateBoundaries([string[]]$Mode) {
                     $dependency.name -ceq 'plusd-cpu-kernels' -and $null -ne $cpuPath -and $path.Value -eq $cpuPath) {
                     continue
                 }
+                # The mesh-inspector example reuses the existing CPU decoder.
+                # This is DEV ONLY; animation's runtime remains an independent leaf.
+                if ($package.name -ceq 'plusd-animation' -and
+                    $dependency.name -ceq 'plusd-cpu-kernels' -and
+                    $dependency.kind -ceq 'dev' -and $null -ne $cpuPath -and $path.Value -eq $cpuPath) {
+                    continue
+                }
                 "$($package.name) -> $($dependency.name)"
             }
         }

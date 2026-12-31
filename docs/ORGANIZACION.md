@@ -110,4 +110,4 @@ sin consumidor evidente, primero buscar referencias y ejecutar la prueba que
 podría depender de él.
 
 ## Hoja fundacional CPU (30/12/2026)
-plusd-vulkan consume plusd-cpu-kernels, hoja sin dependencias. API Rust segura; el unico puente de ensamblador vive en src/ffi.rs del nuevo crate, excepcion documentada solicitada por el autor. La puerta estructural admite solo esa arista adicional, no otras; el resto conserva unsafe forbid. Ver docs/CPU-KERNEL-RULE.md.
+plusd-vulkan consume plusd-cpu-kernels, hoja sin dependencias. API Rust segura; el unico puente de ensamblador vive en src/ffi.rs del nuevo crate, excepcion documentada solicitada por el autor. La puerta estructural admite esa arista de runtime y plusd-animation -> plusd-cpu-kernels exclusivamente como dev-dependency del inspector de malla; no admite esa dependencia en runtime ni otras; el resto conserva unsafe forbid. Ver docs/CPU-KERNEL-RULE.md.
