@@ -336,3 +336,26 @@ del binario Vulkan; Clippy y estructura aprobados. No cambia el banco
 oficial, ni GameLogic, ni sustituye una revision visual de la marcha.
 
     cargo run --offline --release -p plusd-animation --example director_priority_audit -- BANK_M62
+
+### M65: movimiento relativo aditivo
+
+`AdditiveComposer` compone hasta ocho capas sobre una pose local recien
+evaluada, antes de IK y contactos. `AdditiveLayer` declara clip, phase, fase
+neutra, mascara y peso. Traslacion: diferencia local respecto a la referencia;
+rotacion: delta quaternion local con arco corto; escala: razon ponderada.
+Peso cero y fase neutra conservan bits. Se reserva scratch y paleta al
+construir, no se asigna por tick. Se rechazan entradas invalidas, escalas
+fuera de limites y matrices no finitas sin comprometer la pose anterior.
+La composicion es ordenada y debe aplicarse una vez por pose nueva; repetirla
+sobre la misma pose podria acumular movimiento. Los relojes no cambian.
+Para mantener un contacto global, usar `JointMask::protect_paths` en cada
+capa; el host debe decidir las fases, no el motor.
+
+Banco candidato real M62: bucle organico de contencion sobre marcha
+corregida, 240 ticks a 60 Hz, 19656 actualizaciones articulares, 2160
+matrices protegidas identicas y 240 recomposiciones exactas. Delta matricial
+maximo 0.0128432; no mide calidad artistica. 51 pruebas con recipe, 50 sin
+recipe, 228 del binario Vulkan, Clippy y estructura aprobados. API optativa
+en el Director original; no se activa aun una receta en el juego oficial.
+
+    cargo run --offline --release -p plusd-animation --example director_additive_audit -- BANK_M62

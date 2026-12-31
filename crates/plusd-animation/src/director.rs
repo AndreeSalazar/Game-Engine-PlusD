@@ -143,10 +143,12 @@ impl LocalPose {
     }
 }
 
+mod additive;
 mod bridge;
 mod events;
 mod follow;
 mod layers;
+pub use additive::{AdditiveComposer, AdditiveLayer, AdditiveReport};
 pub use bridge::{BridgeReport, PoseBridge};
 pub use events::{AnimationEvents, AnimationMarker, MarkerHit, MarkerReport, MarkerTrack};
 pub use follow::{FollowJoint, FollowRecipe, FollowReport, SecondaryPose};
