@@ -103,3 +103,6 @@ python tools/validation/loading_master_workers.py . target/release/plusd-vulkan.
 El grafo L08 anterior y la precarga geométrica existen; estos pasos
 faltantes no están certificados. Continuar por contrato de salida y tipos,
 sin saltar al número de workers como supuesto atajo.
+
+
+Continuación: [L08.2 contratos por tipo y piloto PCM por bloques](LOADING-08-PAYLOADS.md). Prioridad próxima: Linterna Vectorial como complemento de admisión.

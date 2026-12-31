@@ -243,3 +243,209 @@ mod tests {
         assert_eq!(p.batches, vec![vec![0], vec![1]]);
     }
 }
+
+/// Proposed payload waves only. This does not mark any runtime resource ready.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PayloadLimits {
+    pub source_bytes: u64,
+    pub cpu_bytes: u64,
+    pub gpu_bytes: u64,
+    pub jobs: usize,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PayloadBlocked {
+    UnknownCost,
+    NeedsContext,
+    NeedsChunking,
+    DependencyBlocked,
+}
+pub struct PayloadPlan {
+    pub batches: Vec<Vec<usize>>,
+    pub blocked: Vec<(usize, PayloadBlocked)>,
+}
+impl Graph {
+    pub fn plan_payload(
+        &self,
+        costs: &[Option<crate::payload::Cost>],
+        limits: PayloadLimits,
+    ) -> Result<PayloadPlan, GraphError> {
+        use crate::payload::Scope;
+        if costs.len() != self.nodes.len()
+            || limits.source_bytes == 0
+            || limits.cpu_bytes == 0
+            || limits.gpu_bytes == 0
+            || limits.jobs == 0
+        {
+            return Err(GraphError::InvalidBudget);
+        }
+        let mut blocked = vec![None; self.nodes.len()];
+        let mut charge = vec![[0u64; 3]; self.nodes.len()];
+        let ceiling = [limits.source_bytes, limits.cpu_bytes, limits.gpu_bytes];
+        for &id in &self.order {
+            let node = &self.nodes[id];
+            let Some(c) = costs[id].filter(|c| c.source_bytes == node.bytes) else {
+                blocked[id] = Some(PayloadBlocked::UnknownCost);
+                continue;
+            };
+            let cpu = c
+                .candidate_cpu_reservation
+                .unwrap_or(c.cpu_payload_bytes)
+                .max(c.cpu_payload_bytes);
+            if node.bytes > limits.source_bytes
+                || cpu > limits.cpu_bytes
+                || c.gpu_payload_bytes.is_some_and(|v| v > limits.gpu_bytes)
+            {
+                blocked[id] = Some(PayloadBlocked::NeedsChunking);
+            } else if c.scope == Scope::LowerBound || c.gpu_payload_bytes.is_none() {
+                blocked[id] = Some(PayloadBlocked::NeedsContext);
+            } else if node.requires.iter().any(|&d| blocked[d].is_some()) {
+                blocked[id] = Some(PayloadBlocked::DependencyBlocked);
+            } else {
+                charge[id] = [node.bytes, cpu, c.gpu_payload_bytes.unwrap_or(0)];
+            }
+        }
+        let mut done = vec![false; self.nodes.len()];
+        let mut batches = Vec::new();
+        loop {
+            let mut ready = self
+                .order
+                .iter()
+                .copied()
+                .filter(|&id| {
+                    !done[id]
+                        && blocked[id].is_none()
+                        && self.nodes[id].requires.iter().all(|&d| done[d])
+                })
+                .collect::<Vec<_>>();
+            ready.sort_by_key(|&id| (self.effective[id], id));
+            let Some(&first) = ready.first() else { break };
+            let demand = self.effective[first];
+            let mut used = [0u64; 3];
+            let mut batch = Vec::new();
+            for id in ready {
+                if self.effective[id] != demand || batch.len() == limits.jobs {
+                    break;
+                }
+                if (0..3).all(|k| {
+                    used[k]
+                        .checked_add(charge[id][k])
+                        .is_some_and(|v| v <= ceiling[k])
+                }) {
+                    for k in 0..3 {
+                        used[k] += charge[id][k];
+                    }
+                    batch.push(id);
+                }
+            }
+            debug_assert!(!batch.is_empty());
+            for &id in &batch {
+                done[id] = true;
+            }
+            batches.push(batch);
+        }
+        debug_assert!((0..done.len()).all(|i| done[i] || blocked[i].is_some()));
+        Ok(PayloadPlan {
+            batches,
+            blocked: blocked
+                .into_iter()
+                .enumerate()
+                .filter_map(|(i, v)| v.map(|b| (i, b)))
+                .collect(),
+        })
+    }
+}
+#[cfg(test)]
+mod payload_plan_tests {
+    use super::*;
+    use crate::payload::{Cost, Format, Scope};
+    fn node(key: &str, bytes: u64, deps: Vec<usize>) -> Node {
+        Node {
+            key: key.into(),
+            kind: Kind::Texture,
+            bytes,
+            demand: Demand::Near,
+            requires: deps,
+        }
+    }
+    fn cost(source: u64, cpu: u64, gpu: u64) -> Option<Cost> {
+        Some(Cost {
+            format: Format::Png,
+            scope: Scope::KnownPayload,
+            source_bytes: source,
+            cpu_payload_bytes: cpu,
+            gpu_payload_bytes: Some(gpu),
+            candidate_cpu_reservation: None,
+            pcm: None,
+        })
+    }
+    fn limits() -> PayloadLimits {
+        PayloadLimits {
+            source_bytes: 100,
+            cpu_bytes: 100,
+            gpu_bytes: 100,
+            jobs: 4,
+        }
+    }
+    #[test]
+    fn small_source_cannot_hide_expanded_texture() {
+        let g = Graph::new(vec![
+            node("large", 1, vec![]),
+            node("bundle", 1, vec![0]),
+            node("small", 10, vec![]),
+        ])
+        .unwrap();
+        let plan = g
+            .plan_payload(
+                &[cost(1, 101, 101), cost(1, 1, 1), cost(10, 20, 20)],
+                limits(),
+            )
+            .unwrap();
+        assert_eq!(plan.batches, vec![vec![2]]);
+        assert_eq!(
+            plan.blocked,
+            vec![
+                (0, PayloadBlocked::NeedsChunking),
+                (1, PayloadBlocked::DependencyBlocked)
+            ]
+        );
+    }
+    #[test]
+    fn lower_bound_and_unknown_block() {
+        let g = Graph::new(vec![
+            node("vzr", 1, vec![]),
+            node("glb", 2, vec![]),
+            node("a", 3, vec![0]),
+        ])
+        .unwrap();
+        let mut c = cost(1, 20, 0).unwrap();
+        c.scope = Scope::LowerBound;
+        let plan = g
+            .plan_payload(&[Some(c), None, cost(3, 1, 1)], limits())
+            .unwrap();
+        assert!(plan.batches.is_empty());
+        assert_eq!(
+            plan.blocked,
+            vec![
+                (0, PayloadBlocked::NeedsContext),
+                (1, PayloadBlocked::UnknownCost),
+                (2, PayloadBlocked::DependencyBlocked)
+            ]
+        );
+    }
+    #[test]
+    fn simultaneous_cpu_gpu_and_candidate_reservation() {
+        let g = Graph::new(vec![
+            node("a", 10, vec![]),
+            node("b", 10, vec![]),
+            node("c", 10, vec![]),
+        ])
+        .unwrap();
+        let mut a = cost(10, 10, 60).unwrap();
+        a.candidate_cpu_reservation = Some(90);
+        let plan = g
+            .plan_payload(&[Some(a), cost(10, 20, 50), cost(10, 10, 50)], limits())
+            .unwrap();
+        assert_eq!(plan.batches, vec![vec![0], vec![1, 2]]);
+        assert!(plan.blocked.is_empty());
+    }
+}

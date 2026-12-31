@@ -242,14 +242,20 @@ fn run() -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "vulkan-preview")]
     if std::env::args_os()
         .nth(1)
-        .is_some_and(|s| s == "--plan-assets")
+        .is_some_and(|s| s == "--plan-assets" || s == "--plan-asset-costs")
     {
         let path = std::env::args_os()
             .nth(2)
             .ok_or("falta carpeta del proyecto")?;
         println!(
             "{}",
-            project::asset_plan::report(std::path::Path::new(&path))?
+            if std::env::args_os().nth(1).as_deref()
+                == Some(std::ffi::OsStr::new("--plan-asset-costs"))
+            {
+                project::asset_plan::report_costs(std::path::Path::new(&path))?
+            } else {
+                project::asset_plan::report(std::path::Path::new(&path))?
+            }
         );
         return Ok(());
     }
