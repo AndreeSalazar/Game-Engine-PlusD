@@ -70,6 +70,10 @@ Balance: 1 verde local, 6 amarillos, 1 pendiente de cierre. No es un porcentaje 
 
 El objetivo "sin pantallas de carga" debe probarse con movimiento, tren, puerto, teleport y regreso, no sólo por tiempo hasta el primer cuadro. No saturar memoria deliberadamente ni confundir bytes fuente con consumo real de RAM/VRAM.
 
+### Orden de cierre del motor y frontera GameLogic
+
+[Roadmap E01–E08](docs/ROADMAP-MOTOR-JUEGO.md): mecanismos genéricos, MASTER CPU, simulación, animación, Loader, Vulkan, portabilidad y empaquetado. Priorizar E01; la historia y reglas de cada juego viven fuera del motor.
+
 ### MASTER CPU: estándar de hardware y simulación adaptativa
 
 [Contrato MASTER CPU 0.2](docs/MASTER-CPU-ESTANDAR.md): encuesta Steam, perfiles independientes, 32 leyes y siete exámenes. Política adaptativa en diseño; P02 tiene una medición corta real, no certificar aún.
