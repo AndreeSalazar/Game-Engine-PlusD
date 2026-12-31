@@ -13,6 +13,7 @@ layout(push_constant) uniform SnowView {
     vec4 shelterMin; // .w: bit-cast project seed
     vec4 shelterMax; // .w: signed load scale; positive when the shelter is present
     vec4 cover; // packed, feather, thickness, contact kind (0 old, 1 rubble, 2 boot)
+    vec4 glassPane; // smoke-only: halfWidth, halfHeight, ior, reserved
 } snow;
 layout(location=0) out vec2 uv;
 layout(location=1) flat out float viewDepth;
@@ -154,7 +155,9 @@ bool trailLightVisible(vec3 origin,vec3 p){
 }
 
 vec3 trailLighting(vec3 p){
-    if(snow.cover.z<.5) return snow.shelterMax.rgb;
+    // Smoke has a fixed fallback tint; no public per-trail tint. The
+    // old shelterMax slot now carries pane geometry only in smoke packets.
+    if(snow.cover.z<.5) return vec3(.19,.20,.23);
     vec3 rgb=vec3(.055,.08,.12);
     for(int i=0;i<min(int(probeData.header.z),3);++i){
         ScenePointLight l=probeData.pointLights[i];

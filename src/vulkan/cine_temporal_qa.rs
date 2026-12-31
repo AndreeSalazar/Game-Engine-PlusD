@@ -51,6 +51,7 @@ pub(crate) struct TemporalQa {
     events: bool,
     glass: bool,
     glass_control: bool,
+    smoke_spatial: bool,
     proxies_loaded: Cell<bool>,
     cold: bool,
     last_light: Cell<Option<bool>>,
@@ -79,9 +80,10 @@ impl TemporalQa {
         let events = title == EVENT_TITLE || glass;
         let glass_control = std::env::var("PLUSD_CINE_GLASS_CONTROL").as_deref() == Ok("1");
         let cold = std::env::var("PLUSD_CINE_EVENT_COLD").as_deref() == Ok("1");
+        let smoke_spatial = std::env::var("PLUSD_CINE_GLASS_SMOKE_QA").as_deref() == Ok("1");
         if (title != TITLE && !events)
             || (cold && !events)
-            || (glass_control && !glass)
+            || ((glass_control || smoke_spatial) && !glass)
             || (glass && std::env::var("PLUSD_GLASS_PANE").as_deref() != Ok("1"))
             || frames != FRAMES
             || std::env::var_os("PLUSD_VK_ENTRADA_FIJA").is_none()
@@ -108,6 +110,7 @@ impl TemporalQa {
             events,
             glass,
             glass_control,
+            smoke_spatial,
             proxies_loaded: Cell::new(false),
             cold,
             last_light: Cell::new(None),
@@ -220,13 +223,21 @@ impl TemporalQa {
                 .set_adaptive_local_lights(&[[[0.2, 1.5, 0.1, 6.0], color]], &[[[0.0; 4]; 2]])?;
             self.last_light.set(Some(state.light));
         }
+        let placement = spatial_smoke(frame);
         let smoke = state.smoke.map(|time| SmokeTrail {
-            origin: [0.7, 0.55, -0.15],
-            radius: 0.68,
+            origin: if self.smoke_spatial {
+                placement.0
+            } else {
+                [0.7, 0.55, -0.15]
+            },
+            radius: if self.smoke_spatial { 0.36 } else { 0.68 },
             seconds: time,
             strength: 0.95,
             probe_lighting: true,
         });
+        if self.smoke_spatial {
+            eprintln!("GLASS_SMOKE_QA frame={frame} placement={}", placement.1);
+        }
         present.set_smoke_trail(smoke)?;
         eprintln!(
             "CINE_EVENT_QA frame={frame} light={} day={} smoke={} cold={}",
@@ -236,6 +247,29 @@ impl TemporalQa {
             self.cold
         );
         Ok(())
+    }
+}
+
+// Explicit synthetic plume centers on both sides of the moving pane. The
+// blocker is below the plume; origin and radius leave a generous depth gap.
+fn spatial_smoke(frame: u32) -> ([f32; 3], &'static str) {
+    let (z, side) = match frame {
+        8..=11 => (-0.5, "front"),
+        12..=15 | 24..=27 => (1.35, "behind"),
+        _ => (0.0, "off"),
+    };
+    ([-0.95 + 0.055 * frame as f32 + 0.28, 1.55, z], side)
+}
+#[test]
+fn spatial_smoke_fixture_crosses_a_fixed_depth_gap_without_changing_event_clock() {
+    for frame in 0..FRAMES {
+        let (p, side) = spatial_smoke(frame);
+        assert_eq!(event(frame).smoke.is_some(), side != "off");
+        match side {
+            "front" => assert!(p[2] < 0.42 - 0.8),
+            "behind" => assert!(p[2] > 0.42 + 0.8),
+            _ => (),
+        }
     }
 }
 

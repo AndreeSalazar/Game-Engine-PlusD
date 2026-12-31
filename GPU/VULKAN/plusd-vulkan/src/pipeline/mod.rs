@@ -1,4 +1,5 @@
 mod lvc;
+mod particles;
 mod prepared;
 pub(crate) use prepared::PreparedRanges;
 mod palette;
@@ -74,6 +75,7 @@ enum Flavor {
     PlanarVrs,
     PlanarRegion,
     Snow,
+    SmokePaneBake,
     Composition,
     CineFilterPass,
     CineDeltaPass,
@@ -290,7 +292,7 @@ impl Pipeline {
             flavor,
             Flavor::Planar | Flavor::PlanarVrs | Flavor::PlanarRegion
         );
-        let snow = flavor == Flavor::Snow;
+        let snow = matches!(flavor, Flavor::Snow | Flavor::SmokePaneBake);
         let terrain = buffer.is_some();
         let shadows = format == DEPTH_FORMAT && terrain;
         let filter_frame = crate::cine_path_filter::frame_enabled();
@@ -428,7 +430,7 @@ impl Pipeline {
         let push = [
             vk::PushConstantRange::default()
                 .stage_flags(vk::ShaderStageFlags::VERTEX)
-                .size(if snow { 112 } else { 108 }),
+                .size(if snow { 128 } else { 108 }),
             vk::PushConstantRange::default()
                 .stage_flags(vk::ShaderStageFlags::FRAGMENT)
                 .offset(0)
@@ -503,8 +505,16 @@ impl Pipeline {
                 .src_color_blend_factor(vk::BlendFactor::SRC_ALPHA)
                 .dst_color_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_ALPHA)
                 .color_blend_op(vk::BlendOp::ADD)
-                .src_alpha_blend_factor(vk::BlendFactor::ZERO)
-                .dst_alpha_blend_factor(vk::BlendFactor::ONE)
+                .src_alpha_blend_factor(if flavor == Flavor::SmokePaneBake {
+                    vk::BlendFactor::ONE
+                } else {
+                    vk::BlendFactor::ZERO
+                })
+                .dst_alpha_blend_factor(if flavor == Flavor::SmokePaneBake {
+                    vk::BlendFactor::ONE_MINUS_SRC_ALPHA
+                } else {
+                    vk::BlendFactor::ONE
+                })
                 .alpha_blend_op(vk::BlendOp::ADD);
         }
         let blend = vk::PipelineColorBlendStateCreateInfo::default().attachments(if shadows {
@@ -638,36 +648,6 @@ impl Pipeline {
                 && std::env::var_os("PLUSD_VECTOR_TRACE").is_some())
             .then(|| std::cell::Cell::new(VisibilityTrace::default())),
         })
-    }
-    pub(crate) fn draw_particles(
-        &self,
-        command: vk::CommandBuffer,
-        packet: &[[f32; 4]; 7],
-        instances: u32,
-    ) {
-        let set = self.palette.as_ref().expect("snow depth set");
-        // SAFETY: the compose pass left a full-frame dynamic viewport and scissor,
-        // and geometry is in sampled layout; this draw targets the same swapchain.
-        unsafe {
-            self.device
-                .cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, self.pipeline);
-            self.device.cmd_bind_descriptor_sets(
-                command,
-                vk::PipelineBindPoint::GRAPHICS,
-                self.layout,
-                0,
-                &[set.set],
-                &[],
-            );
-            self.device.cmd_push_constants(
-                command,
-                self.layout,
-                vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
-                0,
-                bytemuck::bytes_of(packet),
-            );
-            self.device.cmd_draw(command, 6, instances, 0, 0);
-        }
     }
     pub(crate) fn elapsed_seconds(&self) -> f32 {
         self.start.elapsed().as_secs_f32()

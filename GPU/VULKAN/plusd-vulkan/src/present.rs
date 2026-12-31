@@ -21,6 +21,8 @@ mod glass;
 #[cfg(feature = "preview")]
 mod graph;
 #[cfg(feature = "preview")]
+mod smoke_pane;
+#[cfg(feature = "preview")]
 pub use glass::GlassPane;
 #[cfg(feature = "preview")]
 mod irradiance;
@@ -252,6 +254,7 @@ impl PlanarTarget {
 #[cfg(feature = "preview")]
 struct SceneFrame {
     glass_pipeline: Option<Pipeline>,
+    glass_smoke: Option<smoke_pane::SmokePaneLayer>,
     compose: Pipeline,
     radiance_points: Option<RadiancePointCache>,
     path_frame: Option<path_frame::PathFrame>,

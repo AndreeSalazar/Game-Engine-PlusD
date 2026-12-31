@@ -6,6 +6,55 @@ layout(location=2) flat in vec2 style;
 layout(location=3) flat in vec4 burstTint;
 layout(location=4) flat in float nightGain;
 layout(location=0) out vec4 target;
+layout(push_constant) uniform SnowView {
+    vec4 eyeAspect;
+    vec4 rightFocal;
+    vec4 upStorm;
+    vec4 forwardTime;
+    vec4 shelterMin;
+    vec4 shelterMax;
+    vec4 cover;
+    vec4 glassPane;
+} snow;
+
+// Match the finite vertical slab in glass-pane.frag. Bake extends the
+// plane beyond its rectangle so a refracted tap just outside the outline
+// can still find the background smoke. The normal pass only removes smoke
+// where the pane actually draws, including the same opaque depth guards.
+float paneBackFraction(float opaqueDepth, bool bake){
+    if(snow.cover.w>=-2.5) return 0.;
+    vec2 size=vec2(textureSize(geometry,0));
+    vec2 xy=2.*gl_FragCoord.xy/size-1.;
+    vec3 ray=normalize(snow.forwardTime.xyz+(xy.x*snow.eyeAspect.w*snow.rightFocal.xyz
+                        -xy.y*snow.upStorm.xyz)/snow.rightFocal.w);
+    float yaw=snow.shelterMin.w;
+    vec3 normal=vec3(sin(yaw),0.,-cos(yaw));
+    float den=dot(ray,normal);
+    if(abs(den)<.02) return 0.;
+    float hit=dot(snow.shelterMax.xyz-snow.eyeAspect.xyz,normal)/den;
+    if(hit<=.025) return 0.;
+    vec3 front=snow.eyeAspect.xyz+ray*hit;
+    vec3 local=front-snow.shelterMax.xyz;
+    vec3 tangent=vec3(cos(yaw),0.,sin(yaw));
+    if(!bake && (abs(dot(local,tangent))>snow.glassPane.x || abs(local.y)>snow.glassPane.y)) return 0.;
+    float frontDepth=dot(front-snow.eyeAspect.xyz,snow.forwardTime.xyz);
+    if(opaqueDepth>0. && opaqueDepth<=frontDepth+.003) return 0.;
+    if(den>0.) normal=-normal;
+    vec3 inside=refract(ray,normal,1./snow.glassPane.z);
+    float denIn=-dot(inside,normal);
+    if(denIn<.02) return 0.;
+    vec3 exitPoint=front+inside*(snow.shelterMax.w/denIn);
+    float exitDepth=dot(exitPoint-snow.eyeAspect.xyz,snow.forwardTime.xyz);
+    if(opaqueDepth>0. && opaqueDepth<=exitDepth+.003) return 0.;
+    return smoothstep(frontDepth,max(frontDepth+.001,exitDepth),viewDepth);
+}
+
+// Split transmittance, not opacity: (1-a_front)*(1-a_back)=1-a.
+float splitSmoke(float alpha, float fraction){
+    if(fraction<=0.) return 0.;
+    if(fraction>=1.) return alpha;
+    return 1.-pow(max(1.-alpha,0.),fraction);
+}
 
 float trailHash(vec2 p){
     vec3 q=fract(vec3(p.xyx)*.1031);
@@ -28,6 +77,12 @@ void main() {
         float falloff=(1.-smoothstep(.02,.99,r2))*smoothstep(.32,.76,density);
         float alpha=falloff*visible*style.x;
         if(alpha<.003) discard;
+        if(snow.cover.w < -2.5){
+            bool bake=snow.cover.w < -3.5;
+            float back=paneBackFraction(opaqueDepth,bake);
+            alpha=splitSmoke(clamp(alpha,0.,1.),bake?back:1.-back);
+            if(alpha<=0.) discard;
+        }
         target=vec4(burstTint.rgb*mix(.74,1.22,density)*nightGain,alpha);
         return;
     }

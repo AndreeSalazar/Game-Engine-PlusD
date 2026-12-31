@@ -193,25 +193,52 @@ impl SceneFrame {
         } else {
             inputs.extend([hdr.view, hdr.view]);
         }
-        let glass_pipeline =
-            if glass_enabled || std::env::var("PLUSD_GLASS_PANE").as_deref() == Ok("1") {
-                if radiance_points.is_some()
-                    || (path_frame.is_some() && !crate::cine_path_filter::frame_delta())
-                {
-                    return Err(Error::Unsupported(
-                        "glass requires raster, raw CINE or CINE delta",
-                    ));
+        let wants_glass = glass_enabled || std::env::var("PLUSD_GLASS_PANE").as_deref() == Ok("1");
+        // Standard quality creates its particle pipeline lazily on the
+        // first SmokeTrail. Reserve only for glass-enabled scenes, without
+        // requiring winter/polished quality or a trail already present.
+        let glass_smoke = if wants_glass && std::env::var_os("PLUSD_GLASS_SMOKE_CONTROL").is_none()
+        {
+            match super::smoke_pane::SmokePaneLayer::new(
+                device,
+                memory,
+                extent,
+                geometry.view,
+                scene_probe,
+            ) {
+                Ok(layer) => Some(layer),
+                Err(error) => {
+                    eprintln!("GLASS_SMOKE_LAYER fallback: {error}");
+                    None
                 }
-                eprintln!("GLASS_PANE ready: current HDR, bounded screen-space slab");
-                Some(Pipeline::new_glass_pane(
-                    device,
-                    format,
-                    &inputs,
-                    scene_probe,
-                )?)
-            } else {
-                None
-            };
+            }
+        } else {
+            None
+        };
+        let glass_pipeline = if wants_glass {
+            if radiance_points.is_some()
+                || (path_frame.is_some() && !crate::cine_path_filter::frame_delta())
+            {
+                return Err(Error::Unsupported(
+                    "glass requires raster, raw CINE or CINE delta",
+                ));
+            }
+            eprintln!("GLASS_PANE ready: current HDR, bounded screen-space slab");
+            let mut glass_inputs = inputs.clone();
+            // Binding 12 is unused by glass (the normal compose inputs
+            // remain untouched). A valid alias is kept without a layer.
+            glass_inputs[11] = glass_smoke
+                .as_ref()
+                .map_or(hdr.view, |layer| layer.color.view);
+            Some(Pipeline::new_glass_pane(
+                device,
+                format,
+                &glass_inputs,
+                scene_probe,
+            )?)
+        } else {
+            None
+        };
         let mut compose = Pipeline::new_composition(device, format, &inputs, scene_probe)?;
         let mut snow = winter_enabled
             .then(|| Pipeline::new_snow(device, format, geometry.view, scene_probe))
@@ -271,6 +298,7 @@ impl SceneFrame {
         };
         Ok(Self {
             glass_pipeline,
+            glass_smoke,
             compose,
             radiance_points,
             path_frame,

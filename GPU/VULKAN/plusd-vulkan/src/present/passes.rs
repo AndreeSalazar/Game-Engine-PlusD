@@ -800,6 +800,7 @@ impl<W> Present<W> {
             temporal_key,
             shadow_reused,
         );
+        let glass_smoke = self.record_glass_smoke(command, camera);
         // Composition reads the scene, shadows and prior history, and writes the swapchain.
         // SAFETY: el attachment apunta a la vista de la imagen adquirida y el área cabe en ella.
         unsafe { self.device.cmd_begin_rendering(command, &info) };
@@ -815,7 +816,7 @@ impl<W> Present<W> {
                 None,
             );
         if let Some(camera) = camera {
-            self.record_glass(command, camera, compose_params[25] > 0.5);
+            self.record_glass(command, camera, compose_params[25] > 0.5, glass_smoke);
         }
         if let (Some(t), Some(camera)) = (&self.terrain, camera)
             && let (Some(snow), Some(seed)) = (&t.frame.snow, t.winter_snow_seed)
@@ -862,29 +863,7 @@ impl<W> Present<W> {
             && self.material_view == 0
             && self.compose_coverage == 0
         {
-            if let Some(trail) = t.smoke_trail {
-                let mut forward = camera[3];
-                forward[3] = trail.seconds;
-                let [x, y, z] = trail.origin;
-                particles.draw_particles(
-                    command,
-                    &[
-                        camera[0],
-                        camera[1],
-                        camera[2],
-                        forward,
-                        [x, y, z, 0.0],
-                        [0.19, 0.20, 0.23, 0.0],
-                        [
-                            trail.radius,
-                            trail.strength,
-                            f32::from(trail.probe_lighting),
-                            -2.0,
-                        ],
-                    ],
-                    super::SmokeTrail::INSTANCES,
-                );
-            }
+            self.record_smoke_trail(command, camera, glass_smoke);
             for (burst, boot, world) in [
                 (t.fracture_burst, false, None),
                 (t.rubble_snow_burst, false, None),

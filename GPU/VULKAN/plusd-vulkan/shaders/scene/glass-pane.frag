@@ -7,8 +7,9 @@ layout(binding=7) uniform sampler2D sceneMotion;
 layout(binding=8) uniform sampler2D sceneLight;
 layout(binding=9) uniform sampler2D planarColor;
 layout(binding=11) uniform sampler2D deltaHDR;
+layout(binding=12) uniform sampler2D smokeBehind;
 layout(push_constant) uniform Pane {
-    vec4 eye; vec4 right; vec4 up; vec4 forward; // up.w: current planar producer ran
+    vec4 eye; vec4 right; vec4 up; vec4 forward; // up.w: planar bit 0, back smoke bit 1
     vec3 center; float halfWidth; float halfHeight; float ior; float thickness;
     float absorbR; float absorbG; float absorbB; float yaw;
     uint lightDir; uint keyCloud; uint skyAmbient; float strength; float exposure;
@@ -25,7 +26,8 @@ vec3 currentColor(ivec2 p){
     // its wave footprint and Fresnel/transmission weight; do not resample
     // a stale producer or replace the entire water material with reflection.
     float depth=texelFetch(geometry,p,0).w;
-    if(pane.up.w>.5 && scene.a==1.0 && depth>0.0){
+    uint producers=uint(pane.up.w);
+    if((producers&1u)!=0u && scene.a==1.0 && depth>0.0){
         vec4 motion=texelFetch(sceneMotion,p,0);
         float footprint=clamp(motion.z,0.0,1.0);
         vec2 uv=(vec2(p)+.5)/vec2(textureSize(sceneHDR,0))
@@ -35,6 +37,13 @@ vec3 currentColor(ivec2 p){
         vec4 water=texelFetch(sceneLight,p,0);
         vec3 reflected=waterPlanarRadiance(uv,footprint);
         v+=(reflected-water.rgb)*(weight*water.a);
+    }
+    // The current-frame back layer is premultiplied and already depth
+    // tested against opaque geometry. Refract it along with the water tap
+    // before applying slab absorption, Fresnel and exposure.
+    if((producers&2u)!=0u){
+        vec4 smoke=texelFetch(smokeBehind,p,0);
+        v=smoke.rgb+v*(1.-clamp(smoke.a,0.,1.));
     }
     return max(v,vec3(0.));
 }

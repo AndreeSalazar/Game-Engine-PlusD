@@ -32,7 +32,7 @@ def expected_bounds(basis,focal,w,h,frame):
     return [max(0,math.floor(min(t[0] for t in pts))-2),max(0,math.floor(min(t[1] for t in pts))-2),
           min(w,math.ceil(max(t[0] for t in pts))+2),min(h,math.ceil(max(t[1] for t in pts))+2)]
 
-def main(exe,out,w,h,water=False):
+def main(exe,out,w,h,water=False,smoke_pane=False):
     out.mkdir();fixture=out/"Fixture";fixture.mkdir()
     subprocess.run([sys.executable,str(Path(__file__).with_name("cine-room-fixture.py")),str(fixture)],check=True)
     proj=fixture/"ProjectSettings"/"Project.json";d=json.loads(proj.read_text())
@@ -48,21 +48,28 @@ def main(exe,out,w,h,water=False):
     base={k:v for k,v in os.environ.items() if not k.startswith(("PLUSD_","VK_LAYER_"))}
     base.update(PLUSD_CINE_EMISSION="4",PLUSD_CINE_INDIRECT="3",PLUSD_CINE_FILTER="1",PLUSD_CINE_FILTER_DELTA="1",
                 PLUSD_GLASS_PANE="1",PLUSD_VK_ENTRADA_FIJA="1",PLUSD_VK_FRAMES="36",PLUSD_VK_VALIDATION="1",VK_LAYER_VALIDATE_SYNC="1")
+    if smoke_pane:base["PLUSD_CINE_GLASS_SMOKE_QA"]="1"
     frames={};hashes={}
     modes=("warm","cold","warm-repeat","no-pane")
     if water:modes+=("warm-no-planar","no-pane-no-planar")
+    if smoke_pane:modes+=("warm-legacy-smoke",)
     for mode in modes:
         folder=out/mode;folder.mkdir()
         env={**base,"PLUSD_CINE_TEMPORAL_QA":str(folder)}
         if mode=="cold":env["PLUSD_CINE_EVENT_COLD"]="1"
         if mode.startswith("no-pane"):env["PLUSD_CINE_GLASS_CONTROL"]="1"
         if mode.endswith("-no-planar"):env["PLUSD_VK_SIN_REFLEJO_PLANAR"]="1"
+        if mode=="warm-legacy-smoke":env["PLUSD_GLASS_SMOKE_CONTROL"]="1"
         log=out/(mode+".log")
         with log.open("xb") as f:
             r=subprocess.run([str(exe),"--project",str(fixture)],cwd=fixture,env=env,stdout=f,stderr=subprocess.STDOUT,timeout=180)
         t=log.read_text(encoding="utf8",errors="replace")
         assert r.returncode==0 and f"swapchain {w}x{h}" in t and "indirect mode 3" in t and "GLASS_PANE ready" in t,(mode,t[-3000:])
         assert not any(x in t for x in ("VUID-","Validation Error","SYNC-HAZARD","CINE fallback")),(mode,t[-3000:])
+        if smoke_pane:
+            assert ("GLASS_SMOKE_LAYER ready" in t)==(mode!="warm-legacy-smoke"),(mode,t[-3000:])
+            sides=re.findall(r"GLASS_SMOKE_QA frame=(\d+) placement=(\w+)",t)
+            assert [(int(i),s) for i,s in sides]==[(i,"front" if 8<=i<=11 else "behind" if 12<=i<=15 or 24<=i<=27 else "off") for i in range(36)]
         rows=re.findall(r"GLASS_QA frame=(\d+) pose24=(\d+) pose60=(\d+) pane=(\w+)",t)
         assert [(int(i),int(a),int(b),v=="true") for i,a,b,v in rows]==[(i,i*24//60,i,4<=i<32 and not mode.startswith("no-pane")) for i in range(36)]
         frames[mode]=[folder/f"frame-{i:03}.png" for i in range(36)]
@@ -112,6 +119,25 @@ def main(exe,out,w,h,water=False):
             "scope":"pane changed pixel and planar affected no-pane background; RGB8 proxy, not exact ray ground truth"}
         print("WATER PLANAR PROBE overlap",total,"through_gt2",seen,flush=True)
         assert total>16,"visible pane/water/planar overlap not proven"
+    if smoke_pane:
+        # Isolate new composition vs former post-pane alpha overdraw under
+        # identical validated fixture input, including smoke absent/front.
+        rows=[]
+        for i in range(36):
+            side="front" if 8<=i<=11 else "behind" if 12<=i<=15 or 24<=i<=27 else "off"
+            a=Image.open(frames["warm"][i]).convert("RGB")
+            b=Image.open(frames["warm-legacy-smoke"][i]).convert("RGB")
+            d=ImageChops.difference(a,b)
+            bounds=tuple(expected_bounds(cam["basis"],cam["focal"],w,h,i))
+            inside=d.crop(bounds);outside=d.copy()
+            outside.paste((0,0,0),bounds)
+            def gt2(im):
+                r,g,bl=im.split();h=ImageChops.lighter(ImageChops.lighter(r,g),bl).histogram()
+                return sum(h[3:])
+            rows.append({"frame":i,"side":side,"inside_gt2":gt2(inside),"outside_gt2":gt2(outside),"full":diff(frames["warm"][i],frames["warm-legacy-smoke"][i])})
+        evidence["smoke_pane_probe"]={"rows":rows,"inside_gt2_by_side":{k:sum(r["inside_gt2"] for r in rows if r["side"]==k) for k in ("front","behind","off")},
+            "outside_gt2":sum(r["outside_gt2"] for r in rows),"scope":"A/B against legacy post-pane overdraw, no physical density truth or generalized order-independent transparency"}
+        print("SMOKE PANE PROBE",evidence["smoke_pane_probe"]["inside_gt2_by_side"],"outside",evidence["smoke_pane_probe"]["outside_gt2"],flush=True)
     # RGB8 rounding outside pane is separately counted, not hidden by a box.
     outside=[]
     for row,a,b in zip(ab,frames["warm"],frames["no-pane"]):
@@ -132,11 +158,22 @@ def main(exe,out,w,h,water=False):
                 markers.append({"name":name,"count":len(pts),"centroid":[statistics.mean(x for x,y in pts),statistics.mean(y for x,y in pts)]})
             evidence[mode+"_markers_frame24"]=markers
     (out/"evidence.json").write_text(json.dumps(evidence,indent=2))
+    if smoke_pane:
+        # Reproducible acceptance for this controlled synthetic fixture. Logs,
+        # images and evidence survive even when a future regression is caught.
+        probe=evidence["smoke_pane_probe"]
+        sides=probe["inside_gt2_by_side"]
+        assert sides["behind"]>16 and sides["front"]==0 and sides["off"]==0,probe
+        assert probe["outside_gt2"]==0,probe
+        assert all(row["max_rgb8"]==0 for row in aa),"repeated path differs"
+        assert all(row.get("foreground_exact",True) for row in ab),"pane affected opaque foreground"
+        assert not any(row["outside_gt1"] for row in outside),"pane affected outside bounds"
+        if water:assert evidence["water_planar_probe"]["through_gt2"]>16,"planar contribution lost through pane"
     for name,rows in [("A/A",aa),("warm/cold",ac),("glass/control",ab)]:
         print(name,"exact",sum(r["exact_pixels"] for r in rows),"of",sum(r["pixels"] for r in rows),"max",max(r["max_rgb8"] for r in rows),flush=True)
     print("bounds",sum(r.get("within_expected_bounds",False) for r in ab),"of 28; foreground",sum(r.get("foreground_exact",False) for r in ab),"of 28")
     print("pane off",[(r["frame"],r["max_rgb8"]) for r in ab if not 4<=r["frame"]<32])
 
 if __name__=="__main__":
-    assert len(sys.argv) in (5,6) and (len(sys.argv)==5 or sys.argv[5]=="--water")
-    main(Path(sys.argv[1]).resolve(),Path(sys.argv[2]).resolve(),int(sys.argv[3]),int(sys.argv[4]),len(sys.argv)==6)
+    options=set(sys.argv[5:]);assert len(sys.argv)>=5 and options<={"--water","--smoke-pane"} and len(options)==len(sys.argv[5:])
+    main(Path(sys.argv[1]).resolve(),Path(sys.argv[2]).resolve(),int(sys.argv[3]),int(sys.argv[4]),"--water" in options,"--smoke-pane" in options)
