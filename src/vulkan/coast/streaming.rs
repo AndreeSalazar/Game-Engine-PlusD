@@ -81,14 +81,50 @@ fn run(job: Job) -> Response {
     };
     (job.ticket, result, start.elapsed().as_micros())
 }
+fn master_worker_limit(initial: u32, requested: Option<usize>) -> usize {
+    // Two is the measured Loader default. More requires explicit opt-in and
+    // still cannot exceed the CPU profile or the four-slot physical pool.
+    (initial as usize).min(requested.unwrap_or(2).clamp(1, 4))
+}
 impl Cache {
     pub(super) fn start() -> io::Result<Self> {
-        let workers = std::env::var("PLUSD_LOADING_WORKERS")
+        let configured = std::env::var("PLUSD_LOADING_WORKERS")
             .ok()
-            .and_then(|s| s.parse::<usize>().ok())
-            .unwrap_or(2)
-            .clamp(1, 4);
-        Self::with_workers(workers)
+            .and_then(|s| s.parse::<usize>().ok());
+        if std::env::var("PLUSD_LOADING_MASTER").as_deref() != Ok("1") {
+            return Self::with_workers(configured.unwrap_or(2).clamp(1, 4));
+        }
+        use game_plusd::profile::{Cpu, Request, Topology, cpu_plan};
+        let logical = thread::available_parallelism()
+            .ok()
+            .and_then(|n| u32::try_from(n.get()).ok());
+        // Physical core count is explicit, not guessed from SMT. Unknown topology
+        // remains conservative. This is an opt-in CPU-only pilot, with existing
+        // static memory reservations; historical P02.4 samples are not live data.
+        let topology = match std::env::var("PLUSD_LOADING_MASTER_PHYSICAL") {
+            Ok(v) => Topology::Homogeneous {
+                physical: v
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|v| *v > 0)
+                    .ok_or_else(|| io::Error::other("invalid MASTER physical core count"))?,
+            },
+            Err(std::env::VarError::NotPresent) => Topology::Unknown,
+            Err(_) => return Err(io::Error::other("invalid MASTER topology input")),
+        };
+        let plan = cpu_plan(Cpu { logical, topology }, Request::Standard, 60);
+        let allowed = master_worker_limit(plan.initial_workers, configured);
+        // On very small machines a single dormant channel owner preserves
+        // the existing synchronous mandatory fallback without scheduling decode.
+        let mut cache = Self::with_workers(allowed.max(1))?;
+        let limits = cache.budget.set_admission(LIMIT_BYTES, allowed);
+        eprintln!(
+            "C07_MASTER_CPU logical={logical:?} topology={topology:?} physical_workers={} optional_workers={} staging_cap_bytes={} live_memory=false",
+            allowed.max(1),
+            limits.workers,
+            limits.bytes
+        );
+        Ok(cache)
     }
     fn with_workers(workers: usize) -> io::Result<Self> {
         let (jobs, inbox) = mpsc::sync_channel::<Job>(workers);
@@ -269,7 +305,7 @@ impl Cache {
         pos: [f32; 2],
         forecast: [f32; 2],
     ) -> Option<(usize, usize)> {
-        if !self.gpu_enabled {
+        if !self.gpu_enabled || self.budget.admission().bytes == 0 {
             return None;
         }
         let route = Corridor {
@@ -395,6 +431,11 @@ impl Cache {
                 self.failures.insert(id);
                 continue;
             }
+            // Dynamic cap is temporary backpressure, not a decode failure.
+            // Do not evict ready data if this request cannot fit the current cap.
+            if estimate > self.budget.admission().bytes {
+                continue;
+            }
             // Cold speculative residents cannot monopolize staging when a
             // predicted crossing becomes urgent. Only strictly lower classes
             // can be evicted; in-flight reservations stay until acknowledgement.
@@ -500,6 +541,52 @@ mod tests {
         }
         assert_eq!(c.budget.usage().ready_bytes, 0);
         assert_eq!(c.budget.usage().reserved_bytes, 0);
+    }
+    #[test]
+    fn measured_loader_default_is_two_workers() {
+        assert_eq!(master_worker_limit(4, None), 2);
+        assert_eq!(master_worker_limit(4, Some(4)), 4);
+        assert_eq!(master_worker_limit(2, Some(4)), 2);
+        assert_eq!(master_worker_limit(0, Some(4)), 0);
+        assert_eq!(master_worker_limit(10, Some(99)), 4);
+    }
+    #[test]
+    fn master_admission_pauses_and_resumes_same_workers() {
+        let layers = [
+            layer(fixture(), [80., 0., 90., 10.], surfaces::AUTHORED),
+            layer(fixture(), [95., 0., 100., 10.], surfaces::AUTHORED),
+        ];
+        let mut c = Cache::with_workers(2).unwrap();
+        c.budget.set_admission(LIMIT_BYTES, 1);
+        c.schedule(&layers, [0., 0.], [20., 0.]);
+        assert_eq!(c.pending.len(), 1);
+        let reserved = c.budget.usage().reserved_bytes;
+        c.budget.set_admission(0, 0);
+        assert_eq!(c.budget.usage().reserved_bytes, reserved);
+        drain(&mut c, &layers, [0., 0.], [20., 0.]);
+        assert_eq!(c.ready.len(), 1);
+        c.schedule(&layers, [0., 0.], [20., 0.]);
+        assert!(c.pending.is_empty());
+        c.budget.set_admission(LIMIT_BYTES, 2);
+        c.schedule(&layers, [0., 0.], [20., 0.]);
+        drain(&mut c, &layers, [0., 0.], [20., 0.]);
+        for id in 0..2 {
+            assert_eq!(c.take(id).unwrap().indices, [0, 1, 2]);
+        }
+        assert_eq!(c.budget.usage().reserved_bytes, 0);
+    }
+    #[test]
+    fn temporary_byte_cap_is_not_permanent_failure() {
+        let layers = [layer(fixture(), [80., 0., 90., 10.], surfaces::AUTHORED)];
+        let mut c = Cache::with_workers(1).unwrap();
+        c.budget.set_admission(1, 1);
+        c.schedule(&layers, [0., 0.], [20., 0.]);
+        assert!(c.pending.is_empty());
+        assert!(c.failures.is_empty());
+        c.budget.set_admission(LIMIT_BYTES, 1);
+        c.schedule(&layers, [0., 0.], [20., 0.]);
+        drain(&mut c, &layers, [0., 0.], [20., 0.]);
+        assert!(c.take(0).is_some());
     }
     #[test]
     fn obsolete_route_discards_and_can_retry() {

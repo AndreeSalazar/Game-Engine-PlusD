@@ -138,6 +138,11 @@ pub struct Usage {
     pub ready: usize,
     pub pending: usize,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AdmissionLimits {
+    pub bytes: usize,
+    pub workers: usize,
+}
 /// Reserves peak decode estimate as well as a ready slot before sending work.
 /// A cancelled in-flight job owns its reservation until acknowledged.
 pub struct Budget {
@@ -145,6 +150,7 @@ pub struct Budget {
     slots: usize,
     workers: usize,
     serial: u64,
+    admission: AdmissionLimits,
     ready: BTreeMap<usize, usize>,
     pending: BTreeMap<usize, (Ticket, usize)>,
     ready_bytes: usize,
@@ -161,12 +167,26 @@ impl Budget {
             slots,
             workers,
             serial: 0,
+            admission: AdmissionLimits { bytes, workers },
             ready: BTreeMap::new(),
             pending: BTreeMap::new(),
             ready_bytes: 0,
             reserved_bytes: 0,
             peak_bytes: 0,
         })
+    }
+    /// Lower quotas only affect new optional reservations. Completed and in-flight
+    /// work retains accounting and ownership until take/finish acknowledges it.
+    /// Never exceed the originally configured limits (or create new threads).
+    pub fn set_admission(&mut self, bytes: usize, workers: usize) -> AdmissionLimits {
+        self.admission = AdmissionLimits {
+            bytes: bytes.min(self.bytes),
+            workers: workers.min(self.workers),
+        };
+        self.admission
+    }
+    pub fn admission(&self) -> AdmissionLimits {
+        self.admission
     }
     pub fn peak_bytes(&self) -> usize {
         self.peak_bytes
@@ -183,23 +203,23 @@ impl Budget {
         self.ready.contains_key(&id) || self.pending.contains_key(&id)
     }
     pub fn worker_available(&self) -> bool {
-        self.pending.len() < self.workers
+        self.pending.len() < self.admission.workers
     }
     pub fn has_capacity(&self) -> bool {
-        self.pending.len() < self.workers
+        self.pending.len() < self.admission.workers
             && self.pending.len() + self.ready.len() < self.slots
-            && self.ready_bytes + self.reserved_bytes < self.bytes
+            && self.ready_bytes + self.reserved_bytes < self.admission.bytes
     }
     pub fn can_reserve(&self, id: usize, estimate: usize) -> bool {
         estimate > 0
             && !self.contains(id)
-            && self.pending.len() < self.workers
+            && self.pending.len() < self.admission.workers
             && self.pending.len() + self.ready.len() < self.slots
             && self
                 .ready_bytes
                 .checked_add(self.reserved_bytes)
                 .and_then(|n| n.checked_add(estimate))
-                .is_some_and(|n| n <= self.bytes)
+                .is_some_and(|n| n <= self.admission.bytes)
     }
     pub fn reserve(&mut self, id: usize, estimate: usize) -> Option<Ticket> {
         if !self.can_reserve(id, estimate) {
@@ -295,6 +315,49 @@ mod tests {
             )
             .is_none()
         );
+    }
+    #[test]
+    fn shrink_does_not_release_existing_reservations() {
+        let mut b = Budget::new(100, 4, 2).unwrap();
+        let a = b.reserve(1, 60).unwrap();
+        let c = b.reserve(2, 30).unwrap();
+        assert_eq!(
+            b.set_admission(20, 0),
+            AdmissionLimits {
+                bytes: 20,
+                workers: 0
+            }
+        );
+        assert_eq!(b.usage().reserved_bytes, 90);
+        assert!(!b.worker_available());
+        assert!(b.reserve(3, 1).is_none());
+        assert_eq!(b.finish(a, 55, true), Completion::Ready);
+        assert_eq!(b.finish(c, 0, false), Completion::Discarded);
+        assert_eq!(b.usage().ready_bytes, 55);
+        assert_eq!(b.usage().reserved_bytes, 0);
+        assert!(b.reserve(3, 1).is_none());
+        assert_eq!(b.take(1), Some(55));
+        assert_eq!(
+            b.set_admission(200, 99),
+            AdmissionLimits {
+                bytes: 100,
+                workers: 2
+            }
+        );
+        assert!(b.reserve(3, 100).is_some());
+    }
+    #[test]
+    fn lower_limit_prevents_admission_without_affecting_existing_ready() {
+        let mut b = Budget::new(100, 4, 3).unwrap();
+        let a = b.reserve(1, 60).unwrap();
+        assert_eq!(b.finish(a, 50, true), Completion::Ready);
+        b.set_admission(60, 1);
+        assert!(b.reserve(2, 11).is_none());
+        let c = b.reserve(2, 10).unwrap();
+        assert!(!b.worker_available());
+        assert_eq!(b.finish(c, 10, true), Completion::Ready);
+        assert_eq!(b.usage().ready_bytes, 60);
+        assert!(b.reserve(3, 1).is_none());
     }
     #[test]
     fn reserved_slots_and_bytes_are_bounded() {
