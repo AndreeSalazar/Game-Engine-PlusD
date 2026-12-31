@@ -64,6 +64,10 @@ vec3 shadeWorldAtlas(vec3 point, inout vec3 n, vec3 uv, vec3 v, vec3 sun, float 
     vec4 surface = textureGrad(characterSurface, sampleUV, du*scale, dv*scale);
     vec3 dx = dFdx(point), dy = dFdy(point);
     bool coated = (code & 4) != 0;
+    // Classify puddles from the geometric normal BEFORE UV normal detail.
+    // Authored wet coating remains on all faces, but water pools only upward.
+    float upward=clamp(n.y,0.0,1.0);
+    float pooling=smoothstep(0.55,0.90,upward);
     float rainfall=precipitation();
     if(coated && rainfall>0.0) {
         for(int i=0;i<int(probeData.header.y);i++){
@@ -78,7 +82,7 @@ vec3 shadeWorldAtlas(vec3 point, inout vec3 n, vec3 uv, vec3 v, vec3 sun, float 
         // Connected damp patches, with a smoother interface where water pools.
         float field = 0.63*groundNoise(point.xz*0.53) + 0.27*groundNoise(point.xz*1.83)
                     + 0.10*groundNoise(point.xz*7.2);
-        film = smoothstep(0.27,0.62,field+0.12*(1.0-base.a));
+        film = pooling*smoothstep(0.27,0.62,field+0.12*(1.0-base.a));
         slope *= mix(0.77,0.09,film);
         slope += rainSlopes(point.xz)*rainfall*film*2.2;
     }
@@ -96,8 +100,11 @@ vec3 shadeWorldAtlas(vec3 point, inout vec3 n, vec3 uv, vec3 v, vec3 sun, float 
 
     float rough=clamp(surface.b,0.12,1.0);
     if(coated) rough=mix(rough*0.82,0.18,film);
-    float metal=surface.a;
-    vec3 albedo=base.rgb*(coated?mix(0.46,0.20,film):1.0);
+    float metal=clamp(surface.a,0.0,1.0);
+    // Water fills porous dielectric substrates; metallic pigment keeps its
+    // authored spectral reflectance rather than darkening like asphalt.
+    float damp=mix(mix(0.46,0.20,film),mix(0.90,0.82,film),metal);
+    vec3 albedo=base.rgb*(coated?damp:1.0);
     vec3 diffuse=albedo*(1.0-metal);
     vec3 f0=mix(vec3(0.04),albedo,metal);
     vec3 halfVec=normalize(v+sun+vec3(1e-6));
@@ -112,7 +119,7 @@ vec3 shadeWorldAtlas(vec3 point, inout vec3 n, vec3 uv, vec3 v, vec3 sun, float 
     vec3 env=skyLight()*mix(vec3(0.09,0.12,0.17),vec3(0.65,0.76,1.0),smoothstep(-0.10,0.50,reflected.y));
     // Signed coverage in sceneLight.a. Negative means that the BVH already
     // replaced the sky lobe, so composition must not add another reflection.
-    wetMask=coated && n.y>.75 ? film*(1.-smoothstep(.24,.57,rough)) : 0.;
+    wetMask=coated ? film*(1.-smoothstep(.24,.57,rough)) : 0.;
 #ifdef PLUSD_SOFTWARE_RT
     if(wetMask>.36 && reflected.y>.015 && distance(point,clock_data.eye.xyz)<23.){
         vec3 incoming;
@@ -128,7 +135,7 @@ vec3 shadeWorldAtlas(vec3 point, inout vec3 n, vec3 uv, vec3 v, vec3 sun, float 
     localDirect=sampleLocalLightsWithSpec(point,n,v,diffuse,rough,false,0.55+0.45*film);
     if(coated) {
         float contact=groundContact(point);
-        if (rainfall>0.0 && n.y>0.85) {
+        if (rainfall>0.0 && pooling>0.0) {
             vec2 tile=point.xz*2.7;
             vec2 seed=floor(tile);
             vec2 delta=fract(tile)-(.33+.34*vec2(hash(seed),hash(seed+13.)));
@@ -138,7 +145,7 @@ vec3 shadeWorldAtlas(vec3 point, inout vec3 n, vec3 uv, vec3 v, vec3 sun, float 
             float splash=(1.-smoothstep(.02,.072,radius))*(1.-smoothstep(.0,.19,age));
             float range=1.-smoothstep(4.,13.,length(point-clock_data.eye.xyz));
             localDirect+=(indirect+localDirect+vec3(.16,.25,.34))*
-                (ring*.19*(1.-age)+splash*.66)*range*rainfall*(.15+film)*smoothstep(.14,.68,hash(seed+6.));
+                (ring*.19*(1.-age)+splash*.66)*range*rainfall*pooling*(.15+film)*smoothstep(.14,.68,hash(seed+6.));
         }
         if(film>0.01) localDirect+=wetHighlights(point,reflected)*film*(0.36+graze);
         localDirect*=contact;

@@ -26,6 +26,9 @@ struct Paint {
     glow: f32,
     #[serde(default)]
     wet: bool,
+    // Optional explicit atlas material. Old wet-only volumes retain slot 0.
+    #[serde(default)]
+    atlas_tile: Option<u8>,
 }
 
 #[derive(Default)]
@@ -68,10 +71,11 @@ impl Volume {
             || !(0.005..=4.).contains(&self.cell)
             || !(1..=255).contains(&self.palette.len())
             || !(1..=65536).contains(&self.boxes.len())
-            || self
-                .palette
-                .iter()
-                .any(|p| !(0.0..=16.).contains(&p.glow) || (p.wet && p.glow > 0.))
+            || self.palette.iter().any(|p| {
+                !(0.0..=16.).contains(&p.glow)
+                    || p.atlas_tile.is_some_and(|tile| tile > 3)
+                    || ((p.wet || p.atlas_tile.is_some()) && p.glow > 0.)
+            })
         {
             return Err("parámetros de volumen inválidos");
         }
@@ -166,7 +170,7 @@ impl Volume {
                             let paint = &self.palette[id as usize - 1];
                             let material = if paint.glow > 0. {
                                 surfaces::EMISSIVE
-                            } else if high && paint.wet {
+                            } else if high && (paint.wet || paint.atlas_tile.is_some()) {
                                 surfaces::PBR
                             } else {
                                 9
@@ -202,7 +206,13 @@ impl Volume {
                                         1 => [p[0], -p[2]],
                                         _ => [p[0], p[1]],
                                     };
-                                    uv.push([a / 5., b / 5., 4.]);
+                                    let code = if material == surfaces::PBR {
+                                        paint.atlas_tile.unwrap_or(0)
+                                            + if paint.wet { 4 } else { 0 }
+                                    } else {
+                                        4 // legacy unused UV channel
+                                    };
+                                    uv.push([a / 5., b / 5., f32::from(code)]);
                                 }
                             }
                             let order = if positive {
@@ -251,11 +261,13 @@ mod tests {
                     rgb: [12, 23, 34],
                     glow: 0.,
                     wet: true,
+                    atlas_tile: None,
                 },
                 Paint {
                     rgb: [255, 90, 0],
                     glow: 3.,
                     wet: false,
+                    atlas_tile: None,
                 },
             ],
             boxes,
@@ -291,6 +303,43 @@ mod tests {
                 assert_eq!(m.vertices.iter().filter(|p| p[6] == material).count(), 20)
             }
         }
+    }
+    #[test]
+    fn explicit_atlas_tile_keeps_wet_flag_independent() {
+        for (wet, tile, expected) in [
+            (true, None, 4u8),
+            (false, Some(1), 1),
+            (true, Some(2), 6),
+            (false, Some(3), 3),
+        ] {
+            let mut v = make(vec![[0, 0, 0, 1, 1, 1, 1]]);
+            v.palette[0].wet = wet;
+            v.palette[0].atlas_tile = tile;
+            let grid = v.build().unwrap();
+            let high = v.mesh(&grid, true).unwrap();
+            assert!(high.vertices.iter().all(|p| p[6] == 437.));
+            assert!(
+                high.uv
+                    .unwrap()
+                    .iter()
+                    .all(|uv| uv[2] == f32::from(expected))
+            );
+            let standard = v.mesh(&grid, false).unwrap();
+            assert!(standard.vertices.iter().all(|p| p[6] == 9.));
+            assert!(standard.uv.is_none());
+        }
+        let old = serde_json::from_str::<Paint>(r#"{"rgb":[1,2,3],"wet":true}"#).unwrap();
+        assert!(old.wet && old.atlas_tile.is_none() && old.glow == 0.);
+    }
+    #[test]
+    fn atlas_tile_rejects_invalid_slot_or_emission() {
+        let mut v = make(vec![[0, 0, 0, 1, 1, 1, 1]]);
+        v.palette[0].atlas_tile = Some(4);
+        assert!(v.build().is_err());
+        v.palette[0].atlas_tile = Some(0);
+        v.palette[0].wet = false;
+        v.palette[0].glow = 1.;
+        assert!(v.build().is_err());
     }
     #[test]
     fn carving_and_limits() {
