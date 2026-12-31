@@ -1,0 +1,5 @@
+# F3: cámara de ojo fijo
+
+Contrato genérico de sesión, sin reglas autorales nuevas. F3 alterna seguimiento y ojo fijo. Sólo se activa si existe pose previa de seguimiento; el usuario conserva el control de flechas y el actor puede moverse independientemente. Reiniciar escena limpia el modo. La cámara fija modifica la orientación pero no su posición; al volver al seguimiento se recupera la ruta habitual. Entrada repetida y replay fijo no disparan el cambio.
+
+Prueba `fixed_eye_camera_moves_actor_independently_and_returns_to_follow`: pose inicial, desplazamiento lateral real, ojo invariable, orientación del actor independiente, salida/reinicio. 187 pruebas app, Clippy -D warnings y StructureOnly aprobados. Release Windows con RTX 3060, dos capturas sin VUID (M25 y candidata M29); la lluvia produce variabilidad incluso A/A, no certifica igualdad por pixel. Binario M29 SHA256 50536D321719F319F5DCAB646276E837557C531573BC0951F17B021DE596122B. M25 respaldado. No integra armas, estados de personaje ni voces del juego.
