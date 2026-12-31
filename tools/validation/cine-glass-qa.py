@@ -32,21 +32,31 @@ def expected_bounds(basis,focal,w,h,frame):
     return [max(0,math.floor(min(t[0] for t in pts))-2),max(0,math.floor(min(t[1] for t in pts))-2),
           min(w,math.ceil(max(t[0] for t in pts))+2),min(h,math.ceil(max(t[1] for t in pts))+2)]
 
-def main(exe,out,w,h):
+def main(exe,out,w,h,water=False):
     out.mkdir();fixture=out/"Fixture";fixture.mkdir()
     subprocess.run([sys.executable,str(Path(__file__).with_name("cine-room-fixture.py")),str(fixture)],check=True)
     proj=fixture/"ProjectSettings"/"Project.json";d=json.loads(proj.read_text())
     d.update(name="CINE glass cadence test",window_size=[w,h]);proj.write_text(json.dumps(d,indent=2))
-    scene=json.loads((fixture/"Assets"/"CineRoom.scene.json").read_text());cam=scene["authored_camera"]
+    scene_file=fixture/"Assets"/"CineRoom.scene.json"
+    scene=json.loads(scene_file.read_text());cam=scene["authored_camera"]
+    if water:
+        # Real visible shallow sheet over the authored y=0 floor, not the
+        # old out-of-view negative-sea sentinel. Isolated authored fixture.
+        scene["water"]=[-3.4,-2.5,3.4,2.5,.05]
+        scene["heights"]=[-.04]*len(scene["heights"])
+        scene_file.write_text(json.dumps(scene,indent=2),encoding="utf-8")
     base={k:v for k,v in os.environ.items() if not k.startswith(("PLUSD_","VK_LAYER_"))}
     base.update(PLUSD_CINE_EMISSION="4",PLUSD_CINE_INDIRECT="3",PLUSD_CINE_FILTER="1",PLUSD_CINE_FILTER_DELTA="1",
                 PLUSD_GLASS_PANE="1",PLUSD_VK_ENTRADA_FIJA="1",PLUSD_VK_FRAMES="36",PLUSD_VK_VALIDATION="1",VK_LAYER_VALIDATE_SYNC="1")
     frames={};hashes={}
-    for mode in ("warm","cold","warm-repeat","no-pane"):
+    modes=("warm","cold","warm-repeat","no-pane")
+    if water:modes+=("warm-no-planar","no-pane-no-planar")
+    for mode in modes:
         folder=out/mode;folder.mkdir()
         env={**base,"PLUSD_CINE_TEMPORAL_QA":str(folder)}
         if mode=="cold":env["PLUSD_CINE_EVENT_COLD"]="1"
-        if mode=="no-pane":env["PLUSD_CINE_GLASS_CONTROL"]="1"
+        if mode.startswith("no-pane"):env["PLUSD_CINE_GLASS_CONTROL"]="1"
+        if mode.endswith("-no-planar"):env["PLUSD_VK_SIN_REFLEJO_PLANAR"]="1"
         log=out/(mode+".log")
         with log.open("xb") as f:
             r=subprocess.run([str(exe),"--project",str(fixture)],cwd=fixture,env=env,stdout=f,stderr=subprocess.STDOUT,timeout=180)
@@ -54,7 +64,7 @@ def main(exe,out,w,h):
         assert r.returncode==0 and f"swapchain {w}x{h}" in t and "indirect mode 3" in t and "GLASS_PANE ready" in t,(mode,t[-3000:])
         assert not any(x in t for x in ("VUID-","Validation Error","SYNC-HAZARD","CINE fallback")),(mode,t[-3000:])
         rows=re.findall(r"GLASS_QA frame=(\d+) pose24=(\d+) pose60=(\d+) pane=(\w+)",t)
-        assert [(int(i),int(a),int(b),v=="true") for i,a,b,v in rows]==[(i,i*24//60,i,4<=i<32 and mode!="no-pane") for i in range(36)]
+        assert [(int(i),int(a),int(b),v=="true") for i,a,b,v in rows]==[(i,i*24//60,i,4<=i<32 and not mode.startswith("no-pane")) for i in range(36)]
         frames[mode]=[folder/f"frame-{i:03}.png" for i in range(36)]
         hashes[mode]=[hashlib.sha256(x.read_bytes()).hexdigest() for x in frames[mode]]
         print(mode,"done",flush=True)
@@ -75,7 +85,33 @@ def main(exe,out,w,h):
             d=ImageChops.difference(Image.open(a).convert("RGB").crop(rect),Image.open(b).convert("RGB").crop(rect))
             row["foreground_exact"]=d.getbbox() is None
         ab.append(row)
-    evidence={"resolution":[w,h],"captures":144,"warm_repeat":aa,"warm_cold":ac,"pane_vs_no_pane":ab,"hashes":hashes}
+    evidence={"resolution":[w,h],"captures":36*len(modes),"warm_repeat":aa,"warm_cold":ac,"pane_vs_no_pane":ab,"hashes":hashes,"visible_water":water}
+    if water:
+        # Difference-of-routes proxy: require pixels where the pane changed
+        # the image AND planar-on/off changes the unglazed background.
+        # Then measure current planar-on/off changes through the actual pane.
+        # A/B across old/new binaries is required; this is not physical truth.
+        def peak(a,b,bounds):
+            d=ImageChops.difference(Image.open(a).convert("RGB").crop(bounds),Image.open(b).convert("RGB").crop(bounds))
+            r,g,bl=d.split();return ImageChops.lighter(ImageChops.lighter(r,g),bl)
+        def mask(im):return im.point([0,0,0]+[255]*253)
+        rows=[]
+        for i in range(4,32):
+            bounds=tuple(expected_bounds(cam["basis"],cam["focal"],w,h,i))
+            if bounds[0]>=bounds[2] or bounds[1]>=bounds[3]:continue
+            source=peak(frames["no-pane"][i],frames["no-pane-no-planar"][i],bounds)
+            affected=peak(frames["warm"][i],frames["no-pane"][i],bounds)
+            overlap=ImageChops.multiply(mask(source),mask(affected))
+            eligible=overlap.histogram()[255]
+            through=peak(frames["warm"][i],frames["warm-no-planar"][i],bounds)
+            observed=ImageChops.multiply(overlap,mask(through)).histogram()[255]
+            rows.append({"frame":i,"overlap_pixels":eligible,"through_gt2":observed,
+                         "through_mean_peak":ImageStat.Stat(through,overlap).mean[0] if eligible else 0.0})
+        total=sum(r["overlap_pixels"] for r in rows);seen=sum(r["through_gt2"] for r in rows)
+        evidence["water_planar_probe"]={"rows":rows,"eligible_pixels":total,"through_gt2":seen,
+            "scope":"pane changed pixel and planar affected no-pane background; RGB8 proxy, not exact ray ground truth"}
+        print("WATER PLANAR PROBE overlap",total,"through_gt2",seen,flush=True)
+        assert total>16,"visible pane/water/planar overlap not proven"
     # RGB8 rounding outside pane is separately counted, not hidden by a box.
     outside=[]
     for row,a,b in zip(ab,frames["warm"],frames["no-pane"]):
@@ -102,4 +138,5 @@ def main(exe,out,w,h):
     print("pane off",[(r["frame"],r["max_rgb8"]) for r in ab if not 4<=r["frame"]<32])
 
 if __name__=="__main__":
-    main(Path(sys.argv[1]).resolve(),Path(sys.argv[2]).resolve(),int(sys.argv[3]),int(sys.argv[4]))
+    assert len(sys.argv) in (5,6) and (len(sys.argv)==5 or sys.argv[5]=="--water")
+    main(Path(sys.argv[1]).resolve(),Path(sys.argv[2]).resolve(),int(sys.argv[3]),int(sys.argv[4]),len(sys.argv)==6)

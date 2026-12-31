@@ -24,7 +24,7 @@ impl GlassPane {
             && (0.001..=0.25).contains(&self.thickness)
             && self.absorption.iter().all(|v| (0.0..=16.0).contains(v))
     }
-    fn packet(self, camera: &CameraData, delta: bool) -> [f32; 27] {
+    fn packet(self, camera: &CameraData, delta: bool, planar: bool) -> [f32; 27] {
         let mut p = [0.; 27];
         p[..3].copy_from_slice(&self.center);
         p[3..5].copy_from_slice(&self.half_size);
@@ -36,6 +36,9 @@ impl GlassPane {
         for (i, row) in camera.iter().enumerate() {
             p[9 + i * 4..13 + i * 4].copy_from_slice(row);
         }
+        // The glass shader does not consume camera.up.w (near plane).
+        // True only when this frame actually produced the planar target.
+        p[20] = f32::from(planar);
         p[24] = f32::from(delta);
         p
     }
@@ -61,7 +64,12 @@ impl<W> Present<W> {
         terrain.glass_pane = value;
         Ok(())
     }
-    pub(super) fn record_glass(&self, command: vk::CommandBuffer, camera: &CameraData) {
+    pub(super) fn record_glass(
+        &self,
+        command: vk::CommandBuffer,
+        camera: &CameraData,
+        planar: bool,
+    ) {
         if self.material_view != 0
             || self.compose_coverage != 0
             || self.compose_profile != 0
@@ -78,6 +86,7 @@ impl<W> Present<W> {
         let packet = pane.packet(
             camera,
             t.frame.path_frame.is_some() && crate::cine_path_filter::frame_delta(),
+            planar,
         );
         pipe.draw(
             command,
@@ -111,7 +120,13 @@ fn slab_packet_is_bounded_and_exact() {
         .valid()
     );
     assert!(!GlassPane { yaw: 4., ..p }.valid());
-    let data = p.packet(&[[1.; 4]; 4], true);
+    let data = p.packet(&[[1.; 4]; 4], true, true);
+    assert_eq!(data[20], 1.);
+    let no_planar = p.packet(&[[1.; 4]; 4], true, false);
+    assert_eq!(no_planar[20], 0.);
+    for i in (0..27).filter(|&i| i != 20) {
+        assert_eq!(data[i], no_planar[i]);
+    }
     assert_eq!(data[5], 1.5);
     assert_eq!(data[24], 1.);
     assert_eq!(data[25], 0.6);

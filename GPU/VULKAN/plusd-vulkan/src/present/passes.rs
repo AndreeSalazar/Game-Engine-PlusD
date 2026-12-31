@@ -815,7 +815,7 @@ impl<W> Present<W> {
                 None,
             );
         if let Some(camera) = camera {
-            self.record_glass(command, camera);
+            self.record_glass(command, camera, compose_params[25] > 0.5);
         }
         if let (Some(t), Some(camera)) = (&self.terrain, camera)
             && let (Some(snow), Some(seed)) = (&t.frame.snow, t.winter_snow_seed)

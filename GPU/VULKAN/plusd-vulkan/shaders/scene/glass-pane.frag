@@ -3,19 +3,39 @@
 // Bounded screen-space estimate; no offscreen ray tracing or multiple panes.
 layout(binding=0) uniform sampler2D sceneHDR;
 layout(binding=1) uniform sampler2D geometry;
+layout(binding=7) uniform sampler2D sceneMotion;
+layout(binding=8) uniform sampler2D sceneLight;
+layout(binding=9) uniform sampler2D planarColor;
 layout(binding=11) uniform sampler2D deltaHDR;
 layout(push_constant) uniform Pane {
-    vec4 eye; vec4 right; vec4 up; vec4 forward;
+    vec4 eye; vec4 right; vec4 up; vec4 forward; // up.w: current planar producer ran
     vec3 center; float halfWidth; float halfHeight; float ior; float thickness;
     float absorbR; float absorbG; float absorbB; float yaw;
     uint lightDir; uint keyCloud; uint skyAmbient; float strength; float exposure;
 } pane;
 layout(location=0) out vec4 target;
 #include "../post/curva-filmica.glsl"
+#include "../water/reflejo-pantalla.glsl"
 
 vec3 currentColor(ivec2 p){
-    vec3 v=texelFetch(sceneHDR,p,0).rgb;
+    vec4 scene=texelFetch(sceneHDR,p,0);
+    vec3 v=scene.rgb;
     if(pane.forward.w>.5) v+=texelFetch(deltaHDR,p,0).rgb;
+    // A refracted water tap must retain the current planar radiance. Reuse
+    // its wave footprint and Fresnel/transmission weight; do not resample
+    // a stale producer or replace the entire water material with reflection.
+    float depth=texelFetch(geometry,p,0).w;
+    if(pane.up.w>.5 && scene.a==1.0 && depth>0.0){
+        vec4 motion=texelFetch(sceneMotion,p,0);
+        float footprint=clamp(motion.z,0.0,1.0);
+        vec2 uv=(vec2(p)+.5)/vec2(textureSize(sceneHDR,0))
+               +motion.xy*min(.12,.03+depth*.004);
+        vec2 border=min(uv,1.0-uv);
+        float weight=smoothstep(0.0,.06,min(border.x,border.y))*mix(1.0,.85,footprint);
+        vec4 water=texelFetch(sceneLight,p,0);
+        vec3 reflected=waterPlanarRadiance(uv,footprint);
+        v+=(reflected-water.rgb)*(weight*water.a);
+    }
     return max(v,vec3(0.));
 }
 void main(){
