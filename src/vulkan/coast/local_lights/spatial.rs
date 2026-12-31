@@ -117,6 +117,23 @@ impl Grid {
         }
         Some((headers, ids))
     }
+    /// Exact 256-bit mask per cell, fixed 8x4x8 upload window; each ID once.
+    pub(super) fn gpu_window(&self) -> Option<(Cell, Vec<[u32; 8]>)> {
+        let dims = [8, 4, 8];
+        let lo = core::array::from_fn(|i| self.origin[i].saturating_sub((dims[i] / 2) as i32));
+        let (headers, ids) = self.packet(lo, dims)?;
+        let masks = headers
+            .iter()
+            .map(|&[offset, count]| {
+                let mut mask = [0; 8];
+                for &id in &ids[offset as usize..(offset + count) as usize] {
+                    mask[id as usize / 32] |= 1u32 << (id % 32);
+                }
+                mask
+            })
+            .collect();
+        Some((lo, masks))
+    }
     pub(super) fn report(&self) -> serde_json::Value {
         let dims = [8, 4, 8];
         let lo = core::array::from_fn(|i| self.origin[i].saturating_sub((dims[i] / 2) as i32));
@@ -187,6 +204,14 @@ mod tests {
         let (h, ids) = g.packet([0, 0, 0], [2, 1, 1]).unwrap();
         assert_eq!(h, vec![[0, 20], [20, 0]]);
         assert_eq!(ids, (0..20).collect::<Vec<_>>());
+        let (lo, masks) = g.gpu_window().unwrap();
+        assert_eq!(lo, [-4, -2, -4]);
+        let middle = (4 * 4 + 2) * 8 + 4;
+        assert_eq!(masks[middle][0], (1u32 << 20) - 1);
+        assert_eq!(
+            masks[middle].iter().map(|x| x.count_ones()).sum::<u32>(),
+            20
+        );
         assert!(g.packet([0; 3], [0, 1, 1]).is_none());
         assert!(g.packet([0; 3], [64, 64, 64]).is_none());
         let g = Grid::build(&vec![light([0.; 3], 64.); 256], [0.; 3]);

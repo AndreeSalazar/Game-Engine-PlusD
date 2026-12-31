@@ -427,6 +427,31 @@ pub(super) fn load(
     parse(&bytes, origin)
 }
 impl Coast {
+    pub(super) fn install_clustered_lights(
+        &self,
+        present: &mut Present<Window>,
+    ) -> Result<(), Box<dyn Error>> {
+        if std::env::var_os("PLUSD_CLUSTERED_LIGHTS").is_none_or(|v| v != "1") {
+            return Ok(());
+        }
+        let Some(state) = &self.adaptive_lights else {
+            return Ok(());
+        };
+        let Some((origin, masks)) = state.spatial.as_ref().and_then(Grid::gpu_window) else {
+            return Ok(());
+        };
+        if state.pool.is_empty() {
+            return Ok(());
+        }
+        let lights: Vec<_> = state.pool.iter().map(ScenePointLight::packet).collect();
+        let shapes: Vec<_> = state.pool.iter().map(ScenePointLight::shape).collect();
+        present.set_clustered_local_lights(origin, &lights, &shapes, &masks)?;
+        eprintln!(
+            "CLUSTERED_LIGHTS direct surface: {} sources, 256 cells, fixed window origin={origin:?}",
+            lights.len()
+        );
+        Ok(())
+    }
     pub(crate) fn update_lights(
         &mut self,
         basis: [[f32; 3]; 4],

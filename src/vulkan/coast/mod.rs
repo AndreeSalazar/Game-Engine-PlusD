@@ -842,6 +842,7 @@ impl Coast {
                     .count()
             );
         }
+        self.install_clustered_lights(present)?;
         if !local_lights.is_empty() {
             eprintln!("Costa ash: {} luces puntuales locales", local_lights.len());
         }

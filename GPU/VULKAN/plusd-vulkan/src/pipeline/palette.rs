@@ -29,7 +29,10 @@ pub(crate) const SCENE_UNIFORM_BYTES: usize = (LOCAL_SHADOW_WORD + 8) * 4;
 const _: () = assert!(SCENE_UNIFORM_BYTES == 16_384);
 // Distinct descriptor range, not an oversized uniform block.
 pub(crate) const AREA_LIGHT_BYTES: usize = MAX_LOCAL_LIGHTS * 32;
-pub(crate) const SCENE_BUFFER_BYTES: usize = SCENE_UNIFORM_BYTES + AREA_LIGHT_BYTES;
+pub(crate) const CLUSTER_OFFSET: usize = SCENE_UNIFORM_BYTES + AREA_LIGHT_BYTES;
+pub(crate) const CLUSTER_BYTES: usize = (8 + 256 * 16 + 256 * 8) * 4;
+pub(crate) const SCENE_BUFFER_BYTES: usize = CLUSTER_OFFSET + CLUSTER_BYTES;
+const _: () = assert!(CLUSTER_OFFSET.is_multiple_of(256) && SCENE_BUFFER_BYTES <= 65536);
 
 pub(super) struct PaletteSet {
     device: ash::Device,
@@ -61,7 +64,9 @@ impl PaletteSet {
             );
             sizes.push(vk::DescriptorPoolSize {
                 ty: vk::DescriptorType::STORAGE_BUFFER,
-                descriptor_count: 1 + u32::from(ray_geometry.is_some()),
+                descriptor_count: 1
+                    + u32::from(ray_geometry.is_some())
+                    + u32::from(previous_pose.is_some()),
             });
         }
         if ray_geometry.is_some() {
@@ -90,6 +95,13 @@ impl PaletteSet {
             });
         }
         if buffer.is_some() && previous_pose.is_some() {
+            binding.push(
+                vk::DescriptorSetLayoutBinding::default()
+                    .binding(12)
+                    .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+                    .descriptor_count(1)
+                    .stage_flags(vk::ShaderStageFlags::FRAGMENT),
+            );
             binding.push(
                 vk::DescriptorSetLayoutBinding::default()
                     .binding(11)
@@ -199,6 +211,18 @@ impl PaletteSet {
                 );
             }
             if let (Some(_), Some(scene)) = (buffer, previous_pose) {
+                let cluster = [vk::DescriptorBufferInfo::default()
+                    .buffer(scene.raw)
+                    .offset(CLUSTER_OFFSET as u64)
+                    .range(CLUSTER_BYTES as u64)];
+                device.update_descriptor_sets(
+                    &[vk::WriteDescriptorSet::default()
+                        .dst_set(result.set)
+                        .dst_binding(12)
+                        .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+                        .buffer_info(&cluster)],
+                    &[],
+                );
                 let info = [vk::DescriptorBufferInfo::default()
                     .buffer(scene.raw)
                     .offset(SCENE_UNIFORM_BYTES as u64)

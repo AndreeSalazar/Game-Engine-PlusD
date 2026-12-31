@@ -84,9 +84,133 @@ impl<W> Present<W> {
         Ok(())
     }
 }
+// Compact bit mask ABI for the fixed 8x4x8 world window. One source bit once.
+const CLUSTER_MAGIC: u32 = 0x504c4301;
+fn clustered_packet(
+    origin: [i32; 3],
+    lights: &[Shape],
+    shapes: &[Shape],
+    masks: &[[u32; 8]],
+) -> Result<Vec<u32>, Error> {
+    if lights.is_empty()
+        || lights.len() > 256
+        || shapes.len() != lights.len()
+        || masks.len() != 256
+        || origin.iter().any(|v| v.unsigned_abs() > 125_010)
+    {
+        return Err(Error::Unsupported("clustered lights packet"));
+    }
+    let mut words = vec![0; crate::pipeline::CLUSTER_BYTES / 4];
+    words[0] = CLUSTER_MAGIC;
+    words[1] = lights.len() as u32;
+    for i in 0..3 {
+        words[2 + i] = origin[i] as u32;
+    }
+    for (i, (&light, &shape)) in lights.iter().zip(shapes).enumerate() {
+        // Existing finite point/area validation, without enlarging the UBO.
+        local_packet(&[light], &[shape])?;
+        if light[0][..3].iter().any(|v| v.abs() > 1_000_000.) {
+            return Err(Error::Unsupported("clustered light position"));
+        }
+        let data = [light[0], light[1], shape[0], shape[1]];
+        for (n, value) in data.iter().flatten().enumerate() {
+            words[8 + i * 16 + n] = value.to_bits();
+        }
+    }
+    for (i, mask) in masks.iter().enumerate() {
+        for (word, &bits) in mask.iter().enumerate() {
+            let remaining = lights.len().saturating_sub(word * 32).min(32);
+            let valid = if remaining == 32 {
+                u32::MAX
+            } else {
+                (1u32 << remaining) - 1
+            };
+            if bits & !valid != 0 {
+                return Err(Error::Unsupported("clustered lights source mask"));
+            }
+            words[8 + 256 * 16 + i * 8 + word] = bits;
+        }
+    }
+    Ok(words)
+}
+impl<W> Present<W> {
+    /// Install an opt-in fixed cluster window. Outside the window the shader
+    /// uses the existing eight-slot director. No indexed local shadow allowed.
+    pub fn set_clustered_local_lights(
+        &mut self,
+        origin: [i32; 3],
+        lights: &[Shape],
+        shapes: &[Shape],
+        masks: &[[u32; 8]],
+    ) -> Result<(), Error> {
+        let words = clustered_packet(origin, lights, shapes, masks)?;
+        let terrain = self
+            .terrain
+            .as_mut()
+            .ok_or(Error::Unsupported("clustered lights without terrain"))?;
+        if terrain.local_shadow.is_some() {
+            return Err(Error::Unsupported("clustered lights with local shadow"));
+        }
+        terrain.clustered_lights_pending = Some(words);
+        terrain.frame.previous.set(None);
+        Ok(())
+    }
+}
+pub(super) fn record_cluster(
+    terrain: &mut super::Terrain,
+    device: &ash::Device,
+    command: ash::vk::CommandBuffer,
+) {
+    use ash::vk;
+    let Some(words) = terrain.clustered_lights_pending.take() else {
+        return;
+    };
+    let bytes = bytemuck::cast_slice(&words);
+    let offset = crate::pipeline::CLUSTER_OFFSET as u64;
+    let buffer = terrain.previous_pose.raw;
+    let barrier = [vk::BufferMemoryBarrier2::default()
+        .src_stage_mask(vk::PipelineStageFlags2::ALL_TRANSFER)
+        .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
+        .dst_stage_mask(vk::PipelineStageFlags2::FRAGMENT_SHADER)
+        .dst_access_mask(vk::AccessFlags2::SHADER_STORAGE_READ)
+        .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+        .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+        .buffer(buffer)
+        .offset(offset)
+        .size(bytes.len() as u64)];
+    // SAFETY: owning frame wait passed before this call. Fixed 24,608 bytes,
+    // offset aligned to 256, descriptor range and transfer destination valid.
+    unsafe {
+        terrain
+            .frame
+            .uniform_audit
+            .write(device, command, buffer, offset, bytes);
+        device.cmd_pipeline_barrier2(
+            command,
+            &vk::DependencyInfo::default().buffer_memory_barriers(&barrier),
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn clustered_packet_preserves_32_bit_boundary_and_rejects_bad_ids() {
+        let lights = vec![[[1., 2., 3., 8.], [1., 1., 1., 100.]]; 33];
+        let shapes = vec![[[0.; 4]; 2]; 33];
+        let mut masks = vec![[0; 8]; 256];
+        masks[0][0] = u32::MAX;
+        masks[0][1] = 1;
+        let p = clustered_packet([-4, -2, -4], &lights, &shapes, &masks).unwrap();
+        assert_eq!(p[0], CLUSTER_MAGIC);
+        assert_eq!(p[1], 33);
+        assert_eq!(p[2] as i32, -4);
+        assert_eq!(&p[4104..4106], &[u32::MAX, 1]);
+        assert_eq!(p.len() * 4, crate::pipeline::CLUSTER_BYTES);
+        masks[0][1] = 2;
+        assert!(clustered_packet([0; 3], &lights, &shapes, &masks).is_err());
+    }
     #[test]
     fn local_packet_updates_aligned_slots_and_zeros_removed_slots() {
         let light = [[1., 2., 3., 8.], [1., 0.5, 0., 100.]];

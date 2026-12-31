@@ -63,6 +63,7 @@ fn main() {
     println!("cargo:rerun-if-changed=shaders/scene/spindrift.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/rebote.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/sondas.glsl");
+    println!("cargo:rerun-if-changed=shaders/scene/clustered-local.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/refuge-studio.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/practical-shape.glsl");
     println!("cargo:rerun-if-changed=shaders/scene/refuge-studio-detail.glsl");

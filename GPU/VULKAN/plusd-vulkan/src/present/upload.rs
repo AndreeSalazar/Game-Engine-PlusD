@@ -649,6 +649,7 @@ impl<W> Present<W> {
             previous_pose,
             area_lights_pending: None,
             local_lights_pending: None,
+            clustered_lights_pending: None,
             _material_maps: maps,
             mesh,
             depth,

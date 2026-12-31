@@ -115,6 +115,7 @@ vec3 sampleIrradiance(vec3 point, vec3 normal, vec3 ambient) {
 // Separate, bounded descriptor range for optional finite area emitters.
 struct LocalAreaShape { vec4 normalHalfWidth; vec4 rightHalfHeight; };
 layout(set=0,binding=11,std140) uniform LocalAreaData { LocalAreaShape shape[8]; } localArea;
+#include "clustered-local.glsl"
 
 // Isotropic practical lights use a finite-radius quadratic window and inverse-square
 // falloff. Their radiance is stored with the indirect channel so sun shadows do not
@@ -132,11 +133,22 @@ vec3 sampleLocalLightsWithF0(vec3 point, vec3 normal, vec3 view, vec3 albedo,
         ?smoothstep(2.50,2.96,q.z)*(1.0-smoothstep(4.8,7.15,q.z))
            *(1.0-smoothstep(2.1,3.85,abs(q.x-1.1)))*(1.0-smoothstep(0.64,1.53,q.y))
         :0.0;
-    for (int i = 0; i < 8; ++i) {
-        if (i >= int(probeData.header.z)) break;
-        ScenePointLight light = probeData.pointLights[i];
-        vec3 sourcePosition = light.positionRadius.xyz;
-        LocalAreaShape area = localArea.shape[i];
+    int cell=clusterCell(point);
+    bool clustered=cell>=0;
+    int word=-1; uint bits=0u;
+    // Exactly one of the two emitter banks. Same finite-area/point shading below.
+    for (int visit=0; visit<(clustered?256:8); ++visit) {
+        int i=clustered?clusterNext(cell,word,bits):visit;
+        if(i<0 || (!clustered && i>=int(probeData.header.z))) break;
+        ScenePointLight light;
+        LocalAreaShape area;
+        if(clustered) {
+            light=ScenePointLight(clusterVector(i,0),clusterVector(i,1));
+            area=LocalAreaShape(clusterVector(i,2),clusterVector(i,3));
+        }else {
+            light=probeData.pointLights[i]; area=localArea.shape[i];
+        }
+        vec3 sourcePosition=light.positionRadius.xyz;
         bool finiteArea = abs(area.normalHalfWidth.w) > 0.0;
         float areaVariance = 0.0;
         if(finiteArea) {
@@ -167,7 +179,7 @@ vec3 sampleLocalLightsWithF0(vec3 point, vec3 normal, vec3 view, vec3 albedo,
         // valid. Other emitters and out-of-frustum receivers keep the proxy.
         float proxy=(probeData.header.w>0.5 &&
             !probeVisible(light.positionRadius.xyz,point+shadingNormal*0.045))?0.0:1.0;
-        float visibility=spotVisibility(i,point,shadingNormal,proxy);
+        float visibility=clustered?proxy:spotVisibility(i,point,shadingNormal,proxy);
         if(visibility<=0.0) continue;
         float edge = 1.0 - distanceSquared / radiusSquared;
         float irradiance = light.colorLumens.w * edge * edge

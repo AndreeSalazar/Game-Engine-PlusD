@@ -121,6 +121,7 @@ impl<W> Present<W> {
                 prior_eye[2],
                 self.actor_action,
             ];
+            super::area_lights::record_cluster(t, &self.device, command);
             let buffer = t.previous_pose.raw;
             let audit = &t.frame.uniform_audit;
             let dev = &self.device;
@@ -937,7 +938,6 @@ impl<W> Present<W> {
         }
     }
 }
-
 fn render_seconds(
     frame: Option<u32>,
     replay: bool,

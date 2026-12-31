@@ -151,6 +151,7 @@ struct Terrain {
     previous_pose: crate::memory::Buffer,
     area_lights_pending: Option<[[[f32; 4]; 2]; crate::pipeline::MAX_LOCAL_LIGHTS]>,
     local_lights_pending: Option<area_lights::LocalPacket>,
+    clustered_lights_pending: Option<Vec<u32>>,
     _material_maps: Vec<FrameImage>,
     mesh: Mesh,
     depth: FrameImage,
