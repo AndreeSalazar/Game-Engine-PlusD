@@ -6,10 +6,12 @@ extern crate alloc;
 use alloc::{vec, vec::Vec};
 use glam::{Mat4, Quat, Vec3};
 
+mod baked_actions;
+pub use baked_actions::BakedActions;
 mod bank;
 pub use bank::DirectorBank;
 mod director;
-pub use director::{Director, LoopReport, PhasePolicy};
+pub use director::{Director, LoopReport, LoopVelocity, PhaseLayer, PhasePolicy};
 mod state_graph;
 pub use state_graph::{CycleMarkers, GraphState, GraphTransition, StateGraph, StateId};
 #[cfg(feature = "recipe")]

@@ -98,6 +98,41 @@ cada clip viven en datos del proyecto. La ventana nunca ejecuta física.
 - [ ] Herramienta de análisis visual con escenarios automatizados; vista juego en paralelo a vista previa.
 - [ ] Posible Motion Matching, solo al tener biblioteca suficiente y métricas; no reemplazar la base sin necesidad.
 
+## M52: motor de animación, sin lógica de juego
+
+- Composición ordenada de hasta 16 capas externas por fase, con máscaras locales
+  y validación previa del conjunto; la última capa domina en articulaciones comunes.
+  Los relojes de base y acción siguen siendo independientes, sin reinicio por frame.
+- El importador conserva STEP por defecto; cada estado puede declarar `interpolation`
+  (`step` o `linear`). En ciclos cerrados con interpolación lineal se corrigen
+  tangentes únicamente dentro del primer/último intervalo de muestra. Se preservan
+  las poses clave, y una acción abierta no se convierte en bucle.
+- `variants` (lista de clips cerrados) y `variation_cycles` (1..1000) seleccionan
+  variantes en orden a cada vuelta. Mismo estado, misma fase y fundido de la receta.
+  El editor permite configurar las dos propiedades y seleccionar interpolación.
+- Las mezclas diagonales utilizan la fase alineada del clip secundario. Los
+  marcadores disponibles se respetan; si faltan se usa fase normalizada.
+- BakedActions valida PAC1..4 y compone los bancos de acciones externos sobre
+  la paleta del Director antes de subirla. No duplica las muestras originales,
+  respeta las máscaras de apoyo, mantiene la ruta GPU legacy al desactivar Director.
+- IK de dos huesos explícito, objetivo en espacio modelo, polo y peso. Solo modifica
+  rotaciones de la pose presentada; conserva longitudes, no decide contacto ni física.
+  Cadenas no rígidas/inválidas se rechazan. El arte debe declarar los contactos reales.
+- Cobertura del banco real: 21 clips, 2.219 muestras, 8.400 ticks de ciclos y 1.224
+  muestras de ocho acciones existentes. Los ciclos lineales de locomoción reducen
+  la diferencia local de tangentes cerca de la unión aprox. 97%; medida matemática,
+  no certificado de contacto visual. Las acciones abiertas quedan como Once.
+- El diagnóstico `PLUSD_ANIMATION_GALLERY=1` requiere replay fijo y Director activo;
+  recorre el banco completo sin cambiar reglas del juego. 21 clips / 1.260 cuadros
+  presentados en Vulkan, sin errores VUID/SYNC en el registro del laboratorio. Repetición final: 858 cuadros por modo y 15 eventos externos idénticos; 178.42/173.63 FPS a 720p con validación, no benchmark de producción. Editor probado con copia de receta y respaldo.
+
+    cargo run --offline --release -p plusd-animation --example director_coverage -- BANK MOTION
+
+Fronteras todavía abiertas: retarget automático entre rigs, extracción fiable de
+marcadores y contactos desde el arte, autoría de clips que no existen, IK de
+contacto configurado por personaje, ropa/cabello y validación visual prolongada.
+No confundir soporte de reproducción con la certificación artística de cada clip.
+
 ## Uso inicial y prueba
 
 Desde el workspace:

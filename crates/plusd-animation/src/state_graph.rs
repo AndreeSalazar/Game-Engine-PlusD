@@ -73,6 +73,9 @@ struct BoundState {
     fade: f32,
     phase: PhasePolicy,
     markers: Option<CycleMarkers>,
+    variants: Vec<usize>,
+    variation_cycles: u32,
+    interpolation: Option<crate::Interpolation>,
 }
 
 /// Owns exactly one bank/director. Binding validates all required clips before
@@ -82,6 +85,8 @@ pub struct StateGraph {
     states: Vec<BoundState>,
     current: StateId,
     edges: Option<Vec<GraphTransition>>,
+    variant_cursor: usize,
+    cycle_count: u32,
 }
 impl StateGraph {
     pub fn bind(
@@ -114,6 +119,9 @@ impl StateGraph {
                 fade: state.fade,
                 phase: state.phase,
                 markers: state.markers,
+                variants: Vec::new(),
+                variation_cycles: 1,
+                interpolation: None,
             });
         }
         let first = &bound[initial];
@@ -124,6 +132,8 @@ impl StateGraph {
             states: bound,
             current: initial,
             edges: None,
+            variant_cursor: 0,
+            cycle_count: 0,
         })
     }
     /// For authored graphs, every transition is explicitly allowed. A missing
@@ -169,6 +179,84 @@ impl StateGraph {
         graph.edges = Some(edges.to_vec());
         Ok(graph)
     }
+    /// Deterministic loop variants declared by art, not by gameplay. The base
+    /// clip is always first; alternatives are traversed in the declared order.
+    /// Validate closure before accepting any alternative.
+    pub fn configure_variants(
+        &mut self,
+        state: StateId,
+        clips: &[&str],
+        every: u32,
+    ) -> Result<(), &'static str> {
+        let spec = self.states.get(state).ok_or("unknown variant state")?;
+        if spec.playback != Playback::Loop || clips.len() > 16 || every == 0 || every > 1000 {
+            return Err("invalid loop variants");
+        }
+        let mut variants = alloc::vec![spec.clip];
+        for &name in clips {
+            let clip = self.bank.clip_index(name).ok_or("variant clip not found")?;
+            if variants.contains(&clip) {
+                return Err("duplicate variant");
+            }
+            let report = self.bank.director.loop_report(clip)?;
+            if report.translation > 0.001 || report.rotation_radians > 0.002 || report.scale > 0.001
+            {
+                return Err("variant loop is not closed");
+            }
+            variants.push(clip);
+        }
+        let report = self.bank.director.loop_report(spec.clip)?;
+        if report.translation > 0.001 || report.rotation_radians > 0.002 || report.scale > 0.001 {
+            return Err("base variant loop is not closed");
+        }
+        self.states[state].variants = variants;
+        self.states[state].variation_cycles = every;
+        if state == self.current {
+            self.variant_cursor = 0;
+            self.cycle_count = 0;
+        }
+        Ok(())
+    }
+    /// Configure smoothing only for explicitly linear authored states. Reject
+    /// conflicting interpolation for the same clip instead of silently changing
+    /// another state's look. Variants inherit the state's interpolation.
+    pub fn configure_interpolation(
+        &mut self,
+        state: StateId,
+        mode: crate::Interpolation,
+    ) -> Result<(), &'static str> {
+        let spec = self
+            .states
+            .get(state)
+            .ok_or("unknown interpolation state")?;
+        let clips = if spec.variants.is_empty() {
+            alloc::vec![spec.clip]
+        } else {
+            spec.variants.clone()
+        };
+        for &clip in &clips {
+            for (i, other) in self.states.iter().enumerate() {
+                if i != state
+                    && (other.clip == clip || other.variants.contains(&clip))
+                    && other.interpolation.is_some_and(|m| {
+                        core::mem::discriminant(&m) != core::mem::discriminant(&mode)
+                    })
+                {
+                    return Err("conflicting clip interpolation");
+                }
+            }
+        }
+        for clip in clips {
+            self.bank.director.set_clip_interpolation(clip, mode)?;
+            if spec.playback == Playback::Loop && matches!(mode, crate::Interpolation::Linear) {
+                let window = (1. / self.bank.fps as f32)
+                    .min(self.bank.director.clip_duration(clip).ok_or("duration")? / 2.);
+                let _ = self.bank.director.smooth_closed_loop(clip, window);
+            }
+        }
+        self.states[state].interpolation = Some(mode);
+        Ok(())
+    }
     pub fn state_id(&self, name: &str) -> Option<StateId> {
         self.states.iter().position(|state| state.name == name)
     }
@@ -177,6 +265,20 @@ impl StateGraph {
     }
     pub fn current_name(&self) -> &str {
         &self.states[self.current].name
+    }
+    /// Secondary clip and phase aligned with the primary state. This is a
+    /// presentation query; the state and its clock remain unchanged.
+    pub fn aligned_sample(&self, state: StateId) -> Option<(usize, f32)> {
+        let from = self.states.get(self.current)?;
+        let to = self.states.get(state)?;
+        let phase = self.bank.director.base_phase();
+        Some((
+            to.clip,
+            match (from.markers, to.markers) {
+                (Some(a), Some(b)) => a.map_to(b, phase)?,
+                _ => phase,
+            },
+        ))
     }
     pub fn director(&self) -> &Director {
         &self.bank.director
@@ -210,14 +312,45 @@ impl StateGraph {
             (_, _, PhasePolicy::PreserveNormalized) => self.bank.director.base_phase(),
             _ => 0.,
         };
+        let clip = if self.current == state && !to.variants.is_empty() {
+            to.variants[self.variant_cursor]
+        } else {
+            to.clip
+        };
         self.bank
             .director
-            .play_base_at_phase(to.clip, to.playback, rate, fade, phase)?;
+            .play_base_at_phase(clip, to.playback, rate, fade, phase)?;
+        if self.current != state {
+            self.variant_cursor = 0;
+            self.cycle_count = 0;
+        }
         self.current = state;
         Ok(())
     }
     pub fn advance(&mut self, dt: f32) -> Result<(), &'static str> {
-        self.bank.director.advance(dt)
+        let cycles = self.bank.director.completed_cycles(dt);
+        self.bank.director.advance(dt)?;
+        let state = &self.states[self.current];
+        if cycles > 0 && state.variants.len() > 1 {
+            self.cycle_count = self.cycle_count.saturating_add(cycles);
+            let changes = self.cycle_count / state.variation_cycles;
+            self.cycle_count %= state.variation_cycles;
+            if changes > 0 {
+                self.variant_cursor = (self.variant_cursor
+                    + (changes as usize) % state.variants.len())
+                    % state.variants.len();
+                let rate = self.bank.director.base_rate();
+                let phase = self.bank.director.base_phase();
+                self.bank.director.play_base_at_phase(
+                    state.variants[self.variant_cursor],
+                    state.playback,
+                    rate,
+                    state.fade,
+                    phase,
+                )?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -276,6 +409,24 @@ mod tests {
             phase: PhasePolicy::PreserveNormalized,
             markers,
         }
+    }
+    #[test]
+    fn variants_rotate_only_after_completed_cycles() {
+        let mut g = StateGraph::bind(bank(), &[spec("rest", "idle", None)], 0).unwrap();
+        g.configure_variants(0, &["walk"], 1).unwrap();
+        assert!(g.configure_variants(0, &["missing"], 1).is_err());
+        for _ in 0..10 {
+            g.request(0, 1.).unwrap();
+            g.advance(0.04).unwrap();
+        }
+        assert_eq!(g.director().active_base(), 0);
+        g.advance(0.7).unwrap();
+        assert_eq!(g.director().active_base(), 1);
+        g.request(0, 1.).unwrap();
+        assert_eq!(g.director().active_base(), 1);
+        g.advance(1.).unwrap();
+        assert_eq!(g.director().active_base(), 0);
+        assert_eq!(g.current_name(), "rest");
     }
     #[test]
     fn binds_atomically_reuses_phase_and_transitions_at_markers() {

@@ -1414,6 +1414,7 @@ name = "plusd-animation"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "libm",
  "plusd-cpu-kernels",
  "serde",
  "serde_json",

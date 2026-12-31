@@ -81,7 +81,7 @@ mat4 sampleJointAt(uint joint,float phase,vec3 animation,bool previous) {
         locomotion=idle*(1.0-weight)+walking*weight;
     }
     }
-    if(!previous && probeData.eye.w>=1.0 && extra+1u<legacyCount){
+    if(!directed && !previous && probeData.eye.w>=1.0 && extra+1u<legacyCount){
         uint action=extra+2u+12u*motion.data[2]*motion.data[extra];
         if(action+1u<legacyCount && motion.data[action]>=0x50414331u && motion.data[action]<=0x50414334u){
             float u=clamp(probeData.eye.w-1.,0.,1.);

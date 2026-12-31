@@ -3,6 +3,7 @@
 use super::{Animator, Matrix, Playback, Transform, resolve_pose};
 use alloc::{vec, vec::Vec};
 use glam::{Mat4, Quat, Vec3};
+mod ik;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PhasePolicy {
@@ -37,6 +38,52 @@ pub struct LoopReport {
     pub scale: f32,
 }
 
+/// Difference of local incoming/outgoing velocities at a proposed loop seam.
+/// Units: model translation/s, radians/s, scale/s. Closure alone is not gait quality.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LoopVelocity {
+    pub translation: f32,
+    pub rotation: f32,
+    pub scale: f32,
+}
+struct LoopCorrection {
+    window: f32,
+    delta: Vec<(Vec3, Vec3, Vec3)>,
+}
+fn angular_velocity(x: [f32; 4], y: [f32; 4], step: f32) -> Vec3 {
+    let mut q = Quat::from_array(y).normalize() * Quat::from_array(x).normalize().conjugate();
+    if q.w < 0. {
+        q = -q;
+    }
+    q.to_scaled_axis() / step
+}
+impl LoopCorrection {
+    fn apply(&self, pose: &mut LocalPose, time: f32, duration: f32) {
+        let w = self.window;
+        let x = if time < w {
+            time
+        } else if time > duration - w {
+            duration - time
+        } else {
+            return;
+        };
+        let u = (x / w).clamp(0., 1.);
+        let f = x * (1. - u) * (1. - u);
+        if f == 0. {
+            return;
+        }
+        for (i, (t, r, z)) in self.delta.iter().enumerate() {
+            let p = &mut pose.transforms[i];
+            p.translation = (Vec3::from_array(p.translation) + *t * f).to_array();
+            p.rotation = (Quat::from_scaled_axis(*r * f) * Quat::from_array(p.rotation))
+                .normalize()
+                .to_array();
+            pose.scales[i] = (Vec3::from_array(pose.scales[i]) + *z * f)
+                .max(Vec3::splat(0.001))
+                .to_array();
+        }
+    }
+}
 struct LocalPose {
     transforms: Vec<Transform>,
     scales: Vec<[f32; 3]>,
@@ -125,6 +172,16 @@ struct Layer {
     fade: Fade,
 }
 
+/// Externally timed, ordered local pose layer. The caller selects clip, phase,
+/// and mask; the Director only samples and composes transforms. Higher entries
+/// in a layer slice override lower entries on overlapping joints.
+pub struct PhaseLayer<'a> {
+    pub clip: usize,
+    pub phase: f32,
+    pub weight: f32,
+    pub mask: &'a [f32],
+}
+
 /// The base clip and one masked action layer are independent clocks.
 /// A one-shot holds its final pose until the host explicitly clears it.
 /// No character names, movement thresholds, gameplay events or renderer API.
@@ -139,6 +196,7 @@ pub struct Director {
     layer: Option<Layer>,
     mask: Vec<f32>,
     paused: bool,
+    corrections: Vec<Option<LoopCorrection>>,
 }
 impl Director {
     pub fn new(model: Animator) -> Self {
@@ -149,6 +207,7 @@ impl Director {
             mode: model.playback,
         };
         let mut d = Self {
+            corrections: (0..model.clips.len()).map(|_| None).collect(),
             base_pose: LocalPose::new(&model),
             transition_from: LocalPose::new(&model),
             layer_pose: LocalPose::new(&model),
@@ -171,6 +230,19 @@ impl Director {
     }
     pub fn base_phase(&self) -> f32 {
         self.base.time / self.model.clips[self.base.index].duration
+    }
+    /// Count completed base cycles without advancing. Used by the graph to
+    /// choose authored variants at cycle boundaries, never once per frame.
+    pub(crate) fn completed_cycles(&self, dt: f32) -> u32 {
+        if self.paused || !dt.is_finite() || dt <= 0. || self.base.mode != Playback::Loop {
+            return 0;
+        }
+        let duration = f64::from(self.model.clips[self.base.index].duration);
+        let total = f64::from(self.base.time) + f64::from(dt) * f64::from(self.base.rate);
+        (total / duration) as u32
+    }
+    pub(crate) fn base_rate(&self) -> f32 {
+        self.base.rate
     }
     pub fn pause(&mut self, paused: bool) {
         self.paused = paused;
@@ -321,6 +393,58 @@ impl Director {
         self.evaluate();
         Ok(())
     }
+    /// Compose a bounded stack on top of the current clocked base and action.
+    /// The stack is ephemeral: each call starts from the original clocked pose.
+    /// No cursor is reset, no per-frame allocation, invalid input is atomic.
+    pub fn compose_phase_layers(&mut self, layers: &[PhaseLayer<'_>]) -> Result<(), &'static str> {
+        let joints = self.model.nodes.len();
+        if layers.len() > 16
+            || layers.iter().any(|l| {
+                l.clip >= self.clip_count()
+                    || !(0. ..=1.).contains(&l.phase)
+                    || !(0. ..=1.).contains(&l.weight)
+                    || l.mask.len() != joints
+                    || l.mask.iter().any(|w| !(0. ..=1.).contains(w))
+            })
+        {
+            return Err("invalid phase layer stack");
+        }
+        self.evaluate();
+        for l in layers {
+            if l.weight == 0. {
+                continue;
+            }
+            let time = l.phase * self.model.clips[l.clip].duration;
+            self.layer_pose.sample(
+                &self.model,
+                Cursor {
+                    index: l.clip,
+                    time,
+                    rate: 1.,
+                    mode: Playback::Once,
+                },
+            );
+            if let Some(correction) = &self.corrections[l.clip] {
+                correction.apply(
+                    &mut self.layer_pose,
+                    time,
+                    self.model.clips[l.clip].duration,
+                );
+            }
+            self.layer_pose
+                .blend_from(&self.mixed, |i| l.mask[i] * l.weight);
+            self.mixed.copy_from(&self.layer_pose);
+        }
+        resolve_pose(
+            &self.model.nodes,
+            &self.model.order,
+            &self.mixed.transforms,
+            &self.mixed.scales,
+            &mut self.model.pose,
+        );
+        Ok(())
+    }
+
     /// Offline endpoint inspection; does not change the current clocks or poses.
     /// Endpoint agreement is necessary, but does not prove contact or velocity continuity.
     pub fn loop_report(&self, index: usize) -> Result<LoopReport, &'static str> {
@@ -359,6 +483,153 @@ impl Director {
         Ok(result)
     }
 
+    /// Baked banks preserve authored stepped poses by default. A host recipe
+    /// can explicitly select interpolation for clips that should move smoothly.
+    pub fn set_clip_interpolation(
+        &mut self,
+        clip: usize,
+        mode: crate::Interpolation,
+    ) -> Result<(), &'static str> {
+        let c = self.model.clips.get_mut(clip).ok_or("invalid clip")?;
+        if c.tracks
+            .iter()
+            .all(|t| core::mem::discriminant(&t.interpolation) == core::mem::discriminant(&mode))
+        {
+            return Ok(());
+        }
+        for track in &mut c.tracks {
+            track.interpolation = mode;
+        }
+        self.corrections[clip] = None;
+        self.evaluate();
+        Ok(())
+    }
+    /// Match loop tangents inside the first and last sampling intervals only.
+    /// Key pose endpoints remain unchanged; an open action is not a loop.
+    pub fn smooth_closed_loop(&mut self, clip: usize, window: f32) -> Result<(), &'static str> {
+        let duration = self.clip_duration(clip).ok_or("invalid clip")?;
+        if !window.is_finite() || window <= 0. || window > duration / 2. {
+            return Err("invalid loop smoothing window");
+        }
+        if self.model.clips[clip]
+            .tracks
+            .iter()
+            .any(|t| matches!(t.interpolation, crate::Interpolation::Step))
+        {
+            return Err("stepped loop preserves authored cadence");
+        }
+        let seam = self.loop_report(clip)?;
+        if seam.translation > 0.001 || seam.rotation_radians > 0.002 || seam.scale > 0.001 {
+            return Err("open loop cannot be smoothed");
+        }
+        let mut a = LocalPose::new(&self.model);
+        let mut b = LocalPose::new(&self.model);
+        let mut c = LocalPose::new(&self.model);
+        let mut d = LocalPose::new(&self.model);
+        let cursor = Cursor {
+            index: clip,
+            time: 0.,
+            rate: 1.,
+            mode: Playback::Once,
+        };
+        for (p, time) in [
+            (&mut a, 0.),
+            (&mut b, window),
+            (&mut c, duration - window),
+            (&mut d, duration),
+        ] {
+            p.sample(&self.model, Cursor { time, ..cursor });
+        }
+        let mut delta = Vec::with_capacity(a.transforms.len());
+        for i in 0..a.transforms.len() {
+            let v = |p: &LocalPose| Vec3::from_array(p.transforms[i].translation);
+            let q = |p: &LocalPose| p.transforms[i].rotation;
+            let z = |p: &LocalPose| Vec3::from_array(p.scales[i]);
+            delta.push((
+                ((v(&d) - v(&c)) - (v(&b) - v(&a))) / (2. * window),
+                (angular_velocity(q(&c), q(&d), window) - angular_velocity(q(&a), q(&b), window))
+                    * 0.5,
+                ((z(&d) - z(&c)) - (z(&b) - z(&a))) / (2. * window),
+            ));
+        }
+        if delta
+            .iter()
+            .any(|(t, r, z)| !t.is_finite() || !r.is_finite() || !z.is_finite())
+        {
+            return Err("invalid loop tangent");
+        }
+        self.corrections[clip] = Some(LoopCorrection { window, delta });
+        self.evaluate();
+        Ok(())
+    }
+    pub fn loop_velocity_smoothed(
+        &self,
+        clip: usize,
+        step: f32,
+    ) -> Result<LoopVelocity, &'static str> {
+        self.measure_loop_velocity(clip, step, true)
+    }
+    /// Measure first and last sample slopes using the same local TRS evaluator.
+    /// No runtime state changes. Do not auto-correct or warp artist motion.
+    pub fn loop_velocity(&self, clip: usize, step: f32) -> Result<LoopVelocity, &'static str> {
+        self.measure_loop_velocity(clip, step, false)
+    }
+    fn measure_loop_velocity(
+        &self,
+        clip: usize,
+        step: f32,
+        smoothed: bool,
+    ) -> Result<LoopVelocity, &'static str> {
+        let duration = self.clip_duration(clip).ok_or("invalid clip")?;
+        if !step.is_finite() || step <= 0. || step > duration / 2. {
+            return Err("invalid velocity interval");
+        }
+        let mut a = LocalPose::new(&self.model);
+        let mut b = LocalPose::new(&self.model);
+        let mut c = LocalPose::new(&self.model);
+        let mut d = LocalPose::new(&self.model);
+        let cursor = Cursor {
+            index: clip,
+            time: 0.,
+            rate: 1.,
+            mode: Playback::Once,
+        };
+        for (pose, time) in [
+            (&mut a, 0.),
+            (&mut b, step),
+            (&mut c, duration - step),
+            (&mut d, duration),
+        ] {
+            pose.sample(&self.model, Cursor { time, ..cursor });
+            if smoothed && let Some(correction) = &self.corrections[clip] {
+                correction.apply(pose, time, duration);
+            }
+        }
+        let angular = |x: [f32; 4], y: [f32; 4]| {
+            let mut q =
+                Quat::from_array(y).normalize() * Quat::from_array(x).normalize().conjugate();
+            if q.w < 0. {
+                q = -q;
+            }
+            q.to_scaled_axis() / step
+        };
+        let mut result = LoopVelocity::default();
+        for i in 0..a.transforms.len() {
+            let v = |p: &LocalPose| Vec3::from_array(p.transforms[i].translation);
+            result.translation = result
+                .translation
+                .max(((v(&b) - v(&a)) - (v(&d) - v(&c))).length() / step);
+            let r = |p: &LocalPose| p.transforms[i].rotation;
+            result.rotation = result
+                .rotation
+                .max((angular(r(&a), r(&b)) - angular(r(&c), r(&d))).length());
+            let z = |p: &LocalPose| Vec3::from_array(p.scales[i]);
+            result.scale = result
+                .scale
+                .max(((z(&b) - z(&a)) - (z(&d) - z(&c))).abs().max_element() / step);
+        }
+        Ok(result)
+    }
     /// Editor-only sampling helpers; playback, masks and hierarchy still use
     /// this same evaluator. Seek intentionally ends an in-progress base fade.
     pub fn seek_base_phase(&mut self, phase: f32) -> Result<(), &'static str> {
@@ -412,6 +683,15 @@ impl Director {
     }
     fn evaluate(&mut self) {
         self.base_pose.sample(&self.model, self.base);
+        if self.base.mode == Playback::Loop
+            && let Some(correction) = &self.corrections[self.base.index]
+        {
+            correction.apply(
+                &mut self.base_pose,
+                self.base.time,
+                self.model.clips[self.base.index].duration,
+            );
+        }
         if let Some(fade) = self.transition {
             self.base_pose
                 .blend_from(&self.transition_from, |_| fade.value());
@@ -517,6 +797,18 @@ mod tests {
         assert_eq!(x(&d, 0), 20.);
     }
     #[test]
+    fn loop_velocity_is_nonmutating_and_bounded() {
+        let mut d = fixture();
+        d.advance(0.2).unwrap();
+        let before = d.pose().to_vec();
+        let p = d.base_phase();
+        assert_eq!(d.loop_velocity(0, 0.1).unwrap(), LoopVelocity::default());
+        assert!(d.loop_velocity(0, 0.).is_err());
+        assert!(d.loop_velocity(99, 0.1).is_err());
+        assert_eq!(d.pose(), before);
+        assert_eq!(d.base_phase(), p);
+    }
+    #[test]
     fn repeated_requests_and_normalized_phase() {
         let mut d = fixture();
         d.advance(0.25_f32).unwrap();
@@ -578,6 +870,45 @@ mod tests {
         assert!(!d.has_layer());
         assert_eq!(x(&d, 1), 10.);
     }
+    #[test]
+    fn external_layers_order_mask_and_atomic_reject() {
+        let mut d = fixture();
+        d.play_base(1, Playback::Loop, 1., 0., PhasePolicy::Restart)
+            .unwrap();
+        d.advance(0.25).unwrap();
+        let phase = d.base_phase();
+        let mask = [0., 1.];
+        let a = PhaseLayer {
+            clip: 2,
+            phase: 0.5,
+            weight: 1.,
+            mask: &mask,
+        };
+        let b = PhaseLayer {
+            clip: 3,
+            phase: 0.7,
+            weight: 0.5,
+            mask: &mask,
+        };
+        d.compose_phase_layers(&[a, b]).unwrap();
+        assert_eq!(x(&d, 0), 10.);
+        assert_eq!(x(&d, 1), 15.);
+        assert_eq!(d.base_phase(), phase);
+        let prior = d.pose().to_vec();
+        assert!(
+            d.compose_phase_layers(&[PhaseLayer {
+                clip: 99,
+                phase: 0.,
+                weight: 1.,
+                mask: &mask
+            }])
+            .is_err()
+        );
+        assert_eq!(d.pose(), prior);
+        d.compose_phase_layers(&[]).unwrap();
+        assert_eq!(x(&d, 1), 10.);
+    }
+
     #[test]
     fn invalid_input_and_pause_preserve_pose() {
         let mut d = fixture();

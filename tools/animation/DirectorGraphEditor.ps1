@@ -36,6 +36,9 @@ $xaml=@"
       <StackPanel Margin="0,6,5,0"><TextBlock Text="Fundido (s)" Foreground="#9CB4CC"/><TextBox Name="StateFade"/></StackPanel>
       <StackPanel Margin="0,6,0,0"><TextBlock Text="Fase" Foreground="#9CB4CC"/><ComboBox Name="StatePhase"><ComboBoxItem Content="restart"/><ComboBoxItem Content="preserve"/></ComboBox></StackPanel>
      </UniformGrid>
+     <Label Content="Interpolacion del clip" Foreground="#9CB4CC"/><ComboBox Name="StateInterpolation"><ComboBoxItem Content="step"/><ComboBoxItem Content="linear"/></ComboBox>
+     <Label Content="Variantes de ciclo (un clip por linea)" Foreground="#9CB4CC"/><TextBox Name="StateVariants" AcceptsReturn="True" MinHeight="42" VerticalScrollBarVisibility="Auto"/>
+     <Label Content="Cambiar cada N ciclos" Foreground="#9CB4CC"/><TextBox Name="VariantCycles" Text="1"/>
      <UniformGrid Columns="2" Margin="0,9,0,5"><Button Name="ApplyState" Content="Aplicar estado" Margin="0,0,4,4"/><Button Name="AddState" Content="Nuevo estado" Margin="0,0,0,4"/><Button Name="RemoveState" Content="Quitar estado" Margin="0,0,4,0"/><Button Name="Initial" Content="Estado inicial"/></UniformGrid>
      <Separator Margin="0,8"/>
      <TextBlock Text="TRANSICIÓN" Foreground="#53DDEB" FontWeight="Bold"/>
@@ -66,6 +69,9 @@ $script:StateMode=$window.FindName('StateMode')
 $script:StateRate=$window.FindName('StateRate')
 $script:StateFade=$window.FindName('StateFade')
 $script:StatePhase=$window.FindName('StatePhase')
+$script:StateInterpolation=$window.FindName('StateInterpolation')
+$script:StateVariants=$window.FindName('StateVariants')
+$script:VariantCycles=$window.FindName('VariantCycles')
 $script:From=$window.FindName('From')
 $script:To=$window.FindName('To')
 $script:EdgeFade=$window.FindName('EdgeFade')
@@ -136,7 +142,10 @@ function Load-State{
     if($Busy -or $StateList.SelectedIndex -lt 0){return}
     $st=$Data.states[$StateList.SelectedIndex]
     $StateName.Text=$st.name;Pick-Combo $StateClip $st.clip;Pick-Combo $StateMode $st.playback;Pick-Combo $StatePhase $st.phase
-    $StateRate.Text=([double]$st.rate).ToString($Culture);$StateFade.Text=([double]$st.fade).ToString($Culture);Draw-Graph
+    $StateRate.Text=([double]$st.rate).ToString($Culture);$StateFade.Text=([double]$st.fade).ToString($Culture)
+    Pick-Combo $StateInterpolation ($(if($st.interpolation){$st.interpolation}else{'step'}))
+    $StateVariants.Text=(@($st.variants)|Where-Object {$_}) -join "`r`n"
+    $VariantCycles.Text=if($st.variation_cycles){[string]$st.variation_cycles}else{'1'};Draw-Graph
 }
 function Load-Edge{
     if($Busy){return}
@@ -157,7 +166,19 @@ function Refresh-Lists([string]$selected){
 function Make-State{
     $name=$StateName.Text.Trim();$clip=Selected-Value $StateClip;$mode=Selected-Value $StateMode;$phase=Selected-Value $StatePhase
     if(!$name -or !$clip -or $mode -notin @('loop','once') -or $phase -notin @('restart','preserve')){throw 'Estado incompleto'}
-    [pscustomobject]@{name=$name;clip=$clip;playback=$mode;rate=(Number $StateRate.Text 0.05 4);fade=(Number $StateFade.Text 0 10);phase=$phase}
+    $result=[pscustomobject]@{name=$name;clip=$clip;playback=$mode;rate=(Number $StateRate.Text 0.05 4);fade=(Number $StateFade.Text 0 10);phase=$phase}
+    $interpolation=Selected-Value $StateInterpolation
+    if($interpolation -notin @('step','linear')){throw 'Selecciona interpolacion'}
+    $result|Add-Member -NotePropertyName interpolation -NotePropertyValue $interpolation
+    $variants=@($StateVariants.Text -split '\r?\n' | ForEach-Object {$_.Trim()} | Where-Object {$_})
+    if($variants.Count){
+        if($mode -ne 'loop'){throw 'Variantes requieren modo loop'}
+        $cycles=Number $VariantCycles.Text 1 1000
+        if($cycles -ne [Math]::Floor($cycles)){throw 'Ciclos debe ser entero'}
+        $result|Add-Member -NotePropertyName variants -NotePropertyValue $variants
+        $result|Add-Member -NotePropertyName variation_cycles -NotePropertyValue ([int]$cycles)
+    }
+    $result
 }
 function Mark-Dirty {$script:Dirty=$true;$Status.Text='Cambios sin guardar: validar antes de activar.';Draw-Graph}
 function Check-Recipe([bool]$save){

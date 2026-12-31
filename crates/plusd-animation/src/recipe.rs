@@ -24,6 +24,12 @@ struct State {
     phase: String,
     #[serde(default)]
     markers: Option<[f32; 2]>,
+    #[serde(default)]
+    variants: Vec<String>,
+    #[serde(default)]
+    variation_cycles: Option<u32>,
+    #[serde(default)]
+    interpolation: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -112,7 +118,23 @@ impl GraphRecipe {
                 }),
             });
         }
-        StateGraph::bind_with_transitions(bank, &specs, self.initial()?, &self.transitions()?)
+        let mut graph =
+            StateGraph::bind_with_transitions(bank, &specs, self.initial()?, &self.transitions()?)?;
+        for (i, s) in self.states.iter().enumerate() {
+            if !s.variants.is_empty() || s.variation_cycles.is_some() {
+                let names: Vec<_> = s.variants.iter().map(String::as_str).collect();
+                graph.configure_variants(i, &names, s.variation_cycles.unwrap_or(1))?;
+            }
+        }
+        for (i, s) in self.states.iter().enumerate() {
+            let mode = match s.interpolation.as_deref().unwrap_or("step") {
+                "step" => crate::Interpolation::Step,
+                "linear" => crate::Interpolation::Linear,
+                _ => return Err("unknown interpolation"),
+            };
+            graph.configure_interpolation(i, mode)?;
+        }
+        Ok(graph)
     }
 }
 #[cfg(test)]

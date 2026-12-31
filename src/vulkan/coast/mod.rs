@@ -217,6 +217,18 @@ fn read_mesh(path: &Path, with_atlas: bool) -> Result<Props, Box<dyn Error>> {
 }
 
 impl Coast {
+    pub(super) fn queue_director(
+        &mut self,
+        present: &mut Present<Window>,
+        action: Option<f32>,
+        travel: f32,
+        gallery: Option<u32>,
+    ) -> Result<(), Box<dyn Error>> {
+        if let Some(d) = self.animation_director.as_mut() {
+            present.set_director_palette(d.palette(&self.motion, action, travel, gallery)?)?;
+        }
+        Ok(())
+    }
     pub(super) fn authored_view(&self) -> Option<plusd_vulkan::TerrainView> {
         self.authored_camera.as_ref().map(|c| c.view())
     }
@@ -344,7 +356,12 @@ impl Coast {
                     .copied()
                     .ok_or("director requires animated mesh")?
                     as usize;
-                coast.animation_director = Some(director::Runtime::load(recipe, &dir, joints)?);
+                coast.animation_director = Some(director::Runtime::load(
+                    recipe,
+                    &dir,
+                    joints,
+                    &coast.motion,
+                )?);
             }
             let mut props = read_actor(&file)?;
             props.placements[0] = coast.actor_position;

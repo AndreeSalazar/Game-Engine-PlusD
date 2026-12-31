@@ -312,6 +312,10 @@ impl Session {
                 self.held[2] = (250..295).contains(&frames);
                 self.held[4] = (305..335).contains(&frames);
                 self.held[5] = (345..375).contains(&frames);
+                // Extend QA with mixed forward/side inputs, only beyond the old replay.
+                self.held[3] |= (390..490).contains(&frames);
+                self.held[0] |= (390..435).contains(&frames);
+                self.held[1] |= (435..490).contains(&frames);
             }
             // Only in an explicitly bounded fixed-input loading QA project.
             if std::env::var_os("PLUSD_LOADING_REPLAY").is_some()
@@ -365,13 +369,6 @@ impl Session {
             .map_or((None, None), |m| m.actor_presentation());
         let traversal = self.run.pose();
         present.set_actor_presentation(traversal.or(action), meter);
-        if let Some(d) = self
-            .coast
-            .as_mut()
-            .and_then(|c| c.animation_director.as_mut())
-        {
-            present.set_director_palette(d.palette()?)?;
-        }
         present.set_ink_impact(
             self.coast
                 .as_ref()
@@ -389,6 +386,7 @@ impl Session {
         if let Some(trail) = self.smoke_trail {
             present.set_smoke_trail(Some(trail))?;
         }
+        let mut travel_weight = 1.;
         if let Some(time) = self
             .coast
             .as_ref()
@@ -411,9 +409,17 @@ impl Session {
             {
                 visual_actor[3] = self.yaw;
             }
+            travel_weight = body.weight;
             present.set_actor_locomotion(visual_actor, body.travel, body.weight, body.idle);
         }
 
+        if let Some(c) = self.coast.as_mut() {
+            let gallery = replay.filter(|_| {
+                std::env::var_os("PLUSD_ANIMATION_GALLERY").is_some()
+                    && std::env::var_os("PLUSD_VK_ENTRADA_FIJA").is_some()
+            });
+            c.queue_director(present, traversal.or(action), travel_weight, gallery)?;
+        }
         Ok(view)
     }
 
