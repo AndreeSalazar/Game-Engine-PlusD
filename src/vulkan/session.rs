@@ -7,8 +7,11 @@ use plusd_scene::View;
 use plusd_vulkan::{Present, TerrainView};
 use plusd_window::{Key, Window};
 use std::{error::Error, path::Path, time::Instant};
+#[path = "traversal.rs"]
+mod traversal;
 
 pub(super) struct Session {
+    run: traversal::Run,
     project: Option<Project>,
     night_vision: crate::night_vision::NightVision,
     controller: Controller,
@@ -133,6 +136,7 @@ impl Session {
     }
 
     fn reset_camera(&mut self) {
+        self.run = Default::default();
         let Some(c) = &self.coast else { return };
         self.pitch = self.controller.pitch;
         if c.world_walk {
@@ -306,6 +310,18 @@ impl Session {
                 }
                 hz = 60.0;
             }
+            if self
+                .coast
+                .as_ref()
+                .is_some_and(|c| c.training_tower.is_some())
+            {
+                self.held.fill(false);
+                let route = std::env::var("PLUSD_VK_ENCUENTRO").unwrap_or_default();
+                let orbit = matches!(route.as_str(), "tower" | "kick" | "left");
+                self.held[3] = frames < 354;
+                self.held[usize::from(route != "left")] = orbit && (149..315).contains(&frames);
+                self.run.grab = frames < if route == "kick" { 201 } else { 354 };
+            }
             self.advance(1.0 / hz)
         } else {
             self.view()
@@ -326,7 +342,7 @@ impl Session {
             .as_ref()
             .and_then(|c| c.outbreak.as_ref())
             .map_or((None, None), |m| m.actor_presentation());
-        present.set_actor_presentation(action, meter);
+        present.set_actor_presentation(self.run.pose().or(action), meter);
         present.set_ink_impact(
             self.coast
                 .as_ref()
@@ -443,6 +459,18 @@ impl Session {
             eprintln!("Vista de material: {label}");
         }
 
+        if self
+            .coast
+            .as_ref()
+            .is_some_and(|c| c.training_tower.is_some())
+            && !repeat
+        {
+            match key {
+                Key::F => self.run.grab = pressed,
+                Key::E if pressed => self.reset_camera(),
+                _ => {}
+            }
+        }
         if !repeat && let Some(m) = self.coast.as_mut().and_then(|c| c.outbreak.as_mut()) {
             m.input(key, pressed);
             if pressed && matches!(key, Key::E) {
@@ -454,6 +482,7 @@ impl Session {
     }
 
     pub(super) fn focus_lost(&mut self) {
+        self.run.grab = false;
         self.night_vision.focus_lost();
         self.held.fill(false);
         self.hold_pose = false;
@@ -466,6 +495,7 @@ impl Session {
 
     pub(super) fn new(seed: u32) -> Self {
         Self {
+            run: Default::default(),
             project: None,
             night_vision: Default::default(),
             controller: Controller::walking(),
@@ -558,6 +588,9 @@ impl Session {
         self.yaw = (self.yaw + axis(4, 5) * dt * self.controller.turn_speed)
             .rem_euclid(std::f32::consts::TAU);
         self.pitch = (self.pitch + axis(7, 6) * dt * self.controller.turn_speed).clamp(-1.52, 1.52);
+        if let Some(tower) = self.coast.as_ref().and_then(|c| c.training_tower) {
+            return self.tower_view(tower, dt, axis(1, 0), axis(3, 2));
+        }
         if let Some(c) = &mut self.coast {
             c.advance_world_life(dt);
         }
@@ -607,7 +640,7 @@ impl Session {
             }
             if distance > 0.0 {
                 self.walk_time += distance / pace;
-                let heading = (-self.velocity[0]).atan2(-self.velocity[1]);
+                let heading = (previous[0] - self.xz[0]).atan2(previous[1] - self.xz[1]);
                 let difference = heading - self.actor_delta[3];
                 let shortest = difference.sin().atan2(difference.cos());
                 self.actor_delta[3] += shortest * (1.0 - (-12.0 * dt).exp());
@@ -622,8 +655,15 @@ impl Session {
             let mut target = [self.xz[0], y + self.controller.height, self.xz[1]];
             let [back, lift, pan] = c.outbreak.as_ref().map_or([0.; 3], |m| m.framing());
             target[1] += lift;
-            if c.outbreak.is_some() && self.free_eye.is_none() {
-                self.actor_delta[3] = self.yaw;
+            if let Some(m) = &c.outbreak
+                && self.free_eye.is_none()
+            {
+                if !c.face_travel || m.actor_presentation().0.is_some() {
+                    self.actor_delta[3] = self.yaw;
+                } else if distance == 0. {
+                    let d = self.yaw - self.actor_delta[3];
+                    self.actor_delta[3] += d.sin().atan2(d.cos()) * (1. - (-9. * dt).exp());
+                }
             }
             if let Some(eye) = self.free_eye {
                 view.eye = eye;

@@ -48,6 +48,10 @@ pub struct Coast {
     pub actor_position: [f32; 3],
     #[serde(default)]
     pub world_walk: bool,
+    /// Flat training sector with a climbable cylinder at the origin (radius, height).
+    pub training_tower: Option<[f32; 2]>,
+    #[serde(default)]
+    pub face_travel: bool,
     pub outbreak: Option<outbreak::Mission>,
     daylight: Option<daylight::Daylight>,
     #[serde(default)]
@@ -415,6 +419,24 @@ impl Coast {
             || !palms::valid(&coast.palms)
         {
             return Err("sector inválido".into());
+        }
+        if let Some([r, h]) = coast.training_tower {
+            let [x, y, z] = coast.actor_position;
+            if !coast.world_walk
+                || coast.outbreak.is_some()
+                || coast.motion.is_empty()
+                || coast.world_life.is_some()
+                || !coast.obstacles.is_empty()
+                || !(2.5..=8.).contains(&r)
+                || !(4.0..=25.).contains(&h)
+                || !x.hypot(z).is_finite()
+                || x.hypot(z) < r + 1.
+                || y.abs() > 0.05
+                || coast.half_extent(0).min(coast.half_extent(1)) < r + 8.
+                || coast.heights.iter().any(|v| v.abs() > 0.05)
+            {
+                return Err("invalid tower training sector".into());
+            }
         }
         if let Some(mut mission) = coast.outbreak.take() {
             mission.initialize(path, &coast)?;

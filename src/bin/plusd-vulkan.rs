@@ -437,7 +437,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "vulkan-preview")]
     let capture = std::env::var_os("PLUSD_VK_CAPTURA_PNG").map(std::path::PathBuf::from);
     #[cfg(feature = "vulkan-preview")]
-    let sequence = std::env::var_os("PLUSD_VK_SECUENCIA").map(std::path::PathBuf::from);
+    let sequence = cine_temporal_qa::Sequence::from_env();
     #[cfg(feature = "vulkan-preview")]
     let replay = if project.is_some() {
         limit > 0 && std::env::var_os("PLUSD_VK_ENCUENTRO").is_some()
@@ -811,8 +811,8 @@ fn run() -> Result<(), Box<dyn Error>> {
                         let color = [0.25, 0.43, 0.62, 1.0];
                         let key = sequence
                             .as_ref()
-                            .filter(|_| replay && limit <= 900 && current.frames.is_multiple_of(4))
-                            .map(|dir| dir.join(format!("toma-{:04}.png", current.frames / 4)));
+                            .filter(|_| replay && limit <= 900)
+                            .and_then(|seq| seq.frame(current.frames));
                         if let Some(path) =
                             lifecycle_capture.as_ref().or(key.as_ref()).or_else(|| {
                                 capture

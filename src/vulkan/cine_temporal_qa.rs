@@ -3,6 +3,43 @@ use plusd_vulkan::{GlassPane, Present, SmokeTrail, TerrainView};
 use std::cell::Cell;
 use std::{error::Error, path::PathBuf};
 
+/// Bounded replay capture. Keep the historical quarter-rate cadence for existing studies.
+pub(crate) struct Sequence {
+    root: PathBuf,
+    stride: u32,
+}
+impl Sequence {
+    pub(crate) fn from_env() -> Option<Self> {
+        let root = std::env::var_os("PLUSD_VK_SECUENCIA")?.into();
+        let full = std::env::var("PLUSD_VK_CADA_CUADRO").as_deref() == Ok("1");
+        Some(Self {
+            root,
+            stride: if full { 1 } else { 4 },
+        })
+    }
+    pub(crate) fn frame(&self, index: u32) -> Option<PathBuf> {
+        index.is_multiple_of(self.stride).then(|| {
+            self.root
+                .join(format!("toma-{:04}.png", index / self.stride))
+        })
+    }
+}
+
+#[test]
+fn replay_images_are_contiguous_at_both_rates() {
+    for stride in [1, 4] {
+        let seq = Sequence {
+            root: PathBuf::new(),
+            stride,
+        };
+        let paths: Vec<_> = (0..=2 * stride).filter_map(|i| seq.frame(i)).collect();
+        assert_eq!(
+            paths,
+            ["toma-0000.png", "toma-0001.png", "toma-0002.png"].map(PathBuf::from)
+        );
+    }
+}
+
 pub(crate) const FRAMES: u32 = 36;
 const TITLE: &str = "CINE offscreen emission and occlusion test";
 const EVENT_TITLE: &str = "CINE temporal light smoke test";
