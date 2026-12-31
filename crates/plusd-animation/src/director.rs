@@ -61,6 +61,17 @@ impl LocalPose {
     fn blend_from(&mut self, source: &Self, weight: impl Fn(usize) -> f32) {
         for i in 0..self.transforms.len() {
             let w = weight(i);
+            // Mask endpoints are identities, not numerical approximations.
+            // Re-normalizing a zero-weight quaternion changes its bits and
+            // may introduce drift in a planted subtree.
+            if w == 0. {
+                self.transforms[i] = source.transforms[i];
+                self.scales[i] = source.scales[i];
+                continue;
+            }
+            if w == 1. {
+                continue;
+            }
             let dst = &mut self.transforms[i];
             let src = source.transforms[i];
             dst.translation = Vec3::from_array(src.translation)
@@ -383,6 +394,31 @@ mod tests {
     fn x(d: &Director, n: usize) -> f32 {
         d.pose()[n][3][0]
     }
+    #[test]
+    fn zero_and_one_masks_are_exact_transform_endpoints() {
+        let d = fixture();
+        let mut source = LocalPose::new(&d.model);
+        let mut target = LocalPose::new(&d.model);
+        source.transforms[0].rotation = [0.13, 0.24, 0.35, 0.8974213];
+        source.transforms[0].translation = [2., 3., 4.];
+        source.scales[0] = [1.1, 0.9, 1.2];
+        target.transforms[1].rotation = [0.48, 0.05, -0.2, 0.89];
+        target.transforms[1].translation = [-4., 5., 6.];
+        target.scales[1] = [0.3, 0.4, 0.5];
+        let endpoint = target.transforms[1];
+        let endpoint_scale = target.scales[1];
+        target.blend_from(&source, |i| if i == 0 { 0. } else { 1. });
+        assert_eq!(target.transforms[0].rotation, source.transforms[0].rotation);
+        assert_eq!(
+            target.transforms[0].translation,
+            source.transforms[0].translation
+        );
+        assert_eq!(target.scales[0], source.scales[0]);
+        assert_eq!(target.transforms[1].rotation, endpoint.rotation);
+        assert_eq!(target.transforms[1].translation, endpoint.translation);
+        assert_eq!(target.scales[1], endpoint_scale);
+    }
+
     #[test]
     fn fade_is_continuous_and_interruptible() {
         let mut d = fixture();

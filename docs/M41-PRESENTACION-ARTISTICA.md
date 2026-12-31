@@ -51,3 +51,26 @@ Siguientes puertas: clips laterales y pivotes con contactos medidos, IK
 plante/peso/torso en rig y export validado, transiciones de capas de acciones
 con sockets, sincronizar VFX/camara/sonido con eventos existentes, perfilar
 durante recorridos reales. No resistencia larga ni reclamo de FPS.
+
+## M41.1: puente Blender -> Rust y apoyos exactos
+
+Exportado PLSDIR01 del nuevo .blend mediante herramientas de autoría, 115
+nodos, 3 clips, 73 cuadros a 24 Hz (Presion mantiene pares a 12 Hz),
+1.012.588 bytes. SHA256
+f8e4eba2af5092cbfde4369f46870f9a2fdaef826a53956b82ec3580460812ea.
+1.971 matrices independientes Blender/Rust comparadas, diferencia absoluta
+maxima 0.00062084 en unidades de rig (no confundir con error en metros).
+TRS local reconstituido max 0.00000596. El director detecto que incluso con
+mascara cero renormalizaba quaternions, modificando bits de apoyo. Ahora
+extremos 0 y 1 son copias exactas o identidad, sin calculo innecesario.
+720 ticks con overlay cabeza/claviculas, cabeza distinta en 503 ticks,
+raiz/pelvis/pies/puntas bit exactos respecto al control; fade-out devuelve
+exactamente la pose base. Cargo test plusd-animation: 16; Clippy all-targets
+sin errores. Ejemplo verify_hold_bank y export-moving-hold-bank.py reproducen.
+
+Copia privada nueva del juego: PRIVADA/Blender/Rei-Arsenal-13-MovingHold.
+Contiene el .blend (618 acciones), PLSDIR01, manifest y oraculo. El hash
+del banco copiado coincide. El lector Rust ya entiende las tres poses;
+el backend Vulkan activo usa PAC4 y todavia **no** selecciona este banco
+durante la partida. La integracion posterior debe elegir clips/capas
+segun estado y contactos; no sustituir locomocion ni el banco de ASTRA.
