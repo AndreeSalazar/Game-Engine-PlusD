@@ -319,7 +319,7 @@ void main(){
  if(legacyFlags>=2.0){
      vec3 motion=pathScene(pixel).a==438.0?vec3(0):texelFetch(sceneMotion,pixel,0).xyz;
      float layer=pathScene(pixel).a;
-     if(layer==1.0) motion=vec3(0.0);
+     if(layer==1.0 || (layer==437.0 && texelFetch(sceneMotion,pixel,0).w < -2.5)) motion=vec3(0.0);
      if(legacyFlags>=6.0) {
          if(layer!=6.0) motion=vec3(0.0);
      } else if(legacyFlags>=4.0 && !(layer>=3.0 && layer<=6.0)) {
@@ -394,6 +394,17 @@ void main(){
     result=vec4(opaque?cascadeBands(position,sun,keyRight):vec3(0.),1.);return;
  }
  float film=world && scene.a==437.?pathLight(pixel).a:0.;
+ // Preserve signed coverage for history and the ray-hit diagnostic. Give SSR
+ // only the unused fraction; a miss retains the original full SSR route.
+ float ssrFilm=film;
+ float ssrResidual=1.;
+ if(film<0.){
+    vec4 coverage=texelFetch(sceneMotion,pixel,0);
+    if(coverage.w < -2.5){
+        ssrFilm=-film;
+        ssrResidual=1.-clamp(coverage.z,0.,1.);
+    }
+ }
  if(settings.materialView==29.){
     result=vec4(film<0.?vec3(.05,-film,.8):vec3(0.),1.);return;
  }
@@ -590,11 +601,13 @@ void main(){
                        center.w>0.0?length(position):128.0);
  }
  float rainRate=clamp(float(settings.lightDir>>27)/5.0,0.0,1.0);
- if(settings.materialView==27. || settings.materialView==28. || settings.materialView==47. || settings.materialView==48. || (effects && film>.12)){
+ if(settings.materialView==27. || settings.materialView==28. || settings.materialView==47. || settings.materialView==48. || (effects && ssrFilm>.12 && ssrResidual>0.)){
     float atlasFaceHit;
     bool atlasDiagnostic=settings.materialView==47. || settings.materialView==48.;
     bool atlasPilot=settings.materialView==0. && mod(settings.oldLens.y,4194304.0)>=2097152.0;
-    vec4 ssr=wetScreen(position,center.xyz,scale,size,sun,keyRight,film,atlasDiagnostic||atlasPilot,atlasFaceHit);
+    vec4 ssr=wetScreen(position,center.xyz,scale,size,sun,keyRight,ssrFilm,atlasDiagnostic||atlasPilot,atlasFaceHit);
+    ssr*=ssrResidual;
+    atlasFaceHit*=ssrResidual;
     if(settings.materialView==48.){result=vec4(vec3(atlasFaceHit),1.);return;}
     if(settings.materialView==27. || settings.materialView==47.){
         result=vec4(1.-exp(-ssr.rgb*5.),1.);return;

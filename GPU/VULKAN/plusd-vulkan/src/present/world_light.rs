@@ -50,6 +50,17 @@ impl<W> Present<W> {
             eprintln!("PlusD · la primera capa conserva el BVH, las demás usan raster");
             return Ok(());
         }
+        // Validate the packet before reserving the only world-light slot.
+        let packet = if trace {
+            let mut packet = software_rt::world(vertices, indices, atlas)?;
+            if std::env::var("PLUSD_RT_SSR_BLEND").as_deref() == Ok("1") {
+                packet[8] |= 128;
+                eprintln!("RT_SSR_BLEND active: coverage-weighted SSR residual");
+            }
+            Some(packet)
+        } else {
+            None
+        };
         self.sync.wait()?;
         t.frame.previous.set(None);
         let _ = t.world_light.insert(Layer {
@@ -58,12 +69,17 @@ impl<W> Present<W> {
             emission_samples: 0,
             rays: None,
         });
-        if !trace {
+        let Some(packet) = packet else {
             eprintln!("PlusD · luz de mundo · raster");
             return Ok(());
+        };
+        let result = self.install_world_packet(packet);
+        if result.is_err()
+            && let Some(t) = self.terrain.as_mut()
+        {
+            t.world_light = None;
         }
-        let packet = software_rt::world(vertices, indices, atlas)?;
-        self.install_world_packet(packet)
+        result
     }
 
     pub fn light_authored_group(

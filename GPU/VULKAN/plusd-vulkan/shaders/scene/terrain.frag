@@ -298,8 +298,11 @@ void main() {
 #endif
     if(surface_type==437.0) {
         vec3 n=normalize(surface_normal);
+        float rtWeight;
         color=shadeWorldAtlas(vec3(local_xz.x,altitude,local_xz.y),n,material_uv,-direction,
-                              sun,direct,sceneLight.rgb,localDirect,sceneLight.a);
+                              sun,direct,sceneLight.rgb,localDirect,sceneLight.a,rtWeight);
+        // Layer 437 is static: this tagged value is not motion or a water footprint.
+        if(rtWeight>=0.0) motion=vec4(0.,0.,rtWeight,-3.);
         geometry.xyz=worldToView*n;
         sceneLight.rgb+=localDirect;
     } else if(surface_type==436.0) {

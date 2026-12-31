@@ -63,6 +63,10 @@ Balance: 1 verde local, 6 amarillos, 1 pendiente de cierre. No es un porcentaje 
 
 [Director de luz espacial 0.1](docs/DIRECTOR-LUZ-ESPACIAL.md): seleccion optativa hasta 8 luces relevantes de pool 256, evidencia Vulkan y futuras puertas de luces/sombras.
 
+[RT-SSR gradual 0.1](docs/RT-SSR-TRANSICION.md): piloto optativo de entrega residual de reflejos de suelo, y limpieza transaccional del slot BVH.
+
+[Luces agrupadas 0.1 (CPU)](docs/LUCES-AGRUPADAS-PILOTO.md): indice espacial conservador; backend actual aun utiliza ocho slots.
+
 ### Loader 0.2.2: qué falta terminar
 
 | Ley | Estado | Evidencia / cierre |
