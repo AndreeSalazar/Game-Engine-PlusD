@@ -3,6 +3,7 @@
 //! avoid a per-pixel stack; opaque static geometry only for now.
 use crate::Error;
 
+mod lod;
 mod partition;
 
 pub(super) const MAGIC: u32 = 0x5254_5357;
@@ -171,6 +172,9 @@ pub(super) fn world_authored(
         return Err(Error::Unsupported("presupuesto grupo CINE"));
     }
     let mut tris = Vec::with_capacity(indices.len() / 3);
+    let mut lod_eligible = std::env::var_os("PLUSD_RT_LOD")
+        .filter(|v| v == "1")
+        .map(|_| Vec::with_capacity(indices.len() / 3));
     for ids in indices.as_chunks::<3>().0 {
         let mut v = [[0.; 10]; 3];
         let mut m = [[0.; 3]; 3];
@@ -190,6 +194,11 @@ pub(super) fn world_authored(
         if v.iter().any(|x| x[6] != v[0][6]) || (v[0][6] == 438.0 && m.iter().any(|x| *x != m[0])) {
             return Err(Error::Unsupported("material mixto CINE"));
         }
+        if let Some(flags) = &mut lod_eligible {
+            // Triangle packets average vertex tint; only exact uniform source
+            // tint can certify the replacement before those inputs are lost.
+            flags.push(v[0][6] == 438. && v.iter().all(|p| p[7..] == v[0][7..]));
+        }
         tris.push(Triangle {
             xyz: v.map(|x| [x[0], x[1], x[2]]),
             uv: [[m[0][0], m[0][1]], [m[0][2], 0.], [0.; 2]],
@@ -197,11 +206,17 @@ pub(super) fn world_authored(
             tint: std::array::from_fn(|i| (v[0][7 + i] + v[1][7 + i] + v[2][7 + i]) / 3.),
         });
     }
-    let mut packet = pack(tris, 2);
+    let (mut packet, order) = if let Some(flags) = lod_eligible {
+        lod::pack_with_lod(tris, &flags)
+    } else {
+        (pack(tris, 2), None)
+    };
     let base = HEADER + packet[3] as usize * NODE;
     let mut entries = Vec::new();
     let mut total = 0.0f64;
-    for i in 0..packet[4] as usize {
+    let count = order.as_ref().map_or(packet[4] as usize, Vec::len);
+    for step in 0..count {
+        let i = order.as_ref().map_or(step, |ids| ids[step]);
         let at = base + i * TRI;
         if f32::from_bits(packet[at + 15]) != 436.0 {
             continue;
