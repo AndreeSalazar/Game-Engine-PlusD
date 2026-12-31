@@ -28,3 +28,6 @@ límites y percentil nearest-rank, y pérdida de muestras entre ventanas altas.
 No reemplaza P02.1 real ni asegura ahorro de FPS.
 Siguiente puerta: enlazar medición real del carril frame_pacing/queries al
 contrato sin readback bloqueante, luego A/B/A y consumidor E02.
+
+
+Continuación: [P02.3, conexión Vulkan real y A/B/A](MASTER-CPU-TELEMETRIA-P03.md). La fuente de presión y causa, carga extensa y consumidor E02 permanecen pendientes.

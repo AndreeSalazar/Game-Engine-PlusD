@@ -6,7 +6,7 @@ El motor ofrece mecanismos; cada juego decide reglas y contenidos.
 Conservar el runtime aprobado mientras se ensayan candidatos. Historial H0-H7,
 CINE, L01-L10, NASM N01-N12, y MCPU01-32 permanece vigente.
 
-[Matriz de 80 requisitos de madurez y rendimiento](MATRIZ-MADUREZ-PLUSD.md) y [ventanas P02.2](MASTER-CPU-TELEMETRIA-P02.md).
+[Matriz de 80 requisitos de madurez y rendimiento](MATRIZ-MADUREZ-PLUSD.md) y [ventanas P02.2](MASTER-CPU-TELEMETRIA-P02.md) con [P02.3 real](MASTER-CPU-TELEMETRIA-P03.md).
 
 ## Carriles y orden (sin duplicar hitos existentes)
 

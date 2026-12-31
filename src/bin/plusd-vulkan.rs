@@ -28,6 +28,9 @@ mod load_audit;
 #[path = "../vulkan/lv_lifecycle_qa.rs"]
 mod lv_lifecycle_qa;
 #[cfg(feature = "vulkan-preview")]
+#[path = "../vulkan/master_telemetry.rs"]
+mod master_telemetry;
+#[cfg(feature = "vulkan-preview")]
 use plusd_host_port as host_port;
 
 #[cfg(feature = "vulkan-preview")]
@@ -465,6 +468,30 @@ fn run() -> Result<(), Box<dyn Error>> {
         return Err("PLUSD_MAX_FPS debe ser 0 o 15..=240".into());
     }
     frame_pacing::validate_uncapped(max_fps, limit, pacing.is_some())?;
+    #[cfg(feature = "vulkan-preview")]
+    let mut master_probe = if std::env::var("PLUSD_MASTER_TELEMETRY").as_deref() == Ok("1") {
+        if std::env::var("PLUSD_UNCAPPED_EXAM").as_deref() != Ok("profile")
+            || session.is_none()
+            || capture.is_some()
+            || sequence.is_some()
+            || limit < 241
+        {
+            return Err("MASTER telemetry requires terrain session, uncapped profile, >=241 frames and no captures".into());
+        }
+        let hz = std::env::var("PLUSD_MASTER_TARGET_HZ")
+            .ok()
+            .map(|s| s.parse::<u16>())
+            .transpose()?
+            .unwrap_or(60);
+        let p = master_telemetry::HostProbe::new(hz).ok_or("MASTER target must be 30..240 Hz")?;
+        eprintln!(
+            "PlusD MASTER telemetry observation-only target_hz={hz} deadline_us={} (CPU preparation excluding fence; GPU passes; no cause inferred)",
+            p.deadline_us()
+        );
+        Some(p)
+    } else {
+        None
+    };
     let frame_period = (max_fps != 0).then(|| Duration::from_secs_f64(1.0 / f64::from(max_fps)));
     let phase_locked = std::env::var("PLUSD_PHASE_PACING").as_deref() == Ok("1");
     if phase_locked && frame_period.is_some() {
@@ -493,6 +520,10 @@ fn run() -> Result<(), Box<dyn Error>> {
         |window, event| {
             match event {
                 Event::Ready => {
+                    #[cfg(feature = "vulkan-preview")]
+                    if let Some(p) = &mut master_probe {
+                        p.reset();
+                    }
                     #[cfg(feature = "vulkan-preview")]
                     load_audit.mark("window_ready");
                     let mut options = plusd_vulkan::validation_from_env();
@@ -574,6 +605,10 @@ fn run() -> Result<(), Box<dyn Error>> {
                         return Ok(());
                     };
                     if window.drawable_size().contains(&0) {
+                        #[cfg(feature = "vulkan-preview")]
+                        if let Some(p) = &mut master_probe {
+                            p.reset();
+                        }
                         current.next_frame = None;
                         return Ok(());
                     }
@@ -597,6 +632,8 @@ fn run() -> Result<(), Box<dyn Error>> {
                         probe.begin(frame_start);
                         current.present.take_frame_fence_wait();
                     }
+                    #[cfg(feature = "vulkan-preview")]
+                    let mut master_prepare = None;
                     #[cfg(feature = "vulkan-preview")]
                     let drawn = if let Some(receiver) = &command_pipe {
                         if pending.is_none() {
@@ -653,7 +690,11 @@ fn run() -> Result<(), Box<dyn Error>> {
                             None
                         };
                         if let Some(probe) = &mut pacing {
-                            probe.prepared(current.present.take_frame_fence_wait());
+                            let waited = current.present.take_frame_fence_wait();
+                            if master_probe.is_some() {
+                                master_prepare = Some(frame_start.elapsed().saturating_sub(waited));
+                            }
+                            probe.prepared(waited);
                         }
                         let color = [0.25, 0.43, 0.62, 1.0];
                         let key = sequence
@@ -702,9 +743,27 @@ fn run() -> Result<(), Box<dyn Error>> {
                             }
                             #[cfg(feature = "vulkan-preview")]
                             load_audit.presented(current.frames);
+                            #[cfg(feature = "vulkan-preview")]
+                            if let Some(p) = &mut master_probe {
+                                let previous_gpu =
+                                    current.present.take_gpu_detailed_timing_sample();
+                                if let Some(summary) = p.presented(
+                                    current.frames,
+                                    frame_start,
+                                    master_prepare,
+                                    previous_gpu,
+                                ) {
+                                    eprintln!("PlusD MASTER window {summary:?}");
+                                }
+                            }
                             current.frames = current.frames.saturating_add(1);
                         }
                         Err(plusd_vulkan::Error::OutOfDate) => {
+                            #[cfg(feature = "vulkan-preview")]
+                            if let Some(p) = &mut master_probe {
+                                p.reset();
+                                current.present.take_gpu_detailed_timing_sample();
+                            }
                             #[cfg(feature = "vulkan-preview")]
                             load_audit.failed_frame();
                             current.present.recreate()?;
@@ -753,6 +812,10 @@ fn run() -> Result<(), Box<dyn Error>> {
                     }
                 }
                 Event::Resized | Event::ScaleFactorChanged => {
+                    #[cfg(feature = "vulkan-preview")]
+                    if let Some(p) = &mut master_probe {
+                        p.reset();
+                    }
                     if let Some(current) = state.as_mut() {
                         let size = window.drawable_size();
                         current.present.resize(size)?;
