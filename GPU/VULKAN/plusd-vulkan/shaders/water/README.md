@@ -82,3 +82,26 @@ frame 159). No se certifican todos los ángulos, materiales ni estabilidad larga
 El coste de escena observado plano 2,522 -> 2,617 ms; no es un benchmark
 controlado de rendimiento ni una promesa de ahorro. Evidencia local aislada:
 `No incluye/LVC/WaterNearFar-20261231-1252`.
+## Reflejo planar LVC 0.2: detalle no es presencia
+
+La huella subpíxel reduce la contribución puntual del SSR, pero no debe
+borrar la silueta planar de un objeto lejano mezclándola con cielo. El plano
+usa la muestra original cerca y un filtro cruzado de hasta cuatro muestras
+adicionales (radio 0,75–2,25 texels) a distancia, mezclado continuamente.
+La presencia planar pasa gradualmente de 1 a 0,85 en vez de 1 a 0,20; la
+máscara de borde conserva el fallback de ambiente y el SSR sigue ponderado
+por confianza. No cambia la ruta sin planar, los targets, ni sus bindings.
+
+Examen local RTX 3060: 4 recorridos de 480 cuadros a 720p con giro / cambio
+de LOD en campo de 16 cadenas: control/candidato planos y sin plano. 1.920
+cuadros presentados, 12 capturas, sin error de validación detectado. En el
+frame 159, diferencias RGB medias A/B cerca (y=600..719) 0,0045/255; en ROI
+reflejo de torre lejana (x=705..814, y=382..419) 5,9926/255. Distancia RGB
+media frente al fallback SSR candidato crece de 28,5667 a 34,4709 (20,67%);
+indicador local de presencia, no prueba de fidelidad física ni de FPS.
+Pase compose 1,3682 -> 1,4334 ms observado en ruta planar, sin banco aislado
+de coste. SSR sin plano conserva su algoritmo; variación RGB media global
+0,0228–0,0813 por captura bajo ejecución asíncrona; no implica identidad
+bit a bit. Falta certificar salida de encuadre con actor dinámico, vidrio,
+agua profunda y reflejo temporal combinado. Evidencia local:
+`No incluye/LVC/ReflectionPresence-20261231-1307`.

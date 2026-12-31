@@ -414,10 +414,11 @@ void main(){
  vec3 reflectionPoint=vec3(0.0);
  float reflectionConfidence=0.0;
  float waterReflectionSharpness=1.0;
+ float waterWaveFootprint=0.0;
  if(water && (effects || settings.materialView==7.0)){
     waterLight=pathLight(pixel);
-    float subpixelWaves=clamp(texelFetch(sceneMotion,pixel,0).z,0.0,1.0);
-    waterReflectionSharpness=1.0-0.80*subpixelWaves;
+    waterWaveFootprint=clamp(texelFetch(sceneMotion,pixel,0).z,0.0,1.0);
+    waterReflectionSharpness=1.0-0.80*waterWaveFootprint;
     vec3 reflectionRay=reflect(direction,center.xyz);
     reflectionConfidence=waterReflectionHit(position+center.xyz*0.04,reflectionRay,scale,size,
                                             reflectionPixel,reflectionPoint);
@@ -478,8 +479,9 @@ void main(){
     vec2 uv=gl_FragCoord.xy/vec2(size)+ripples*min(0.12,0.03+center.w*0.004);
     vec2 border=min(uv,1.0-uv);
     float weight=smoothstep(0.0,0.06,min(border.x,border.y));
-    vec3 reflected=texture(planarColor,clamp(uv,0.0,1.0)).rgb;
-    reflectionEnvironment=mix(reflectionEnvironment,reflected,weight*waterReflectionSharpness);
+    vec3 reflected=waterPlanarRadiance(uv,waterWaveFootprint);
+    float planarPresence=mix(1.0,0.85,waterWaveFootprint);
+    reflectionEnvironment=mix(reflectionEnvironment,reflected,weight*planarPresence);
  }
  if(effects && reflectionConfidence>0.0){
     vec4 sampleColor=pathScene(reflectionPixel);

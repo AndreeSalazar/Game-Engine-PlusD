@@ -62,3 +62,17 @@ float waterReflectionHit(vec3 origin, vec3 direction, float scale, ivec2 size,
     }
     return 0.0;
 }
+
+// Filter the planar signal itself instead of replacing distant geometry with sky.
+// Near water keeps the original sample; only unresolved waves use extra taps.
+vec3 waterPlanarRadiance(vec2 uv, float waveFootprint) {
+    vec3 sharp=textureLod(planarColor,clamp(uv,0.0,1.0),0.0).rgb;
+    float amount=smoothstep(0.0,1.0,waveFootprint);
+    if(amount<=0.0) return sharp;
+    vec2 radius=mix(0.75,2.25,amount)/vec2(textureSize(planarColor,0));
+    vec3 cross=textureLod(planarColor,clamp(uv+vec2(radius.x,0.0),0.0,1.0),0.0).rgb
+              +textureLod(planarColor,clamp(uv-vec2(radius.x,0.0),0.0,1.0),0.0).rgb
+              +textureLod(planarColor,clamp(uv+vec2(0.0,radius.y),0.0,1.0),0.0).rgb
+              +textureLod(planarColor,clamp(uv-vec2(0.0,radius.y),0.0,1.0),0.0).rgb;
+    return mix(sharp,cross*0.25,amount*0.65);
+}
