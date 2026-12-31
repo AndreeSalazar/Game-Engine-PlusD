@@ -319,6 +319,8 @@ El [plan H0-H7](docs/PLAN-MADUREZ-HIBRIDA.md) documenta las rutas optativas de R
 
 [M42 Marcha viva](docs/M42-MARCHA-VIVA.md): pulido de locomocion equipada, banco Blender y comparacion Vulkan.
 
+[M43 Reposo vivo](docs/M43-REPOSO-VIVO.md): respiracion y postura equipada, manos y marcha M42 intactas.
+
 ## Prioridades
 
 1. Cerrar la línea base P0 de Costa con perfiles de día/noche, revisión visual y medición reproducible.
