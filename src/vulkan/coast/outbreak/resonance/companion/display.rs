@@ -167,16 +167,28 @@ impl Pulse {
         let [x, y, z] = q.center;
         let (s, k) = self.state.yaw.sin_cos();
         // Two opposing amber arcs; the open center stays clear of the model.
-        let yellow = [2.85, 1.75, 0.045];
+        let organic = c.hunger_style == super::HungerStyle::Organic;
+        let phase = TAU * (self.state.autonomous.age % 48) as f32 / 48.;
+        let breath = if organic { phase.sin() } else { 0. };
+        let yellow = [2.85 + 0.20 * breath, 1.75 + 0.19 * breath, 0.045];
         let point = |side: f32, theta: f32| {
-            let u = 0.22 + side * 0.125 * theta.cos();
-            [x + k * u, y + 0.31 + 0.125 * theta.sin(), z - s * u]
+            let u = 0.22 + side * (0.125 + 0.012 * breath) * theta.cos();
+            [
+                x + k * u,
+                y + 0.31 + (0.125 - 0.006 * breath) * theta.sin(),
+                z - s * u,
+            ]
         };
         for side in [-1., 1.] {
             for j in 0..8 {
                 let a = -0.86 + 1.72 * j as f32 / 8.;
                 let end = -0.86 + 1.72 * (j + 1) as f32 / 8.;
-                b.filament(point(side, a), point(side, end), 0.010, yellow);
+                let taper = if organic {
+                    0.007 + 0.005 * (((j as f32 + 0.5) / 8.) * std::f32::consts::PI).sin()
+                } else {
+                    0.010
+                };
+                b.filament(point(side, a), point(side, end), taper, yellow);
             }
         }
     }

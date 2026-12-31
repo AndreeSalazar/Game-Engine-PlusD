@@ -23,6 +23,8 @@ pub(super) struct Profile {
     charge_tension: bool,
     #[serde(default)]
     hunger_threshold: Option<u8>,
+    #[serde(default)]
+    hunger_style: HungerStyle,
     sounds: [String; 5],
     paths: [Vec<[f32; 5]>; 4],
     #[serde(skip)]
@@ -46,6 +48,13 @@ impl Profile {
                 .iter()
                 .all(|p| p.len() == 50 && p.iter().flatten().all(|v| (-4.0..=4.).contains(v)))
     }
+}
+#[derive(Default, Deserialize, PartialEq, Debug, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+enum HungerStyle {
+    #[default]
+    Arcs,
+    Organic,
 }
 #[derive(Default, PartialEq, Debug, Clone, Copy)]
 enum Mode {
@@ -308,6 +317,25 @@ impl Pulse {
             .is_some_and(|n| ammo <= n)
             && self.state.autonomous.mode == Mode::Held
             && !self.active()
+    }
+    /// Material presentation only: a warm vascular pulse during an organic performance.
+    pub(super) fn feeding_tint(&self) -> f32 {
+        let Some(c) = &self.companion else {
+            return 0.;
+        };
+        if c.hunger_style != HungerStyle::Organic {
+            return 0.;
+        }
+        let a = &self.state.autonomous;
+        match a.mode {
+            Mode::Approach => 0.20 * super::smooth(a.age as f32 / 10.),
+            Mode::Eat => {
+                let u = (a.age as f32 / c.bite_ticks as f32).clamp(0., 1.);
+                0.20 + 0.65 * (u * std::f32::consts::PI).sin().powi(2)
+            }
+            Mode::Belch => 0.20 * (1. - super::smooth(a.age as f32 / 17.)),
+            _ => 0.,
+        }
     }
     pub(super) fn companion_cue(&self) -> Option<String> {
         let c = self.companion.as_ref()?;

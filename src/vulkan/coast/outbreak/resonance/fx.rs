@@ -129,6 +129,7 @@ impl Pulse {
         let beat = (time * 8.).sin().max(0.).powi(4);
         let t = f32::from(self.state.tick);
         let independent = extra.is_some();
+        let warm = if independent { self.feeding_tint() } else { 0. };
         let pose = extra.unwrap_or_else(|| self.pose(k, beat));
         let ctr = pose.center;
         let (s, c) = pose.heading.sin_cos();
@@ -175,6 +176,9 @@ impl Pulse {
                         ]
                     }));
                 }
+                // Selective warmth only in luminous channels; preserve flesh base materials.
+                let w = if hot > 0.5 { warm } else { 0. };
+                let [r, a, b] = [r + (1.0 - r) * w, a + (0.50 - a) * w, b + (0.035 - b) * w];
                 v.push([
                     ctr[0] + scale * p[0],
                     ctr[1] + scale * p[1],

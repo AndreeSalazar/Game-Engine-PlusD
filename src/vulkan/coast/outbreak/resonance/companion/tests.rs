@@ -16,6 +16,7 @@ fn setup() -> (Pulse, Game) {
         ink_impact: true,
         charge_tension: true,
         hunger_threshold: None,
+        hunger_style: HungerStyle::Arcs,
         span: 0.85,
         paths: std::array::from_fn(|_| vec![[0.2, 1.26, 0.4, 0.4, 0.]; 50]),
         sounds: Default::default(),
@@ -166,4 +167,37 @@ fn hunger_is_an_opt_in_yellow_presentation_only() {
     assert!(!p.hungry(0));
     assert!(p.hud_cue(0).contains("Devorando"));
     assert_eq!(g.ammo, state);
+}
+
+#[test]
+fn organic_style_moves_only_visual_channels() {
+    let (mut p, g) = setup();
+    let c = p.companion.as_mut().unwrap();
+    c.hunger_threshold = Some(6);
+    c.hunger_style = HungerStyle::Organic;
+    let sample = |p: &Pulse| {
+        let (mut v, mut i) = (vec![], vec![]);
+        p.hunger_marker(6, &mut super::super::fx::Batch(&mut v, &mut i));
+        assert_eq!((v.len(), i.len()), (128, 384));
+        assert!(v.iter().flatten().all(|n| n.is_finite()));
+        v
+    };
+    p.state.autonomous.age = 0;
+    let a = sample(&p);
+    p.state.autonomous.age = 12;
+    assert_ne!(sample(&p), a);
+    p.state.autonomous.age = 48;
+    assert_eq!(sample(&p), a);
+    assert_eq!(p.feeding_tint(), 0.);
+    p.state.autonomous.mode = Mode::Eat;
+    for age in 0..=13 {
+        p.state.autonomous.age = age;
+        assert!((0.20..=0.85).contains(&p.feeding_tint()));
+    }
+    p.state.autonomous.mode = Mode::Return;
+    assert_eq!(p.feeding_tint(), 0.);
+    p.companion.as_mut().unwrap().hunger_style = HungerStyle::Arcs;
+    p.state.autonomous.mode = Mode::Eat;
+    assert_eq!(p.feeding_tint(), 0.);
+    assert_eq!(g.ammo, 5);
 }
