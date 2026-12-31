@@ -28,6 +28,9 @@ mod load_audit;
 #[path = "../vulkan/lv_lifecycle_qa.rs"]
 mod lv_lifecycle_qa;
 #[cfg(feature = "vulkan-preview")]
+#[path = "../vulkan/lvc_field_qa.rs"]
+mod lvc_field_qa;
+#[cfg(feature = "vulkan-preview")]
 #[path = "../vulkan/master_telemetry.rs"]
 mod master_telemetry;
 #[cfg(feature = "vulkan-preview")]
@@ -464,8 +467,10 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut lv_lifecycle = lv_lifecycle_qa::Lifecycle::from_env(&title, limit)?;
     #[cfg(feature = "vulkan-preview")]
     let lvc_qa = if std::env::var("PLUSD_LVC_QA").as_deref() == Ok("1") {
-        if !matches!(title.as_str(), "QA-LVC-V3" | "QA-LVC-Multi")
-            || limit != 240
+        if !matches!(
+            title.as_str(),
+            "QA-LVC-V3" | "QA-LVC-Multi" | "QA-LVC-Field"
+        ) || limit != if title == "QA-LVC-Field" { 480 } else { 240 }
             || std::env::var("PLUSD_LVC").as_deref() != Ok("1")
             || std::env::var_os("PLUSD_VK_ENTRADA_FIJA").is_none()
         {
@@ -708,6 +713,10 @@ fn run() -> Result<(), Box<dyn Error>> {
                         }
                         let lifecycle_capture = if let Some(qa) = &mut lv_lifecycle {
                             qa.prepare(&mut current.present, current.frames, &mut view)?
+                        } else if let Some(out) = &lvc_qa
+                            && title == "QA-LVC-Field"
+                        {
+                            lvc_field_qa::prepare(&current.present, current.frames, &mut view, out)?
                         } else if let Some(out) = &lvc_qa
                             && title == "QA-LVC-Multi"
                         {

@@ -2,7 +2,7 @@
 use super::{CAP, Cache, Error, Layer, Pilot, Present, Recipe, Window};
 use plusd_lvc::{
     Tier,
-    priority::{Camera, Demand, choose},
+    priority::{Camera, Demand, authored_weight, choose, defer_demotion, retain_medium},
 };
 use plusd_vulkan::TerrainView;
 use serde_json::Value;
@@ -141,7 +141,7 @@ impl Director {
         });
         let demands = self
             .pilots
-            .iter()
+            .iter_mut()
             .filter_map(|p| {
                 let (a, f) = pair?;
                 let a = a.project(p.recipe.bounds)?;
@@ -155,6 +155,21 @@ impl Director {
                     && !p.failed[Tier::Medium as usize]
                 {
                     d.desired = Tier::Medium;
+                }
+                if d.desired > d.active && d.class <= 1 {
+                    let since = *p.waiting_since.get_or_insert(now);
+                    let _ = authored_weight(
+                        &mut d,
+                        p.recipe.importance,
+                        now.saturating_duration_since(since).as_secs_f64(),
+                    );
+                } else {
+                    p.waiting_since = None;
+                }
+                if d.desired < d.active {
+                    p.demote_since.get_or_insert(now);
+                } else {
+                    p.demote_since = None;
                 }
                 Some(d)
             })
@@ -192,7 +207,40 @@ impl Director {
                         .is_some_and(|p| !p.failed[d.desired as usize] && now >= p.retry_at)
                 })
                 .collect::<Vec<_>>();
-            if let Some(choice) = choose(&eligible, total, self.cap, reserve) {
+            let preferred = eligible
+                .iter()
+                .copied()
+                .map(|mut d| {
+                    if let Some(p) = self.pilots.iter().find(|p| p.id == d.id) {
+                        retain_medium(&mut d, p.recipe.retain_offscreen_medium);
+                        let elapsed = p
+                            .demote_since
+                            .map_or(0., |t| now.saturating_duration_since(t).as_secs_f64());
+                        defer_demotion(&mut d, elapsed);
+                    }
+                    d
+                })
+                .collect::<Vec<_>>();
+            let selected = choose(&preferred, total, self.cap, reserve);
+            // A retention hint never blocks a visible promotion under pressure.
+            let fallback = selected.is_none()
+                && eligible
+                    .iter()
+                    .any(|d| d.class <= 1 && d.desired > d.active);
+            let selected = selected.or_else(|| {
+                if fallback {
+                    choose(&eligible, total, self.cap, reserve)
+                } else {
+                    None
+                }
+            });
+            if let Some(choice) = selected {
+                if fallback {
+                    eprintln!(
+                        "LVC_RETENTION_PRESSURE id={} tier={:?}",
+                        choice.id, choice.tier
+                    );
+                }
                 let i = self
                     .pilots
                     .iter()
@@ -212,6 +260,7 @@ impl Director {
                     self.cap - (total - own),
                 )?;
                 if p.busy() {
+                    p.waiting_since = None;
                     self.owner = Some(i);
                     eprintln!(
                         "LVC_SELECT id={} tier={:?} requested={:?} overlap={} cap={}",

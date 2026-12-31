@@ -136,6 +136,34 @@ impl Demand {
         })
     }
 }
+/// Artistic preference, bounded so it cannot replace visibility or budgets.
+/// Age favours waiting visible requests within their existing priority class.
+pub fn authored_weight(d: &mut Demand, importance: f64, wait_seconds: f64) -> bool {
+    if !(0.5..=2.).contains(&importance) || !wait_seconds.is_finite() || wait_seconds < 0. {
+        return false;
+    }
+    if d.desired > d.active && d.class <= 1 {
+        let weight = importance * (1. + 0.5 * (wait_seconds / 2.).min(1.));
+        d.gains = d.gains.map(|x| x * weight);
+    }
+    true
+}
+/// Optional silhouette/shadow retention only for an already resident medium
+/// or high off-screen object. Never requests a hidden promotion from low.
+pub fn retain_medium(d: &mut Demand, enabled: bool) {
+    if enabled && d.class == 2 && d.active >= Tier::Medium && d.desired == Tier::Low {
+        d.desired = Tier::Medium.min(d.active);
+    }
+}
+
+/// A spatial threshold alone oscillates when camera/light relevance flickers.
+/// Delay optional demotions until a stable interval; promotions remain immediate.
+pub fn defer_demotion(d: &mut Demand, seconds: f64) {
+    if d.desired < d.active && (!seconds.is_finite() || seconds < 0.35) {
+        d.desired = d.active;
+    }
+}
+
 /// One globally serialized transition. Admit overlap, and retain enough
 /// margin after promotion for the largest low representation to demote.
 pub fn choose(
@@ -302,5 +330,50 @@ mod tests {
             bytes: [10, 30, 100],
         };
         assert_eq!(choose(&[d, demote], 110, 120, 10).unwrap().id, 2);
+    }
+    #[test]
+    fn artistic_weight_and_wait_are_bounded() {
+        let mut d = Demand {
+            id: 1,
+            active: Tier::Low,
+            desired: Tier::Medium,
+            class: 0,
+            gains: [0., 10., 20.],
+            bytes: [10, 30, 100],
+        };
+        assert!(!authored_weight(&mut d, 3., 1.));
+        assert!(!authored_weight(&mut d, 1., f64::NAN));
+        assert!(authored_weight(&mut d, 2., 60.));
+        assert_eq!(d.gains[1], 30.);
+        d.class = 2;
+        d.active = Tier::High;
+        d.desired = Tier::Low;
+        retain_medium(&mut d, true);
+        assert_eq!(d.desired, Tier::Medium);
+        d.active = Tier::Low;
+        d.desired = Tier::Low;
+        retain_medium(&mut d, true);
+        assert_eq!(d.desired, Tier::Low);
+    }
+    #[test]
+    fn temporal_demotion_never_delays_promotion() {
+        let d = Demand {
+            id: 0,
+            active: Tier::Medium,
+            desired: Tier::Low,
+            class: 2,
+            gains: [0.; 3],
+            bytes: [10, 30, 100],
+        };
+        let mut x = d;
+        defer_demotion(&mut x, 0.2);
+        assert_eq!(x.desired, Tier::Medium);
+        let mut x = d;
+        defer_demotion(&mut x, 0.35);
+        assert_eq!(x.desired, Tier::Low);
+        let mut x = d;
+        x.desired = Tier::High;
+        defer_demotion(&mut x, 0.);
+        assert_eq!(x.desired, Tier::High);
     }
 }

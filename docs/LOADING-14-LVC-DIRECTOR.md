@@ -84,3 +84,5 @@ V5.2 assets de Blender reales, distancias y múltiples materiales, calidad
 de silueta, agua/sombras complejas, escena con más objetos, presupuesto
 global real de MASTER por heap, sin perder deadlines. V6 medir pacing
 y promover solo cuando la diferencia artística y coste lo justifiquen.
+
+V5.2: [reglas artísticas y 16 cadenas Blender verificadas](LOADING-15-LVC-BLENDER.md).

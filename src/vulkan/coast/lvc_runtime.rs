@@ -20,6 +20,8 @@ pub(super) struct Pilot {
     initialized: bool,
     failed: [bool; 3],
     retry_at: std::time::Instant,
+    waiting_since: Option<std::time::Instant>,
+    demote_since: Option<std::time::Instant>,
 }
 impl Pilot {
     fn new(id: usize, recipe: Recipe) -> Result<Self, Box<dyn Error>> {
@@ -37,6 +39,8 @@ impl Pilot {
             initialized: false,
             failed: [false; 3],
             retry_at: std::time::Instant::now(),
+            waiting_since: None,
+            demote_since: None,
         })
     }
     fn busy(&self) -> bool {

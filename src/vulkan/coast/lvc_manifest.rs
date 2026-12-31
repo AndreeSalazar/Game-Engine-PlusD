@@ -22,9 +22,16 @@ struct Entry {
 #[serde(deny_unknown_fields)]
 struct Declared {
     version: u32,
+    #[serde(default = "default_importance")]
+    importance: f64,
+    #[serde(default)]
+    retain_offscreen_medium: bool,
     low: Entry,
     medium: Entry,
     bounds3: [[f32; 3]; 2],
+}
+fn default_importance() -> f64 {
+    1.
 }
 pub(crate) struct Candidate {
     pub path: PathBuf,
@@ -38,6 +45,8 @@ pub(crate) struct Recipe {
     pub bounds: [[f32; 3]; 2],
     pub(super) layers: [Layer; 3],
     pub(super) chain: Chain,
+    pub(super) importance: f64,
+    pub(super) retain_offscreen_medium: bool,
 }
 fn relative(base: &Path, name: &str) -> Result<PathBuf, Box<dyn Error>> {
     let p = Path::new(name);
@@ -78,6 +87,9 @@ impl Recipe {
         };
         let d: Declared = serde_json::from_value(raw.clone())?;
         let template: Layer = serde_json::from_value(layer.clone())?;
+        if !(0.5..=2.).contains(&d.importance) {
+            return Err("LVC importance outside 0.5..2".into());
+        }
         if d.version != 1
             || template.material != surfaces::AUTHORED
             || template.ambient.is_some()
@@ -125,13 +137,15 @@ impl Recipe {
         Ok(Some(Self {
             candidates,
             bounds: d.bounds3,
+            importance: d.importance,
+            retain_offscreen_medium: d.retain_offscreen_medium,
             layers,
             chain,
         }))
     }
     pub(crate) fn report(&self, ids: [usize; 3]) -> Value {
         let rows=(0..3).map(|i|json!({"tier":format!("{:?}",Tier::ALL[i]),"node":ids[i],"error_m":self.candidates[i].error_m,"source_bytes":self.candidates[i].source_bytes,"cpu_reservation":self.candidates[i].cpu_reservation,"gpu_payload_bytes":self.candidates[i].gpu_bytes})).collect::<Vec<_>>();
-        json!({"variants":rows,"bounds3":self.bounds,"legacy_reference":ids[2],"runtime_streaming":false})
+        json!({"variants":rows,"bounds3":self.bounds,"importance":self.importance,"retain_offscreen_medium":self.retain_offscreen_medium,"legacy_reference":ids[2],"runtime_streaming":false})
     }
     pub(crate) fn verify(&mut self) -> Result<Value, Box<dyn Error>> {
         // Diagnostics owns one instance of the existing pool. No extra runtime pool.
