@@ -36,3 +36,7 @@ required-features = ["recipe"]
 [[example]]
 name = "director_gait_audit"
 required-features = ["recipe"]
+
+[[example]]
+name = "director_floor_audit"
+required-features = ["recipe"]

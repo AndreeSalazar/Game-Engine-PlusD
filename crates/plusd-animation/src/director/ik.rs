@@ -26,6 +26,35 @@ impl Director {
     ) -> Result<(), &'static str> {
         self.solve_two_bone_internal(chain, target, pole, weight, true)
     }
+    /// Evaluate a bounded contact proposal, restoring the exact local pose
+    /// if the caller's measured acceptance condition is not satisfied.
+    pub(crate) fn checked_two_bone_contact(
+        &mut self,
+        chain: [usize; 3],
+        target: [f32; 3],
+        pole: [f32; 3],
+        accept: impl FnOnce(&Self) -> bool,
+    ) -> Result<bool, &'static str> {
+        if chain.iter().any(|&j| j >= self.mixed.transforms.len()) {
+            return Err("invalid checked IK chain");
+        }
+        let original = chain.map(|j| self.mixed.transforms[j].rotation);
+        self.solve_two_bone_contact(chain, target, pole, 1.)?;
+        if accept(self) {
+            return Ok(true);
+        }
+        for (j, rotation) in chain.into_iter().zip(original) {
+            self.mixed.transforms[j].rotation = rotation;
+        }
+        resolve_pose(
+            &self.model.nodes,
+            &self.model.order,
+            &self.mixed.transforms,
+            &self.mixed.scales,
+            &mut self.model.pose,
+        );
+        Ok(false)
+    }
     fn solve_two_bone_internal(
         &mut self,
         chain: [usize; 3],
@@ -200,6 +229,14 @@ mod tests {
             d.solve_two_bone([0, 2, 1], [1., 1., 0.], [0., 1., 0.], 1.)
                 .is_err()
         );
+        assert_eq!(d.pose(), saved);
+        let rejected = d
+            .checked_two_bone_contact([0, 1, 2], [1., -1., 0.], [0., -1., 0.], |candidate| {
+                assert_ne!(candidate.pose(), saved);
+                false
+            })
+            .unwrap();
+        assert!(!rejected);
         assert_eq!(d.pose(), saved);
         d.advance(0.1).unwrap();
         assert!((d.pose()[2][3][0] - 2.).abs() < 1e-5);

@@ -64,6 +64,16 @@ pub struct ContactReport {
     pub weight: f32,
     pub before: f32,
     pub after: f32,
+    /// Horizontal distance to the anchor only; not vertical correction.
+    pub horizontal_before: f32,
+    pub horizontal_after: f32,
+    pub floor_checked: u32,
+    pub floor_fixed: u32,
+    pub floor_rejected: u32,
+    pub floor_before: f32,
+    pub floor_after: f32,
+    pub floor_peak_before: f32,
+    pub floor_peak_after: f32,
 }
 #[derive(Clone, Copy)]
 struct Probe {
@@ -83,6 +93,7 @@ pub struct FootContacts {
     feet: [Foot; 2],
     settings: ContactSettings,
     last_origin: Option<Vec3>,
+    floor_guard: bool,
 }
 fn point(m: &Matrix) -> Vec3 {
     Vec3::new(m[3][0], m[3][1], m[3][2])
@@ -170,7 +181,13 @@ impl FootContacts {
             feet: [make(spec[0])?, make(spec[1])?],
             settings,
             last_origin: None,
+            floor_guard: false,
         })
+    }
+    /// Opt in to vertical non-penetration of both authored sole probes.
+    /// The existing horizontal anchor and gameplay transform are unchanged.
+    pub fn enable_floor_guard(&mut self, enabled: bool) {
+        self.floor_guard = enabled;
     }
     pub fn reset(&mut self) {
         self.last_origin = None;
@@ -289,9 +306,104 @@ impl FootContacts {
             out.engaged += u32::from(f.anchor.is_some());
             out.before += before;
             out.after += fixed.distance(goal);
+            if f.anchor.is_some() {
+                out.horizontal_before += libm::hypotf(correction.x, correction.z);
+                out.horizontal_after += libm::hypotf(fixed.x - goal.x, fixed.z - goal.z);
+            }
+        }
+        if self.floor_guard {
+            for f in &self.feet {
+                guard_floor(d, frame, f, limits, &mut ground, &mut out);
+            }
         }
         out
     }
+}
+
+/// Probe-depth measurements use the actual queried terrain. Reject unknown
+/// terrain, long lifts, high swing poses and corrections that worsen either
+/// penetration or horizontal drift. No root motion, allocations or new solver.
+fn guard_floor(
+    d: &mut Director,
+    frame: ContactFrame,
+    foot: &Foot,
+    limits: ContactSettings,
+    ground: &mut impl FnMut([f32; 2]) -> Option<f32>,
+    out: &mut ContactReport,
+) {
+    fn measure(
+        d: &Director,
+        frame: ContactFrame,
+        foot: &Foot,
+        ground: &mut impl FnMut([f32; 2]) -> Option<f32>,
+    ) -> Option<([Vec3; 2], [f32; 2])> {
+        let world = foot
+            .probes
+            .map(|p| Vec3::from_array(frame.world(probe_position(d, p).to_array())));
+        let mut depths = [0.; 2];
+        for (i, p) in world.iter().enumerate() {
+            if !p.is_finite() {
+                return None;
+            }
+            let h: f32 = ground([p.x, p.z])?;
+            if !h.is_finite() {
+                return None;
+            }
+            depths[i] = (h - p.y).max(0.);
+        }
+        Some((world, depths))
+    }
+    let Some((before, depths)) = measure(d, frame, foot, ground) else {
+        return;
+    };
+    let peak = depths[0].max(depths[1]);
+    out.floor_checked += 1;
+    out.floor_before += depths[0] + depths[1];
+    out.floor_peak_before = out.floor_peak_before.max(peak);
+    let mut actual = depths;
+    let low = foot
+        .probes
+        .iter()
+        .map(|&p| probe_position(d, p).y)
+        .fold(f32::INFINITY, f32::min);
+    if peak > 0.0001 && low <= limits.exit_height {
+        let lift = peak + limits.clearance;
+        if lift <= limits.max_vertical {
+            let target = point(&d.pose()[foot.chain[2]]) + Vec3::Y * lift;
+            let pole = point(&d.pose()[foot.chain[1]]);
+            let result = d.checked_two_bone_contact(
+                foot.chain,
+                target.to_array(),
+                pole.to_array(),
+                |candidate| {
+                    let Some((after, new_depth)) = measure(candidate, frame, foot, ground) else {
+                        return false;
+                    };
+                    let new_peak = new_depth[0].max(new_depth[1]);
+                    let horizontal = before
+                        .iter()
+                        .zip(after)
+                        .all(|(a, b)| libm::hypotf(a.x - b.x, a.z - b.z) <= 0.005);
+                    let good = horizontal
+                        && new_peak + 0.00001 < peak
+                        && new_depth.iter().zip(depths).all(|(a, b)| *a <= b + 0.00001);
+                    if good {
+                        actual = new_depth;
+                    }
+                    good
+                },
+            );
+            if result == Ok(true) {
+                out.floor_fixed += 1;
+            } else {
+                out.floor_rejected += 1;
+            }
+        } else {
+            out.floor_rejected += 1;
+        }
+    }
+    out.floor_after += actual[0] + actual[1];
+    out.floor_peak_after = out.floor_peak_after.max(actual[0].max(actual[1]));
 }
 
 #[cfg(test)]
@@ -325,6 +437,54 @@ mod tests {
         };
         Director::new(Animator::new(nodes, vec![vec![track]]).unwrap())
     }
+    #[test]
+    fn guarded_swing_corrects_penetration_without_anchoring_or_moving_root() {
+        let mut d = fixture();
+        let foot = |chain, sign: f32| FootSpec {
+            chain,
+            probes: [
+                ContactProbe {
+                    joint: chain[2],
+                    rest_point: [sign * 0.2, -0.02, 0.],
+                },
+                ContactProbe {
+                    joint: chain[2],
+                    rest_point: [sign * 0.2, 0., 0.1],
+                },
+            ],
+        };
+        let settings = ContactSettings {
+            enter_height: 0.02,
+            exit_height: 0.06,
+            max_horizontal: 0.2,
+            max_vertical: 0.1,
+            clearance: 0.005,
+            fade_rate: 40.,
+        };
+        let mut c =
+            FootContacts::new(&d, [foot([1, 2, 3], 1.), foot([4, 5, 6], -1.)], settings).unwrap();
+        c.enable_floor_guard(true);
+        let frame = ContactFrame {
+            origin: [0.; 3],
+            yaw: 0.,
+            dt: 1. / 60.,
+            enabled: true,
+            support: [Some(false); 2],
+        };
+        let root = d.pose()[0];
+        let r = c.apply(&mut d, frame, |_| Some(0.));
+        assert_eq!(r.engaged, 0);
+        assert_eq!(r.floor_fixed, 2);
+        assert!(r.floor_after < r.floor_before * 0.01, "{r:?}");
+        assert_eq!(d.pose()[0], root);
+        d.compose_phase_layers(&[]).unwrap();
+        let before = d.pose().to_vec();
+        let r = c.apply(&mut d, frame, |_| Some(1.));
+        assert_eq!(r.floor_fixed, 0);
+        assert_eq!(r.floor_rejected, 2);
+        assert_eq!(d.pose(), before);
+    }
+
     #[test]
     fn world_lock_reduces_slide_without_changing_root() {
         let mut d = fixture();

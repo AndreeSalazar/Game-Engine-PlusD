@@ -24,6 +24,8 @@ pub(super) struct PresentationRecipe {
 struct ContactsRecipe {
     feet: [FootSpec; 2],
     settings: ContactSettings,
+    #[serde(default)]
+    floor_guard: bool,
     support: Vec<SupportRecipe>,
 }
 #[derive(Deserialize)]
@@ -122,6 +124,11 @@ pub(super) struct Presentation {
     grip_count: u32,
     grip_before: f32,
     grip_after: f32,
+    floor_checked: u32,
+    floor_fixed: u32,
+    floor_rejected: u32,
+    floor_before: f32,
+    floor_after: f32,
 }
 fn clip(names: &[String], name: &str) -> Result<usize, &'static str> {
     names
@@ -194,7 +201,9 @@ impl Presentation {
                 }
                 support.push((id, s.offsets, s.fraction));
             }
-            contacts = Some(FootContacts::new(graph.director(), c.feet, c.settings)?);
+            let mut feet = FootContacts::new(graph.director(), c.feet, c.settings)?;
+            feet.enable_floor_guard(c.floor_guard);
+            contacts = Some(feet);
         }
         let mut hold = None;
         if let Some(h) = c.hold {
@@ -318,6 +327,11 @@ impl Presentation {
             grip_count: 0,
             grip_before: 0.,
             grip_after: 0.,
+            floor_checked: 0,
+            floor_fixed: 0,
+            floor_rejected: 0,
+            floor_before: 0.,
+            floor_after: 0.,
         })
     }
     pub(super) fn tick(
@@ -512,6 +526,11 @@ impl Presentation {
                 self.rejected += stats.rejected;
                 self.before += stats.before;
                 self.after += stats.after;
+                self.floor_checked = self.floor_checked.saturating_add(stats.floor_checked);
+                self.floor_fixed = self.floor_fixed.saturating_add(stats.floor_fixed);
+                self.floor_rejected = self.floor_rejected.saturating_add(stats.floor_rejected);
+                self.floor_before += stats.floor_before;
+                self.floor_after += stats.floor_after;
             } else {
                 contacts.reset();
             }

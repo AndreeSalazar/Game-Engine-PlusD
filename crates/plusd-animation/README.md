@@ -389,3 +389,31 @@ integrar la receta candidata si supera la inspeccion visual. No cambia
 la escena oficial ni el runtime instalado.
 
     cargo run --offline --release -p plusd-animation --features recipe --example director_gait_audit -- BANK PATIO_RECIPE [GRAPH_IN GRAPH_CANDIDATE_OUT]
+
+### M67: guardia de suelas y medicion horizontal
+
+`FootContacts::enable_floor_guard` optativa, despues del anclaje existente:
+mide las dos sondas contra la superficie consultada, propone elevacion
+vertical dentro de max_vertical y solo acepta una correccion IK si reduce
+la penetracion, no empeora ninguna sonda y desplaza horizontalmente cada
+una 5 mm como maximo. Si el objetivo es inaccesible o desconocido, no fuerza
+el hueso. Reutiliza la IK de dos huesos y restaura exactamente las rotaciones
+si la propuesta se rechaza. No mueve la raiz, no sustituye la fisica del
+juego y no ancla el pie en vuelo. La opcion de escena
+`presentation.contacts.floor_guard` es false por defecto. La auditoria
+optativa informa profundidad antes/despues; ContactReport separa el error
+horizontal del ancla del vertical.
+
+Banco real candidato M62: cinco marchas, 60/120 Hz, dos ciclos por caso,
+trayectorias de actor simuladas y pendiente 0/3.5%. 3000 matrices de raiz
+identicas. 383 correcciones de suelo, 0 rechazos; integral de profundidad
+de sondas crudas 0.048171 m*s, IK anterior 0.032634 m*s, guardia 0.
+Pico 24.46 -> 19.30 -> 0 mm en los casos medidos. Error horizontal integrado
+del ancla 1.076915 -> 0.170648 m*s con el IK existente, conservado por la
+guardia; cambio horizontal adicional maximo 0.003 mm. No son mediciones de
+la escena real. 56 pruebas con recipe, 54 sin recipe, 228 binario, Clippy
+y estructura. Receta candidata separada, sin sustituir runtime oficial.
+Faltan inspeccion visual y transiciones sobre terreno real antes de
+afirmar ausencia de patinaje en todo el juego.
+
+    cargo run --offline --release -p plusd-animation --features recipe --example director_floor_audit -- BANK PATIO_RECIPE
