@@ -2,6 +2,7 @@
 mod bank;
 mod fracture;
 mod fx;
+mod physics;
 mod visual;
 use super::{Enemy, Game, Point, Wall, clear, distance};
 use plusd_audio::{Clip, Output};
@@ -22,6 +23,8 @@ pub(super) struct Pulse {
     range: f32,
     damage: u8,
     visual: Option<visual::Visual>,
+    physics: Option<physics::Physics>,
+    organic: Option<Organic>,
     #[serde(skip)]
     parts: Vec<bank::Part>,
     #[serde(skip)]
@@ -35,6 +38,21 @@ struct State {
     player: Point,
     yaw: f32,
     deaths: Vec<Death>,
+    physical: physics::State,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Organic {
+    neon: f32,
+    relief: f32,
+    corona: f32,
+}
+impl Organic {
+    fn valid(&self) -> bool {
+        (0.0..=2.).contains(&self.neon)
+            && (0.0..=2.).contains(&self.relief)
+            && (0.1..=1.5).contains(&self.corona)
+    }
 }
 struct Death {
     id: usize,
@@ -56,6 +74,8 @@ impl Pulse {
             || self.name.len() > 48
             || self.name.chars().any(char::is_control)
             || self.visual.as_ref().is_some_and(|v| !v.valid())
+            || self.physics.as_ref().is_some_and(|v| !v.valid())
+            || self.organic.as_ref().is_some_and(|v| !v.valid())
         {
             return Err("invalid resonance profile".into());
         }
@@ -99,6 +119,12 @@ impl Pulse {
     pub(super) fn active(&self) -> bool {
         matches!(self.state.tick, 1..=RETURN)
     }
+    pub(super) fn has_visuals(&self) -> bool {
+        self.active() || self.state.physical.visible()
+    }
+    pub(super) fn organic_enabled(&self) -> bool {
+        self.organic.is_some()
+    }
     pub(super) fn cue(&self) -> &'static str {
         match self.state.tick {
             0 => " · B resonancia",
@@ -117,6 +143,16 @@ impl Pulse {
         self.state
             .deaths
             .retain(|d| g.fallen.iter().any(|e| e.encounter_id == d.id));
+        let center = self.center();
+        if let Some(cfg) = &self.physics {
+            g.dirty |= self.state.physical.step(
+                cfg,
+                self.state.tick,
+                center,
+                yaw,
+                g.gravity.acceleration(),
+            );
+        }
         if self.state.tick == 0 {
             return;
         }

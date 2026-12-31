@@ -19,6 +19,7 @@ members = [
     "crates/plusd-shadow",
     "crates/plusd-rvs",
     "crates/plusd-loading",
+    "crates/plusd-vfx",
     "crates/plusd-cpu-kernels",
 ]
 resolver = "3"
@@ -55,6 +56,7 @@ vulkan-preview = [
     "plusd-vulkan/preview",
     "dep:plusd-rvs",
     "dep:plusd-loading",
+    "dep:plusd-vfx",
     "dep:plusd-cpu-kernels",
     "dep:plusd-destruction",
     "dep:plusd-physics",
@@ -94,6 +96,7 @@ required-features = ["wgpu-game"]
 [dependencies]
 plusd-rvs = { path = "crates/plusd-rvs", optional = true }
 plusd-loading = { path = "crates/plusd-loading", optional = true }
+plusd-vfx = { path = "crates/plusd-vfx", optional = true }
 plusd-cpu-kernels = { path = "crates/plusd-cpu-kernels", optional = true }
 plusd-physics = { path = "crates/plusd-physics", optional = true }
 image = { version = "=0.25.10", default-features = false, features = ["png"], optional = true }

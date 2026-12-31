@@ -300,6 +300,27 @@ void main() {
         color=tint;
         sceneLight.rgb=tint;
 #ifndef PLUSD_ATLAS_ONLY
+    } else if(surface_type==439.0) {
+        // Animated organic finish. Rest-space coordinates are authored by the
+        // moving model, so the vascular pattern stays attached to the jaw.
+        vec3 p=vec3(local_xz.x,altitude,local_xz.y);
+        vec3 n=normalize(surface_normal);
+        vec3 q=material_uv;
+        float a=q.x*2.4+q.y*1.15+1.7*sin(q.z*1.4)+0.45*sin(q.y*3.1);
+        float b=q.z*2.8-q.y*.87+1.5*sin(q.x*1.7)+0.4*cos(q.y*2.6);
+        float footprint=max(fwidth(a),fwidth(b));
+        float edge=min(abs(sin(a)),abs(sin(b)));
+        float vein=(1.-smoothstep(.035,.16+min(.24,footprint),edge))*(1.-smoothstep(.38,1.5,footprint));
+        float grain=groundNoise(q.xz*5.+q.y*vec2(.8,1.4));
+        n=detailNormal(n,.0028*vein+.0016*grain,dFdx(p),dFdy(p));
+        vec3 albedo=tint*(.72+.22*grain);
+        vec3 glow=vec3(1.08,.024,.08)*vein*(.78+.22*sin(clock_data.seconds*5.));
+        float roughness=.23+.13*grain;
+        vec3 ambient=skyLight()*mix(vec3(.22,.17,.20),vec3(.47,.49,.55),clamp(.5+.5*n.y,0.,1.));
+        localDirect=sampleLocalLights(p,n,-direction,albedo,roughness,false);
+        sceneLight.rgb=albedo*ambient+localDirect+glow;
+        color=sceneLight.rgb+(albedo+vec3(dielectricSpec(n,-direction,sun,roughness)))*max(0.,dot(n,sun))*direct*keyLight();
+        geometry.xyz=worldToView*n;
     } else if(surface_type==29.0) {
         // Soft powder uses world grain instead of the old prop texture's repeated embossing.
         vec3 p=vec3(local_xz.x,altitude,local_xz.y);

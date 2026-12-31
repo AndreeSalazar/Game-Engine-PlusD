@@ -55,7 +55,12 @@ fn blender_visual_profile_is_bounded_and_emits_valid_geometry() {
     p.state.tick = IMPACT + 6;
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
-    p.draw(&Game::default(), &mut vertices, &mut indices);
+    p.draw(
+        &Game::default(),
+        &mut vertices,
+        &mut indices,
+        &mut Vec::new(),
+    );
     assert!(!indices.is_empty());
     assert!(vertices.len() < 4000 && indices.len() < 16000);
     assert!(vertices.iter().flatten().all(|x| x.is_finite()));

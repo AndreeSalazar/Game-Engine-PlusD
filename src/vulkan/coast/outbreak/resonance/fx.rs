@@ -28,6 +28,51 @@ impl Batch<'_> {
         self.1
             .extend([base, base + 2, base + 1, base + 2, base + 3, base + 1]);
     }
+    // Thin 3D filament, with a cross section that remains readable from either shoulder.
+    fn filament(&mut self, a: V, b: V, r: f32, tint: V) {
+        let delta: V = std::array::from_fn(|i| b[i] - a[i]);
+        let length = delta.iter().map(|x| x * x).sum::<f32>().sqrt();
+        if length < 1e-5 || r < 1e-5 {
+            return;
+        }
+        let d = delta.map(|x| x / length);
+        let ref_axis = if d[1].abs() < 0.9 {
+            [0., 1., 0.]
+        } else {
+            [1., 0., 0.]
+        };
+        let cross = |p: V, q: V| {
+            [
+                p[1] * q[2] - p[2] * q[1],
+                p[2] * q[0] - p[0] * q[2],
+                p[0] * q[1] - p[1] * q[0],
+            ]
+        };
+        let u = cross(d, ref_axis);
+        let l = u.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-6);
+        let u = u.map(|x| x / l);
+        let w = cross(d, u);
+        let base = self.0.len() as u32;
+        for p in [a, b] {
+            for n in [u, w, u.map(|x| -x), w.map(|x| -x)] {
+                let q: V = std::array::from_fn(|i| p[i] + n[i] * r);
+                self.0.push([
+                    q[0], q[1], q[2], n[0], n[1], n[2], 436., tint[0], tint[1], tint[2],
+                ]);
+            }
+        }
+        for k in 0..4 {
+            let n = (k + 1) % 4;
+            self.1.extend([
+                base + k,
+                base + n,
+                base + k + 4,
+                base + k + 4,
+                base + n,
+                base + n + 4,
+            ]);
+        }
+    }
     // A tapered double pyramid. Closed faces keep the streak visible from either shoulder.
     pub(super) fn spark(&mut self, p: V, d: V, r: f32, tint: V) {
         let base = self.0.len() as u32;
@@ -69,7 +114,19 @@ impl Pulse {
             z - s * side - c * ahead,
         ]
     }
-    pub(in super::super) fn draw(&self, g: &Game, v: &mut Vec<Vertex>, i: &mut Vec<u32>) {
+    pub(in super::super) fn draw(
+        &self,
+        g: &Game,
+        v: &mut Vec<Vertex>,
+        i: &mut Vec<u32>,
+        rest: &mut Vec<V>,
+    ) {
+        if let Some(cfg) = &self.physics {
+            self.state.physical.draw(cfg, &mut Batch(v, i));
+        }
+        if self.organic.is_some() {
+            rest.resize(v.len(), [-1., -1., 0.]);
+        }
         if !self.active() && g.enemies.is_empty() {
             return;
         }
@@ -99,8 +156,28 @@ impl Pulse {
             for &[x, y, z, nx, ny, nz, r, a, b, hot] in &part.v {
                 let p = rotate(x, y, z, true);
                 let n = rotate(nx, ny, nz, false);
-                let m = if hot > 0.5 { 436. } else { 9. };
-                let glow = 1. + hot * (1.2 + beat * 2.7);
+                let organic = self.organic.as_ref().filter(|_| (0.2..0.3).contains(&hot));
+                let m = if hot > 0.5 {
+                    436.
+                } else if organic.is_some() {
+                    439.
+                } else {
+                    9.
+                };
+                let glow = if hot > 0.5 {
+                    1. + hot * (1.2 + beat * 2.7)
+                } else {
+                    organic.map_or(1., |a| 0.85 + 0.18 * a.neon)
+                };
+                if self.organic.is_some() {
+                    rest.push(organic.map_or([-1., -1., 0.], |a| {
+                        [
+                            x * (12. + a.relief * 7.),
+                            y * (12. + a.relief * 7.),
+                            z * (12. + a.relief * 7.),
+                        ]
+                    }));
+                }
                 v.push([
                     ctr[0] + scale * p[0],
                     ctr[1] + scale * p[1],
@@ -122,11 +199,12 @@ impl Pulse {
         let mut fx = Batch(v, i);
         let (s, c) = self.state.yaw.sin_cos();
         for arm in 0..6 {
-            for j in 0..28 {
-                let u = (j as f32 / 28. - time * 0.71).rem_euclid(1.);
+            let count = if self.physics.is_some() { 12 } else { 28 };
+            for j in 0..count {
+                let u = (j as f32 / count as f32 - time * 0.71).rem_euclid(1.);
                 let angle = TAU * arm as f32 / 6. + time * 2.2 + u * 2.57;
                 let (sn, cs) = angle.sin_cos();
-                let r = k * (0.4 + 1.67 * u);
+                let r = k * (0.4 + 1.67 * u) * self.organic.as_ref().map_or(1., |a| a.corona);
                 let p = [
                     ctr[0] + cs * r * c + s * u,
                     ctr[1] + r * sn,
@@ -144,6 +222,39 @@ impl Pulse {
                     },
                 );
             }
+        }
+        if let Some(art) = &self.organic {
+            // The Blender aura is approximated by swept emissive paths for the
+            // first native pilot; the volumetric shell is a separate future pass.
+            for band in 0..2 {
+                let energy = k * (0.55 + 0.45 * beat) * art.neon;
+                let point = |j: u32| {
+                    let angle = TAU * j as f32 / 48. + time * (1.4 + band as f32 * 0.4);
+                    let r = k
+                        * (1.55 + 0.36 * band as f32 + 0.09 * (angle * 7. + time).sin())
+                        * art.corona;
+                    let a = 0.10 * (angle * 3.).cos();
+                    [
+                        ctr[0] + angle.cos() * r * c - s * a,
+                        ctr[1] + angle.sin() * r,
+                        ctr[2] - angle.cos() * r * s - c * a,
+                    ]
+                };
+                for j in 0u32..48 {
+                    if ((j / 6) + band).is_multiple_of(3) {
+                        continue;
+                    }
+                    let rgb = if band == 0 {
+                        [2.1 * energy, 0.06 * energy, 0.15 * energy]
+                    } else {
+                        [0.09 * energy, 1.5 * energy, 1.8 * energy]
+                    };
+                    fx.filament(point(j), point(j + 1), 0.009 * k, rgb);
+                }
+            }
+        }
+        if self.physics.is_some() {
+            return;
         }
         if let Some(visual) = &self.visual {
             visual.discharge(self, &mut fx);

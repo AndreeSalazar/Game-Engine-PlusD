@@ -53,6 +53,12 @@ pub struct Mission {
     game: Game,
     #[serde(skip)]
     rules: Combat,
+    #[serde(skip)]
+    render_vertices: Vec<[f32; 10]>,
+    #[serde(skip)]
+    render_indices: Vec<u32>,
+    #[serde(skip)]
+    render_rest: Vec<[f32; 3]>,
 }
 
 #[derive(Default)]
@@ -534,7 +540,7 @@ impl Mission {
             && g.fallen.is_empty()
             && g.debris.is_empty()
             && g.objects.is_empty()
-            && self.resonance.as_ref().is_none_or(|p| !p.active())
+            && self.resonance.as_ref().is_none_or(|p| !p.has_visuals())
         {
             if g.visible {
                 present.release_world_layer(CROWD)?;
@@ -550,8 +556,12 @@ impl Mission {
                 nv += model.mesh.vertices.len();
                 ni += model.mesh.indices.len();
             }
-            let mut vertices = Vec::with_capacity(nv);
-            let mut indices = Vec::with_capacity(ni);
+            let mut vertices = std::mem::take(&mut self.render_vertices);
+            let mut indices = std::mem::take(&mut self.render_indices);
+            vertices.clear();
+            indices.clear();
+            vertices.reserve(nv);
+            indices.reserve(ni);
             for (i, e) in g.enemies.iter().chain(&g.fallen).enumerate() {
                 let model = self
                     .models
@@ -610,8 +620,10 @@ impl Mission {
                     );
                 }
             }
+            let mut rest = std::mem::take(&mut self.render_rest);
+            rest.clear();
             if let Some(pulse) = &self.resonance {
-                pulse.draw(g, &mut vertices, &mut indices);
+                pulse.draw(g, &mut vertices, &mut indices, &mut rest);
             }
             for d in &g.debris {
                 d.upload(&mut vertices, &mut indices);
@@ -619,7 +631,19 @@ impl Mission {
             for o in &g.objects {
                 o.upload(&mut vertices, &mut indices);
             }
-            present.load_world_layer(CROWD, &vertices, &indices)?;
+            if self
+                .resonance
+                .as_ref()
+                .is_some_and(resonance::Pulse::organic_enabled)
+            {
+                rest.resize(vertices.len(), [-1., -1., 0.]);
+                present.load_world_layer_with_uv(CROWD, &vertices, &indices, Some(&rest))?;
+            } else {
+                present.load_world_layer(CROWD, &vertices, &indices)?;
+            }
+            self.render_vertices = vertices;
+            self.render_indices = indices;
+            self.render_rest = rest;
             g.visible = true;
         }
         g.dirty = false;

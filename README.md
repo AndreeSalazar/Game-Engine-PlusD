@@ -257,6 +257,10 @@ El [plan H0-H7](docs/PLAN-MADUREZ-HIBRIDA.md) documenta las rutas optativas de R
 
 [VFX procedural M22](docs/VFX-PROCEDURAL-01.md): perfil artistico de Blender, simulacion acotada y control de particulas en Vulkan nativo.
 
+[VFX M25](docs/VFX-PROCEDURAL-02.md): malla versionada, detalle arterial en reposo y fisica de efectos a paso fijo.
+
+[VFX Maestro](docs/VFX-MAESTRO.md): 16 leyes, crate Rust y carriles de calidad, visibilidad e instancias.
+
 ## Prioridades
 
 1. Cerrar la línea base P0 de Costa con perfiles de día/noche, revisión visual y medición reproducible.

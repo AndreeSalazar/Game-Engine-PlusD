@@ -536,6 +536,7 @@ dependencies = [
  "plusd-terrain",
  "plusd-ui",
  "plusd-vegetation",
+ "plusd-vfx",
  "plusd-visibility",
  "plusd-vulkan",
  "plusd-window",
@@ -1510,6 +1511,10 @@ version = "0.1.0"
 
 [[package]]
 name = "plusd-vegetation"
+version = "0.1.0"
+
+[[package]]
+name = "plusd-vfx"
 version = "0.1.0"
 
 [[package]]

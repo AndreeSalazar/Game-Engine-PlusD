@@ -21,20 +21,22 @@ fn word(b: &mut &[u8]) -> Result<u32, &'static str> {
     Ok(u32::from_le_bytes(*bytes))
 }
 pub(super) fn decode(bytes: &[u8]) -> Result<Vec<Part>, &'static str> {
+    let v2 = bytes.starts_with(b"PLSPUL02");
     let mut b = bytes
-        .strip_prefix(b"PLSPUL01")
+        .strip_prefix(if v2 { b"PLSPUL02" } else { b"PLSPUL01" })
         .ok_or("invalid pulse format")?;
+    let (max_v, max_i) = if v2 { (32000, 160000) } else { (20000, 110000) };
     let mut parts = Vec::new();
     let (mut nv, mut ni) = (0, 0);
     for _ in 0..7 {
         let n = word(&mut b)? as usize;
         let count = word(&mut b)? as usize;
-        if !(3..=20000).contains(&n) || !(3..=110000).contains(&count) || !count.is_multiple_of(3) {
+        if !(3..=max_v).contains(&n) || !(3..=max_i).contains(&count) || !count.is_multiple_of(3) {
             return Err("invalid pulse size");
         }
         nv += n;
         ni += count;
-        if nv > 20000 || ni > 110000 {
+        if nv > max_v || ni > max_i {
             return Err("pulse budget exceeded");
         }
         let mut v = Vec::with_capacity(n);
@@ -47,6 +49,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Vec<Part>, &'static str> {
             if !p[..6].iter().all(|x| (-1.1..=1.1).contains(x))
                 || !(0.98..=1.02).contains(&len)
                 || !p[6..].iter().all(|x| (0.0..=1.0).contains(x))
+                || (v2 && !matches!(p[9], 0.0 | 0.25 | 1.0))
             {
                 return Err("invalid pulse vertex");
             }
