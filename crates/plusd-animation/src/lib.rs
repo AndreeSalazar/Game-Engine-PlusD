@@ -6,6 +6,10 @@ extern crate alloc;
 use alloc::{vec, vec::Vec};
 use glam::{Mat4, Quat, Vec3};
 
+mod bank;
+pub use bank::DirectorBank;
+mod director;
+pub use director::{Director, PhasePolicy};
 mod skin;
 pub use skin::Skin;
 
@@ -42,7 +46,7 @@ pub struct Track {
     pub interpolation: Interpolation,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Playback {
     Loop,
     Once,

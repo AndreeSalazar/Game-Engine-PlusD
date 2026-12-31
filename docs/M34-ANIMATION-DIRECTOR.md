@@ -1,0 +1,7 @@
+# M34 - Animation Director 0.1
+
+Generic, no_std CPU layer in plusd-animation. Animation semantics and decisions remain in the host/project. The director uses a base clip with normalized phase preservation and interruptible smooth fades. It supports one independently clocked masked action layer, explicit fade-out, looping/one-shot playback, pause and model-space socket transforms. It blends local TRS before evaluating the hierarchy. No frame-time allocations after construction (inspection, not allocator profiling). No new GPU dependencies.
+
+PLSDIR01 little-endian: 8-byte signature; u32 nodes, sample Hz, clips; for each node i32 parent (-1 root) and 10 f32 local rest TRS (translation xyz, quaternion xyzw, scale xyz, uniform rest); for each clip u32 UTF-8 length, frame count, name, frame-major/node-major 10 f32 local animated TRS. Bounded dimensions, finite data, no trailing bytes, duplicate names rejected; clip durations (frames-1)/Hz. Step samples preserve authored cadence; fades are continuous. Bind matrices remain the responsibility of model/skin importer; socket matrices are model-space. No game-specific rules.
+
+Verification: 11 unit tests, Clippy -D warnings; 20,000 synthetic update stress; real 16-clip/115-node/24 Hz Blender bank, 2,400 ticks alternating idle/walk/run and masked one-shot, root coherence and attachment finite, 1,860 changed ticks. CPU-only release verifier, not Vulkan FPS benchmark. The existing Vulkan host still uses M31. Native skinning/sockets and host dispatch are next, with real framebuffer and temporal regression gates.

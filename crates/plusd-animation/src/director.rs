@@ -1,0 +1,480 @@
+//! Backend-independent director. The host owns semantic state and clip identifiers.
+//! Local TRS blends precede hierarchy evaluation; no allocations on advance.
+use super::{Animator, Matrix, Playback, Transform, resolve_pose};
+use alloc::{vec, vec::Vec};
+use glam::{Mat4, Quat, Vec3};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PhasePolicy {
+    Restart,
+    PreserveNormalized,
+}
+
+#[derive(Clone, Copy)]
+struct Cursor {
+    index: usize,
+    time: f32,
+    rate: f32,
+    mode: Playback,
+}
+impl Cursor {
+    fn advance(&mut self, dt: f32, duration: f32) {
+        let next = f64::from(self.time) + f64::from(dt) * f64::from(self.rate);
+        self.time = match self.mode {
+            Playback::Loop => (next % f64::from(duration)) as f32,
+            Playback::Once => next.min(f64::from(duration)) as f32,
+        };
+    }
+    fn finished(self, duration: f32) -> bool {
+        matches!(self.mode, Playback::Once) && self.time >= duration
+    }
+}
+
+struct LocalPose {
+    transforms: Vec<Transform>,
+    scales: Vec<[f32; 3]>,
+}
+impl LocalPose {
+    fn new(a: &Animator) -> Self {
+        Self {
+            transforms: a.nodes.iter().map(|n| n.rest).collect(),
+            scales: a.nodes.iter().map(|n| [n.rest.scale; 3]).collect(),
+        }
+    }
+    fn copy_from(&mut self, other: &Self) {
+        self.transforms.copy_from_slice(&other.transforms);
+        self.scales.copy_from_slice(&other.scales);
+    }
+    fn sample(&mut self, a: &Animator, cursor: Cursor) {
+        for (i, node) in a.nodes.iter().enumerate() {
+            self.transforms[i] = node.rest;
+            self.scales[i] = [node.rest.scale; 3];
+        }
+        for track in &a.clips[cursor.index].tracks {
+            track.apply(
+                cursor.time,
+                &mut self.transforms[track.node],
+                &mut self.scales[track.node],
+            );
+        }
+    }
+    fn blend_from(&mut self, source: &Self, weight: impl Fn(usize) -> f32) {
+        for i in 0..self.transforms.len() {
+            let w = weight(i);
+            let dst = &mut self.transforms[i];
+            let src = source.transforms[i];
+            dst.translation = Vec3::from_array(src.translation)
+                .lerp(Vec3::from_array(dst.translation), w)
+                .to_array();
+            dst.rotation = Quat::from_array(src.rotation)
+                .normalize()
+                .slerp(Quat::from_array(dst.rotation).normalize(), w)
+                .normalize()
+                .to_array();
+            self.scales[i] = Vec3::from_array(source.scales[i])
+                .lerp(Vec3::from_array(self.scales[i]), w)
+                .to_array();
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Fade {
+    elapsed: f32,
+    duration: f32,
+    from: f32,
+    to: f32,
+}
+impl Fade {
+    fn value(self) -> f32 {
+        let t = if self.duration == 0.0 {
+            1.0
+        } else {
+            (self.elapsed / self.duration).clamp(0.0, 1.0)
+        };
+        self.from + (self.to - self.from) * (t * t * (3.0 - 2.0 * t))
+    }
+    fn advance(&mut self, dt: f32) {
+        self.elapsed = (self.elapsed + dt).min(self.duration);
+    }
+    fn done(self) -> bool {
+        self.elapsed >= self.duration
+    }
+}
+#[derive(Clone, Copy)]
+struct Layer {
+    cursor: Cursor,
+    fade: Fade,
+}
+
+/// The base clip and one masked action layer are independent clocks.
+/// A one-shot holds its final pose until the host explicitly clears it.
+/// No character names, movement thresholds, gameplay events or renderer API.
+pub struct Director {
+    model: Animator,
+    base: Cursor,
+    base_pose: LocalPose,
+    transition_from: LocalPose,
+    transition: Option<Fade>,
+    layer_pose: LocalPose,
+    mixed: LocalPose,
+    layer: Option<Layer>,
+    mask: Vec<f32>,
+    paused: bool,
+}
+impl Director {
+    pub fn new(model: Animator) -> Self {
+        let base = Cursor {
+            index: model.active,
+            time: model.time,
+            rate: 1.0,
+            mode: model.playback,
+        };
+        let mut d = Self {
+            base_pose: LocalPose::new(&model),
+            transition_from: LocalPose::new(&model),
+            layer_pose: LocalPose::new(&model),
+            mixed: LocalPose::new(&model),
+            mask: vec![0.0; model.nodes.len()],
+            model,
+            base,
+            transition: None,
+            layer: None,
+            paused: false,
+        };
+        d.evaluate();
+        d
+    }
+    pub fn clip_count(&self) -> usize {
+        self.model.clips.len()
+    }
+    pub fn active_base(&self) -> usize {
+        self.base.index
+    }
+    pub fn base_phase(&self) -> f32 {
+        self.base.time / self.model.clips[self.base.index].duration
+    }
+    pub fn pause(&mut self, paused: bool) {
+        self.paused = paused;
+    }
+
+    /// Repeating an identical request changes speed without restarting its clock.
+    /// Interrupted fades start at the currently evaluated base, not the old clip.
+    pub fn play_base(
+        &mut self,
+        index: usize,
+        mode: Playback,
+        rate: f32,
+        fade: f32,
+        policy: PhasePolicy,
+    ) -> Result<(), &'static str> {
+        self.validate(index, rate, fade)?;
+        if self.base.index == index && self.base.mode == mode {
+            self.base.rate = rate;
+            return Ok(());
+        }
+        let phase = match policy {
+            PhasePolicy::Restart => 0.0,
+            PhasePolicy::PreserveNormalized => self.base_phase(),
+        };
+        self.transition_from.copy_from(&self.base_pose);
+        self.base = Cursor {
+            index,
+            time: self.model.clips[index].duration * phase,
+            rate,
+            mode,
+        };
+        self.transition = (fade > 0.0).then_some(Fade {
+            elapsed: 0.0,
+            duration: fade,
+            from: 0.0,
+            to: 1.0,
+        });
+        self.evaluate();
+        Ok(())
+    }
+
+    /// The mask is ordered by the model's node indices. Zero preserves base.
+    /// Explicitly clear a previous layer before replacing it; no hidden priorities.
+    pub fn play_layer(
+        &mut self,
+        index: usize,
+        mode: Playback,
+        rate: f32,
+        fade: f32,
+        mask: &[f32],
+    ) -> Result<(), &'static str> {
+        self.validate(index, rate, fade)?;
+        if mask.len() != self.mask.len()
+            || mask
+                .iter()
+                .any(|w| !w.is_finite() || !(0.0..=1.0).contains(w))
+        {
+            return Err("invalid layer mask");
+        }
+        if self.layer.is_some() {
+            return Err("clear the current layer before replacing it");
+        }
+        self.mask.copy_from_slice(mask);
+        self.layer = Some(Layer {
+            cursor: Cursor {
+                index,
+                time: 0.0,
+                rate,
+                mode,
+            },
+            fade: Fade {
+                elapsed: 0.0,
+                duration: fade,
+                from: 0.0,
+                to: 1.0,
+            },
+        });
+        self.evaluate();
+        Ok(())
+    }
+    pub fn clear_layer(&mut self, fade: f32) -> Result<(), &'static str> {
+        if !valid_fade(fade) {
+            return Err("invalid fade duration");
+        }
+        if let Some(layer) = &mut self.layer {
+            if fade == 0.0 {
+                self.layer = None;
+            } else {
+                layer.fade = Fade {
+                    elapsed: 0.0,
+                    duration: fade,
+                    from: layer.fade.value(),
+                    to: 0.0,
+                };
+            }
+            self.evaluate();
+        }
+        Ok(())
+    }
+    pub fn layer_finished(&self) -> bool {
+        self.layer
+            .is_some_and(|l| l.cursor.finished(self.model.clips[l.cursor.index].duration))
+    }
+    pub fn has_layer(&self) -> bool {
+        self.layer.is_some()
+    }
+
+    pub fn advance(&mut self, seconds: f32) -> Result<(), &'static str> {
+        if !seconds.is_finite() || seconds < 0.0 {
+            return Err("invalid animation delta");
+        }
+        if self.paused || seconds == 0.0 {
+            return Ok(());
+        }
+        self.base
+            .advance(seconds, self.model.clips[self.base.index].duration);
+        if let Some(fade) = &mut self.transition {
+            fade.advance(seconds);
+            if fade.done() {
+                self.transition = None;
+            }
+        }
+        if let Some(layer) = &mut self.layer {
+            layer
+                .cursor
+                .advance(seconds, self.model.clips[layer.cursor.index].duration);
+            layer.fade.advance(seconds);
+            if layer.fade.done() && layer.fade.to == 0.0 {
+                self.layer = None;
+            }
+        }
+        self.evaluate();
+        Ok(())
+    }
+    pub fn pose(&self) -> &[Matrix] {
+        &self.model.pose
+    }
+
+    /// Model-space socket transform. The host supplies the actor world transform.
+    pub fn attachment(&self, node: usize, local_offset: Matrix) -> Option<Matrix> {
+        if !local_offset.iter().flatten().all(|x| x.is_finite()) {
+            return None;
+        }
+        let pose = *self.model.pose.get(node)?;
+        let result = (Mat4::from_cols_array_2d(&pose) * Mat4::from_cols_array_2d(&local_offset))
+            .to_cols_array_2d();
+        result
+            .iter()
+            .flatten()
+            .all(|x| x.is_finite())
+            .then_some(result)
+    }
+
+    fn validate(&self, index: usize, rate: f32, fade: f32) -> Result<(), &'static str> {
+        if index >= self.clip_count()
+            || !rate.is_finite()
+            || !(0.05..=4.0).contains(&rate)
+            || !valid_fade(fade)
+        {
+            return Err("invalid director request");
+        }
+        Ok(())
+    }
+    fn evaluate(&mut self) {
+        self.base_pose.sample(&self.model, self.base);
+        if let Some(fade) = self.transition {
+            self.base_pose
+                .blend_from(&self.transition_from, |_| fade.value());
+        }
+        self.mixed.copy_from(&self.base_pose);
+        if let Some(layer) = self.layer {
+            self.layer_pose.sample(&self.model, layer.cursor);
+            let weight = layer.fade.value();
+            // blended output = base*(1-w)+layer*w, expressed with source-oriented helper.
+            self.layer_pose
+                .blend_from(&self.base_pose, |i| self.mask[i] * weight);
+            self.mixed.copy_from(&self.layer_pose);
+        }
+        resolve_pose(
+            &self.model.nodes,
+            &self.model.order,
+            &self.mixed.transforms,
+            &self.mixed.scales,
+            &mut self.model.pose,
+        );
+    }
+}
+fn valid_fade(seconds: f32) -> bool {
+    seconds.is_finite() && (0.0..=10.0).contains(&seconds)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Interpolation, Keys, Node, Track};
+    fn fixture() -> Director {
+        let rest = Transform {
+            translation: [0.; 3],
+            rotation: [0., 0., 0., 1.],
+            scale: 1.,
+        };
+        let nodes = vec![
+            Node { parent: None, rest },
+            Node {
+                parent: Some(0),
+                rest,
+            },
+        ];
+        let track = |node, x| Track {
+            node,
+            times: vec![0., 1.],
+            keys: Keys::Translation(vec![[x, 0., 0.]; 2]),
+            interpolation: Interpolation::Linear,
+        };
+        Director::new(
+            Animator::new(
+                nodes,
+                vec![
+                    vec![track(0, 0.)],
+                    vec![track(0, 10.)],
+                    vec![track(0, 20.), track(1, 4.)],
+                    vec![track(0, -10.), track(1, 6.)],
+                ],
+            )
+            .unwrap(),
+        )
+    }
+    fn x(d: &Director, n: usize) -> f32 {
+        d.pose()[n][3][0]
+    }
+    #[test]
+    fn fade_is_continuous_and_interruptible() {
+        let mut d = fixture();
+        d.play_base(1, Playback::Loop, 1., 1., PhasePolicy::Restart)
+            .unwrap();
+        assert_eq!(x(&d, 0), 0.);
+        d.advance(0.5).unwrap();
+        assert_eq!(x(&d, 0), 5.);
+        d.play_base(2, Playback::Loop, 1., 1., PhasePolicy::Restart)
+            .unwrap();
+        assert_eq!(x(&d, 0), 5.);
+        d.advance(1.).unwrap();
+        assert_eq!(x(&d, 0), 20.);
+    }
+    #[test]
+    fn repeated_requests_and_normalized_phase() {
+        let mut d = fixture();
+        d.advance(0.25_f32).unwrap();
+        d.play_base(0, Playback::Loop, 2., 0., PhasePolicy::Restart)
+            .unwrap();
+        assert_eq!(d.base_phase(), 0.25);
+        d.advance(0.125_f32).unwrap();
+        assert_eq!(d.base_phase(), 0.5);
+        d.play_base(
+            1,
+            Playback::Loop,
+            1.,
+            0.2_f32,
+            PhasePolicy::PreserveNormalized,
+        )
+        .unwrap();
+        assert_eq!(d.base_phase(), 0.5);
+    }
+    #[test]
+    fn mask_preserves_base_and_tracks_attachment() {
+        let mut d = fixture();
+        d.play_base(1, Playback::Loop, 1., 0., PhasePolicy::Restart)
+            .unwrap();
+        d.play_layer(3, Playback::Once, 1., 1., &[0., 1.]).unwrap();
+        d.advance(0.5).unwrap();
+        assert_eq!(x(&d, 0), 10.);
+        assert_eq!(x(&d, 1), 13.);
+        d.advance(0.5).unwrap();
+        assert!(d.layer_finished());
+        assert_eq!(x(&d, 1), 16.);
+        let socket = d
+            .attachment(1, Mat4::from_translation(Vec3::X).to_cols_array_2d())
+            .unwrap();
+        assert_eq!(socket[3][0], 17.);
+        d.clear_layer(1.).unwrap();
+        d.advance(0.5).unwrap();
+        assert_eq!(x(&d, 1), 13.);
+        d.advance(0.5).unwrap();
+        assert!(!d.has_layer());
+        assert_eq!(x(&d, 1), 10.);
+    }
+    #[test]
+    fn invalid_input_and_pause_preserve_pose() {
+        let mut d = fixture();
+        d.play_base(1, Playback::Loop, 1., 1., PhasePolicy::Restart)
+            .unwrap();
+        assert!(d.play_layer(9, Playback::Once, 1., 0., &[1., 1.]).is_err());
+        assert!(
+            d.play_layer(2, Playback::Once, 1., 0., &[1., f32::NAN])
+                .is_err()
+        );
+        assert!(d.advance(f32::NAN).is_err());
+        d.pause(true);
+        d.advance(10.).unwrap();
+        assert_eq!(x(&d, 0), 0.);
+        d.pause(false);
+        d.advance(1.).unwrap();
+        assert_eq!(x(&d, 0), 10.);
+        assert!(
+            d.attachment(99, Mat4::IDENTITY.to_cols_array_2d())
+                .is_none()
+        );
+    }
+    #[test]
+    fn long_run_no_pose_corruption_and_no_restart() {
+        let mut d = fixture();
+        for i in 0..20_000 {
+            d.play_base(
+                (i / 120) % 3,
+                Playback::Loop,
+                1.,
+                0.2,
+                PhasePolicy::PreserveNormalized,
+            )
+            .unwrap();
+            d.advance(1. / 120.).unwrap();
+            assert!(d.pose().iter().flatten().flatten().all(|x| x.is_finite()));
+        }
+    }
+}
