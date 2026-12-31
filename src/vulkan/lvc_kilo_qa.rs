@@ -10,6 +10,9 @@ pub(crate) fn prepare<W>(
     v: &mut TerrainView,
     out: &Path,
 ) -> Result<Option<PathBuf>, Box<dyn Error>> {
+    if std::env::var("PLUSD_SHADOW_MACRO_QA").as_deref() == Ok("1") {
+        return macro_shadow_event(p, frame, v, out);
+    }
     if std::env::var("PLUSD_AREA_LIGHT_HISTORY_QA").as_deref() == Ok("1") {
         return area_light_history(p, frame, v, out);
     }
@@ -315,6 +318,71 @@ fn area_light_history<W>(
     }
     if frame.is_multiple_of(80) || frame % 80 == 79 {
         Ok(Some(out.join(format!("area-{frame:03}.png"))))
+    } else {
+        Ok(None)
+    }
+}
+
+// A 900 m distant opaque panel is outside the ordinary eye frustum and
+// legacy directional depth interval. It still blocks a finite receiver
+// in the pilot. No gameplay, external fixture, or extra GPU resource.
+fn macro_shadow_event<W>(
+    p: &mut Present<W>,
+    frame: u32,
+    v: &mut TerrainView,
+    out: &Path,
+) -> Result<Option<PathBuf>, Box<dyn Error>> {
+    p.set_validation_frame(Some(0));
+    p.set_actor_locomotion([0.; 4], 0., 0., 0.);
+    let dir = if frame >= 240 {
+        [150u8, 250, 110, 3]
+    } else {
+        [128u8, 255, 128, 3]
+    };
+    p.set_daylight([
+        u32::from_le_bytes(dir),
+        u32::from_le_bytes([255, 245, 230, 0]),
+        u32::from_le_bytes([160, 190, 230, 80]),
+        1.5f32.to_bits(),
+        0f32.to_bits(),
+    ]);
+    v.basis = [[0., 2.2, 0.], [1., 0., 0.], [0., 1., 0.], [0., 0., -1.]];
+    v.focal = 1.;
+    v.near = 0.1;
+    v.far = 300.;
+    let id = 203;
+    if matches!(frame, 0 | 80 | 240) {
+        // Decode the same quantized direction as shadow_prepare::basis.
+        let normalize = |d: [f32; 3]| {
+            let len = d[0].hypot(d[1]).hypot(d[2]);
+            d.map(|x| x / len)
+        };
+        let sun = normalize([0, 1, 2].map(|i| f32::from(dir[i]) / 127.5 - 1.0));
+        let right = normalize([sun[2], 0., -sun[0]]);
+        let up = [
+            sun[1] * right[2] - sun[2] * right[1],
+            sun[2] * right[0] - sun[0] * right[2],
+            sun[0] * right[1] - sun[1] * right[0],
+        ];
+        let receiver = [0., 0., -8.];
+        let shift = if frame == 80 { 4. } else { 0. };
+        let vertices = [[-1.5, -1.5], [1.5, -1.5], [1.5, 1.5], [-1.5, 1.5]].map(|[u, v]| {
+            let pos: [f32; 3] = std::array::from_fn(|i| {
+                receiver[i] + 900. * sun[i] + (u + shift) * right[i] + v * up[i]
+            });
+            [
+                pos[0], pos[1], pos[2], sun[0], sun[1], sun[2], 8., 0.4, 0.5, 0.6,
+            ]
+        });
+        p.load_world_layer_with_uv(id, &vertices, &[0, 1, 2, 0, 2, 3], None)?;
+        eprintln!("MACRO_SHADOW_EVENT frame={frame} action=install distance=900 shift={shift}");
+    } else if frame == 160 {
+        p.release_world_layer(id)?;
+        eprintln!("MACRO_SHADOW_EVENT frame={frame} action=release");
+    }
+    p.set_material_view(13);
+    if frame % 80 == 79 {
+        Ok(Some(out.join(format!("macro-shadow-{frame:03}.png"))))
     } else {
         Ok(None)
     }

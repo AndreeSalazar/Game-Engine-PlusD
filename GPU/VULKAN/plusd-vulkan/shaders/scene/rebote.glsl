@@ -29,13 +29,17 @@ float emitterShadowTap(sampler2D map, vec2 lightXY, float span, float depth) {
     vec2 uv=0.5+lightXY/span;
     ivec2 size=textureSize(map,0);
     ivec2 pixel=clamp(ivec2(uv*vec2(size)),ivec2(0),size-1);
-    return smoothstep(depth-0.00010,depth-0.000035,texelFetch(map,pixel,0).r);
+    // Legacy bias is 0.08/0.028 metres in the 800 m map. Keep those
+    // literal normalized values in default mode, scale only the macro pilot.
+    float lo=macroShadowDepth()?0.08/macroShadowDepthSpan:0.00010;
+    float hi=macroShadowDepth()?0.028/macroShadowDepthSpan:0.000035;
+    return smoothstep(depth-lo,depth-hi,texelFetch(map,pixel,0).r);
 }
 
 float emitterSun(vec3 point, BounceLight light) {
     vec3 lightUp=cross(light.sun,light.lightRight);
     vec2 xy=vec2(dot(point,light.lightRight),-dot(point,lightUp));
-    float depth=0.5-dot(point,light.sun)/shadowDepthSpan;
+    float depth=0.5-shadowDepthUnits(dot(point,light.sun));
     if(depth<0.0 || depth>1.0) return 1.0;
     vec4 a=light.shadowCascades[0], b=light.shadowCascades[1], c=light.shadowCascades[2];
     vec2 nearXY=xy-a.xy, midXY=xy-b.xy, farXY=xy-c.xy;

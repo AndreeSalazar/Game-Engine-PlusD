@@ -334,6 +334,8 @@ impl<W> Present<W> {
         if let Some(look) = winter {
             super::winter::pack(&mut scene_uniform, look)?;
         }
+        // Publish the immutable mode after all scene packets, including local spot.
+        super::shadow::pack_span(&mut scene_uniform, super::shadow::configured_span());
         if words.len() < 9 || words.len() > 16_000_000 {
             return Err(Error::Unsupported("tamaño de paleta"));
         }

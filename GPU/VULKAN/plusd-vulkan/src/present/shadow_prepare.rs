@@ -33,13 +33,14 @@ pub(super) fn cascades(
     right: [f32; 3],
     up: [f32; 3],
 ) -> [(CameraData, [f32; 4]); 3] {
+    let span = super::shadow::configured_span();
     std::array::from_fn(|i| {
         let forward = if t.world_light.as_ref().is_some_and(|l| !l.authored) {
             cam[3]
         } else {
             [0.; 4]
         };
-        super::shadow::camera(cam[0], sun, right, up, i, forward)
+        super::shadow::camera(cam[0], sun, right, up, i, forward, span)
     })
 }
 pub(super) struct PreparedShadow {

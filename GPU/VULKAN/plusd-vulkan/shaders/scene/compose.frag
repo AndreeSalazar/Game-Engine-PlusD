@@ -39,6 +39,8 @@ vec4 pathLight(ivec2 p){vec4 v=texelFetch(sceneLight,p,0);v.rgb+=pathDelta(p);re
 #endif
 
 const vec2 ring[8]=vec2[](vec2(1,0),vec2(0.707,0.707),vec2(0,1),vec2(-0.707,0.707),vec2(-1,0),vec2(-0.707,-0.707),vec2(0,-1),vec2(0.707,-0.707));
+#define SCENE_PROBE_BINDING 10
+#include "scene-probe-data.glsl"
 #include "../shadow/cascades.glsl"
 #include "../water/reflejo-pantalla.glsl"
 #include "../post/ssr.frag"
@@ -238,8 +240,6 @@ float winterSkyNoise(vec2 p){
     return mix(mix(h.x,h.y,blend.x),mix(h.z,h.w,blend.x),blend.y);
 }
 
-#define SCENE_PROBE_BINDING 10
-#include "scene-probe-data.glsl"
 #include "refuge-room.glsl"
 #include "refuge-map.glsl"
 #include "ink-impact.glsl"
