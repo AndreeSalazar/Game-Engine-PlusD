@@ -13,6 +13,8 @@ mod ambient;
 mod area_lights;
 mod budget;
 #[cfg(feature = "preview")]
+mod director_palette;
+#[cfg(feature = "preview")]
 mod eyes;
 #[cfg(feature = "preview")]
 mod frame_resources;
@@ -31,6 +33,8 @@ mod optical_graph;
 mod record;
 #[cfg(feature = "preview")]
 mod transfer;
+#[cfg(feature = "preview")]
+pub use director_palette::reserve as reserve_director_palette;
 #[cfg(feature = "preview")]
 pub use eyes::EyeStats;
 #[cfg(feature = "preview")]
@@ -147,6 +151,7 @@ struct Terrain {
     winter_snow_seed: Option<u32>,
     winter_shelter: Option<[[f32; 4]; 2]>,
     _palette: crate::memory::Buffer,
+    director_palette: Option<director_palette::DynamicPalette>,
     _ray_geometry: Option<crate::memory::Buffer>,
     previous_pose: crate::memory::Buffer,
     area_lights_pending: Option<[[[f32; 4]; 2]; crate::pipeline::MAX_LOCAL_LIGHTS]>,

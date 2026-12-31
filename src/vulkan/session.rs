@@ -37,6 +37,7 @@ pub(super) struct Session {
     velocity: [f32; 2],
     walk_time: f32,
     held: [bool; 8],
+    run_held: bool,
     tick: Option<Instant>,
 }
 
@@ -160,6 +161,7 @@ impl Session {
         self.authored_elapsed = 0.0;
         self.tick = None;
         self.held.fill(false);
+        self.run_held = false;
         self.hold_pose = false;
         self.follow_eye = None;
         self.free_eye = None;
@@ -296,6 +298,21 @@ impl Session {
                 self.held[3] = frames < 72;
                 self.held[4] = (24..92).contains(&frames);
             }
+            // Explicit bounded replay exercises the eight navigation states; it also
+            // runs with the same input when the director is disabled for A/B.
+            if std::env::var_os("PLUSD_DIRECTOR_REPLAY").is_some()
+                && std::env::var_os("PLUSD_VK_ENTRADA_FIJA").is_some()
+            {
+                self.held.fill(false);
+                hz = 60.;
+                self.held[3] = (20..130).contains(&frames);
+                self.run_held = (70..130).contains(&frames);
+                self.held[0] = (140..185).contains(&frames);
+                self.held[1] = (195..240).contains(&frames);
+                self.held[2] = (250..295).contains(&frames);
+                self.held[4] = (305..335).contains(&frames);
+                self.held[5] = (345..375).contains(&frames);
+            }
             // Only in an explicitly bounded fixed-input loading QA project.
             if std::env::var_os("PLUSD_LOADING_REPLAY").is_some()
                 && std::env::var_os("PLUSD_VK_ENTRADA_FIJA").is_some()
@@ -348,6 +365,13 @@ impl Session {
             .map_or((None, None), |m| m.actor_presentation());
         let traversal = self.run.pose();
         present.set_actor_presentation(traversal.or(action), meter);
+        if let Some(d) = self
+            .coast
+            .as_mut()
+            .and_then(|c| c.animation_director.as_mut())
+        {
+            present.set_director_palette(d.palette()?)?;
+        }
         present.set_ink_impact(
             self.coast
                 .as_ref()
@@ -376,7 +400,18 @@ impl Session {
                 traversal.is_some() || (action.is_some() && charge < 0.45),
                 charge,
             );
-            present.set_actor_locomotion(self.actor_delta, body.travel, body.weight, body.idle);
+            // The Director controls only displayed orientation; gameplay facing,
+            // movement, collision, and camera retain their original values.
+            let mut visual_actor = self.actor_delta;
+            if self.free_eye.is_none()
+                && self
+                    .coast
+                    .as_ref()
+                    .is_some_and(|c| c.animation_director.is_some())
+            {
+                visual_actor[3] = self.yaw;
+            }
+            present.set_actor_locomotion(visual_actor, body.travel, body.weight, body.idle);
         }
 
         Ok(view)
@@ -514,6 +549,7 @@ impl Session {
         self.run.grab = false;
         self.night_vision.focus_lost();
         self.held.fill(false);
+        self.run_held = false;
         self.hold_pose = false;
         self.velocity = [0.0; 2];
         self.tick = None;
@@ -549,6 +585,7 @@ impl Session {
             velocity: [0.0; 2],
             walk_time: 0.0,
             held: [false; 8],
+            run_held: false,
             tick: None,
         }
     }
@@ -559,6 +596,10 @@ impl Session {
         }
         if self.project.is_none() && matches!(key, Key::H) {
             self.hold_pose = pressed;
+            return;
+        }
+        if matches!(key, Key::Shift) {
+            self.run_held = pressed;
             return;
         }
         let index = match key {
@@ -668,6 +709,9 @@ impl Session {
             let distance = (self.xz[0] - previous[0]).hypot(self.xz[1] - previous[1]);
             if dt > 0.0 {
                 self.walk_weight = (distance / (pace * dt)).min(1.0);
+                if let Some(d) = c.animation_director.as_mut() {
+                    d.tick(dt, side, front, axis(4, 5), self.walk_weight, self.run_held);
+                }
             }
             if distance > 0.0 {
                 self.walk_time += distance / pace;

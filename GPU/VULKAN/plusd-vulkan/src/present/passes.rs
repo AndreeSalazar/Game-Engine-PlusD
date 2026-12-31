@@ -24,6 +24,11 @@ impl<W> Present<W> {
             // offset. Do not perturb it for TAA until projection jitter and
             // its inverse/reprojection are represented explicitly.
             let cam = *cam;
+            let directed = t.director_palette.as_ref().is_some_and(|p| p.active());
+            let directed_changed = t
+                .director_palette
+                .as_mut()
+                .is_some_and(|p| p.record(&self.device, command, t._palette.raw));
             if let Some(timer) = &self.timer {
                 timer.begin(command);
             }
@@ -115,7 +120,7 @@ impl<W> Present<W> {
                 prior_actor[4],
                 prior_actor[5],
                 prior_actor[6],
-                valid_pose,
+                valid_pose + 2.0 * f32::from(directed),
                 prior_eye[0],
                 prior_eye[1],
                 prior_eye[2],
@@ -508,7 +513,7 @@ impl<W> Present<W> {
                 self.actor_walk,
                 self.daylight,
             );
-            let stamp = stamp.filter(|_| self.actor_action == 0.0);
+            let stamp = stamp.filter(|_| self.actor_action == 0.0 && !directed_changed);
             let cascade_hits =
                 super::shadow_cache::observe(t.frame.shadow_stamp.as_ref(), stamp.as_ref());
             let reused = cascade_hits.iter().all(|&hit| hit);
@@ -675,6 +680,7 @@ impl<W> Present<W> {
                     old.camera == cam
                         && old.daylight == self.daylight
                         && old.actor == self.actor_walk
+                        && !directed_changed
                         && old.action == self.actor_action
                         && old.seconds == seconds
                 });

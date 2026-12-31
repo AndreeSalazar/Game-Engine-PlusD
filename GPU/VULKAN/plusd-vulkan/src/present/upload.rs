@@ -344,6 +344,7 @@ impl<W> Present<W> {
         if count == 0 && words[2] == super::software_rt::MAGIC {
             return Err(Error::Unsupported("paquete BVH reservado"));
         }
+        let (legacy_words, director_palette) = super::director_palette::split(words, joints)?;
         if count != 0 {
             if base > vertices.len()
                 || count > vertices.len() - base
@@ -355,7 +356,9 @@ impl<W> Present<W> {
             {
                 return Err(Error::Unsupported("cabecera de animación inválida"));
             }
-            let extra = &words[9 + 5 * count + 12 * joints * frames..];
+            let extra = legacy_words
+                .get(9 + 5 * count + 12 * joints * frames..)
+                .ok_or(Error::Unsupported("truncated palette"))?;
             if !valid_motion_tail(extra, joints) {
                 return Err(Error::Unsupported("clip de reposo inválido"));
             }
@@ -429,7 +432,12 @@ impl<W> Present<W> {
             &self.device,
             memory,
             bytemuck::cast_slice(words),
-            vk::BufferUsageFlags::STORAGE_BUFFER,
+            vk::BufferUsageFlags::STORAGE_BUFFER
+                | if director_palette.is_some() {
+                    vk::BufferUsageFlags::TRANSFER_DST
+                } else {
+                    vk::BufferUsageFlags::empty()
+                },
         )?;
         let ray_geometry = packet
             .as_deref()
@@ -645,6 +653,7 @@ impl<W> Present<W> {
                 None
             },
             _palette: palette,
+            director_palette,
             _ray_geometry: ray_geometry,
             previous_pose,
             area_lights_pending: None,

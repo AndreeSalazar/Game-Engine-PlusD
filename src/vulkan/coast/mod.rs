@@ -3,6 +3,7 @@ mod ash_decode;
 mod authored_camera;
 mod cine_emission;
 pub mod daylight;
+pub(crate) mod director;
 mod glass;
 mod grass;
 mod inspection;
@@ -42,6 +43,10 @@ pub struct Coast {
     #[serde(default)]
     prop_file: Option<String>,
     motion_file: Option<String>,
+    #[serde(default, rename = "animation_director")]
+    director_recipe: Option<director::Recipe>,
+    #[serde(skip)]
+    pub(crate) animation_director: Option<director::Runtime>,
     #[serde(skip)]
     motion: Vec<u32>,
     #[serde(default)]
@@ -329,6 +334,17 @@ impl Coast {
                     .iter()
                     .map(|b| u32::from_le_bytes(*b))
                     .collect();
+            }
+            if let Some(recipe) = coast.director_recipe.take()
+                && std::env::var_os("PLUSD_DIRECTOR").as_deref() == Some(std::ffi::OsStr::new("1"))
+            {
+                let joints = coast
+                    .motion
+                    .get(2)
+                    .copied()
+                    .ok_or("director requires animated mesh")?
+                    as usize;
+                coast.animation_director = Some(director::Runtime::load(recipe, &dir, joints)?);
             }
             let mut props = read_actor(&file)?;
             props.placements[0] = coast.actor_position;
@@ -773,6 +789,9 @@ impl Coast {
                 words[0] = actor_start as u32;
                 for (slot, offset) in words[5..8].iter_mut().zip(self.actor_position) {
                     *slot = (f32::from_bits(*slot) + offset).to_bits();
+                }
+                if self.animation_director.is_some() {
+                    plusd_vulkan::reserve_director_palette(&mut words)?;
                 }
                 present.set_material_scene_with_shadow(
                     &colored,

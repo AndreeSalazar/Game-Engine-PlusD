@@ -54,26 +54,36 @@ mat4 jointPose(uint base,uint joint,uint frame) {
         m[col][row]=uintBitsToFloat(motion.data[offset+row*4u+col]);
     return m;
 }
-mat4 sampleJointAt(uint joint,float phase,vec3 animation) {
+mat4 sampleJointAt(uint joint,float phase,vec3 animation,bool previous) {
     uint base=9u+5u*motion.data[1];
     uint frames=motion.data[3];
     uint a=uint(phase);
     float weight=animation.y;
     uint extra=base+12u*frames*motion.data[2];
-    bool blend=animation.x>=0.0 && extra<uint(motion.data.length()) && weight<1.0;
+    // Bit 1 denotes the optional Director palette; bit 0 is valid history.
+    bool directed=probeData.animation.w>=2.0;
+    uint legacyCount=uint(motion.data.length());
+    if(directed) legacyCount-=3u+24u*motion.data[2];
+    mat4 locomotion;
+    if(directed){
+        uint palette=legacyCount+2u+(previous?12u*motion.data[2]:0u);
+        locomotion=jointPose(palette,joint,0u);
+    }else{
+    bool blend=animation.x>=0.0 && extra<legacyCount && weight<1.0;
     mat4 walking=mat4(0.0);
     if (!blend || weight>0.0)
         walking=(1.0-fract(phase))*jointPose(base,joint,a)+fract(phase)*jointPose(base,joint,min(a+1u,frames-1u));
-    mat4 locomotion=walking;
+    locomotion=walking;
     if(blend){
         uint count=motion.data[extra];
         float t=fract(animation.z/uintBitsToFloat(motion.data[extra+1u]))*float(count-1u);
         mat4 idle=(1.0-fract(t))*jointPose(extra+2u,joint,uint(t))+fract(t)*jointPose(extra+2u,joint,min(uint(t)+1u,count-1u));
         locomotion=idle*(1.0-weight)+walking*weight;
     }
-    if(probeData.eye.w>=1.0 && extra+1u<uint(motion.data.length())){
+    }
+    if(!previous && probeData.eye.w>=1.0 && extra+1u<legacyCount){
         uint action=extra+2u+12u*motion.data[2]*motion.data[extra];
-        if(action+1u<uint(motion.data.length()) && motion.data[action]>=0x50414331u && motion.data[action]<=0x50414334u){
+        if(action+1u<legacyCount && motion.data[action]>=0x50414331u && motion.data[action]<=0x50414334u){
             float u=clamp(probeData.eye.w-1.,0.,1.);
             uint n=motion.data[action+1u];
             uint clipBase=action+2u+motion.data[2];
@@ -96,10 +106,10 @@ mat4 sampleJointAt(uint joint,float phase,vec3 animation) {
     }
     return locomotion;
 }
-mat4 sampleBodyPose(uvec4 joints, vec4 weights, float phase, vec3 animation) {
+mat4 sampleBodyPose(uvec4 joints, vec4 weights, float phase, vec3 animation,bool previous) {
     mat4 pose=mat4(0.0);
     for(int j=0;j<4;j++) if(weights[j]>0.0)
-        pose+=weights[j]*sampleJointAt(joints[j],phase,animation);
+        pose+=weights[j]*sampleJointAt(joints[j],phase,animation,previous);
     return pose;
 }
 
@@ -119,9 +129,10 @@ vec3 actorPosition(vec3 point, vec3 pivot, vec4 transform, float walkTime) {
     return point+transform.xyz;
 }
 
-mat4 sampleRibbonPose(uint vertex, vec3 point, vec3 pivot, float phase, vec3 animation, float seconds) {
+mat4 sampleRibbonPose(uint vertex, vec3 point, vec3 pivot, float phase, vec3 animation, float seconds,bool previous) {
     uint head=motion.data[8]&2047u;
-    mat4 pose=sampleJointAt(head,phase,animation);
+    mat4 pose=sampleJointAt(head,phase,animation,previous);
+    if(probeData.animation.w>=2.0) return pose;
     // Each strand is stored as pairs of eight vertices running from root to tip.
     uint ribbonVertex=vertex-motion.data[1];
     float tip=float((ribbonVertex/2u)%8u)/7.0;
@@ -130,7 +141,7 @@ mat4 sampleRibbonPose(uint vertex, vec3 point, vec3 pivot, float phase, vec3 ani
         float duration=uintBitsToFloat(motion.data[4]);
         float walkSeconds=animation.x<0.0?seconds:animation.x;
         float delayed=fract(max(0.0,walkSeconds-lag)/duration)*float(motion.data[3]-1u);
-        mat4 past=sampleJointAt(head,delayed,vec3(animation.xy,max(0.0,animation.z-lag)));
+        mat4 past=sampleJointAt(head,delayed,vec3(animation.xy,max(0.0,animation.z-lag)),previous);
         vec3 delta=((past-pose)*vec4(point-pivot,1.0)).xyz;
         pose[3].xyz+=delta*min(1.0,0.028/max(length(delta),0.0001));
     }
@@ -328,25 +339,25 @@ void main() {
             // Authored optional prop visibility during a pose override; all its
             // triangles are independently marked in the asset.
             if(probeData.eye.w>=1.0 && (skinKind&0x80000000u)!=0u){gl_Position=vec4(2,2,0,1);return;}
-            pose=sampleBodyPose(ids,weights,phase,animation);
+            pose=sampleBodyPose(ids,weights,phase,animation,false);
             kind=float(skinKind&0x7fffffffu);
-            trackSurface=camera.up_near.w>=0.0 && probeData.animation.w>0.5 &&
+            trackSurface=camera.up_near.w>=0.0 && mod(probeData.animation.w,2.0)>0.5 &&
                       (kind==3.0 || kind==4.0 || kind==5.0) && strandFrame.w==0.0;
             if(trackSurface){
                 vec3 oldAnimation=probeData.animation.xyz;
                 float oldPhase=walkPhase(oldAnimation.x,camera.previous_seconds);
-                mat4 oldPose=sampleBodyPose(ids,weights,oldPhase,oldAnimation);
+                mat4 oldPose=sampleBodyPose(ids,weights,oldPhase,oldAnimation,true);
                 previousPoint=actorPosition(pivot+(oldPose*vec4(point-pivot,1.0)).xyz,
                                             pivot,probeData.transform,oldAnimation.x);
             }
         } else {
-            pose=sampleRibbonPose(vertex,point,pivot,phase,animation,camera.seconds);
+            pose=sampleRibbonPose(vertex,point,pivot,phase,animation,camera.seconds,false);
             ribbon_side=float((vertex-motion.data[1])%2u);
-            trackSurface=camera.up_near.w>=0.0 && probeData.animation.w>0.5;
+            trackSurface=camera.up_near.w>=0.0 && mod(probeData.animation.w,2.0)>0.5;
             if(trackSurface){
                 vec3 oldAnimation=probeData.animation.xyz;
                 float oldPhase=walkPhase(oldAnimation.x,camera.previous_seconds);
-                mat4 oldPose=sampleRibbonPose(vertex,point,pivot,oldPhase,oldAnimation,camera.previous_seconds);
+                mat4 oldPose=sampleRibbonPose(vertex,point,pivot,oldPhase,oldAnimation,camera.previous_seconds,true);
                 previousPoint=actorPosition(pivot+(oldPose*vec4(point-pivot,1.0)).xyz,
                                             pivot,probeData.transform,oldAnimation.x);
                 if(strandFrame.w!=0.0){

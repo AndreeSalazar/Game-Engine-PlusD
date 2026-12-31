@@ -268,6 +268,23 @@ fn report_inner(
             "actor",
         )?;
     }
+    if let Some(director) = v.get("animation_director") {
+        let recipe = field(director, "graph").ok_or("director graph missing")?;
+        let bank = field(director, "bank").ok_or("director bank missing")?;
+        let demand =
+            if std::env::var_os("PLUSD_DIRECTOR").as_deref() == Some(std::ffi::OsStr::new("1")) {
+                Demand::Boot
+            } else {
+                Demand::Deferred
+            };
+        let recipe_id = b.file(&relative(base, recipe)?, Kind::Manifest, demand, &[scene])?;
+        let _ = b.file(
+            &relative(base, bank)?,
+            Kind::Animation,
+            demand,
+            &[scene, recipe_id],
+        )?;
+    }
     let high = matches!(project.surface_quality, SurfaceQuality::High);
     let mut lvc_rows = Vec::new();
     if let Some(layers) = v.get("layers").and_then(Value::as_array) {

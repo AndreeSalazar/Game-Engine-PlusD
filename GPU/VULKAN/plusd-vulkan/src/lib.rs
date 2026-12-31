@@ -51,7 +51,7 @@ pub use present::Present;
 #[cfg(feature = "preview")]
 pub use present::{
     EyeStats, FractureBurst, GlassPane, LocalSpotShadow, SmokeTrail, WinterContact, WinterLook,
-    WorldBurst, storm_slots,
+    WorldBurst, reserve_director_palette, storm_slots,
 };
 #[cfg(feature = "preview")]
 pub use scene::TerrainView;

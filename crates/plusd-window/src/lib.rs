@@ -184,6 +184,7 @@ pub enum Key {
     F9,
     F10,
     Escape,
+    Shift,
 }
 
 type CallbackResult = Result<(), Box<dyn Error>>;
@@ -393,6 +394,7 @@ impl<F: FnMut(&Window, Event) -> CallbackResult> ApplicationHandler for App<'_, 
                     KeyCode::F9 => Key::F9,
                     KeyCode::F10 => Key::F10,
                     KeyCode::Escape => Key::Escape,
+                    KeyCode::ShiftLeft => Key::Shift,
                     _ => return,
                 };
                 Event::Key {

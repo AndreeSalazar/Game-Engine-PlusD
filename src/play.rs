@@ -252,6 +252,7 @@ impl Play {
             | Key::F9
             | Key::F10
             | Key::Escape
+            | Key::Shift
             | Key::H
             | Key::P => {
                 return None;

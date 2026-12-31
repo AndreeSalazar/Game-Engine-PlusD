@@ -152,3 +152,18 @@ afines en un búfer reutilizable; entrada inválida conserva filas anteriores.
 Una escritura igual bit a bit no necesita transferencia. El ejemplo
 director_graph comprueba estas paletas junto con el grafo. Falta aún encadenar
 la cola Vulkan, historial y pases de render; los datos no prueban FPS.
+
+### M51: consumidor Vulkan opcional (solo animacion)
+
+El adaptador toma las senales de movimiento ya calculadas y selecciona clips,
+transiciones y paletas. No modifica velocidad, colisiones, camara, controles
+ni reglas del juego. La orientacion visual es independiente del estado fisico.
+La receta y el banco se declaran como dependencias del recurso de escena.
+El buffer reutiliza paletas actual/anterior y evita transferir datos identicos;
+la ruta anterior permanece predeterminada y PLUSD_DIRECTOR=1 habilita el piloto.
+Prueba local: 390 cuadros y ocho estados, sin mensajes VUID/SYNC en el registro;
+228 pruebas del binario y Clippy correctos. Comparacion fija de 858 cuadros:
+15 eventos externos identicos con director apagado/encendido; 181.17/175.11 FPS
+(720p, RTX 3060, validacion habilitada; no equivale a certificacion global).
+Pendiente: contactos IK en terreno irregular, capas de acciones adicionales,
+y validacion visual de cada clip; no se amplian las reglas de juego.
