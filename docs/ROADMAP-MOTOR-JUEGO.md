@@ -10,9 +10,9 @@ CINE, L01-L10, NASM N01-N12, y MCPU01-32 permanece vigente.
 
 | Prioridad | Identificador / dueño | Entrega y puerta de salida | Situación |
 |---|---|---|---|
-| 1 | E01 / host, MASTER CPU | clasificador puro P01, medición P02 de RAM/VRAM por ámbito y CPU por hilo, tiempos CPU/GPU p95/p99, fallback | parcial: 1.800 cuadros AXIOM medidos, clasificador pendiente |
-| 2 | E02 / composición de trabajos | pool compartido acotado, cuotas por plazo y prioridad, cancelación/generación; pruebas deterministas 1/N workers | diseño, sin pool nuevo promovido |
-| 3 | E03 / plusd-game y visibility | interfaz genérica de niveles de simulación S0–S4; grupos persistentes y promociones sin pérdida de estado | visibilidad de render piloto; simulación por detalle nueva |
+| 1 | E01 / host, MASTER CPU | clasificador puro P01, medición P02 de RAM/VRAM por ámbito y CPU por hilo, tiempos CPU/GPU p95/p99, fallback | [P01 verificado en laboratorio](MASTER-CPU-P01.md); 1.800 cuadros AXIOM medidos; integración y P02 completos pendientes |
+| 2 | E02 / composición de trabajos | pool compartido acotado, cuotas por plazo y prioridad, cancelación/generación; pruebas deterministas 1/N workers | [piloto CPU probado](MASTER-CPU-DESPACHO-01.md); sin activar en runtime |
+| 3 | E03 / plusd-game y visibility | interfaz genérica de niveles de simulación S0–S4; grupos persistentes y promociones sin pérdida de estado | [S0-S4 piloto CPU y banco sintético](MASTER-CPU-DESPACHO-01.md); persistencia y consumidor real pendientes |
 | 4 | E04 / plusd-animation + host | transición TRS y capas, sockets, clips, consumidor Vulkan sin regresión; M35 A/B/A y M36 intacto | M34 banco y M36 verificados; M35 candidato separado |
 | 5 | E05 / plusd-loading | L08 tipos de asset, RAM/caché y subida con fence; L09 cambio de sector/entrada y salida; L10 presión y teletransporte | L01–L07 pilotos, L08 parcial |
 | 6 | E06 / backend Vulkan | H1/H3 coherencia materiales, reflejos, partículas y temporal; medición y optimización por pase; RT selectivo opcional | raster funcional, pruebas CINE globales abiertas |
@@ -48,4 +48,4 @@ Clippy, banco real y evidencia local si aplica. No promover por un número
 de FPS ni porque existe un documento; no modificar runtime oficial mientras
 el usuario juega o si el candidato tiene regresión. El margen CPU se dedica
 a tareas con valor observable, no a ocupar todos los hilos deliberadamente.
-La próxima implementación es E01, empezando por P01 (clasificador puro).
+P01 cuenta con diagnóstico y pruebas puras; E02/E03 con un banco CPU aislado. El siguiente paso es P02 (captura fresca) y el consumidor real en un carril separado.

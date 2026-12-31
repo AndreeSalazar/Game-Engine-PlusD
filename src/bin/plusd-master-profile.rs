@@ -2,8 +2,14 @@
 #![forbid(unsafe_code)]
 #[path = "../master_cpu/adaptive.rs"]
 mod adaptive;
+#[path = "../master_cpu/dispatch.rs"]
+mod dispatch;
+#[path = "../master_cpu/exercise.rs"]
+mod exercise;
 #[path = "../master_cpu/profile.rs"]
 mod profile;
+#[path = "../master_cpu/simulation.rs"]
+mod simulation;
 use profile::*;
 fn main() -> Result<(), String> {
     // Physical topology is supplied explicitly, not inferred from logical count.
@@ -102,6 +108,9 @@ fn main() -> Result<(), String> {
                 })
             );
         }
+    }
+    if exercise {
+        exercise::run(initial.initial_workers, initial.tier)?;
     }
     println!("diagnostic only; not a reservation, runtime policy activation, or FPS benchmark");
     Ok(())

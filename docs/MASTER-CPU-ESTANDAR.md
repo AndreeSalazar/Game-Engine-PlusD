@@ -181,4 +181,4 @@ las modificaciones ni sustituir el Runtime oficial hasta pasar sus gates.
 
 ## 6. Ampliación 0.2: medición y leyes 25–32
 
-[MCPU-P02.1](MASTER-CPU-MEDICION-01.md) contiene ocho reglas adicionales de evidencia, resultados de RAM/VRAM/CPU/GPU medidos en el proceso y prioridades por carril. El clasificador y la política adaptativa aún no se han implementado.
+[MCPU-P02.1](MASTER-CPU-MEDICION-01.md) contiene ocho reglas adicionales de evidencia, resultados de RAM/VRAM/CPU/GPU medidos en el proceso y prioridades por carril. El [clasificador P01](MASTER-CPU-P01.md) y [piloto de despacho y S0-S4](MASTER-CPU-DESPACHO-01.md) se verificaron en laboratorio. Falta conectar telemetría y consumidores reales.
