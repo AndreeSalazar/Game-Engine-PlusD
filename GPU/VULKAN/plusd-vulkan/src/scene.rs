@@ -37,7 +37,13 @@ pub(crate) struct VisibilitySelection {
     pub reused: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LvcRole {
+    Outgoing(u8),
+    Incoming(u8),
+}
 pub(crate) struct Mesh {
+    pub(crate) lvc_role: Option<LvcRole>,
     pub(crate) vertices: Buffer,
     pub(crate) indices: Buffer,
     pub(crate) count: u32,
@@ -53,6 +59,7 @@ pub(crate) struct Mesh {
     pub(crate) shadow_reusable: bool,
     pub(crate) shadow_static: bool,
     pub(crate) atlas_only: bool,
+    pub(crate) authored_only: bool,
 }
 
 // PLUSD_ATLAS_ONLY accepts only solid voxel paint, emission and PBR.
@@ -242,6 +249,8 @@ impl Mesh {
         Ok(Self {
             optical_source,
             atlas_only: opaque_voxels(vertices, ribbons.1),
+            lvc_role: None,
+            authored_only: !vertices.is_empty() && vertices.iter().all(|v| v[6] == 438.),
             vertices: Buffer::upload(
                 device,
                 memory,

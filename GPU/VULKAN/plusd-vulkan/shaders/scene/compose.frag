@@ -189,6 +189,7 @@ vec3 resolveHistory(ivec2 pixel, ivec2 size, vec4 scene, vec4 surface, vec3 posi
     bool animated = scene.a == 10.0 || (scene.a >= 3.0 && scene.a <= 6.0);
     vec4 motion = animated ? texelFetch(sceneMotion, pixel, 0) : vec4(0.0);
     if (animated && motion.w < 0.5) return resolved;
+    if(scene.a==438.0 && texelFetch(sceneMotion,pixel,0).w < -1.5) return resolved;
     vec3 displacement = motion.xyz;
     vec4 previous = reprojectOpaque(position + displacement, surface.xyz, scene.a, size);
     bool thin = thinSurface(scene.a);

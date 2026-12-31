@@ -1,3 +1,4 @@
+mod lvc;
 mod prepared;
 pub(crate) use prepared::PreparedRanges;
 mod palette;
@@ -788,6 +789,7 @@ impl Pipeline {
                         &[],
                     );
                 }
+                let lvc = lvc::DrawState::new(self, compose_params[5]);
                 let meshes = std::iter::once(mesh)
                     .chain(
                         layers
@@ -795,8 +797,9 @@ impl Pipeline {
                             .filter(|(id, layer)| layer.visible && Some(**id) != indirect_layer)
                             .map(|(_, m)| m),
                     )
-                    .filter(|m| selection.accepts(m));
+                    .filter(|m| selection.accepts(m) && lvc.accepts(m));
                 let draw = |mesh: &Mesh| {
+                    lvc.bind(command, mesh);
                     if matches!(self.vector_lantern, 5..=12)
                         && self.cull_ranges
                         && self.visibility_trace.is_none()
@@ -891,6 +894,7 @@ impl Pipeline {
                     counter.finish_pass();
                     trace.set(counter);
                 }
+                lvc.restore(command);
                 // The optional indirect eye draw inherits our original pipeline.
                 if current != self.pipeline {
                     self.device.cmd_bind_pipeline(

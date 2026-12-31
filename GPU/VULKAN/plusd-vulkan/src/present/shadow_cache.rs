@@ -29,7 +29,9 @@ impl Stamp {
             return None;
         }
         let mut casters = vec![(t.mesh.shadow_id, t.mesh.index_window)];
-        for layer in t.layers.values().filter(|l| l.visible) {
+        for layer in t.layers.values().filter(|l| {
+            l.visible && !matches!(l.lvc_role, Some(crate::scene::LvcRole::Incoming(_)))
+        }) {
             if !layer.shadow_reusable {
                 return None;
             }
@@ -67,7 +69,9 @@ impl StaticStamp {
         }
         let mut casters = Vec::new();
         let mut counts = [0u64; 2];
-        for mesh in std::iter::once(&t.mesh).chain(t.layers.values().filter(|l| l.visible)) {
+        for mesh in std::iter::once(&t.mesh).chain(t.layers.values().filter(|l| {
+            l.visible && !matches!(l.lvc_role, Some(crate::scene::LvcRole::Incoming(_)))
+        })) {
             counts[usize::from(mesh.shadow_static)] +=
                 u64::from(mesh.index_window.map_or(mesh.count, |(_, c)| c));
             if mesh.shadow_static {

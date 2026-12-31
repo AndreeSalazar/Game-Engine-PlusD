@@ -78,3 +78,5 @@ V4: sustituir el cambio atómico por composición gradual y complementaria
 de 200 ms compatible con cobertura, profundidad, sombras, reflejos y TAA.
 Certificar visualmente y no promover hasta cumplir el presupuesto. V5:
 autoría de assets complejos reales, varios LVC con admisión global y estrés.
+
+V4: [fundido físico verificado](LOADING-13-LVC-FADE.md) de una cadena opaca.

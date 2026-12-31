@@ -36,6 +36,8 @@ mod frame_history;
 #[cfg(feature = "preview")]
 mod local_shadow;
 #[cfg(feature = "preview")]
+mod lvc;
+#[cfg(feature = "preview")]
 mod passes;
 #[cfg(feature = "preview")]
 mod path_frame;

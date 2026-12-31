@@ -764,5 +764,26 @@ void main() {
 #ifdef PLUSD_CINE_FILTER
     pathAux.rgb*=1.-haze;
 #endif
+#ifndef PLUSD_ATLAS_ONLY
+    // LVC uses a 64-rank 8x8 Bayer mask. The same quantized integer
+    // threshold is sent to both opaque draws; no temporal random seed.
+    if (surface_type==438.0 && clock_data.material_view>=1000.0) {
+        uint mode=uint(clock_data.material_view);
+        bool incoming=mode>=2000u;
+        uint q=mode-(incoming?2000u:1000u);
+        if(q<=64u) {
+            uvec2 p=uvec2(gl_FragCoord.xy)&7u;
+            uint rank=0u;
+            for(uint bit=0u;bit<3u;bit++){
+                rank=(rank<<2u)|(((p.x^p.y)&1u)*2u+(p.y&1u));
+                p>>=1u;
+            }
+            bool useNext=rank<q;
+            if(useNext!=incoming)discard;
+            motion.w=-2.0; // local history rejection for blended authored pixels
+        }
+    }
+#endif
+
     target = vec4(mix(color,air,haze),surface_type);
 }

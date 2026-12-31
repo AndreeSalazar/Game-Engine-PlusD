@@ -1,4 +1,4 @@
-//! Single-chain V3 pilot. Atomic native mesh replacement; visual fade is V4.
+//! Single-chain Vulkan pilot. V4 optionally retains both representations for a real fade.
 use super::{
     Error, Layer, Present, Window,
     lvc_manifest::{Recipe, verify_bounds},
@@ -14,6 +14,8 @@ pub(super) struct Pilot {
     controller: Controller,
     policy: Policy,
     pending: Option<Ticket>,
+    fade_enabled: bool,
+    fading: Option<(std::time::Instant, u64, Tier)>,
     retiring: Option<u64>,
     initialized: bool,
     failed: [bool; 3],
@@ -46,6 +48,8 @@ impl Pilot {
                     controller,
                     policy,
                     pending: None,
+                    fade_enabled: std::env::var("PLUSD_LVC_FADE").as_deref() == Ok("1"),
+                    fading: None,
                     retiring: None,
                     initialized: false,
                     failed: [false; 3],
@@ -102,6 +106,35 @@ impl Pilot {
         present: &mut Present<Window>,
         allow_gpu: bool,
     ) -> Result<(), Box<dyn Error>> {
+        if let Some((last, old, tier)) = self.fading {
+            let now = std::time::Instant::now();
+            self.controller
+                .advance(now.saturating_duration_since(last).as_secs_f64())
+                .map_err(|e| format!("{e:?}"))?;
+            if self.controller.retirement().is_some() {
+                present.finish_world_lvc_fade(self.id)?;
+                self.fading = None;
+                self.retiring = Some(old);
+                let n = present
+                    .world_layer_indices(self.id)
+                    .ok_or("LVC final mesh")?;
+                eprintln!(
+                    "LVC_SWAP id={} tier={tier:?} triangles={} old_token={old} new_token={:?} reserved={}",
+                    self.id,
+                    n / 3,
+                    present.world_layer_mesh_token(self.id),
+                    self.controller
+                        .reserved_bytes()
+                        .map_err(|e| format!("{e:?}"))?
+                );
+            } else {
+                let mix = self.controller.draw().mix;
+                present.set_world_lvc_mix(self.id, mix)?;
+                self.fading = Some((now, old, tier));
+            }
+            return Ok(());
+        }
+
         if let Some(token) = self.retiring {
             if present.world_mesh_released(token) {
                 let t = self
@@ -162,6 +195,34 @@ impl Pilot {
             let old = present
                 .world_layer_mesh_token(self.id)
                 .ok_or("LVC missing old mesh")?;
+            if self.fade_enabled {
+                match present.begin_world_lvc_fade(
+                    self.id,
+                    &mesh.vertices,
+                    &mesh.indices,
+                    mesh.uv.as_deref(),
+                ) {
+                    Ok(()) => {
+                        self.controller
+                            .ready(t, t.tier)
+                            .map_err(|e| format!("{e:?}"))?;
+                        self.fading = Some((std::time::Instant::now(), old, t.tier));
+                        eprintln!(
+                            "LVC_FADE_START id={} tier={:?} triangles={} old_token={old}",
+                            self.id,
+                            t.tier,
+                            mesh.indices.len() / 3
+                        );
+                    }
+                    Err(err) => {
+                        self.controller.failed(t).map_err(|e| format!("{e:?}"))?;
+                        self.failed[t.tier as usize] = true;
+                        eprintln!("LVC_FADE_REJECT {err}");
+                    }
+                }
+                return Ok(());
+            }
+
             match present.load_world_layer_with_uv(
                 self.id,
                 &mesh.vertices,

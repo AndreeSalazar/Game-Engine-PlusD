@@ -710,12 +710,17 @@ fn run() -> Result<(), Box<dyn Error>> {
                             qa.prepare(&mut current.present, current.frames, &mut view)?
                         } else if let Some(out) = &lvc_qa {
                             let phase = current.frames / 60;
-                            view.basis = [
-                                [0., 15., [1000., 120., 20., 1000.][phase as usize]],
-                                [1., 0., 0.],
-                                [0., 1., 0.],
-                                [0., 0., -1.],
-                            ];
+                            let depths = [1000., 120., 20., 1000.];
+                            let depth = if phase > 0
+                                && std::env::var_os("PLUSD_LVC_QA_GRADUAL").is_some()
+                            {
+                                let t = ((current.frames % 60) as f32 / 25.).min(1.);
+                                depths[phase as usize - 1] * (1. - t) + depths[phase as usize] * t
+                            } else {
+                                depths[phase as usize]
+                            };
+                            view.basis =
+                                [[0., 15., depth], [1., 0., 0.], [0., 1., 0.], [0., 0., -1.]];
                             view.focal = 1.;
                             view.near = 0.03;
                             view.far = 2000.;
@@ -729,6 +734,12 @@ fn run() -> Result<(), Box<dyn Error>> {
                             if current.frames % 60 == 59 {
                                 eprintln!("LVC_QA frame={} indices={n}", current.frames);
                                 Some(out.join(format!("frame-{:03}.png", current.frames)))
+                            } else if let Some((q, old, new)) = current.present.world_lvc_pair(0) {
+                                eprintln!(
+                                    "LVC_QA_BLEND frame={} q={q} old={old} new={new}",
+                                    current.frames
+                                );
+                                Some(out.join(format!("blend-{:03}-{q:02}.png", current.frames)))
                             } else {
                                 None
                             }
