@@ -10,7 +10,8 @@ param(
     [string]$Bank,
     [string]$Mesh,
     [string]$Skin,
-    [switch]$StartMesh
+    [switch]$StartMesh,
+    [string]$GraphLauncher
 )
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName PresentationCore,PresentationFramework,WindowsBase
@@ -77,7 +78,7 @@ $xaml=@"
      <CheckBox Name="Loop" Content="Bucle" IsChecked="True" Foreground="#E6F0F6" VerticalAlignment="Center" Margin="0,0,14,0"/>
      <ComboBox Name="View" Width="95" SelectedIndex="0" Margin="0,0,14,0"><ComboBoxItem Content="Frente"/><ComboBoxItem Content="Lateral"/><ComboBoxItem Content="3/4"/></ComboBox>
      <CheckBox Name="MeshMode" Content="Malla 3D" Foreground="#E6F0F6" VerticalAlignment="Center" Margin="0,0,14,0"/>
-     <CheckBox Name="Controls" Content="Controles IK" Foreground="#E6F0F6" VerticalAlignment="Center" Margin="0,0,14,0"/><TextBlock Name="Time" VerticalAlignment="Center" Foreground="#E6F0F6"/>
+     <CheckBox Name="Controls" Content="Controles IK" Foreground="#E6F0F6" VerticalAlignment="Center" Margin="0,0,14,0"/><TextBlock Name="Time" VerticalAlignment="Center" Foreground="#E6F0F6"/><Button Name="OpenGraph" Content="Grafo" Width="76" Margin="14,0,0,0" Background="#20364B" Foreground="#E6F0F6"/>
     </StackPanel>
     <Slider Grid.Row="1" Name="Timeline" Minimum="0" Maximum="1" TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"/>
    </Grid>
@@ -96,6 +97,9 @@ $script:Seam=$window.FindName('Seam')
 $script:View=$window.FindName('View')
 $script:Loop=$window.FindName('Loop')
 $script:Play=$window.FindName('Play')
+$graphButton=$window.FindName('OpenGraph')
+$graphButton.IsEnabled=[bool]($GraphLauncher -and (Test-Path -LiteralPath $GraphLauncher))
+$graphButton.Add_Click({if($GraphLauncher -and (Test-Path -LiteralPath $GraphLauncher)){Start-Process -FilePath $GraphLauncher}})
 $script:Controls=$window.FindName('Controls')
 $script:MeshMode=$window.FindName('MeshMode')
 $script:Viewport=$window.FindName('MeshViewport')

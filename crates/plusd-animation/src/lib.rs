@@ -11,7 +11,7 @@ pub use bank::DirectorBank;
 mod director;
 pub use director::{Director, LoopReport, PhasePolicy};
 mod state_graph;
-pub use state_graph::{CycleMarkers, GraphState, StateGraph, StateId};
+pub use state_graph::{CycleMarkers, GraphState, GraphTransition, StateGraph, StateId};
 mod presentation;
 pub use presentation::{BodyClock, Cadence, PresentationClock};
 mod skin;

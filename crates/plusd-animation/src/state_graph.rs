@@ -58,6 +58,14 @@ pub struct GraphState<'a> {
     pub phase: PhasePolicy,
     pub markers: Option<CycleMarkers>,
 }
+/// Optional explicit edge. The host still owns the conditions that request it.
+#[derive(Clone, Copy, Debug)]
+pub struct GraphTransition {
+    pub from: StateId,
+    pub to: StateId,
+    pub fade: f32,
+    pub phase: PhasePolicy,
+}
 struct BoundState {
     name: String,
     clip: usize,
@@ -73,6 +81,7 @@ pub struct StateGraph {
     bank: DirectorBank,
     states: Vec<BoundState>,
     current: StateId,
+    edges: Option<Vec<GraphTransition>>,
 }
 impl StateGraph {
     pub fn bind(
@@ -114,7 +123,51 @@ impl StateGraph {
             bank,
             states: bound,
             current: initial,
+            edges: None,
         })
+    }
+    /// For authored graphs, every transition is explicitly allowed. A missing
+    /// route fails before changing the active pose. Repeated state requests
+    /// remain valid updates even when no self-edge exists.
+    pub fn bind_with_transitions(
+        bank: DirectorBank,
+        states: &[GraphState<'_>],
+        initial: StateId,
+        edges: &[GraphTransition],
+    ) -> Result<Self, &'static str> {
+        if edges.len() > 4096 {
+            return Err("transition limit");
+        }
+        let n = states.len();
+        if n == 0 || n > 128 || initial >= n {
+            return Err("invalid state graph size");
+        }
+        for (i, e) in edges.iter().enumerate() {
+            if e.from >= n
+                || e.to >= n
+                || e.from == e.to
+                || !e.fade.is_finite()
+                || !(0.0..=10.0).contains(&e.fade)
+                || edges[..i].iter().any(|p| p.from == e.from && p.to == e.to)
+            {
+                return Err("invalid or duplicate transition");
+            }
+        }
+        let mut reached = alloc::vec![false;n];
+        reached[initial] = true;
+        for _ in 0..n {
+            for e in edges {
+                if reached[e.from] {
+                    reached[e.to] = true;
+                }
+            }
+        }
+        if reached.iter().any(|v| !*v) {
+            return Err("unreachable graph state");
+        }
+        let mut graph = Self::bind(bank, states, initial)?;
+        graph.edges = Some(edges.to_vec());
+        Ok(graph)
     }
     pub fn state_id(&self, name: &str) -> Option<StateId> {
         self.states.iter().position(|state| state.name == name)
@@ -137,7 +190,20 @@ impl StateGraph {
     pub fn request(&mut self, state: StateId, rate: f32) -> Result<(), &'static str> {
         let to = self.states.get(state).ok_or("unknown graph state")?;
         let from = &self.states[self.current];
-        let phase = match (from.markers, to.markers, to.phase) {
+        let (fade, policy) = if self.current != state {
+            if let Some(edges) = &self.edges {
+                let edge = edges
+                    .iter()
+                    .find(|e| e.from == self.current && e.to == state)
+                    .ok_or("transition not allowed")?;
+                (edge.fade, edge.phase)
+            } else {
+                (to.fade, to.phase)
+            }
+        } else {
+            (to.fade, to.phase)
+        };
+        let phase = match (from.markers, to.markers, policy) {
             (Some(a), Some(b), PhasePolicy::PreserveNormalized) if self.current != state => a
                 .map_to(b, self.bank.director.base_phase())
                 .ok_or("invalid cycle sync")?,
@@ -146,7 +212,7 @@ impl StateGraph {
         };
         self.bank
             .director
-            .play_base_at_phase(to.clip, to.playback, rate, to.fade, phase)?;
+            .play_base_at_phase(to.clip, to.playback, rate, fade, phase)?;
         self.current = state;
         Ok(())
     }
@@ -269,5 +335,28 @@ mod tests {
         }
         assert_eq!(g.director().base_phase(), 0.);
         assert_eq!(g.current(), 1);
+    }
+    #[test]
+    fn explicit_edges_reject_missing_routes_and_bind_reachability() {
+        let states = [spec("a", "idle", None), spec("b", "walk", None)];
+        let edge = GraphTransition {
+            from: 0,
+            to: 1,
+            fade: 0.5,
+            phase: PhasePolicy::Restart,
+        };
+        assert!(StateGraph::bind_with_transitions(bank(), &states, 0, &[]).is_err());
+        assert!(StateGraph::bind_with_transitions(bank(), &states, 0, &[edge, edge]).is_err());
+        let mut g = StateGraph::bind_with_transitions(bank(), &states, 0, &[edge]).unwrap();
+        g.request(1, 1.).unwrap();
+        g.advance(0.25).unwrap();
+        assert!((g.director().pose()[0][3][0] - 0.5).abs() < 1e-5);
+        let phase = g.director().base_phase();
+        let pose = g.director().pose()[0];
+        assert!(g.request(0, 1.).is_err());
+        assert_eq!(g.current(), 1);
+        assert_eq!(g.director().base_phase(), phase);
+        assert_eq!(g.director().pose()[0], pose);
+        g.request(1, 1.2).unwrap();
     }
 }

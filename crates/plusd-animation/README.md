@@ -49,7 +49,7 @@ cada clip viven en datos del proyecto. La ventana nunca ejecuta física.
 - [ ] Importar malla, inverse bind y contratos de material para una vista previa skinned completa.
 
 **B. Locomoción y máquina de estados**
-- [x] StateGraph enlaza estado -> clip y Director::play_base_at_phase ejecuta una única transición.
+- [x] StateGraph enlaza estado -> clip. Rutas explícitas, diagnóstico de estados no alcanzables y fundidos por conexión (M49).
 - [x] Reposo, caminar, correr, atrás, lateral izquierda/derecha y giro en sitio: clips reales probados en el grafo CPU.
 - [x] Loop y Once; solicitudes repetidas no reinician el reloj.
 - [x] Fades interrumpibles desde la pose actual; velocidad y fase parametrizables.
@@ -92,8 +92,8 @@ cada clip viven en datos del proyecto. La ventana nunca ejecuta física.
 - [x] Exportador de inspección que consume la pose real del Director (examples/director_inspect.rs).
 - [x] Ventana nativa de inspección inicial (tools/animation/DirectorInspector.ps1), sin evaluator duplicado.
 - [x] Vista previa de malla skinned con colores de cara y tres vistas (M48: caché bajo demanda, presupuesto y huella de origen). Cámara orbital continua, suelo/contactos, huesos seleccionables y máscaras coloreadas aún pendientes.
-- [ ] Grafo editable con estados/conexiones, controles de velocidad, mezcla de capas y transición a cualquier clip.
-- [ ] Timeline con marcas de contacto / eventos, edición reversible, preview de cambios y diagnóstico de pendiente.
+- [x] Grafo editable con estados, conexiones, selección de clip, ritmo, fase y fundido. Validación Rust y guardado con respaldo (M49).
+- [ ] Timeline con marcas de contacto / eventos, preview visual de cambios, edición de capas y diagnóstico de pendiente.
 - [ ] Generación de manifiesto/versionado del proyecto, exportar para runtime y reapertura sin errores.
 - [ ] Herramienta de análisis visual con escenarios automatizados; vista juego en paralelo a vista previa.
 - [ ] Posible Motion Matching, solo al tener biblioteca suficiente y métricas; no reemplazar la base sin necesidad.
@@ -127,3 +127,15 @@ genera por clip, con límite de 256 MiB por clip y 512 MiB por carpeta, más SHA
 del banco, malla y pesos. Si difiere la identidad o se excede el presupuesto,
 conservar el esqueleto es preferible a datos obsoletos. ASH con colores mixtos
 requiere una vista texturizada futura. No equivale a iluminación PBR Vulkan.
+
+### Grafo editable M49
+
+StateGraph::bind_with_transitions valida rutas explícitas, duplicados, estados
+inalcanzables y límites antes de iniciar. Una transición no declarada se rechaza
+sin modificar la pose. El ejemplo director_graph valida recetas JSON del taller
+y recorre cada arista usando el mismo Director; no son reglas de juego. El editor
+nativo DirectorGraphEditor.ps1 guarda solo recetas válidas y conserva copia
+anterior; invalidez o modificación externa no sobrescriben la receta.
+Pruebas de viaje a cada estado, cambio de fade y guardado con respaldo se hacen
+en copias. Queda pendiente reproducir en la vista 3D la mezcla seleccionada y
+conectar el consumidor Vulkan sin regresión.

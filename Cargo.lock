@@ -1415,6 +1415,8 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "plusd-cpu-kernels",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
