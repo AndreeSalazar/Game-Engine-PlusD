@@ -6,3 +6,6 @@ pub mod adaptive;
 pub mod profile;
 #[path = "master_cpu/telemetry.rs"]
 pub mod telemetry;
+
+#[path = "master_cpu/memory.rs"]
+pub mod memory;
