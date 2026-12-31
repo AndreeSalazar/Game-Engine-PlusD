@@ -4,9 +4,9 @@ use super::{
     lvc_manifest::{Recipe, verify_bounds},
     streaming::Cache,
 };
-use plusd_lvc::{Admission, Controller, Policy, Ticket, Tier, View};
-use serde_json::Value;
-use std::path::Path;
+use plusd_lvc::{Admission, Controller, Policy, Ticket, Tier};
+mod director;
+pub(super) use director::Director;
 const CAP: u64 = 8 * 1024 * 1024;
 pub(super) struct Pilot {
     pub id: usize,
@@ -19,45 +19,30 @@ pub(super) struct Pilot {
     retiring: Option<u64>,
     initialized: bool,
     failed: [bool; 3],
+    retry_at: std::time::Instant,
 }
 impl Pilot {
-    pub(super) fn parse(root: &Path, bytes: &[u8]) -> Result<Option<Self>, Box<dyn Error>> {
-        let v: Value = serde_json::from_slice(bytes)?;
-        let mut pilot = None;
-        for (id, l) in v
-            .get("layers")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .enumerate()
-        {
-            if let Some(recipe) = Recipe::parse(root, l)? {
-                if pilot.is_some() {
-                    return Err("LVC V3 pilot supports one chain only".into());
-                }
-                if recipe.candidates[0].source_bytes > 1024 * 1024
-                    || recipe.candidates[0].gpu_bytes > CAP
-                {
-                    return Err("LVC V3 base exceeds boot budget".into());
-                }
-                let policy = Policy::new(2., 1., 0.2).map_err(|e| format!("{e:?}"))?;
-                let controller = Controller::new(recipe.chain, Tier::Low, policy);
-                pilot = Some(Self {
-                    id,
-                    recipe,
-                    controller,
-                    policy,
-                    pending: None,
-                    fade_enabled: std::env::var("PLUSD_LVC_FADE").as_deref() == Ok("1"),
-                    fading: None,
-                    retiring: None,
-                    initialized: false,
-                    failed: [false; 3],
-                });
-            }
-        }
-        Ok(pilot)
+    fn new(id: usize, recipe: Recipe) -> Result<Self, Box<dyn Error>> {
+        let policy = Policy::new(2., 1., 0.2).map_err(|e| format!("{e:?}"))?;
+        let controller = Controller::new(recipe.chain, Tier::Low, policy);
+        Ok(Self {
+            id,
+            recipe,
+            controller,
+            policy,
+            pending: None,
+            fade_enabled: std::env::var("PLUSD_LVC_FADE").as_deref() == Ok("1"),
+            fading: None,
+            retiring: None,
+            initialized: false,
+            failed: [false; 3],
+            retry_at: std::time::Instant::now(),
+        })
     }
+    fn busy(&self) -> bool {
+        self.pending.is_some() || self.fading.is_some() || self.retiring.is_some()
+    }
+
     pub(super) fn ensure_base(
         &mut self,
         layers: &mut [Layer],
@@ -105,6 +90,9 @@ impl Pilot {
         cache: &mut Cache,
         present: &mut Present<Window>,
         allow_gpu: bool,
+        desired: Option<Tier>,
+        start_request: bool,
+        cap: u64,
     ) -> Result<(), Box<dyn Error>> {
         if let Some((last, old, tier)) = self.fading {
             let now = std::time::Instant::now();
@@ -148,18 +136,14 @@ impl Pilot {
                 return Ok(());
             }
         }
-        let Some((view, _)) = present.previous_scene_view() else {
+        let Some(desired) = desired else {
             return Ok(());
         };
-        let Some(v) = projected_view(view, self.recipe.bounds, present.extent()[1]) else {
-            return Ok(());
-        };
-        let desired = self
-            .policy
-            .desired(self.recipe.chain, self.controller.active(), v, None)
-            .map_err(|e| format!("{e:?}"))?;
         if let Some(t) = self.pending {
-            if desired != t.tier {
+            let active = self.controller.active();
+            let still_useful =
+                (t.tier > active && t.tier <= desired) || (t.tier < active && t.tier >= desired);
+            if !still_useful {
                 if cache.lvc_finished() {
                     let _ = cache.lvc_take();
                     self.controller.failed(t).map_err(|e| format!("{e:?}"))?;
@@ -176,6 +160,14 @@ impl Pilot {
                 ) as u64)
                     < c.gpu_bytes
             {
+                if cache.lvc_finished() {
+                    let _ = cache.lvc_take();
+                    self.controller.failed(t).map_err(|e| format!("{e:?}"))?;
+                    self.pending = None;
+                    self.retry_at =
+                        std::time::Instant::now() + std::time::Duration::from_millis(250);
+                    eprintln!("LVC_PRESSURE_RELEASE id={} tier={:?}", self.id, t.tier);
+                }
                 return Ok(());
             }
             if !cache.lvc_finished() {
@@ -251,22 +243,24 @@ impl Pilot {
                     eprintln!("LVC_UPLOAD_REJECT {err}");
                 }
             }
-        } else if !self.failed[desired as usize]
+        } else if start_request
+            && !self.failed[desired as usize]
             && let Admission::Request(ticket) = self
                 .controller
-                .request(desired, CAP)
+                .request(desired, cap)
                 .map_err(|e| format!("{e:?}"))?
         {
             if cache.lvc_request(&self.recipe.layers[ticket.tier as usize]) {
                 self.pending = Some(ticket);
                 eprintln!(
-                    "LVC_REQUEST generation={} tier={:?} depth={:.3}",
-                    ticket.generation, ticket.tier, v.near_depth_m
+                    "LVC_REQUEST generation={} tier={:?} id={}",
+                    ticket.generation, ticket.tier, self.id
                 );
             } else {
                 self.controller
                     .failed(ticket)
                     .map_err(|e| format!("{e:?}"))?;
+                self.retry_at = std::time::Instant::now() + std::time::Duration::from_millis(50);
             }
         }
         Ok(())
@@ -280,39 +274,4 @@ fn verified(
     verify_bounds(mesh, bounds, c.error_m).is_ok()
         && plusd_loading::gpu::packed_geometry_bytes(mesh.vertices.len(), mesh.indices.len())
             .is_some_and(|n| n as u64 == c.gpu_bytes)
-}
-fn projected_view(
-    view: plusd_vulkan::TerrainView,
-    bounds: [[f32; 3]; 2],
-    height_px: u32,
-) -> Option<View> {
-    let [eye, _, _, forward] = view.basis;
-    let mut depth = f64::INFINITY;
-    let mut far = f64::NEG_INFINITY;
-    for i in 0..8 {
-        let d = (0..3)
-            .map(|axis| {
-                (f64::from(bounds[(i >> axis) & 1][axis]) - f64::from(eye[axis]))
-                    * f64::from(forward[axis])
-            })
-            .sum::<f64>();
-        depth = depth.min(d);
-        far = far.max(d);
-    }
-    if !depth.is_finite()
-        || !far.is_finite()
-        || view.focal <= 0.
-        || !view.focal.is_finite()
-        || height_px == 0
-    {
-        return None;
-    }
-    if far <= 0. {
-        depth = 1e9;
-    }
-    Some(View {
-        near_depth_m: depth,
-        height_px,
-        vertical_fov_rad: 2. * (1. / f64::from(view.focal)).atan(),
-    })
 }

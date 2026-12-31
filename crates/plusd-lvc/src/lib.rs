@@ -1,5 +1,6 @@
 //! LVC: visual representation policy, not a renderer or physics authority.
 #![forbid(unsafe_code)]
+pub mod priority;
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
 pub enum Tier {
     Low,

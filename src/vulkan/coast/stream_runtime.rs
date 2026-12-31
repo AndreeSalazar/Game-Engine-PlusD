@@ -24,9 +24,8 @@ impl Coast {
         {
             self.lvc_pilot = None;
         }
-        let lvc_id = self.lvc_pilot.as_ref().map(|p| p.id);
         for (id, layer) in self.layers.iter_mut().enumerate() {
-            if Some(id) == lvc_id {
+            if self.lvc_pilot.as_ref().is_some_and(|p| p.contains(id)) {
                 continue;
             }
             let [x, z, xx, zz] = layer.bounds;
@@ -173,7 +172,7 @@ impl Coast {
             }
             cache.schedule(&self.layers, pos, forecast);
             if let Some(pilot) = &mut self.lvc_pilot {
-                pilot.update(cache, present, !mandatory_upload)?;
+                pilot.update(cache, present, !mandatory_upload, pos, forecast)?;
             }
         }
         if let Some(mission) = &mut self.outbreak {

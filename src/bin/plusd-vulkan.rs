@@ -464,7 +464,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut lv_lifecycle = lv_lifecycle_qa::Lifecycle::from_env(&title, limit)?;
     #[cfg(feature = "vulkan-preview")]
     let lvc_qa = if std::env::var("PLUSD_LVC_QA").as_deref() == Ok("1") {
-        if title != "QA-LVC-V3"
+        if !matches!(title.as_str(), "QA-LVC-V3" | "QA-LVC-Multi")
             || limit != 240
             || std::env::var("PLUSD_LVC").as_deref() != Ok("1")
             || std::env::var_os("PLUSD_VK_ENTRADA_FIJA").is_none()
@@ -708,6 +708,35 @@ fn run() -> Result<(), Box<dyn Error>> {
                         }
                         let lifecycle_capture = if let Some(qa) = &mut lv_lifecycle {
                             qa.prepare(&mut current.present, current.frames, &mut view)?
+                        } else if let Some(out) = &lvc_qa
+                            && title == "QA-LVC-Multi"
+                        {
+                            let turn = current.frames >= 120;
+                            let sign = if turn { -1. } else { 1. };
+                            view.basis =
+                                [[0., 1., 0.], [sign, 0., 0.], [0., 1., 0.], [0., 0., -sign]];
+                            view.focal = 1.;
+                            view.near = 0.03;
+                            view.far = 2000.;
+                            let mut counts = [0usize; 3];
+                            for (id, n) in counts.iter_mut().enumerate() {
+                                *n = current
+                                    .present
+                                    .world_layer_indices(id)
+                                    .ok_or("LVC multi missing base")?;
+                                if ![96, 384, 1536].contains(n) {
+                                    return Err("LVC multi invalid representation".into());
+                                }
+                            }
+                            if current.frames == 119 || current.frames == 239 {
+                                eprintln!(
+                                    "LVC_MULTI_QA frame={} indices={} {} {}",
+                                    current.frames, counts[0], counts[1], counts[2]
+                                );
+                                Some(out.join(format!("multi-{:03}.png", current.frames)))
+                            } else {
+                                None
+                            }
                         } else if let Some(out) = &lvc_qa {
                             let phase = current.frames / 60;
                             let depths = [1000., 120., 20., 1000.];

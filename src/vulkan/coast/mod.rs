@@ -83,7 +83,7 @@ pub struct Coast {
     #[serde(skip)]
     stream_cache: Option<streaming::Cache>,
     #[serde(skip)]
-    lvc_pilot: Option<lvc_runtime::Pilot>,
+    lvc_pilot: Option<lvc_runtime::Director>,
     #[serde(skip)]
     loading_audit: bool,
     #[serde(skip)]
@@ -436,7 +436,7 @@ impl Coast {
                 .parent()
                 .ok_or("scene parent")?
                 .to_path_buf();
-            coast.lvc_pilot = lvc_runtime::Pilot::parse(&root, &bytes)?;
+            coast.lvc_pilot = lvc_runtime::Director::parse(&root, &bytes)?;
         }
         coast.loading_audit = std::env::var_os("PLUSD_LOADING_AUDIT").is_some();
         Ok(coast)

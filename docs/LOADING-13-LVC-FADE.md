@@ -82,3 +82,5 @@ objetos con relevancia/presupuesto compartido y prioridad de colisiones.
 Pruebas de presión, giro brusco durante fade, resize, TAA, reflejos de
 suelo mojado y comparación de pacing real. No activar producción antes
 de esas pruebas de escala.
+
+V5.1: [Director inteligente y presupuesto común](LOADING-14-LVC-DIRECTOR.md), banco real multicapas.
