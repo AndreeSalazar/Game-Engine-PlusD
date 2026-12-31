@@ -146,9 +146,11 @@ impl LocalPose {
 mod bridge;
 mod events;
 mod follow;
+mod layers;
 pub use bridge::{BridgeReport, PoseBridge};
 pub use events::{AnimationEvents, AnimationMarker, MarkerHit, MarkerReport, MarkerTrack};
 pub use follow::{FollowJoint, FollowRecipe, FollowReport, SecondaryPose};
+pub use layers::{JointMask, PriorityLayer};
 
 #[derive(Clone, Copy)]
 struct Fade {
@@ -182,6 +184,7 @@ struct Layer {
 /// Externally timed, ordered local pose layer. The caller selects clip, phase,
 /// and mask; the Director only samples and composes transforms. Higher entries
 /// in a layer slice override lower entries on overlapping joints.
+#[derive(Clone, Copy)]
 pub struct PhaseLayer<'a> {
     pub clip: usize,
     pub phase: f32,

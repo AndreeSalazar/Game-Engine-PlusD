@@ -311,3 +311,28 @@ IDs exactos por reloj a 24, 60 y 120 Hz; cuantizacion maxima 0.001 ms, 8.333 ms,
 pausa, seek, overflow y giro de variantes conservan el reloj y matrices del
 Director original. El despacho es de base; las capas externas requeriran
 un seguimiento explicito independiente si se necesitan eventos de capa.
+
+### M64: mascaras jerarquicas y prioridades explicitas
+
+`JointMask::subtrees` prepara pesos locales por ramas: las inclusiones
+superpuestas toman el maximo, las exclusiones ganan, y `protect_paths`
+retira el joint protegido y sus ancestros del peso de esa capa. No confundir
+una mascara local con fijar un joint en el mundo si otro layer mueve un
+ancestro. `PriorityLayer` ordena hasta 16 capas por prioridad explicita,
+rechaza prioridades duplicadas y reutiliza el compositor existente sin
+asignaciones por frame. La capa superior de peso parcial no elimina
+bruscamente a la inferior; funde con ella. Una solicitud invalida no
+modifica la pose ni el reloj. El adaptador Vulkan usa ahora la misma
+construccion de mascaras y conserva el orden de presentacion anterior
+(diagonal, hold, cue anterior, cue actual, travesia, cola aerea).
+
+Auditoria del banco candidato real M62: 100 clips, 115 joints, 240 ticks
+a 60 Hz, tres capas de torso, cabeza y brazo sobre una marcha. Seis
+permutaciones exactas frente al compositor ordenado: 165600 matrices;
+12960 matrices de apoyos y rutas protegidas intactas. Cambios visibles en
+cabeza (0.123217) y mano (0.141896), maximo delta de componentes de matriz,
+no una medida de calidad artistica. 48 tests de crate con recipe y 228
+del binario Vulkan; Clippy y estructura aprobados. No cambia el banco
+oficial, ni GameLogic, ni sustituye una revision visual de la marcha.
+
+    cargo run --offline --release -p plusd-animation --example director_priority_audit -- BANK_M62

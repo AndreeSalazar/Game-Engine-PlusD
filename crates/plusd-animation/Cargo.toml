@@ -24,3 +24,11 @@ plusd-cpu-kernels = { path = "../plusd-cpu-kernels" }
 [[example]]
 name = "director_graph"
 required-features = ["recipe"]
+
+[[example]]
+name = "director_marker_audit"
+required-features = ["recipe"]
+
+[[example]]
+name = "director_follow_audit"
+required-features = ["recipe"]

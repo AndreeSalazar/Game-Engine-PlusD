@@ -2,7 +2,7 @@
 //! and traversal signals; never decides movement, damage or world state.
 use plusd_animation::{
     ContactFrame, ContactSettings, FollowRecipe, FootContacts, FootSpec, GraphRecipe, GripContact,
-    Interpolation, PhaseLayer, PoseBridge, SecondaryPose, StateGraph,
+    Interpolation, JointMask, PhaseLayer, PoseBridge, PriorityLayer, SecondaryPose, StateGraph,
 };
 use serde::Deserialize;
 
@@ -85,7 +85,7 @@ impl Cue {
 struct Hold {
     clip: usize,
     duration: f32,
-    mask: Vec<f32>,
+    mask: JointMask,
     maximum: f32,
     weight: f32,
 }
@@ -128,6 +128,23 @@ fn clip(names: &[String], name: &str) -> Result<usize, &'static str> {
         .iter()
         .position(|n| n == name)
         .ok_or("presentation clip absent")
+}
+fn priority_layer(
+    priority: i32,
+    clip: usize,
+    phase: f32,
+    weight: f32,
+    mask: &[f32],
+) -> PriorityLayer<'_> {
+    PriorityLayer {
+        priority,
+        layer: PhaseLayer {
+            clip,
+            phase,
+            weight,
+            mask,
+        },
+    }
 }
 fn approach(old: f32, goal: f32, dt: f32) -> f32 {
     old + (goal - old).clamp(-dt * 8., dt * 8.)
@@ -191,20 +208,8 @@ impl Presentation {
             {
                 return Err("invalid hold layer");
             }
-            let mut mask = vec![0.; n];
-            for (j, v) in mask.iter_mut().enumerate() {
-                let mut x = j;
-                for _ in 0..n {
-                    if h.roots.contains(&x) {
-                        *v = 1.;
-                        break;
-                    }
-                    let Some(Some(p)) = d.joint_parent(x) else {
-                        break;
-                    };
-                    x = p;
-                }
-            }
+            let roots: Vec<_> = h.roots.iter().map(|&j| (j, 1.)).collect();
+            let mask = JointMask::subtrees(d, &roots, &[])?;
             d.set_clip_interpolation(i, Interpolation::Linear)?;
             let duration = d.clip_duration(i).ok_or("hold duration")?;
             let _ = d.smooth_closed_loop(i, (1. / 24f32).min(duration / 2.));
@@ -392,20 +397,10 @@ impl Presentation {
         ground: impl FnMut([f32; 2]) -> Option<f32>,
     ) -> Result<(f32, bool), &'static str> {
         let dt = std::mem::take(&mut self.dt);
-        let mut layers: [PhaseLayer<'_>; 4] = core::array::from_fn(|_| PhaseLayer {
-            clip: 0,
-            phase: 0.,
-            weight: 0.,
-            mask: full,
-        });
+        let mut layers = [priority_layer(0, 0, 0., 0., full); 4];
         let mut len = 0;
         if let Some((i, p, w)) = diagonal {
-            layers[len] = PhaseLayer {
-                clip: i,
-                phase: p,
-                weight: w,
-                mask: full,
-            };
+            layers[len] = priority_layer(10, i, p, w, full);
             len += 1;
         }
         let traversal_sample = traversal.and_then(|v| {
@@ -424,25 +419,23 @@ impl Presentation {
                 dt,
             );
             if h.weight > 0.001 {
-                layers[len] = PhaseLayer {
-                    clip: h.clip,
-                    phase: (self.clock / h.duration).fract(),
-                    weight: h.weight,
-                    mask: &h.mask,
-                };
+                layers[len] = priority_layer(
+                    20,
+                    h.clip,
+                    (self.clock / h.duration).fract(),
+                    h.weight,
+                    h.mask.weights(),
+                );
                 len += 1;
             }
         }
         if traversal.is_none() && action.is_none() {
-            for q in [self.previous, self.cue].into_iter().flatten() {
+            for (order, q) in [self.previous, self.cue].into_iter().enumerate() {
+                let Some(q) = q else { continue };
                 let weight = q.weight();
                 if weight > 0.001 {
-                    layers[len] = PhaseLayer {
-                        clip: q.clip,
-                        phase: q.phase(),
-                        weight,
-                        mask: full,
-                    };
+                    layers[len] =
+                        priority_layer(30 + order as i32, q.clip, q.phase(), weight, full);
                     len += 1;
                 }
             }
@@ -452,25 +445,21 @@ impl Presentation {
                 eprintln!("Director traversal slot={slot} clip={clip}");
             }
             self.last_traversal = Some(slot);
-            layers[0] = PhaseLayer {
-                clip,
-                phase,
-                weight: 1.,
-                mask: full,
-            };
+            layers[0] = priority_layer(40, clip, phase, 1., full);
             len = 1;
             if slot == 4
                 && let Some(tail) = self.air_tail
             {
-                layers[0].phase = (phase / 0.65).min(1.);
+                layers[0].layer.phase = (phase / 0.65).min(1.);
                 let p = ((phase - 0.45) / 0.20).clamp(0., 1.);
                 if p > 0. {
-                    layers[1] = PhaseLayer {
-                        clip: tail,
-                        phase: ((phase - 0.45) / 0.55).clamp(0., 1.),
-                        weight: p * p * (3. - 2. * p),
-                        mask: full,
-                    };
+                    layers[1] = priority_layer(
+                        41,
+                        tail,
+                        ((phase - 0.45) / 0.55).clamp(0., 1.),
+                        p * p * (3. - 2. * p),
+                        full,
+                    );
                     len = 2;
                 }
             }
@@ -478,7 +467,9 @@ impl Presentation {
             self.last_traversal = None;
         }
         let active = frame.is_some_and(|f| f.enabled) && traversal.is_none();
-        graph.director_mut().compose_phase_layers(&layers[..len])?;
+        graph
+            .director_mut()
+            .compose_priority_layers(&layers[..len])?;
         if let Some(bridge) = &mut self.traversal_bridge {
             let report = bridge.apply(
                 graph.director_mut(),
