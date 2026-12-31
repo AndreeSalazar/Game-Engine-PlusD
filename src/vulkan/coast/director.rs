@@ -4,6 +4,8 @@ use plusd_animation::{
     BakedActions, DirectorBank, GraphRecipe, JointPalette, PhaseLayer, StateGraph,
 };
 use serde::Deserialize;
+mod collision_guard;
+use collision_guard::CollisionGuard;
 mod presentation;
 use plusd_animation::ContactFrame;
 use presentation::{Presentation, PresentationRecipe};
@@ -17,6 +19,8 @@ pub(super) struct Recipe {
     states: [String; 8], // idle,forward,back,left,right,turn_left,turn_right,run
     #[serde(default)]
     presentation: Option<PresentationRecipe>,
+    #[serde(default)]
+    collision: Option<plusd_animation::CollisionRecipe>,
 }
 pub(crate) struct MotionInput {
     pub dt: f32,
@@ -49,6 +53,7 @@ pub(crate) struct Runtime {
     diagonal: Option<usize>,
     diagonal_weight: f32,
     presentation: Option<Presentation>,
+    collision: Option<CollisionGuard>,
 }
 fn bounded(dir: &Path, name: &str, limit: u64) -> Result<Vec<u8>, Box<dyn Error>> {
     if Path::new(name).file_name().and_then(|s| s.to_str()) != Some(name) {
@@ -89,6 +94,10 @@ impl Runtime {
         let presentation = config
             .presentation
             .map(|c| Presentation::new(c, &recipe, &mut graph, &names))
+            .transpose()?;
+        let collision = config
+            .collision
+            .map(|c| CollisionGuard::new(graph.director(), c))
             .transpose()?;
         let mut slots = [0; 8];
         for (slot, name) in slots.iter_mut().zip(config.states) {
@@ -144,6 +153,7 @@ impl Runtime {
             diagonal: None,
             diagonal_weight: 0.,
             presentation,
+            collision,
         })
     }
     pub(crate) fn tick(&mut self, input: MotionInput) {
@@ -291,6 +301,7 @@ impl Runtime {
         }
         self.palette
             .write_rows(self.graph.director().pose(), &mut self.rows)?;
+        let mut baked = false;
         if gallery.is_none()
             && !traversal_replaced
             && let (Some(bank), Some(phase)) = (&self.actions, action)
@@ -301,6 +312,17 @@ impl Runtime {
                 travel.max(protection * 0.8).clamp(0., 1.),
                 &mut self.rows,
             )?;
+            baked = true;
+        }
+        if let Some(c) = self.collision.as_mut() {
+            c.apply(
+                &self.palette,
+                &mut self.rows,
+                self.graph.director().pose(),
+                baked,
+                frame,
+                gallery.is_some(),
+            );
         }
         Ok(&self.rows)
     }

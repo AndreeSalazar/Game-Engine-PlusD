@@ -236,3 +236,25 @@ y validacion visual de cada clip; no se amplian las reglas de juego.
 La producción de futuras acciones y el retarget de una criatura concreta siguen
 siendo autoría, no reglas de motor; no se introduce lógica de juego. Los datos
 artísticos, el banco y su receta se versionan en el proyecto propietario.
+### M54: correccion visual de contactos y colision de pose
+
+`PoseCollision` corrige volumenes de contacto autorales (capsulas corporales,
+pares de extremidades y AABB visuales), tras las capas y acciones baked. Solo
+escribe matrices de las cadenas afectadas; conserva raiz, longitudes, orientacion
+final de mano y el resto de las filas. Tiene presupuesto fijo, sin asignaciones
+por tick, y descarta propuestas que empeoran la penetracion. No sustituye al
+motor fisico, ni detecta cada triangulo de ropa o del accesorio.
+
+La receta de colision es opcional por escena (`animation_director.collision`).
+`PLUSD_ANIMATION_COLLISION=0` permite A/B; la galeria es cruda salvo
+`PLUSD_ANIMATION_COLLISION_GALLERY=1`. El banco de la aplicacion calibra brazos
+y antebrazos; los contactos de pies ya tienen su propia capa M53.
+
+Prueba con 49 clips, 2.943 muestras autorales, 26/26 poses detectadas corregidas
+por las sondas (0.794807 a 0.000000). Ocho comparaciones de imagen y cuatro
+vistas reales de malla via SUPER GRAFO. En Vulkan 2.940 cuadros de galeria:
+60 correcciones, 14.728252 a 1.322055, 0 rechazos y 0 fallback. Replay de 858
+cuadros: 36 correcciones, 8.768084 a 0.778730; 15/15 eventos externos identicos.
+Sin VUID ni SYNC; 173.44 FPS sin guardia vs 161.36 con guardia (una pasada,
+720p, no una certificacion de rendimiento). La resistencia continua queda
+pendiente, y nuevas criaturas requieren calibracion de sus propios volumenes.

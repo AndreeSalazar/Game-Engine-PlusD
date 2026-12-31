@@ -10,6 +10,11 @@ mod retarget;
 pub use retarget::{JointAlias, RetargetPlan, RetargetScratch};
 mod grip;
 pub use grip::GripContact;
+mod collision;
+pub use collision::{
+    BodyCapsule, CollisionFrame, CollisionRecipe, CollisionReport, LimbCollision, LimbPair,
+    Penetration, PoseCollision, VisualBox,
+};
 mod contact;
 pub use contact::{
     ContactFrame, ContactProbe, ContactReport, ContactSettings, FootContacts, FootSpec,

@@ -12,6 +12,7 @@ fn skin_matrix(pose: &Matrix, inverse: Mat4) -> Mat4 {
 /// Bounded palette encoder for native backends. Derived once from the bind pose,
 /// and writes directly into a reusable caller-owned row buffer.
 pub struct JointPalette {
+    bind: Vec<Mat4>,
     inverse_bind: Vec<Mat4>,
 }
 impl JointPalette {
@@ -20,6 +21,7 @@ impl JointPalette {
             return Err("invalid palette bind count");
         }
         let mut inverse_bind = Vec::with_capacity(bind.len());
+        let mut bind_matrices = Vec::with_capacity(bind.len());
         for p in bind {
             let m = Mat4::from_cols_array_2d(p);
             if !m.is_finite() || m.row(3).to_array() != [0., 0., 0., 1.] || m.determinant() == 0. {
@@ -30,8 +32,69 @@ impl JointPalette {
                 return Err("nonfinite inverse bind");
             }
             inverse_bind.push(inv);
+            bind_matrices.push(m);
         }
-        Ok(Self { inverse_bind })
+        Ok(Self {
+            inverse_bind,
+            bind: bind_matrices,
+        })
+    }
+    /// Recover displayed model transforms from final affine skin rows, after
+    /// authored baked action layers. No TRS decomposition, allocation or root motion.
+    pub fn recover_pose(&self, rows: &[[f32; 12]], out: &mut [Matrix]) -> Result<(), &'static str> {
+        if rows.len() != self.bind.len()
+            || out.len() != rows.len()
+            || rows.iter().flatten().any(|x| !x.is_finite())
+        {
+            return Err("invalid recovery palette");
+        }
+        for ((row, bind), p) in rows.iter().zip(&self.bind).zip(out) {
+            let m = Mat4::from_cols_array_2d(&[
+                [row[0], row[4], row[8], 0.],
+                [row[1], row[5], row[9], 0.],
+                [row[2], row[6], row[10], 0.],
+                [row[3], row[7], row[11], 1.],
+            ]);
+            let v = m * *bind;
+            if !v.is_finite() {
+                return Err("nonfinite recovered pose");
+            }
+            *p = v.to_cols_array_2d();
+        }
+        Ok(())
+    }
+    /// Update only accepted collision subtrees, preserving unrelated palette
+    /// rows exactly (including the original baked torso, legs and root).
+    pub fn write_selected_rows(
+        &self,
+        pose: &[Matrix],
+        out: &mut [[f32; 12]],
+        selected: &[bool],
+    ) -> Result<(), &'static str> {
+        if pose.len() != self.bind.len() || out.len() != pose.len() || selected.len() != pose.len()
+        {
+            return Err("selected palette length mismatch");
+        }
+        for ((&yes, p), &i) in selected.iter().zip(pose).zip(&self.inverse_bind) {
+            if yes {
+                let m = skin_matrix(p, i);
+                if !m.is_finite() || m.row(3).to_array() != [0., 0., 0., 1.] {
+                    return Err("invalid selected pose");
+                }
+            }
+        }
+        for (((&yes, p), &i), row) in selected.iter().zip(pose).zip(&self.inverse_bind).zip(out) {
+            if !yes {
+                continue;
+            }
+            let m = skin_matrix(p, i).to_cols_array_2d();
+            for (c, col) in m.iter().enumerate() {
+                for (r, v) in col.iter().take(3).enumerate() {
+                    row[r * 4 + c] = *v;
+                }
+            }
+        }
+        Ok(())
     }
     /// Returns true when palette bits differ. No per-update allocation.
     pub fn write_rows(&self, pose: &[Matrix], out: &mut [[f32; 12]]) -> Result<bool, &'static str> {
@@ -168,6 +231,28 @@ mod tests {
     use super::*;
     use glam::Quat;
 
+    #[test]
+    fn palette_recovers_pose_and_changes_only_selected_rows() {
+        let bind = [
+            Mat4::IDENTITY.to_cols_array_2d(),
+            Mat4::from_translation(Vec3::X).to_cols_array_2d(),
+        ];
+        let p = JointPalette::from_bind_pose(&bind).unwrap();
+        let mut rows = [[0.; 12]; 2];
+        p.write_rows(&bind, &mut rows).unwrap();
+        let old = rows;
+        let mut recovered = bind;
+        p.recover_pose(&rows, &mut recovered).unwrap();
+        assert_eq!(recovered, bind);
+        recovered[1] = Mat4::from_translation(Vec3::new(1., 0.2, 0.)).to_cols_array_2d();
+        p.write_selected_rows(&recovered, &mut rows, &[false, true])
+            .unwrap();
+        assert_eq!(rows[0], old[0]);
+        assert_ne!(rows[1], old[1]);
+        let mut check = bind;
+        p.recover_pose(&rows, &mut check).unwrap();
+        assert!((check[1][3][1] - 0.2).abs() < 1e-6);
+    }
     #[test]
     fn bind_pose_and_weighted_joint_rotation_deform_the_mesh() {
         let rest = vec![[2.0, 0.0, 0.0, 1.0, 0.0, 0.0]];
