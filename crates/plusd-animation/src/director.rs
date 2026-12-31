@@ -30,6 +30,13 @@ impl Cursor {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LoopReport {
+    pub translation: f32,
+    pub rotation_radians: f32,
+    pub scale: f32,
+}
+
 struct LocalPose {
     transforms: Vec<Transform>,
     scales: Vec<[f32; 3]>,
@@ -179,15 +186,31 @@ impl Director {
         fade: f32,
         policy: PhasePolicy,
     ) -> Result<(), &'static str> {
-        self.validate(index, rate, fade)?;
-        if self.base.index == index && self.base.mode == mode {
-            self.base.rate = rate;
-            return Ok(());
-        }
         let phase = match policy {
             PhasePolicy::Restart => 0.0,
             PhasePolicy::PreserveNormalized => self.base_phase(),
         };
+        self.play_base_at_phase(index, mode, rate, fade, phase)
+    }
+
+    /// Explicit normalized phase for authored marker synchronization. The existing
+    /// cursor, fade and local-pose evaluator remain the only playback implementation.
+    pub fn play_base_at_phase(
+        &mut self,
+        index: usize,
+        mode: Playback,
+        rate: f32,
+        fade: f32,
+        phase: f32,
+    ) -> Result<(), &'static str> {
+        self.validate(index, rate, fade)?;
+        if !phase.is_finite() || !(0.0..=1.0).contains(&phase) {
+            return Err("invalid normalized phase");
+        }
+        if self.base.index == index && self.base.mode == mode {
+            self.base.rate = rate;
+            return Ok(());
+        }
         self.transition_from.copy_from(&self.base_pose);
         self.base = Cursor {
             index,
@@ -298,6 +321,62 @@ impl Director {
         self.evaluate();
         Ok(())
     }
+    /// Offline endpoint inspection; does not change the current clocks or poses.
+    /// Endpoint agreement is necessary, but does not prove contact or velocity continuity.
+    pub fn loop_report(&self, index: usize) -> Result<LoopReport, &'static str> {
+        let clip = self.model.clips.get(index).ok_or("invalid clip")?;
+        let mut a = LocalPose::new(&self.model);
+        let mut b = LocalPose::new(&self.model);
+        let cursor = Cursor {
+            index,
+            time: 0.,
+            rate: 1.,
+            mode: Playback::Once,
+        };
+        a.sample(&self.model, cursor);
+        b.sample(
+            &self.model,
+            Cursor {
+                time: clip.duration,
+                ..cursor
+            },
+        );
+        let mut result = LoopReport::default();
+        for i in 0..a.transforms.len() {
+            let x = a.transforms[i];
+            let y = b.transforms[i];
+            let td = (Vec3::from_array(x.translation) - Vec3::from_array(y.translation)).length();
+            let q = Quat::from_array(x.rotation).normalize();
+            let r = Quat::from_array(y.rotation).normalize();
+            let rd = q.angle_between(r).abs();
+            let sd = (Vec3::from_array(a.scales[i]) - Vec3::from_array(b.scales[i]))
+                .abs()
+                .max_element();
+            result.translation = result.translation.max(td);
+            result.rotation_radians = result.rotation_radians.max(rd);
+            result.scale = result.scale.max(sd);
+        }
+        Ok(result)
+    }
+
+    /// Editor-only sampling helpers; playback, masks and hierarchy still use
+    /// this same evaluator. Seek intentionally ends an in-progress base fade.
+    pub fn seek_base_phase(&mut self, phase: f32) -> Result<(), &'static str> {
+        if !phase.is_finite() || !(0.0..=1.0).contains(&phase) {
+            return Err("invalid seek phase");
+        }
+        self.base.time = self.model.clips[self.base.index].duration * phase;
+        self.transition = None;
+        self.evaluate();
+        Ok(())
+    }
+    pub fn clip_duration(&self, index: usize) -> Option<f32> {
+        self.model.clips.get(index).map(|c| c.duration)
+    }
+    pub fn joint_parent(&self, index: usize) -> Option<Option<usize>> {
+        self.model.nodes.get(index).map(|n| n.parent)
+    }
+
     pub fn pose(&self) -> &[Matrix] {
         &self.model.pose
     }
@@ -452,6 +531,26 @@ mod tests {
         .unwrap();
         assert_eq!(d.base_phase(), 0.5);
     }
+    #[test]
+    fn timeline_seek_is_bounded_and_loop_report_nonmutating() {
+        let mut d = fixture();
+        d.play_base(1, Playback::Loop, 1., 0.2, PhasePolicy::Restart)
+            .unwrap();
+        d.seek_base_phase(0.75).unwrap();
+        assert_eq!(d.base_phase(), 0.75);
+        assert_eq!(x(&d, 0), 10.);
+        assert!(d.seek_base_phase(f32::NAN).is_err());
+        assert!(d.seek_base_phase(1.1).is_err());
+        let report = d.loop_report(1).unwrap();
+        assert_eq!(report.translation, 0.);
+        assert_eq!(d.base_phase(), 0.75);
+        assert_eq!(d.joint_parent(0), Some(None));
+        assert_eq!(d.joint_parent(1), Some(Some(0)));
+        assert_eq!(d.joint_parent(2), None);
+        d.advance(0.25).unwrap();
+        assert_eq!(d.base_phase(), 0.);
+    }
+
     #[test]
     fn mask_preserves_base_and_tracks_attachment() {
         let mut d = fixture();

@@ -1,0 +1,117 @@
+# PlusD Animation — Director y taller
+
+## Principio
+
+Un solo evaluador, **plusd-animation**, independiente del sistema operativo, de
+Vulkan y de las reglas de un juego. Blender es el autor de recursos, no un
+requisito durante el juego. El host decide el estado semántico y la velocidad;
+el Director resuelve fases, transiciones, máscaras, jerarquía y pose. La cámara,
+colisiones, física, entrada, audio y reglas de juego siguen en sus carriles.
+
+Referencia conceptual: [Animation Blueprints](https://dev.epicgames.com/documentation/en-us/unreal-engine/animation-blueprints-in-unreal-engine),
+[Blend Spaces](https://dev.epicgames.com/documentation/en-us/unreal-engine/locomotion-based-blending-in-unreal-engine),
+[Sync Groups](https://dev.epicgames.com/documentation/en-us/unreal-engine/animation-sync-groups-in-unreal-engine),
+[Linked Layers](https://dev.epicgames.com/documentation/en-us/unreal-engine/animation-blueprint-linking-in-unreal-engine)
+y [Game Animation Sample](https://dev.epicgames.com/documentation/en-us/unreal-engine/game-animation-sample-project-in-unreal-engine)
+de Unreal 5.9. Adoptamos conceptos, no su implementación ni sus assets.
+
+## Fronteras: no duplicar
+
+| Elemento | Responsabilidad | Estado |
+|---|---|---|
+| Animator | Tracks TRS, interpolación, jerarquía | Implementado |
+| Director | Un reloj base y una capa independiente, fundidos, máscaras, sockets | Implementado |
+| StateGraph | Vincula estados declarados por el host con clips y transiciones; delega al Director | Implementado M47 |
+| CycleMarkers | Fase entre dos marcas correspondientes del ciclo, cruce de vuelta incluido | Implementado M47; marcas del arte pendientes de más casos |
+| PresentationClock | Cadencia artística separada del reloj físico | Implementado; integración completa pendiente |
+| DirectorBank | Lector PLSDIR01 validado: rig, clips y muestras | Implementado |
+| Skin | Skinning CPU y normales; referencia para el backend | Implementado |
+| plusd-assets | Importación y validación de malla/pesos/formatos generales | Reutilizar |
+| plusd-loading | Residencia y carga de assets; no elige poses | Reutilizar |
+| plusd-vulkan | Paleta, deformación de vértices, color/sombras/reflejo | Piloto M35; no promovido |
+| host / GameLogic | Intención, estados semánticos, velocidad, prioridades y eventos | Contrato del proyecto |
+| Inspector | Biblioteca de clips, pausa, bucle, scrubbing, frente/lateral, rig y cierre de ciclo | Prototipo nativo Windows; datos evaluados en Rust |
+
+Nada de volver a escribir Animator para un editor, ni un Director por personaje,
+ni una máquina de estados por backend. Las decisiones de juego y el nombre de
+cada clip viven en datos del proyecto. La ventana nunca ejecuta física.
+
+## Leyes y metas de madurez
+
+**A. Importación y autoría**
+- [x] Banco acotado con TRS, jerarquía, nombres de clip, dimensiones, valores finitos y rechazo de truncamiento.
+- [x] Bind y validación del grafo al cargar, no por cuadro.
+- [x] Detectar raíz en una base/escala distinta; normalizar explícitamente en la herramienta y validar padres.
+- [x] Inspección independiente de Blender y vista previa de articulaciones evaluadas por Rust.
+- [ ] Formato posterior con identificadores de rig y hueso, hashes, tiempos por clip, curvas y marcadores por nombre.
+- [ ] Exportación de acciones/NLA y variantes de ritmo desde Blender, sin duplicar bancos o assets.
+- [ ] Retarget entre rigs y conversión de unidades/espacios; rechazar lo que no pueda demostrarse conservado.
+- [ ] Importar malla, inverse bind y contratos de material para una vista previa skinned completa.
+
+**B. Locomoción y máquina de estados**
+- [x] StateGraph enlaza estado -> clip y Director::play_base_at_phase ejecuta una única transición.
+- [x] Reposo, caminar, correr, atrás, lateral izquierda/derecha y giro en sitio: clips reales probados en el grafo CPU.
+- [x] Loop y Once; solicitudes repetidas no reinician el reloj.
+- [x] Fades interrumpibles desde la pose actual; velocidad y fase parametrizables.
+- [ ] Arranque, frenada, cambio de dirección, giros 90/180, diagonales con Blend Space 2D.
+- [ ] Semántica de correr/caminar, histéresis, pendiente y postura desde el host.
+- [ ] Clips de salto, caída, aterrizaje, trepar, deslizar y recuperación, con rutas y estados por proyecto.
+- [ ] Movimiento direccional y orientaciones independientes; probar cámara libre y cambios rápidos.
+
+**C. Bucle infinito natural**
+- [x] Ciclo modular acotado; no bucle bloqueante ni repetición que reinicie cada cuadro.
+- [x] Mapeo de dos marcadores de contacto correspondientes al cambiar de ciclo.
+- [x] loop_report mide diferencias TRS de extremos; cien mil solicitudes repetidas y fase válida.
+- [ ] Convención de marcas de pie, manos y contactos; validar su orden y cobertura al importar.
+- [ ] Velocidad en la unión, no solo pose del principio/fin; simetría o aperturas asimétricas artísticas.
+- [ ] Contacto real sin patinar ni flotación, desplazamiento de pie en apoyo, error de suelo y pelvis.
+- [ ] Múltiples cadencias y longitudes combinadas por marcadores; mezcla continua mientras cambia velocidad.
+- [ ] Pruebas de aceleración, frenado, avance inverso, giro, salto de estado y pausa/retoma.
+- [ ] Horas de ciclos sin aumento de RAM, derrame, deriva visible ni acumulación de estados.
+
+**D. Capas, acciones y actuación**
+- [x] Máscara por articulación, capa independiente, fundido de salida, una vez o loop, socket de modelo.
+- [x] Peso 0 y 1 exactos; proteger regiones del cuerpo con pruebas de igualdad.
+- [ ] Capas múltiples con prioridad explícita/cancelación, máscara por árbol, pesos aditivos y transiciones.
+- [ ] Actuaciones específicas al equipar, portar, soltar, recuperar, interactuar, respirar y mirar; modelo y lógica fuera de la crate.
+- [ ] Mantener piernas y apoyo al ejecutar acciones del torso; secuencia de recuperación con cuerpo completo.
+- [ ] Notificaciones visuales, sonido/VFX y anclajes por evento; la simulación sigue siendo autoridad.
+- [ ] IK de pie/mano, pendiente, obstáculos, pelvis, cadenas y límites anatómicos.
+- [ ] Procedural secundaria, ropa/cabello y partes blandas, sin duplicar física.
+
+**E. Reloj y renderer**
+- [x] Cadencias disociadas (artística, contacto y física); pose interroga un reloj, no FPS renderizado.
+- [ ] Paleta de pose vigente y anterior para cada pase (raster, sombras y reflejos); reproyección correcta.
+- [ ] Recuperar M35 con camino legacy inalterado cuando esté apagado; medir su regresión histórica.
+- [ ] Caché de pose y paleta por generación, sin asignaciones en actualización ni transferencias con contenido idéntico.
+- [ ] Selección de actualización por relevancia fuera de cámara; no confundir animación con gameplay.
+- [ ] Consumo CPU/GPU/VRAM, p95/p99, comparación A/B/A con misma máquina, escena y entrada.
+- [ ] Nada de promover un piloto que pierda estabilidad o tenga errores Vulkan.
+
+**F. Taller de animaciones**
+- [x] Exportador de inspección que consume la pose real del Director (examples/director_inspect.rs).
+- [x] Ventana nativa de inspección inicial (tools/animation/DirectorInspector.ps1), sin evaluator duplicado.
+- [ ] Vista previa de malla, cámara orbital, suelo/contactos, huesos seleccionables y máscaras coloreadas.
+- [ ] Grafo editable con estados/conexiones, controles de velocidad, mezcla de capas y transición a cualquier clip.
+- [ ] Timeline con marcas de contacto / eventos, edición reversible, preview de cambios y diagnóstico de pendiente.
+- [ ] Generación de manifiesto/versionado del proyecto, exportar para runtime y reapertura sin errores.
+- [ ] Herramienta de análisis visual con escenarios automatizados; vista juego en paralelo a vista previa.
+- [ ] Posible Motion Matching, solo al tener biblioteca suficiente y métricas; no reemplazar la base sin necesidad.
+
+## Uso inicial y prueba
+
+Desde el workspace:
+
+    cargo test --offline -p plusd-animation
+    cargo clippy --offline -p plusd-animation --all-targets -- -D warnings
+    cargo run --offline --release -p plusd-animation --example director_inspect -- BANK OUTPUT.json
+    powershell.exe -NoProfile -STA -File tools/animation/DirectorInspector.ps1 -Preview OUTPUT.json -Manifest MANIFEST.json
+
+El ejemplo de inspección exporta posiciones de todas las articulaciones ya
+resueltas por Rust; el inspector muestra datos, no implementa otra animación.
+El grafo se valida mediante verify_state_graph BANK "estado=clip;loop;1" ...
+Los términos de la aceptación son por clip: cierre TRS no demuestra contacto
+visual ni continuidad de velocidad; estos se miden por separado.
+La ventana actual es prototipo de esqueleto y timeline, no sustituto de un editor
+de animaciones completo. El renderer legacy del juego permanece activo hasta
+cerrar la puerta de rendimiento de M35.
