@@ -291,6 +291,8 @@ El [plan H0-H7](docs/PLAN-MADUREZ-HIBRIDA.md) documenta las rutas optativas de R
 
 [LVC V6.1](docs/LOADING-17-LVC-SCREEN.md): cobertura recortada al viewport, anticipación de cámara, giro a 180 km y presupuesto gobernado.
 
+[LVC V6.2](docs/LOADING-18-LVC-TEMPORAL.md): cadencia visual regional de clips ambientales certificados, aceleración anticipada y reloj del mundo intacto.
+
 ## Prioridades
 
 1. Cerrar la línea base P0 de Costa con perfiles de día/noche, revisión visual y medición reproducible.

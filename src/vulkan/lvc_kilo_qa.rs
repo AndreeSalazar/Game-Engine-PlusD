@@ -10,6 +10,9 @@ pub(crate) fn prepare<W>(
     v: &mut TerrainView,
     out: &Path,
 ) -> Result<Option<PathBuf>, Box<dyn Error>> {
+    if std::env::var("PLUSD_TEMPORAL_LOD_QA").as_deref() == Ok("1") {
+        return temporal(frame, v, out);
+    }
     if std::env::var("PLUSD_LVC_GROUND").as_deref() == Ok("1") {
         return ground(p, frame, v, out);
     }
@@ -76,6 +79,30 @@ fn ground<W>(
             "LVC_GROUND frame={frame} eye_y=1.7 camera_z={z} pitch={pitch} depth={depth:?} covered={covered}"
         );
         Ok(Some(out.join(format!("ground-{frame:03}.png"))))
+    } else {
+        Ok(None)
+    }
+}
+
+fn temporal(
+    frame: u32,
+    v: &mut TerrainView,
+    out: &Path,
+) -> Result<Option<PathBuf>, Box<dyn Error>> {
+    let z = if frame >= 240 { -65. } else { 0. };
+    let yaw: f32 = if (80..160).contains(&frame) {
+        if frame.is_multiple_of(2) { 0.04 } else { -0.04 }
+    } else {
+        0.
+    };
+    let (s, c) = yaw.sin_cos();
+    v.basis = [[0., 1.7, z], [c, 0., s], [0., 1., 0.], [s, 0., -c]];
+    v.focal = 1.;
+    v.near = 0.1;
+    v.far = 500.;
+    if frame % 80 == 79 {
+        eprintln!("LVC_TEMPORAL_QA frame={frame} z={z}");
+        Ok(Some(out.join(format!("temporal-{frame:03}.png"))))
     } else {
         Ok(None)
     }

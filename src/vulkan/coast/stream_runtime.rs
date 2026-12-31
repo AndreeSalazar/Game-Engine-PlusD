@@ -111,11 +111,29 @@ impl Coast {
                 layer.resident = false;
                 if let Some(c) = &mut layer.ambient {
                     c.last = None;
+                    c.reset_temporal();
                 }
                 eprintln!("Paseo · descargar {}", layer.file);
             }
         }
         self.refresh_cine_group(present)?;
+        let temporal_view = if std::env::var("PLUSD_TEMPORAL_LOD").as_deref() == Ok("1") {
+            let [width, height] = present.extent();
+            present
+                .previous_scene_view()
+                .map(|(v, _)| plusd_lvc::priority::Camera {
+                    basis: v.basis.map(|r| r.map(f64::from)),
+                    focal: f64::from(v.focal),
+                    width,
+                    height,
+                })
+        } else {
+            None
+        };
+        let forecast_delta = [
+            f64::from(forecast[0] - pos[0]),
+            f64::from(forecast[1] - pos[1]),
+        ];
         for (id, layer) in self
             .layers
             .iter_mut()
@@ -123,13 +141,27 @@ impl Coast {
             .filter(|(_, l)| l.resident)
         {
             if let Some(clip) = &mut layer.ambient {
-                let (first, count) = clip.window(self.ambient_seconds);
+                let (first, count, mode) =
+                    clip.visual_window(self.ambient_seconds, temporal_view, forecast_delta);
+                if let Some(mode) = mode {
+                    eprintln!(
+                        "LVC_TEMPORAL id={id} stride={} clock={:.4}",
+                        mode.stride(),
+                        self.ambient_seconds
+                    );
+                }
                 if clip.last != Some(first) {
                     present.set_world_layer_animated_window(id, first, count)?;
                     if clip.last.is_none() {
                         eprintln!(
                             "PlusD ambient active {} frames={} indices={count}",
                             layer.file, clip.frames
+                        );
+                    }
+                    if std::env::var("PLUSD_TEMPORAL_LOD_TRACE").as_deref() == Ok("1") {
+                        eprintln!(
+                            "LVC_TEMPORAL_SAMPLE id={id} first={first} clock={:.4}",
+                            self.ambient_seconds
                         );
                     }
                     clip.last = Some(first);

@@ -32,6 +32,13 @@ impl Layer {
         {
             return Err("ambient clip does not match mesh index count".into());
         }
+        if self
+            .ambient
+            .as_ref()
+            .is_some_and(|clip| !clip.validate_temporal(&mesh))
+        {
+            return Err("ambient temporal contract not proved".into());
+        }
         if high {
             surfaces::validate_uv(&mesh)?;
         }
