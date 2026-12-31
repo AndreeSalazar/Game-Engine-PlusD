@@ -249,7 +249,23 @@ impl Adaptive {
     fn candidate_flags(&self, samples: impl Iterator<Item = Vec3>) -> Option<Vec<bool>> {
         self.spatial.as_ref().map(|grid| grid.candidates(samples))
     }
+    // No competition for slots: a receiver, not the camera, determines
+    // whether the light contributes. Keep even out-of-frustum sources
+    // resident; they may light the floor, a wall or a reflection.
+    fn retain_all_if_fits(&mut self) -> Option<bool> {
+        if self.pool.len() > MAX_ACTIVE {
+            return None;
+        }
+        let changed = self.active.iter().copied().ne(0..self.pool.len());
+        if changed {
+            self.active = (0..self.pool.len()).collect();
+        }
+        Some(changed)
+    }
     fn rank(&mut self, samples: &[Vec3]) -> bool {
+        if let Some(changed) = self.retain_all_if_fits() {
+            return changed;
+        }
         let flags = self.candidate_flags(samples.iter().copied());
         let mut scored: Vec<_> = self
             .pool
@@ -275,6 +291,9 @@ impl Adaptive {
         true
     }
     fn update(&mut self, eye: Vec3, forward: Vec3) -> bool {
+        if let Some(changed) = self.retain_all_if_fits() {
+            return changed;
+        }
         if eye.iter().chain(&forward).any(|v| !v.is_finite()) {
             return false;
         }
@@ -299,6 +318,9 @@ impl Adaptive {
     /// Bounded heuristic for the eight resident slots. Near lights reserve
     /// at most two seats; other seats admit lateral, upper and reflected demand.
     fn update_view(&mut self, hint: ViewHint) -> bool {
+        if let Some(changed) = self.retain_all_if_fits() {
+            return changed;
+        }
         if !hint.valid() {
             self.last_view = None;
             return self.update(hint.basis[0], hint.basis[3]);
@@ -455,12 +477,12 @@ impl Coast {
     pub(crate) fn update_lights(
         &mut self,
         basis: [[f32; 3]; 4],
+        focal: f32,
         present: &mut Present<Window>,
     ) -> Result<(), Box<dyn Error>> {
         let use_view = std::env::var_os("PLUSD_LIGHT_VIEW").is_some_and(|v| v == "1");
         let hint = if use_view {
             let [w, h] = present.extent();
-            let focal = present.previous_scene_view().map_or(1., |(v, _)| v.focal);
             Some(ViewHint {
                 basis,
                 focal,
@@ -543,6 +565,58 @@ mod tests {
         }
     }
     #[test]
+    fn eight_authored_lights_remain_resident_through_turns_and_travel() {
+        // Patio-style layout, two rows and practicals. The entire authored
+        // bank fits in the renderer: no camera sample can justify eviction.
+        let positions = [
+            [-9., 3., 15.],
+            [-9., 3., 0.],
+            [-9., 3., -15.],
+            [9., 3., 15.],
+            [9., 3., 0.],
+            [9., 3., -15.],
+            [-3., 3., 12.],
+            [3., 3., 7.],
+        ];
+        let lights = positions
+            .iter()
+            .map(|p| {
+                serde_json::json!({
+                    "position":p, "radius":9., "color":[0.1,0.8,1.0], "lumens":950.
+                })
+            })
+            .collect::<Vec<_>>();
+        for selection in ["adaptive", "spatial"] {
+            let (_, mut state) = parse(
+                &serde_json::to_vec(&serde_json::json!({
+                    "version":1,"selection":selection,"lights":lights
+                }))
+                .unwrap(),
+                [0.; 3],
+            )
+            .unwrap();
+            let a = state.as_mut().unwrap();
+            let expected = (0..8).collect::<Vec<_>>();
+            assert_eq!(a.active, expected, "initial residency");
+            for eye in [[0., 2., 0.], [2., 2., 8.], [0., 2., 60.]] {
+                for deg in 0..360 {
+                    let (sin, cos) = (deg as f32).to_radians().sin_cos();
+                    let f = [sin, 0., -cos];
+                    let r = [cos, 0., sin];
+                    assert!(!a.update(eye, f));
+                    assert_eq!(a.active, expected);
+                    assert!(!a.update_view(ViewHint {
+                        basis: [eye, r, [0., 1., 0.], f],
+                        focal: 1.4,
+                        aspect: 16. / 9.,
+                        water: Some(0.)
+                    }));
+                    assert_eq!(a.active, expected);
+                }
+            }
+        }
+    }
+    #[test]
     fn selects_eight_relevant_stable_then_changes_on_travel() {
         let mut a = Adaptive {
             pool: (0..18).map(|n| point(n as f32 * 2.)).collect(),
@@ -578,6 +652,10 @@ mod tests {
             make([-15., 2., -12.], 4.),
             make([15., 2., -12.], 4.),
             make([80., 2., -12.], 2.),
+            make([90., 2., -12.], 2.),
+            make([100., 2., -12.], 2.),
+            make([110., 2., -12.], 2.),
+            make([120., 2., -12.], 2.),
         ];
         let mut legacy = Adaptive {
             pool: pool.clone(),
