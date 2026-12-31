@@ -558,7 +558,7 @@ impl Mission {
             .resonance
             .as_ref()
             .filter(|p| g.playing() && (!g.enemies.is_empty() || p.presentation_enabled()))
-            .map_or_else(String::new, resonance::Pulse::hud_cue);
+            .map_or_else(String::new, |p| p.hud_cue(g.ammo));
         let text = format!(
             "{}{cue} · {label} · Vida {} · Munición {} · Oleada {}/{} · {} infectados",
             self.title.as_deref().unwrap_or("PlusD"),
@@ -586,7 +586,10 @@ impl Mission {
             && g.fallen.is_empty()
             && g.debris.is_empty()
             && g.objects.is_empty()
-            && self.resonance.as_ref().is_none_or(|p| !p.has_visuals())
+            && self
+                .resonance
+                .as_ref()
+                .is_none_or(|p| !p.has_visuals(g.ammo))
         {
             if g.visible {
                 present.release_world_layer(CROWD)?;

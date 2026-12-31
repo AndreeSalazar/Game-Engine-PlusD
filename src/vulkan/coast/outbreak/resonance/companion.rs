@@ -21,6 +21,8 @@ pub(super) struct Profile {
     ink_impact: bool,
     #[serde(default)]
     charge_tension: bool,
+    #[serde(default)]
+    hunger_threshold: Option<u8>,
     sounds: [String; 5],
     paths: [Vec<[f32; 5]>; 4],
     #[serde(skip)]
@@ -31,6 +33,7 @@ impl Profile {
         self.version == 1
             && (1..=8).contains(&self.capacity)
             && self.grant > 0
+            && self.hunger_threshold.is_none_or(|v| v <= 120)
             && (1.0..=40.).contains(&self.leash)
             && self.delay_ticks[0] > 0
             && self.delay_ticks[0] <= self.delay_ticks[1]
@@ -192,6 +195,10 @@ impl Pulse {
     pub(in super::super) fn advance_companion(&mut self, g: &mut Game, rules: Combat) {
         let Some(c) = &self.companion else { return };
         let active = self.active();
+        if self.hungry(g.ammo) {
+            // Refresh the small status glyph with the character's existing render updates.
+            g.dirty = true;
+        }
         let a = &mut self.state.autonomous;
         let p = self.state.player;
         let mut cue = None;
@@ -292,6 +299,15 @@ impl Pulse {
         if let Some(n) = cue {
             self.play(n);
         }
+    }
+    /// Artist-configured status only; never changes gameplay or the feeding sequence.
+    pub(in super::super) fn hungry(&self, ammo: u8) -> bool {
+        self.companion
+            .as_ref()
+            .and_then(|c| c.hunger_threshold)
+            .is_some_and(|n| ammo <= n)
+            && self.state.autonomous.mode == Mode::Held
+            && !self.active()
     }
     pub(super) fn companion_cue(&self) -> Option<String> {
         let c = self.companion.as_ref()?;

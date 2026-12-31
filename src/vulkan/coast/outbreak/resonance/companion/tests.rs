@@ -15,6 +15,7 @@ fn setup() -> (Pulse, Game) {
         giant_metres: 30.,
         ink_impact: true,
         charge_tension: true,
+        hunger_threshold: None,
         span: 0.85,
         paths: std::array::from_fn(|_| vec![[0.2, 1.26, 0.4, 0.4, 0.]; 50]),
         sounds: Default::default(),
@@ -140,4 +141,29 @@ fn invalid_track_and_reversed_delay_are_rejected() {
     c.delay_ticks = [1, 1];
     c.paths[3].clear();
     assert!(!c.valid());
+}
+
+#[test]
+fn hunger_is_an_opt_in_yellow_presentation_only() {
+    let (mut p, g) = setup();
+    let state = g.ammo;
+    assert!(!p.hungry(0));
+    p.companion.as_mut().unwrap().hunger_threshold = Some(6);
+    for ammo in 0..=30 {
+        assert_eq!(p.hungry(ammo), ammo <= 6);
+        assert_eq!(p.hud_cue(ammo).contains("HAMBRE"), ammo <= 6);
+        let (mut v, mut i) = (vec![], vec![]);
+        p.hunger_marker(ammo, &mut super::super::fx::Batch(&mut v, &mut i));
+        if ammo <= 6 {
+            assert_eq!(v.len(), 18);
+            assert_eq!(i.len(), 72);
+            assert!(v.iter().all(|x| x[7] > x[8] && x[8] > x[9]));
+        } else {
+            assert!(v.is_empty() && i.is_empty());
+        }
+    }
+    p.state.autonomous.mode = Mode::Eat;
+    assert!(!p.hungry(0));
+    assert!(p.hud_cue(0).contains("Devorando"));
+    assert_eq!(g.ammo, state);
 }

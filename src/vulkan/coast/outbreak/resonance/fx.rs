@@ -115,6 +115,7 @@ impl Pulse {
         if let Some(cfg) = &self.physics {
             self.state.physical.draw(cfg, &mut Batch(v, i));
         }
+        self.hunger_marker(g.ammo, &mut Batch(v, i));
         if self.organic.is_some() {
             rest.resize(v.len(), [-1., -1., 0.]);
         }

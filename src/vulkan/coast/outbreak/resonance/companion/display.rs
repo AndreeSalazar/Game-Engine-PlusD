@@ -152,6 +152,35 @@ impl Pulse {
         a.action()?;
         Some(a.pose(c, self.state.player, self.state.yaw))
     }
+    /// A compact yellow status glyph, not a change to the model or its actions.
+    pub(in super::super) fn hunger_marker(&self, ammo: u8, b: &mut Batch<'_>) {
+        if !self.hungry(ammo) {
+            return;
+        }
+        let Some(c) = &self.companion else {
+            return;
+        };
+        let q = self
+            .state
+            .autonomous
+            .held(c, self.state.player, self.state.yaw);
+        let [x, y, z] = q.center;
+        let (s, k) = self.state.yaw.sin_cos();
+        let yellow = [3.4, 2.5, 0.08];
+        for j in -1..=1 {
+            let u = j as f32 * 0.09;
+            b.spark(
+                [
+                    x + k * u,
+                    y + 0.31 + 0.025 * (1. - (j as f32).abs()),
+                    z - s * u,
+                ],
+                [0., 0.025, 0.],
+                0.028,
+                yellow,
+            );
+        }
+    }
     pub(in super::super) fn companion_effects(&self, q: &Pose, b: &mut Batch<'_>) {
         let Some(c) = &self.companion else { return };
         let a = &self.state.autonomous;

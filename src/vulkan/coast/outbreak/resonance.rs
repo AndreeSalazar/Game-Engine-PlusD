@@ -148,8 +148,11 @@ impl Pulse {
     pub(super) fn active(&self) -> bool {
         matches!(self.state.tick, 1..=RETURN)
     }
-    pub(super) fn has_visuals(&self) -> bool {
-        self.active() || self.state.physical.visible() || self.companion_phase().is_some()
+    pub(super) fn has_visuals(&self, ammo: u8) -> bool {
+        self.active()
+            || self.state.physical.visible()
+            || self.companion_phase().is_some()
+            || self.hungry(ammo)
     }
     pub(super) fn organic_enabled(&self) -> bool {
         self.organic.is_some()
@@ -173,9 +176,16 @@ impl Pulse {
             1. + (p.aura_peak - 1.) * self.state.meter.visual_fraction()
         })
     }
-    pub(super) fn hud_cue(&self) -> String {
+    pub(super) fn hud_cue(&self, ammo: u8) -> String {
         if let Some(cue) = self.companion_cue() {
             return cue;
+        }
+        if self.hungry(ammo) {
+            return format!(
+                " | {} | HAMBRE (AMARILLO) | {:03}%",
+                self.name,
+                (self.state.meter.fraction() * 100.).round() as u32
+            );
         }
         let Some(p) = &self.presentation else {
             return self.cue().into();
