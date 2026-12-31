@@ -67,6 +67,8 @@ Balance: 1 verde local, 6 amarillos, 1 pendiente de cierre. No es un porcentaje 
 
 [Luces agrupadas 0.2](docs/LUCES-AGRUPADAS-PILOTO.md): indice espacial y SSBO optativo para iluminacion directa por superficie; 12 fuentes demostradas en RTX 3060, fallback ocho fuera de ventana; otros pases conservan ocho.
 
+[Residencia de luces](docs/DIRECTOR-LUZ-RESIDENCIA.md): conserva el banco entero cuando cabe, giros y pase directo verificados.
+
 [Sombras macro 0.1](docs/SOMBRAS-MACRO-01.md): alcance optativo 4096 m, sombra de panel a 900 m, conserva default 800 m. No certifica escala 180 km.
 
 [Vidrio 0.3 y humo](docs/GLASS-SMOKE-PANE.md): capa HDR posterior refractada, smoke frontal intacto, contribucion planar conservada. Prueba corta de 252 cuadros.

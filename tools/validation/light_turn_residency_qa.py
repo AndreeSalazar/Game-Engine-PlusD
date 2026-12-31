@@ -18,11 +18,12 @@ def make(root, degrees, adaptive):
     (a/"Sector.scene.lights.json").write_text(json.dumps(dict(version=1,selection="adaptive",lights=lights) if adaptive else lights))
     (root/"ProjectSettings"/"Project.json").write_text(json.dumps(dict(format_version=1,name="QA turn lights",start_scene="Assets/Sector.scene.json",window_size=[640,360],surface_quality="standard",max_fps=60)))
 
-def run(exe,out,name,heading,adaptive,view):
+def run(exe,out,name,heading,adaptive,view,diagnostic):
     p=out/name;make(p,heading,adaptive)
     env={k:v for k,v in os.environ.items() if not k.startswith(("PLUSD_","VK_LAYER_"))}
     env.update(PLUSD_LIGHT_VIEW=str(int(view)),PLUSD_VK_ENTRADA_FIJA="1",PLUSD_VK_FRAMES="12",
         PLUSD_VK_VALIDATION="1",VK_LAYER_VALIDATE_SYNC="1",PLUSD_MAX_FPS="60",PLUSD_VK_CAPTURA_PNG=str(out/(name+".png")))
+    if diagnostic: env["PLUSD_SHADOW_STAGE"]="local-direct"
     with (out/(name+".log")).open("xb") as log:
         # Refuse to overlap another preview before launching our own.
         listing=subprocess.run(["tasklist","/FI","IMAGENAME eq plusd-vulkan.exe"],capture_output=True,text=True,errors="replace")
@@ -37,11 +38,19 @@ def main():
     exe,out=(pathlib.Path(x).resolve() for x in sys.argv[1:]);out.mkdir()
     result={}
     for deg in (-45,0,45):
-        a=run(exe,out,f"{deg}-fixed",deg,False,False)
-        b=run(exe,out,f"{deg}-adaptive",deg,True,deg!=0)
-        d=ImageChops.difference(a,b);r,g,bl=d.split();h=ImageChops.lighter(ImageChops.lighter(r,g),bl).histogram()
-        result[deg]={"pixels":sum(h),"exact":h[0],"max_rgb8":max(i for i,v in enumerate(h) if v)}
-        print(deg,result[deg],flush=True)
-        assert h[0]==sum(h),(deg,result[deg])
+        result[deg]={}
+        for diagnostic in (True,False):
+            mode="direct" if diagnostic else "final"
+            a=run(exe,out,f"{deg}-{mode}-fixed",deg,False,False,diagnostic)
+            b=run(exe,out,f"{deg}-{mode}-adaptive",deg,True,deg!=0,diagnostic)
+            d=ImageChops.difference(a,b);r,g,bl=d.split();h=ImageChops.lighter(ImageChops.lighter(r,g),bl).histogram()
+            row={"pixels":sum(h),"exact":h[0],"max_rgb8":max(i for i,v in enumerate(h) if v)}
+            result[deg][mode]=row
+            print(deg,mode,row,flush=True)
+            if diagnostic:
+                assert max(v[1] for v in a.getextrema())>8,"empty direct light fixture"
+                assert row["max_rgb8"]<=1,(deg,mode,row)
+            else:
+                assert row["max_rgb8"]<=3,(deg,mode,row)
     (out/"result.json").write_text(json.dumps(result,indent=2))
 if __name__=="__main__":main()

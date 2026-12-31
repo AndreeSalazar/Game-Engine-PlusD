@@ -23,5 +23,15 @@ compila. Se conservo el examen del selector bajo competencia (>8).
 
 Banco GPU preparado en tools/validation/light_turn_residency_qa.py: seis
 capturas cortas a 640x360, -45/0/+45, banco fijo vs adaptive, validacion Vulkan.
-No se lanzo por detectar juego/prueba activo; falta ejecutar y comparar.
-No se modifico VOID WORLD ni MASTER mientras ASTRA edita.
+La primera ejecucion se difirio por juego activo. En la rama de integracion
+con ASTRA 5146391, se verificaron 12 capturas (144 cuadros, pase directo y
+composicion final): los 691.200 pixeles del pase directo son identicos
+entre banco fijo y adaptativo en los tres angulos. Final 691.199/691.200
+exactos, diferencia maxima 1 RGB8. Primer par prediagnostico: max 2 RGB8.
+Sin VUID ni errores de sincronizacion. La primera comparacion exigia
+identidad final: se conserva ese resultado y se aisla el pase directo.
+Evidencia: No incluye/LVC/LightTurn-Direct-20261231-1453/result.json.
+Por separado, 36 cuadros CINE con 12 luces agrupadas, sombra span4096, vidrio
+y humo posterior todos activos; Vulkan sync limpio. Evidencia local
+CombinedLightsGlass-20261231-1453/run.log. No es prueba de rendimiento.
+VOID WORLD intacto.
