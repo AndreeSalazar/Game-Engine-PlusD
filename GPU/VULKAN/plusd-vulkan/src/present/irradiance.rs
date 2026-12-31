@@ -1,3 +1,5 @@
+#[path = "irradiance_grid.rs"]
+mod grid;
 use crate::{
     core::Error,
     pipeline::{
@@ -107,6 +109,11 @@ pub(super) fn pack(
 
     let bounds = blockers.as_flattened().as_flattened();
     scene_uniform[PROBE_BLOCKER_WORD..PROBE_BLOCKER_WORD + bounds.len()].copy_from_slice(bounds);
+    grid::install(
+        probes,
+        &mut scene_uniform,
+        std::env::var("PLUSD_PROBE_WORLD_GRID").as_deref() == Ok("1"),
+    );
     for (index, light) in local_lights.iter().enumerate() {
         let start = LOCAL_LIGHT_WORD + index * 8;
         scene_uniform[start..start + 8].copy_from_slice(light.as_flattened());

@@ -10,6 +10,12 @@ pub(crate) fn prepare<W>(
     v: &mut TerrainView,
     out: &Path,
 ) -> Result<Option<PathBuf>, Box<dyn Error>> {
+    if std::env::var("PLUSD_PROBE_TURN_QA").as_deref() == Ok("1") {
+        return probe_turn(p, frame, v, out);
+    }
+    if std::env::var("PLUSD_SHADOW_EVENT_QA").as_deref() == Ok("1") {
+        return shadow_event(p, frame, v, out);
+    }
     if std::env::var("PLUSD_SHADOW_CASCADE_QA").as_deref() == Ok("1") {
         return shadow_cadence(p, frame, v, out);
     }
@@ -141,11 +147,133 @@ fn shadow_cadence<W>(
     v.focal = 1.;
     v.near = 0.1;
     v.far = 300.;
+    if std::env::var_os("PLUSD_PROBE_GRID_DIAG").is_some() {
+        p.set_material_view(11);
+    }
     if std::env::var_os("PLUSD_SHADOW_CASCADE_DIAG").is_some() {
         p.set_material_view(13);
     }
     if frame % 80 == 79 {
         eprintln!("LVC_SHADOW_QA frame={frame} offset={offset}");
+        Ok(Some(out.join(format!("shadow-{frame:03}.png"))))
+    } else {
+        Ok(None)
+    }
+}
+
+fn shadow_event<W>(
+    p: &mut Present<W>,
+    frame: u32,
+    v: &mut TerrainView,
+    out: &Path,
+) -> Result<Option<PathBuf>, Box<dyn Error>> {
+    p.set_actor_locomotion([0.; 4], 0., 0., 0.);
+    // The tall caster is fully off-screen at x=26..32, z=-12..-15. Its
+    // receiver is visible because light comes from the right.
+    let dir = [230u8, 204, 128, 3];
+    let daylight = [
+        u32::from_le_bytes(dir),
+        u32::from_le_bytes([255, 245, 230, 0]),
+        u32::from_le_bytes([160, 190, 230, 80]),
+        1.5f32.to_bits(),
+        0f32.to_bits(),
+    ];
+    p.set_daylight(if frame >= 240 {
+        [
+            u32::from_le_bytes([220, 215, 115, 3]),
+            daylight[1],
+            daylight[2],
+            daylight[3],
+            daylight[4],
+        ]
+    } else {
+        daylight
+    });
+    v.basis = [[0., 2.2, 0.], [1., 0., 0.], [0., 1., 0.], [0., 0., -1.]];
+    v.focal = 1.;
+    v.near = 0.1;
+    v.far = 300.;
+    let id = 201;
+    if frame == 0 || frame == 80 || frame == 240 {
+        let x = if frame == 80 { 32. } else { 26. };
+        let z = if frame == 80 { -15. } else { -12. };
+        let vertices = [
+            [x, 0., z, 0., 0., 1., 8., 0.4, 0.5, 0.6],
+            [x + 2., 0., z, 0., 0., 1., 8., 0.4, 0.5, 0.6],
+            [x + 2., 20., z, 0., 0., 1., 8., 0.4, 0.5, 0.6],
+            [x, 20., z, 0., 0., 1., 8., 0.4, 0.5, 0.6],
+            [x, 0., z - 2., -1., 0., 0., 8., 0.4, 0.5, 0.6],
+            [x, 20., z - 2., -1., 0., 0., 8., 0.4, 0.5, 0.6],
+            [x + 2., 0., z - 2., 0., 0., -1., 8., 0.4, 0.5, 0.6],
+            [x + 2., 20., z - 2., 0., 0., -1., 8., 0.4, 0.5, 0.6],
+        ];
+        let indices = [
+            0, 1, 2, 0, 2, 3, 4, 0, 3, 4, 3, 5, 6, 4, 5, 6, 5, 7, 1, 6, 7, 1, 7, 2, 3, 2, 7, 3, 7,
+            5,
+        ];
+        p.load_world_layer_with_uv(id, &vertices, &indices, None)?;
+        eprintln!("LVC_SHADOW_EVENT frame={frame} action=install");
+    } else if frame == 160 {
+        p.release_world_layer(id)?;
+        eprintln!("LVC_SHADOW_EVENT frame={frame} action=release");
+    }
+    p.set_material_view(13);
+    if frame % 80 == 79 {
+        eprintln!("LVC_SHADOW_QA frame={frame}");
+        Ok(Some(out.join(format!("shadow-{frame:03}.png"))))
+    } else {
+        Ok(None)
+    }
+}
+
+fn probe_turn<W>(
+    p: &mut Present<W>,
+    frame: u32,
+    v: &mut TerrainView,
+    out: &Path,
+) -> Result<Option<PathBuf>, Box<dyn Error>> {
+    p.set_actor_locomotion([0.; 4], 0., 0., 0.);
+    p.set_validation_frame(Some(frame));
+    let changed = frame >= 240;
+    let daylight = if changed {
+        [
+            u32::from_le_bytes([220, 205, 100, 3]),
+            u32::from_le_bytes([200, 95, 75, 0]),
+            u32::from_le_bytes([60, 90, 160, 40]),
+            0.7f32.to_bits(),
+            0f32.to_bits(),
+        ]
+    } else {
+        [
+            u32::from_le_bytes([71, 165, 19, 3]),
+            u32::from_le_bytes([255, 245, 230, 0]),
+            u32::from_le_bytes([160, 190, 230, 80]),
+            1.5f32.to_bits(),
+            0f32.to_bits(),
+        ]
+    };
+    p.set_daylight(daylight);
+    if frame == 0 || frame == 240 {
+        let color = if changed {
+            [0.12, 0.3, 1., 1600.]
+        } else {
+            [1., 0.3, 0.12, 1600.]
+        };
+        p.set_adaptive_local_lights(&[[[15., 4., -5., 25.], color]], &[[[0.; 4]; 2]])?;
+    }
+    v.basis = if (80..160).contains(&frame) {
+        [[0., 2.2, 0.], [-1., 0., 0.], [0., 1., 0.], [0., 0., 1.]]
+    } else {
+        [[0., 2.2, 0.], [1., 0., 0.], [0., 1., 0.], [0., 0., -1.]]
+    };
+    v.focal = 1.;
+    v.near = 0.1;
+    v.far = 300.;
+    if std::env::var_os("PLUSD_PROBE_GRID_DIAG").is_some() {
+        p.set_material_view(11);
+    }
+    if frame % 80 == 79 {
+        eprintln!("LVC_PROBE_TURN frame={frame} changed={changed}");
         Ok(Some(out.join(format!("shadow-{frame:03}.png"))))
     } else {
         Ok(None)

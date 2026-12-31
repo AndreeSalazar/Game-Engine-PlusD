@@ -295,6 +295,8 @@ El [plan H0-H7](docs/PLAN-MADUREZ-HIBRIDA.md) documenta las rutas optativas de R
 
 [LVC V6.3](docs/LOADING-19-LVC-SHADOW-CADENCE.md): cadencia GPU global por cascada de sombras, certificación exacta y fallback.
 
+[LVC V6.4](docs/LOADING-20-LVC-WORLD.md): dependencias persistentes de sondas en el mundo, sombra fuera de cámara y puertas de calidad/rendimiento.
+
 ## Prioridades
 
 1. Cerrar la línea base P0 de Costa con perfiles de día/noche, revisión visual y medición reproducible.

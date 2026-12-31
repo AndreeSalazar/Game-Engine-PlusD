@@ -45,27 +45,59 @@ bool probeVisibleRegion(vec3 origin, vec3 receiver, float encoded) {
     return true;
 }
 
+// A packed immutable 5x5 world XZ grid in reserved blocker.w lanes.
+// Only candidate identities are persisted; light, normals and visibility
+// remain current. Old or invalid metadata selects the original full mask.
+float probeGridWord(int index) {
+    ProbeBlocker record=probeData.blockers[index/2];
+    return index%2==0?record.lower.w:record.upper.w;
+}
+uint worldProbeCandidates(vec3 point) {
+    int count=clamp(int(probeData.header.x),0,16);
+    uint allProbes=(1u<<uint(count))-1u;
+    if(probeGridWord(0)!=12371.0 || any(isnan(point)) || any(isinf(point))
+        || any(greaterThan(abs(point.xz),vec2(4096.0)))) return 0xffffffffu;
+    vec2 origin=vec2(probeGridWord(1),probeGridWord(2));
+    float side=probeGridWord(3);
+    if(!(side>=1.0 && side<=2048.0) || any(isnan(origin)) || any(isinf(origin))) return 0xffffffffu;
+    vec2 cell=(point.xz-origin)/side;
+    if(any(lessThan(cell,vec2(0.0))) || any(greaterThanEqual(cell,vec2(5.0)))) return 0xffffffffu;
+    ivec2 ij=ivec2(floor(cell));
+    float encoded=probeGridWord(4+ij.x+5*ij.y);
+    if(!(encoded>=0.0 && encoded<=65535.0) || floor(encoded)!=encoded) return 0xffffffffu;
+    uint result=uint(encoded);
+    if((result & ~allProbes)!=0u) return 0xffffffffu;
+    return result;
+}
+void accumulateIrradiance(int i,vec3 point,vec3 normal,inout vec3 sum,inout float total) {
+    IrradianceProbe probe=probeData.probes[i];
+    vec3 delta=point-probe.positionRadius.xyz;
+    float radius=probe.positionRadius.w;
+    float radial=1.0-dot(delta,delta)/(radius*radius);
+    if(radial<=0.0) return;
+    float weight=radial*radial;
+    if(!probeVisibleRegion(probe.positionRadius.xyz,point+normal*0.035,probe.color.w)) return;
+    // Occluded probes must not dilute the blend of visible probes.
+    total+=weight;
+    float angle=dot(normal,probe.directionStrength.xyz);
+    float hemisphere=0.08+0.92*max(angle,0.0);
+    sum+=probe.color.rgb*(weight*hemisphere*probe.directionStrength.w);
+}
 vec3 sampleIrradiance(vec3 point, vec3 normal, vec3 ambient) {
     if (probeData.header.x<0.5) return vec3(0.0);
-
     vec3 sum=vec3(0.0);
     float total=0.0;
-    for (int i=0; i<int(probeData.header.x); ++i) {
-        IrradianceProbe probe=probeData.probes[i];
-        vec3 delta=point-probe.positionRadius.xyz;
-        float radius=probe.positionRadius.w;
-        float radial=1.0-dot(delta,delta)/(radius*radius);
-        if (radial<=0.0) continue;
-
-        float weight=radial*radial;
-        if(!probeVisibleRegion(probe.positionRadius.xyz,point+normal*0.035,probe.color.w)) continue;
-        // Occluded probes must not dilute the blend of visible probes.
-        total+=weight;
-        float angle=dot(normal,probe.directionStrength.xyz);
-        float hemisphere=0.08+0.92*max(angle,0.0);
-        sum+=probe.color.rgb*(weight*hemisphere*probe.directionStrength.w);
+    uint candidates=worldProbeCandidates(point);
+    if(candidates==0xffffffffu){
+        for(int i=0;i<int(probeData.header.x);++i)
+            accumulateIrradiance(i,point,normal,sum,total);
+    }else{
+        while(candidates!=0u){
+            int i=findLSB(candidates);
+            candidates &= candidates-1u;
+            accumulateIrradiance(i,point,normal,sum,total);
+        }
     }
-
     // Recover a bounded receiving surface response from its ambient RGB.
     vec3 response=clamp(ambient/max(skyLight()*0.43,vec3(0.065)),0.0,0.90);
     vec3 sky=skyLight();
