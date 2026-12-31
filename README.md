@@ -59,6 +59,8 @@ Balance: 1 verde local, 6 amarillos, 1 pendiente de cierre. No es un porcentaje 
 
 [Avance visual LVC del 31 de diciembre](docs/H1-VISUAL-LVC-31DIC.md): agua y reflejos adaptativos, carta PBR humeda, vidrio con agua y luces dinamicas; evidencia y puertas pendientes. Resistencia al final.
 
+[RT-LOD optativo 0.1/0.2](docs/RT-LOD.md): proxy de interseccion certificado y presupuesto de rayos secundarios por huella, pruebas RTX 3060 y limites. No sustituye Raster ni certifica RT global.
+
 ### Loader 0.2.2: qué falta terminar
 
 | Ley | Estado | Evidencia / cierre |
