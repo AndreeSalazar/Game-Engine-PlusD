@@ -10,6 +10,8 @@ mod exercise;
 mod profile;
 #[path = "../master_cpu/simulation.rs"]
 mod simulation;
+#[path = "../master_cpu/telemetry.rs"]
+mod telemetry;
 use profile::*;
 fn main() -> Result<(), String> {
     // Physical topology is supplied explicitly, not inferred from logical count.
@@ -111,6 +113,26 @@ fn main() -> Result<(), String> {
     }
     if exercise {
         exercise::run(initial.initial_workers, initial.tier)?;
+        let mut probe = telemetry::Probe::new(16667).ok_or("invalid deadline")?;
+        for id in 1..=120 {
+            let update = probe.push(telemetry::Frame {
+                id,
+                interval_us: 10000 + id as u32,
+                cpu_critical_us: Some(4000),
+                gpu_us: Some(8000),
+                cause: adaptive::Limit::Unknown,
+                pressure: false,
+                headroom: true,
+            });
+            if update.accepted
+                && let Some(summary) = update.summary
+            {
+                println!(
+                    "Synthetic probe: {summary:?}, admission={:?}",
+                    controller.observe(update.decision.ok_or("missing decision")?)
+                );
+            }
+        }
     }
     println!("diagnostic only; not a reservation, runtime policy activation, or FPS benchmark");
     Ok(())
