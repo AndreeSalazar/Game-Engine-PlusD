@@ -54,6 +54,7 @@ wgpu-game = [
 ]
 vulkan-nasm = ["vulkan-preview", "plusd-vulkan/cpu-nasm"]
 vulkan-preview = [
+    "plusd-animation/recipe",
     "plusd-vulkan/preview",
     "dep:plusd-rvs",
     "dep:plusd-loading",

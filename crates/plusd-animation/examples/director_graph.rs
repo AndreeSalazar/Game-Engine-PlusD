@@ -1,53 +1,6 @@
-//! Authoring-file validator. The serialized scene recipe lives outside the core
-//! crate; it binds the same StateGraph used by the runtime and inspector.
-use plusd_animation::{
-    CycleMarkers, DirectorBank, GraphState, GraphTransition, PhasePolicy, Playback, StateGraph,
-};
-use serde::Deserialize;
+//! Authoring validation through the shared runtime recipe decoder.
+use plusd_animation::{DirectorBank, GraphRecipe, JointPalette};
 use std::{env, fs, path::Path};
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Recipe {
-    version: u32,
-    initial: String,
-    states: Vec<State>,
-    edges: Vec<Edge>,
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct State {
-    name: String,
-    clip: String,
-    playback: String,
-    rate: f32,
-    fade: f32,
-    phase: String,
-    #[serde(default)]
-    markers: Option<[f32; 2]>,
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Edge {
-    from: String,
-    to: String,
-    fade: f32,
-    phase: String,
-}
-fn mode(s: &str) -> Result<Playback, &'static str> {
-    match s {
-        "loop" => Ok(Playback::Loop),
-        "once" => Ok(Playback::Once),
-        _ => Err("invalid playback"),
-    }
-}
-fn phase(s: &str) -> Result<PhasePolicy, &'static str> {
-    match s {
-        "restart" => Ok(PhasePolicy::Restart),
-        "preserve" => Ok(PhasePolicy::PreserveNormalized),
-        _ => Err("invalid phase policy"),
-    }
-}
 fn read(path: &Path, limit: u64) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     if fs::metadata(path)?.len() > limit {
         return Err("input exceeds size limit".into());
@@ -59,56 +12,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if a.len() != 3 {
         return Err("usage: director_graph BANK RECIPE.json".into());
     }
-    let r: Recipe = serde_json::from_slice(&read(Path::new(&a[2]), 1024 * 1024)?)?;
-    if r.version != 1 || r.states.is_empty() || r.states.len() > 128 || r.edges.len() > 4096 {
-        return Err("recipe dimensions".into());
-    }
-    let bank_bytes = read(Path::new(&a[1]), 128 * 1024 * 1024)?;
-    let bank = DirectorBank::decode(&bank_bytes)?;
-    let id = |n: &str| {
-        r.states
-            .iter()
-            .position(|s| s.name == n)
-            .ok_or("unknown state name")
-    };
-    let initial = id(&r.initial)?;
-    let mut specs = vec![];
-    for s in &r.states {
-        if !s.rate.is_finite() || !(0.05..=4.).contains(&s.rate) {
-            return Err("invalid rate".into());
-        }
-        specs.push(GraphState {
-            name: &s.name,
-            clip: &s.clip,
-            playback: mode(&s.playback)?,
-            fade: s.fade,
-            phase: phase(&s.phase)?,
-            markers: s.markers.map(|m| CycleMarkers {
-                first: m[0],
-                second: m[1],
-            }),
-        });
-    }
-    let mut edges = vec![];
-    for e in &r.edges {
-        edges.push(GraphTransition {
-            from: id(&e.from)?,
-            to: id(&e.to)?,
-            fade: e.fade,
-            phase: phase(&e.phase)?,
-        });
-    }
-    let mut graph = StateGraph::bind_with_transitions(bank, &specs, initial, &edges)?;
-    graph.request(initial, r.states[initial].rate)?;
+    let r = GraphRecipe::decode(&read(Path::new(&a[2]), 1024 * 1024)?)?;
+    let bytes = read(Path::new(&a[1]), 128 * 1024 * 1024)?;
+    let initial = r.initial()?;
+    let edges = r.transitions()?;
+    let mut graph = r.bind(DirectorBank::decode(&bytes)?)?;
+    graph.request(initial, r.state_rate(initial).ok_or("rate")?)?;
     let n = graph.director().pose().len();
-    // Visit each edge starting at its source; BFS from initial to source uses
-    // the declared transitions, never a hidden all-to-all graph.
+    let palette = JointPalette::from_bind_pose(&graph.director().bind_pose()?)?;
+    let mut rows = vec![[0.; 12]; n];
+    let mut uploads = 0;
     let mut visited = 0;
     let mut ticks = 0;
     for edge in &edges {
-        let bank = DirectorBank::decode(&bank_bytes)?;
-        let mut g = StateGraph::bind_with_transitions(bank, &specs, initial, &edges)?;
-        let mut pred = vec![None; r.states.len()];
+        let mut g = r.bind(DirectorBank::decode(&bytes)?)?;
+        let mut pred = vec![None; r.state_count()];
         pred[initial] = Some(initial);
         let mut queue = vec![initial];
         let mut cursor = 0;
@@ -130,12 +48,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         chain.reverse();
         for target in chain {
-            g.request(target, r.states[target].rate)?;
+            g.request(target, r.state_rate(target).ok_or("rate")?)?;
             g.advance(0.125)?;
         }
-        g.request(edge.to, r.states[edge.to].rate)?;
+        g.request(edge.to, r.state_rate(edge.to).ok_or("rate")?)?;
         for _ in 0..120 {
-            g.request(edge.to, r.states[edge.to].rate)?;
+            g.request(edge.to, r.state_rate(edge.to).ok_or("rate")?)?;
             g.advance(1. / 120.)?;
             if !g
                 .director()
@@ -147,6 +65,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             {
                 return Err("invalid pose".into());
             }
+            if palette.write_rows(g.director().pose(), &mut rows)? {
+                uploads += 1;
+            }
+            if palette.write_rows(g.director().pose(), &mut rows)? {
+                return Err("unchanged palette marked dirty".into());
+            }
             ticks += 1;
         }
         if g.current() != edge.to {
@@ -156,9 +80,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     println!(
         "VALID | {} estados | {} rutas | {} huesos | {} ticks",
-        r.states.len(),
+        r.state_count(),
         visited,
         n,
+        ticks
+    );
+    println!(
+        "PALETTE {} bytes per pose; {} changed of {} ticks; repeat writes stable",
+        n * 48,
+        uploads,
         ticks
     );
     Ok(())

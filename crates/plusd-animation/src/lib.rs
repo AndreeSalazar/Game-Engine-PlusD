@@ -12,10 +12,14 @@ mod director;
 pub use director::{Director, LoopReport, PhasePolicy};
 mod state_graph;
 pub use state_graph::{CycleMarkers, GraphState, GraphTransition, StateGraph, StateId};
+#[cfg(feature = "recipe")]
+mod recipe;
+#[cfg(feature = "recipe")]
+pub use recipe::GraphRecipe;
 mod presentation;
 pub use presentation::{BodyClock, Cadence, PresentationClock};
 mod skin;
-pub use skin::Skin;
+pub use skin::{JointPalette, Skin};
 
 pub type Matrix = [[f32; 4]; 4];
 

@@ -132,10 +132,23 @@ requiere una vista texturizada futura. No equivale a iluminación PBR Vulkan.
 
 StateGraph::bind_with_transitions valida rutas explícitas, duplicados, estados
 inalcanzables y límites antes de iniciar. Una transición no declarada se rechaza
-sin modificar la pose. El ejemplo director_graph valida recetas JSON del taller
+sin modificar la pose. La función opcional recipe de la crate decodifica y enlaza las mismas recetas del editor y del host. El ejemplo director_graph valida recetas JSON del taller
 y recorre cada arista usando el mismo Director; no son reglas de juego. El editor
 nativo DirectorGraphEditor.ps1 guarda solo recetas válidas y conserva copia
 anterior; invalidez o modificación externa no sobrescriben la receta.
 Pruebas de viaje a cada estado, cambio de fade y guardado con respaldo se hacen
 en copias. Queda pendiente reproducir en la vista 3D la mezcla seleccionada y
 conectar el consumidor Vulkan sin regresión.
+
+### Contrato compartido M50
+
+GraphRecipe (feature recipe) valida formato, estados, clips, rutas y ritmo sin
+dependencia de ventana ni GPU. Tanto el editor como el binario Vulkan pueden
+consumirlo; el juego decide cuándo solicitar el estado. El núcleo por defecto
+permanece no_std y sin el parser JSON.
+
+JointPalette utiliza el mismo producto de matrices que Skin y genera filas
+afines en un búfer reutilizable; entrada inválida conserva filas anteriores.
+Una escritura igual bit a bit no necesita transferencia. El ejemplo
+director_graph comprueba estas paletas junto con el grafo. Falta aún encadenar
+la cola Vulkan, historial y pases de render; los datos no prueban FPS.
