@@ -9,3 +9,6 @@ workspace = true
 
 [dependencies]
 glam = { version = "=0.29.3", default-features = false, features = ["libm"] }
+
+[dev-dependencies]
+plusd-cpu-kernels = { path = "../plusd-cpu-kernels" }

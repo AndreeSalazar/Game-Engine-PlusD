@@ -370,6 +370,10 @@ impl Director {
         self.evaluate();
         Ok(())
     }
+    /// Bind-space reference from the same hierarchy used by animation.
+    pub fn bind_pose(&self) -> Result<Vec<Matrix>, &'static str> {
+        crate::rest_pose(&self.model.nodes)
+    }
     pub fn clip_duration(&self, index: usize) -> Option<f32> {
         self.model.clips.get(index).map(|c| c.duration)
     }

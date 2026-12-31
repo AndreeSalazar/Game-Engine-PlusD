@@ -91,7 +91,7 @@ cada clip viven en datos del proyecto. La ventana nunca ejecuta física.
 **F. Taller de animaciones**
 - [x] Exportador de inspección que consume la pose real del Director (examples/director_inspect.rs).
 - [x] Ventana nativa de inspección inicial (tools/animation/DirectorInspector.ps1), sin evaluator duplicado.
-- [ ] Vista previa de malla, cámara orbital, suelo/contactos, huesos seleccionables y máscaras coloreadas.
+- [x] Vista previa de malla skinned con colores de cara y tres vistas (M48: caché bajo demanda, presupuesto y huella de origen). Cámara orbital continua, suelo/contactos, huesos seleccionables y máscaras coloreadas aún pendientes.
 - [ ] Grafo editable con estados/conexiones, controles de velocidad, mezcla de capas y transición a cualquier clip.
 - [ ] Timeline con marcas de contacto / eventos, edición reversible, preview de cambios y diagnóstico de pendiente.
 - [ ] Generación de manifiesto/versionado del proyecto, exportar para runtime y reapertura sin errores.
@@ -112,6 +112,18 @@ resueltas por Rust; el inspector muestra datos, no implementa otra animación.
 El grafo se valida mediante verify_state_graph BANK "estado=clip;loop;1" ...
 Los términos de la aceptación son por clip: cierre TRS no demuestra contacto
 visual ni continuidad de velocidad; estos se miden por separado.
-La ventana actual es prototipo de esqueleto y timeline, no sustituto de un editor
+La ventana actual es prototipo de esqueleto, vista de malla y timeline; no sustituto de un editor
 de animaciones completo. El renderer legacy del juego permanece activo hasta
 cerrar la puerta de rendimiento de M35.
+
+
+### Vista de malla M48
+
+El ejemplo director_mesh reutiliza el decoder de plusd-cpu-kernels y Skin de esta
+crate. PLSMPV01 es un formato temporal de inspección, no un asset de runtime:
+colores de cara, índices, posiciones y normales evaluadas por Rust. La ventana
+lee un cuadro y conserva materiales sólidos; no duplica skinning. La caché se
+genera por clip, con límite de 256 MiB por clip y 512 MiB por carpeta, más SHA256
+del banco, malla y pesos. Si difiere la identidad o se excede el presupuesto,
+conservar el esqueleto es preferible a datos obsoletos. ASH con colores mixtos
+requiere una vista texturizada futura. No equivale a iluminación PBR Vulkan.
