@@ -593,8 +593,8 @@ impl Session {
             ]);
             let mut view = View::from_eye([0.0; 3], self.yaw, self.pitch);
             let mut target = [self.xz[0], y + self.controller.height, self.xz[1]];
-            let expansion = c.outbreak.as_ref().map_or(0., |m| m.pullback());
-            target[1] += expansion * 0.52;
+            let [back, lift, pan] = c.outbreak.as_ref().map_or([0.; 3], |m| m.framing());
+            target[1] += lift;
             if c.outbreak.is_some() && self.free_eye.is_none() {
                 self.actor_delta[3] = self.yaw;
             }
@@ -609,8 +609,8 @@ impl Session {
             }
             if self.controller.shoulder != 0.0 {
                 let shoulder = [
-                    target[0] + view.right[0] * self.controller.shoulder,
-                    target[2] + view.right[2] * self.controller.shoulder,
+                    target[0] + view.right[0] * (self.controller.shoulder + pan),
+                    target[2] + view.right[2] * (self.controller.shoulder + pan),
                 ];
                 if !c.occupied(shoulder, 0.12) {
                     target[0] = shoulder[0];
@@ -618,7 +618,7 @@ impl Session {
                 }
             }
             view.eye = core::array::from_fn(|i| {
-                target[i] - view.forward[i] * (self.orbit_distance + expansion * 2.45)
+                target[i] - view.forward[i] * (self.orbit_distance + back)
             });
             for i in 1..=16 {
                 let k = i as f32 / 16.0;

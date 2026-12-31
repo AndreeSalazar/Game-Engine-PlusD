@@ -176,6 +176,7 @@ impl Mission {
             .to_owned();
         if let Some(pulse) = &mut self.resonance {
             pulse.load(&directory)?;
+            pulse.bind_motion(&coast.motion);
         }
         self.models = models::load(
             &directory,
@@ -367,10 +368,10 @@ impl Mission {
         self.game.playing()
     }
 
-    pub(crate) fn pullback(&self) -> f32 {
+    pub(crate) fn framing(&self) -> [f32; 3] {
         self.resonance
             .as_ref()
-            .map_or(0., resonance::Pulse::pullback)
+            .map_or([0.; 3], |p| p.framing(self.game.accumulator / STEP))
     }
 
     pub fn advance(&mut self, dt: f32, player: Point, yaw: f32, walls: &[Wall]) {

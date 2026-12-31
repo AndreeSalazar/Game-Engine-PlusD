@@ -1,4 +1,4 @@
-use super::{Game, IMPACT, Pulse, V, Vertex, smooth};
+use super::{Game, IMPACT, Pulse, V, Vertex};
 use std::f32::consts::TAU;
 pub(super) struct Batch<'a>(pub &'a mut Vec<Vertex>, pub &'a mut Vec<u32>);
 impl Batch<'_> {
@@ -29,7 +29,7 @@ impl Batch<'_> {
             .extend([base, base + 2, base + 1, base + 2, base + 3, base + 1]);
     }
     // Thin 3D filament, with a cross section that remains readable from either shoulder.
-    fn filament(&mut self, a: V, b: V, r: f32, tint: V) {
+    pub(super) fn filament(&mut self, a: V, b: V, r: f32, tint: V) {
         let delta: V = std::array::from_fn(|i| b[i] - a[i]);
         let length = delta.iter().map(|x| x * x).sum::<f32>().sqrt();
         if length < 1e-5 || r < 1e-5 {
@@ -103,16 +103,7 @@ impl Batch<'_> {
 }
 impl Pulse {
     pub(super) fn center(&self) -> V {
-        let k = self.pullback();
-        let (s, c) = self.state.yaw.sin_cos();
-        let [x, z] = self.state.player;
-        let side = 0.48 + 1.18 * k;
-        let ahead = 0.38 + 2.17 * k;
-        [
-            x + c * side - s * ahead,
-            1.26 + 1.38 * k,
-            z - s * side - c * ahead,
-        ]
+        self.pose(self.pullback(), 0.).center
     }
     pub(in super::super) fn draw(
         &self,
@@ -130,15 +121,16 @@ impl Pulse {
         if !self.active() && g.enemies.is_empty() {
             return;
         }
-        let ctr = self.center();
         let k = self.pullback();
         let time = g.clock;
         let beat = (time * 8.).sin().max(0.).powi(4);
         let t = f32::from(self.state.tick);
-        let (s, c) =
-            (self.state.yaw - 0.48 - 2.32 * k + 2.05 * smooth((t - 18.) / 6.) * k).sin_cos();
-        let scale = (1.06 + k * (3.64 + beat * 0.23)) * (1. + k * 0.25 * (self.aura_scale() - 1.));
-        let jaw = 0.05 + beat * 0.105 + k * (1.12 + 0.14 * (t * 0.72).sin());
+        let pose = self.pose(k, beat);
+        let ctr = pose.center;
+        let (s, c) = pose.heading.sin_cos();
+        let (sp, cp) = pose.pitch.sin_cos();
+        let scale = pose.scale;
+        let jaw = pose.jaw;
         for (idx, part) in self.parts.iter().enumerate() {
             let base = v.len() as u32;
             let (st, ct) = ((idx as f32 - 1.) * TAU / 6.).sin_cos();
@@ -151,6 +143,7 @@ impl Pulse {
                     }
                     (y, z) = (ct * y - st * z, st * y + ct * z);
                 }
+                let (x, z) = (cp * x - sp * z, sp * x + cp * z);
                 [-x * s - y * c, z, -x * c + y * s]
             };
             for &[x, y, z, nx, ny, nz, r, a, b, hot] in &part.v {
@@ -197,6 +190,9 @@ impl Pulse {
             return;
         }
         let mut fx = Batch(v, i);
+        if self.quartet {
+            self.wave(&pose, &mut fx);
+        }
         let (s, c) = self.state.yaw.sin_cos();
         for arm in 0..6 {
             let count = if self.physics.is_some() { 12 } else { 28 };

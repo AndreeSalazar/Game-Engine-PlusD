@@ -660,6 +660,7 @@ impl<W> Present<W> {
 // Optional action payload after the legacy idle clip. The base and idle wire
 // layouts are unchanged. Payload uses normalized phase, not a gameplay clock.
 const ACTION_CLIP_MAGIC: u32 = 0x5041_4331;
+const ACTION_QUARTET: u32 = 0x5041_4332;
 fn valid_motion_tail(extra: &[u32], joints: usize) -> bool {
     if extra.is_empty() {
         return true;
@@ -678,7 +679,8 @@ fn valid_motion_tail(extra: &[u32], joints: usize) -> bool {
         return false;
     };
     action.len() >= 2
-        && action[0] == ACTION_CLIP_MAGIC
+        && (action[0] == ACTION_CLIP_MAGIC
+            || (action[0] == ACTION_QUARTET && action[1] >= 8 && action[1].is_multiple_of(4)))
         && (2..=4096).contains(&action[1])
         && action.len() == 2 + joints + 12 * joints * action[1] as usize
         && action[2..2 + joints]
@@ -699,6 +701,15 @@ fn validates_optional_action_tail_without_breaking_legacy_idle() {
     action.extend([ACTION_CLIP_MAGIC, 2, 1.0f32.to_bits()]);
     action.extend([0; 24]);
     assert!(valid_motion_tail(&action, 1));
+    let mut quartet = action.clone();
+    quartet[idle.len()] = ACTION_QUARTET;
+    assert!(!valid_motion_tail(&quartet, 1));
+    quartet[idle.len() + 1] = 8;
+    quartet.extend([0; 72]);
+    assert!(valid_motion_tail(&quartet, 1));
+    quartet[idle.len() + 1] = 9;
+    quartet.extend([0; 12]);
+    assert!(!valid_motion_tail(&quartet, 1));
     action.pop();
     assert!(!valid_motion_tail(&action, 1));
     action.push(f32::NAN.to_bits());

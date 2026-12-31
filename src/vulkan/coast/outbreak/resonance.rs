@@ -2,6 +2,7 @@
 mod bank;
 mod fracture;
 mod fx;
+mod gesture;
 mod physics;
 mod presentation;
 mod visual;
@@ -30,6 +31,8 @@ pub(super) struct Pulse {
     #[serde(skip)]
     parts: Vec<bank::Part>,
     #[serde(skip)]
+    quartet: bool,
+    #[serde(skip)]
     sound: Option<Output>,
     #[serde(skip)]
     state: State,
@@ -42,6 +45,7 @@ struct State {
     deaths: Vec<Death>,
     physical: physics::State,
     meter: presentation::Meter,
+    gesture: gesture::Gesture,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -138,7 +142,7 @@ impl Pulse {
             return (None, None);
         };
         (
-            (p.action && self.active()).then(|| f32::from(self.state.tick) / f32::from(RETURN)),
+            (p.action && self.active()).then(|| self.phase()),
             Some(self.state.meter.fraction()),
         )
     }
@@ -180,6 +184,9 @@ impl Pulse {
     pub(super) fn tick(&mut self, g: &mut Game, p: Point, yaw: f32, walls: &[Wall], delay: f32) {
         self.state.player = p;
         self.state.yaw = yaw;
+        if self.quartet && self.state.tick == 1 {
+            self.select(g, walls);
+        }
         self.state
             .deaths
             .retain(|d| g.fallen.iter().any(|e| e.encounter_id == d.id));
@@ -200,14 +207,17 @@ impl Pulse {
         if self.state.tick == IMPACT {
             self.play(1);
             self.state.meter.at_release();
+            self.state.gesture.origin = p;
+            self.state.gesture.heading = yaw;
             let (s, c) = yaw.sin_cos();
             let mouth = self.center();
             let was_live = !g.enemies.is_empty();
             for e in &mut g.enemies {
-                let d = distance(p, e.pos);
-                let forward = (p[0] - e.pos[0]) * s + (p[1] - e.pos[1]) * c;
-                if d > self.range || forward < d * 0.68 || !clear(p, e.pos, walls, 0.) {
+                if !gesture::in_cone(p, s, c, e.pos, self.range, walls) {
                     continue;
+                }
+                if self.quartet {
+                    self.state.gesture.contact(e);
                 }
                 e.health = e.health.saturating_sub(self.damage);
                 e.recoil = 0.42;
