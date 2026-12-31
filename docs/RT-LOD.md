@@ -98,3 +98,49 @@ Pruebas CPU 353 controles ash, un ignorado; no confundir con 33 LVC
 del examen anterior. Evidencia local No incluye/LVC/RTLODQA-20261231-1325
 y RTRayBudget-20261231-1327. Los scripts de QA son sintéticos, no
 contienen assets del juego oficial.
+
+## 0.3 - RT del mundo voxel/PBR (31 diciembre, 13:44)
+
+PLUSD_RT_LOD=1 extiende la certificación al paquete kind=1 del
+transporte selective de mundo. Admite 9 y 437 con tinte uniforme,
+conserva emisores 436 y exige el mismo código de atlas (tile + wet)
+por triángulo 437 antes de fusionar. Ausencia de UV, costura o color
+variable impide certificar el grupo. Raster y UV se conservan. No hay
+CDF de emisores en kind=1, por lo que sólo se construye un BVH final;
+no hace el doble pack del piloto CINE. Sigue un único grupo estático
+en la ruta normal; no es streaming de BVH por sectores todavía.
+
+RTX 3060, 1280x720 high, 8 pruebas de 36 cuadros (288 cuadros),
+software RT real, validación sin VUID/error observado:
+
+| Caso | Triángulos Raster | BVH A -> B | Paquete bytes A -> B | Píxeles exactos |
+| --- | ---: | ---: | ---: | ---: |
+| Sólido | 1208 | 1208 -> 68 | 123836 -> 7436 | 99.98763% |
+| Hueco | 1208 | 1208 -> 1080 | 124156 -> 108716 | 99.99826% |
+| Costura atlas | 1208 | 1208 -> 1148 | 123836 -> 116636 | 99.97906% |
+
+Todos los RGB8 dentro de 1; diagnóstico ray-hit: 12.124 píxeles
+no negros, comparación 921.600/921.600 exacta. Dos pruebas adicionales
+Rust de atlas, tint y material. A/B/B/A 240 cuadros por pasada, escena
+mediana 0.8329 -> 0.8426 ms (sin ahorro temporal probado, variación
+solapada). Ahorro de payload BVH sólido 93.995%, no VRAM total.
+Controles ash 355 pruebas, 1 ignorada; fmt, Clippy, Release.
+
+Reproducir fixture: python tools/validation/rt_lod_world_fixture.py OUT
+Luego abrir OUT/solid, OUT/hole, OUT/seam con --surface-quality high
+--world-lighting selective. Comparar PLUSD_RT_LOD=0/1 y
+PLUSD_SHADOW_STAGE=ray-hit; captura fija y validación. Evidencia local
+No incluye/LVC/RTLODWorld-20261231-1341.
+
+## Próxima investigación: RT selectivo y transición híbrida
+- AMD [Classifier](https://gpuopen.com/manuals/fidelityfx_sdk/techniques/classifier/)
+  y [SSSR](https://gpuopen.com/fidelityfx-sssr/): clasificación regional,
+  material y huella, seleccionar rayos en vez de aplicar a toda la pantalla.
+- [GPU compressed wide BVHs](https://research.nvidia.com/publication/2017-07_efficient-incoherent-ray-traversal-gpus-through-compressed-wide-bvhs):
+  estudiar ancho/compresión de BVH y tráfico; medir en la variante shader propia.
+- En world-atlas.glsl el peso del reflejo RT decrece 16..23 m pero el
+  indicador signed wetMask puede excluir SSR antes de que se desvanezca
+  la contribución RT. Examinar transición de rutas, proteger diagnóstico
+  y reproyección temporal; no aceptar un salto como estilo artístico.
+- No confundir los métodos de hardware de fabricantes con implementación
+  software nativa de PlusD. Usar pruebas visuales antes de promover.

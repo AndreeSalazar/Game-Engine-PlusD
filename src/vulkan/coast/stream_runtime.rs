@@ -85,6 +85,7 @@ impl Coast {
                                 id,
                                 &mesh.vertices,
                                 &mesh.indices,
+                                mesh.uv.as_deref(),
                                 self.world_lighting == WorldLighting::Selective,
                             ) {
                                 eprintln!("PlusD · rayos desactivados, sigue raster · {error}");

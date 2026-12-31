@@ -1,4 +1,4 @@
-//! Exact rectangular proxy pilot for static CINE rays only.
+//! Exact rectangular proxy pilot for static CINE and world rays.
 //! No simplification of raster geometry or emissive triangles.
 use super::{HEADER, NODE, TRI, Triangle, pack};
 use std::collections::{BTreeMap, VecDeque};
@@ -20,8 +20,8 @@ fn plane(t: &Triangle) -> Option<(usize, u32)> {
 }
 
 fn same_material(a: &Triangle, b: &Triangle) -> bool {
-    a.slot == 438.
-        && b.slot == 438.
+    matches!(a.slot, 9. | 437. | 438.)
+        && a.slot == b.slot
         && a.tint.map(f32::to_bits) == b.tint.map(f32::to_bits)
         && a.uv.map(|v| v.map(f32::to_bits)) == b.uv.map(|v| v.map(f32::to_bits))
 }
@@ -44,6 +44,7 @@ fn rectangle(
     axis: usize,
     bits: u32,
     ids: &[usize],
+    tags: Option<&[u32]>,
 ) -> Option<[Triangle; 2]> {
     if ids.len() <= 2 || !ids.len().is_multiple_of(2) {
         return None;
@@ -56,6 +57,7 @@ fn rectangle(
         let area = signed_area(tris[i].xyz, u, v);
         eligible[i]
             && same_material(&first, &tris[i])
+            && tags.is_none_or(|t| t[i] == t[ids[0]])
             && area.abs() >= 1e-6
             && (area > 0.) == positive
     }) {
@@ -134,7 +136,14 @@ fn rectangle(
 }
 
 fn reduce(tris: &[Triangle], eligible: &[bool]) -> Option<(Vec<Triangle>, usize)> {
-    if tris.len() != eligible.len() {
+    reduce_tagged(tris, eligible, None)
+}
+fn reduce_tagged(
+    tris: &[Triangle],
+    eligible: &[bool],
+    tags: Option<&[u32]>,
+) -> Option<(Vec<Triangle>, usize)> {
+    if tris.len() != eligible.len() || tags.is_some_and(|t| t.len() != tris.len()) {
         return None;
     }
     let mut planes = BTreeMap::<(usize, u32), Vec<usize>>::new();
@@ -151,7 +160,7 @@ fn reduce(tris: &[Triangle], eligible: &[bool]) -> Option<(Vec<Triangle>, usize)
     let mut remove = vec![false; tris.len()];
     let mut replacements = BTreeMap::new();
     for ((axis, bits), ids) in planes {
-        if let Some(pair) = rectangle(tris, eligible, axis, bits, &ids) {
+        if let Some(pair) = rectangle(tris, eligible, axis, bits, &ids, tags) {
             for &i in &ids {
                 remove[i] = true;
             }
@@ -196,6 +205,25 @@ fn emitter_order(original: &[u32], candidate: &[u32]) -> Option<Vec<usize>> {
         order.push(ids.get_mut(&words)?.pop_front()?);
     }
     ids.values().all(VecDeque::is_empty).then_some(order)
+}
+
+/// World-ray packet does not carry emitter CDF. A certified proxy needs only
+/// one CPU BVH pack; tags protect authored atlas slots and wet bits.
+pub(super) fn pack_world_with_lod(
+    tris: Vec<Triangle>,
+    eligible: &[bool],
+    tags: &[u32],
+) -> Vec<u32> {
+    let input = tris.len();
+    let Some((simplified, grids)) = reduce_tagged(&tris, eligible, Some(tags)) else {
+        return pack(tris, 1);
+    };
+    let output = simplified.len();
+    eprintln!(
+        "RT_LOD_WORLD input={input} output={output} grids={grids} saved={}",
+        input - output
+    );
+    pack(simplified, 1)
 }
 
 pub(super) fn pack_with_lod(
@@ -247,6 +275,25 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn world_grid_protects_atlas_seams_materials_and_emission() {
+        let mut g = grid();
+        for t in &mut g {
+            t.slot = 437.;
+            t.uv = [[0.; 2]; 3];
+        }
+        let tags = [4u32; 12];
+        let p = pack_world_with_lod(g.clone(), &[true; 12], &tags);
+        assert_eq!((p[5], p[4], p[6]), (1, 2, 0));
+        let mut seam = tags;
+        seam[0] = 5;
+        assert_eq!(pack_world_with_lod(g.clone(), &[true; 12], &seam)[4], 12);
+        g[0].slot = 9.;
+        assert_eq!(pack_world_with_lod(g.clone(), &[true; 12], &tags)[4], 12);
+        g[0].slot = 436.;
+        assert_eq!(pack_world_with_lod(g, &[true; 12], &tags)[4], 12);
     }
 
     #[test]

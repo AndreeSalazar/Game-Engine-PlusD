@@ -36,6 +36,7 @@ impl<W> Present<W> {
         id: usize,
         vertices: &[[f32; 10]],
         indices: &[u32],
+        atlas: Option<&[[f32; 3]]>,
         trace: bool,
     ) -> Result<(), Error> {
         let t = self
@@ -61,7 +62,7 @@ impl<W> Present<W> {
             eprintln!("PlusD · luz de mundo · raster");
             return Ok(());
         }
-        let packet = software_rt::world(vertices, indices)?;
+        let packet = software_rt::world(vertices, indices, atlas)?;
         self.install_world_packet(packet)
     }
 

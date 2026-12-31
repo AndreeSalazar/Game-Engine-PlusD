@@ -122,11 +122,30 @@ pub(super) fn build(
 
 // World vertices carry linear tint in place of atlas attributes. Keep the
 // viewer packet distinct so a material ID cannot be interpreted as a UV.
-pub(super) fn world(vertices: &[[f32; 10]], indices: &[u32]) -> Result<Vec<u32>, Error> {
+pub(super) fn world(
+    vertices: &[[f32; 10]],
+    indices: &[u32],
+    atlas: Option<&[[f32; 3]]>,
+) -> Result<Vec<u32>, Error> {
+    let lod = std::env::var_os("PLUSD_RT_LOD").is_some_and(|v| v == "1");
+    world_packet(vertices, indices, atlas, lod)
+}
+fn world_packet(
+    vertices: &[[f32; 10]],
+    indices: &[u32],
+    atlas: Option<&[[f32; 3]]>,
+    lod: bool,
+) -> Result<Vec<u32>, Error> {
     if indices.is_empty() || !indices.len().is_multiple_of(3) || indices.len() / 3 > MAX_TRIANGLES {
         return Err(Error::Unsupported("presupuesto de BVH de mundo"));
     }
     let mut tris = Vec::with_capacity(indices.len() / 3);
+    let mut lod_tags = lod.then(|| {
+        (
+            Vec::with_capacity(indices.len() / 3),
+            Vec::with_capacity(indices.len() / 3),
+        )
+    });
     for ids in indices.as_chunks::<3>().0 {
         let mut v = [[0.; 10]; 3];
         for (dst, &i) in v.iter_mut().zip(ids) {
@@ -143,6 +162,27 @@ pub(super) fn world(vertices: &[[f32; 10]], indices: &[u32]) -> Result<Vec<u32>,
         if v.iter().any(|p| p[6] != v[0][6]) {
             return Err(Error::Unsupported("triángulo con materiales mixtos"));
         }
+        if let Some((eligible, tags)) = &mut lod_tags {
+            // Preserve the author's PBR atlas tile and wet bit even though
+            // worldRay currently shades hits from tint rather than atlas UV.
+            let tag = if v[0][6] == 9. {
+                Some(0)
+            } else if v[0][6] == 437. {
+                atlas.and_then(|uv| {
+                    let a = uv.get(ids[0] as usize)?[2];
+                    if !(0.0..=7.0).contains(&a) || a.fract() != 0. {
+                        return None;
+                    }
+                    ids.iter()
+                        .all(|&id| uv.get(id as usize).is_some_and(|v| v[2] == a))
+                        .then_some(a.to_bits())
+                })
+            } else {
+                None
+            };
+            eligible.push(tag.is_some() && v.iter().all(|p| p[7..] == v[0][7..]));
+            tags.push(tag.unwrap_or(u32::MAX));
+        }
         tris.push(Triangle {
             xyz: v.map(|p| [p[0], p[1], p[2]]),
             uv: [[0.; 2]; 3],
@@ -150,7 +190,11 @@ pub(super) fn world(vertices: &[[f32; 10]], indices: &[u32]) -> Result<Vec<u32>,
             tint: std::array::from_fn(|i| (v[0][7 + i] + v[1][7 + i] + v[2][7 + i]) / 3.),
         });
     }
-    Ok(pack(tris, 1))
+    Ok(if let Some((eligible, tags)) = lod_tags {
+        lod::pack_world_with_lod(tris, &eligible, &tags)
+    } else {
+        pack(tris, 1)
+    })
 }
 
 /// One static authored ray group with explicit PBR fields and emitter CDF.
@@ -290,25 +334,56 @@ mod tests {
     use super::*;
 
     #[test]
+    fn world_lod_requires_uniform_atlas_and_tint() {
+        let mut vertices = Vec::new();
+        let mut indices = Vec::new();
+        let mut uv = Vec::new();
+        for x in 0..2 {
+            let x = x as f32;
+            let base = vertices.len() as u32;
+            for p in [[x, 0., 0.], [x + 1., 0., 0.], [x + 1., 0., 1.], [x, 0., 1.]] {
+                vertices.push([p[0], p[1], p[2], 0., 1., 0., 437., 0.5, 0.5, 0.5]);
+                uv.push([0., 0., 4.]);
+            }
+            indices.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+        }
+        assert_eq!(
+            world_packet(&vertices, &indices, Some(&uv), true).unwrap()[4],
+            2
+        );
+        assert_eq!(world_packet(&vertices, &indices, None, true).unwrap()[4], 4);
+        uv[4..].iter_mut().for_each(|v| v[2] = 5.);
+        assert_eq!(
+            world_packet(&vertices, &indices, Some(&uv), true).unwrap()[4],
+            4
+        );
+        uv[4..].iter_mut().for_each(|v| v[2] = 4.);
+        vertices[4][7] = 0.25;
+        assert_eq!(
+            world_packet(&vertices, &indices, Some(&uv), true).unwrap()[4],
+            4
+        );
+    }
+    #[test]
     fn world_packet_preserves_emission_and_rejects_bad_layers() {
         let mut v = [[0., 0., 0., 0., 1., 0., 436., 3., 0., 1.]; 3];
         v[1][0] = 1.;
         v[2][2] = 1.;
         let ids = [0, 1, 2];
-        let p = world(&v, &ids).unwrap();
+        let p = world_packet(&v, &ids, None, false).unwrap();
         assert_eq!(p[5], 1);
         assert_eq!(f32::from_bits(p[HEADER + NODE + 15]), 436.);
         assert_eq!(f32::from_bits(p[HEADER + NODE + 16]), 3.);
         for bad in [&[][..], &[0, 1], &[0, 1, 3]] {
-            assert!(world(&v, bad).is_err());
+            assert!(world_packet(&v, bad, None, false).is_err());
         }
-        assert!(world(&v, &vec![0; 3 * (MAX_TRIANGLES + 1)]).is_err());
+        assert!(world_packet(&v, &vec![0; 3 * (MAX_TRIANGLES + 1)], None, false).is_err());
         for x in [f32::NAN, 17., 9.] {
             v[0][6] = x;
-            assert!(world(&v, &ids).is_err());
+            assert!(world_packet(&v, &ids, None, false).is_err());
         }
         v[0][6] = 436.;
-        assert_eq!(world(&v, &ids).unwrap(), p);
+        assert_eq!(world_packet(&v, &ids, None, false).unwrap(), p);
     }
 
     #[test]
@@ -373,8 +448,11 @@ mod tests {
             }
         }
         let indices: Vec<_> = (0..vertices.len() as u32).collect();
-        let packet = world(&vertices, &indices).unwrap();
-        assert_eq!(world(&vertices, &indices).unwrap(), packet);
+        let packet = world_packet(&vertices, &indices, None, false).unwrap();
+        assert_eq!(
+            world_packet(&vertices, &indices, None, false).unwrap(),
+            packet
+        );
         let n = packet[3] as usize;
         let base = HEADER + n * NODE;
         let mut seen = [false; 513];
