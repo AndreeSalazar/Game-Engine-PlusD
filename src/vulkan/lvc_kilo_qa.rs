@@ -10,6 +10,9 @@ pub(crate) fn prepare<W>(
     v: &mut TerrainView,
     out: &Path,
 ) -> Result<Option<PathBuf>, Box<dyn Error>> {
+    if std::env::var("PLUSD_AREA_LIGHT_HISTORY_QA").as_deref() == Ok("1") {
+        return area_light_history(p, frame, v, out);
+    }
     if std::env::var("PLUSD_PROBE_TURN_QA").as_deref() == Ok("1") {
         return probe_turn(p, frame, v, out);
     }
@@ -275,6 +278,43 @@ fn probe_turn<W>(
     if frame % 80 == 79 {
         eprintln!("LVC_PROBE_TURN frame={frame} changed={changed}");
         Ok(Some(out.join(format!("shadow-{frame:03}.png"))))
+    } else {
+        Ok(None)
+    }
+}
+
+// Stationary fixture: same light slot, position, lumens, direction of sun,
+// pose, camera and time. Only the area emitter orientation changes.
+fn area_light_history<W>(
+    p: &mut Present<W>,
+    frame: u32,
+    v: &mut TerrainView,
+    out: &Path,
+) -> Result<Option<PathBuf>, Box<dyn Error>> {
+    p.set_validation_frame(Some(0));
+    p.set_actor_locomotion([0.; 4], 0., 0., 0.);
+    v.basis = [[0., 2.2, 0.], [1., 0., 0.], [0., 1., 0.], [0., 0., -1.]];
+    v.focal = 1.;
+    v.near = 0.1;
+    v.far = 300.;
+    if frame.is_multiple_of(80) {
+        let light = [[[0., 4., -8., 22.], [0.18, 0.7, 1., 1600.]]];
+        let facing = if (frame / 80).is_multiple_of(2) {
+            -1.
+        } else {
+            1.
+        };
+        let shape = [[[0., facing, 0., 2.], [1., 0., 0., 1.]]];
+        let forced = std::env::var_os("PLUSD_AREA_LIGHT_FORCE_RESET").is_some();
+        if frame == 0 || forced {
+            p.set_adaptive_local_lights(&light, &shape)?;
+        } else {
+            p.set_area_light_shapes(&shape)?;
+        }
+        eprintln!("AREA_LIGHT_EVENT frame={frame} facing={facing} forced={forced}");
+    }
+    if frame.is_multiple_of(80) || frame % 80 == 79 {
+        Ok(Some(out.join(format!("area-{frame:03}.png"))))
     } else {
         Ok(None)
     }

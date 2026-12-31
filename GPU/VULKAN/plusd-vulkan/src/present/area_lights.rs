@@ -78,6 +78,9 @@ impl<W> Present<W> {
             .as_mut()
             .ok_or(Error::Unsupported("area light without terrain"))?;
         t.area_lights_pending = Some(packed);
+        // Shape/orientation changes alter the split light and HDR too.
+        // Conservatively invalidate just as the adaptive-light setter does.
+        t.frame.previous.set(None);
         Ok(())
     }
 }

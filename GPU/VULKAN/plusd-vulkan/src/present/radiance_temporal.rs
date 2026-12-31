@@ -57,8 +57,13 @@ impl Key {
     }
 }
 
-fn reuse_once(previous: Option<Key>, current: Option<Key>, shadow_reused: bool) -> bool {
-    shadow_reused && current.is_some() && previous == current
+fn reuse_once(
+    previous: Option<Key>,
+    current: Option<Key>,
+    shadow_reused: bool,
+    history_valid: bool,
+) -> bool {
+    history_valid && shadow_reused && current.is_some() && previous == current
 }
 
 pub(super) struct TemporalState {
@@ -77,8 +82,8 @@ impl TemporalState {
     pub(super) fn fresh(&self) -> bool {
         self.key.get().is_some()
     }
-    fn choose(&self, current: Option<Key>, shadow_reused: bool) -> bool {
-        let reuse = reuse_once(self.key.take(), current, shadow_reused);
+    fn choose(&self, current: Option<Key>, shadow_reused: bool, history_valid: bool) -> bool {
+        let reuse = reuse_once(self.key.take(), current, shadow_reused, history_valid);
         // A reuse consumes the ticket; next frame must refresh so the
         // existing HDR and geometry history still describe the cached frame.
         if !reuse {
@@ -126,7 +131,8 @@ impl<W> Present<W> {
             return;
         }
         if let Some(temporal) = &cache.temporal
-            && temporal.choose(temporal_key, shadow_reused)
+            // A cleared previous frame may have undefined history texels.
+            && temporal.choose(temporal_key, shadow_reused, compose_params[1] > 0.5)
         {
             compose_params[22] += 524288.0 + 1048576.0;
             return;
@@ -170,10 +176,11 @@ impl<W> Present<W> {
 #[test]
 fn temporal_requires_identical_key_and_reused_shadow_and_consumes_ticket() {
     let a = Key::new([[0.; 4]; 4], [0; 5], [[0.; 4]; 3], f32::NEG_INFINITY, false);
-    assert!(reuse_once(Some(a), Some(a), true));
-    assert!(!reuse_once(Some(a), Some(a), false));
-    assert!(!reuse_once(None, Some(a), true));
-    assert!(!reuse_once(Some(a), None, true));
+    assert!(reuse_once(Some(a), Some(a), true, true));
+    assert!(!reuse_once(Some(a), Some(a), true, false));
+    assert!(!reuse_once(Some(a), Some(a), false, true));
+    assert!(!reuse_once(None, Some(a), true, true));
+    assert!(!reuse_once(Some(a), None, true, true));
     let mut variants = [a; 5];
     variants[0].camera[0][0] = (-0.0f32).to_bits();
     variants[1].daylight[0] = 1;
@@ -181,6 +188,6 @@ fn temporal_requires_identical_key_and_reused_shadow_and_consumes_ticket() {
     variants[3].level = 0;
     variants[4].exact_zero = true;
     for b in variants {
-        assert!(!reuse_once(Some(a), Some(b), true));
+        assert!(!reuse_once(Some(a), Some(b), true, true));
     }
 }
