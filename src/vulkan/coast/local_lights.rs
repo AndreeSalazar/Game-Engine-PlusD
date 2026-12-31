@@ -5,6 +5,9 @@ use plusd_window::Window;
 use serde::Deserialize;
 use std::{error::Error, fs::File, io::Read, path::Path};
 
+mod spatial;
+use spatial::Grid;
+
 #[derive(Clone, Deserialize)]
 pub(super) struct ScenePointLight {
     pub(super) position: [f32; 3],
@@ -89,6 +92,7 @@ struct Pool {
 #[serde(rename_all = "snake_case")]
 enum Selection {
     Adaptive,
+    Spatial,
 }
 
 impl ScenePointLight {
@@ -233,6 +237,7 @@ pub(super) struct Adaptive {
     active: Vec<usize>,
     last: Option<(Vec3, Vec3)>,
     last_view: Option<ViewHint>,
+    spatial: Option<Grid>,
 }
 impl Adaptive {
     fn selected(&self) -> Vec<ScenePointLight> {
@@ -241,12 +246,19 @@ impl Adaptive {
             .map(|&id| self.pool[id].clone())
             .collect()
     }
+    fn candidate_flags(&self, samples: impl Iterator<Item = Vec3>) -> Option<Vec<bool>> {
+        self.spatial.as_ref().map(|grid| grid.candidates(samples))
+    }
     fn rank(&mut self, samples: &[Vec3]) -> bool {
+        let flags = self.candidate_flags(samples.iter().copied());
         let mut scored: Vec<_> = self
             .pool
             .iter()
             .enumerate()
             .filter_map(|(id, light)| {
+                if flags.as_ref().is_some_and(|f| !f[id]) {
+                    return None;
+                }
                 let score = samples.iter().map(|&p| light.score(p)).fold(0., f32::max);
                 (score > 0.)
                     .then_some((id, score * if self.active.contains(&id) { 1.2 } else { 1. }))
@@ -296,11 +308,15 @@ impl Adaptive {
         }
         self.last_view = Some(hint);
         let samples = hint.samples();
+        let flags = self.candidate_flags(samples.iter().map(|v| v.0));
         let mut scores: Vec<_> = self
             .pool
             .iter()
             .enumerate()
             .filter_map(|(id, light)| {
+                if flags.as_ref().is_some_and(|f| !f[id]) {
+                    return None;
+                }
                 let mut best = 0.0f32;
                 let mut near = 0.0f32;
                 for &(p, weight, critical) in &samples {
@@ -337,6 +353,9 @@ impl Adaptive {
         self.active = next;
         true
     }
+    pub(super) fn spatial_report(&self) -> Option<serde_json::Value> {
+        self.spatial.as_ref().map(Grid::report)
+    }
     pub(super) fn count(&self) -> usize {
         self.pool.len()
     }
@@ -357,7 +376,7 @@ fn parse(
             Ok((lights, None))
         }
         Recipe::Adaptive(pool) => {
-            let Selection::Adaptive = pool.selection;
+            let spatial = matches!(pool.selection, Selection::Spatial);
             if pool.version != 1
                 || pool.lights.len() > MAX_POOL
                 || pool.lights.iter().any(|l| !l.valid(true))
@@ -367,11 +386,13 @@ fn parse(
                         .into(),
                 );
             }
+            let grid = spatial.then(|| Grid::build(&pool.lights, origin));
             let mut state = Adaptive {
                 pool: pool.lights,
                 active: Vec::new(),
                 last: None,
                 last_view: None,
+                spatial: grid,
             };
             let [x, y, z] = origin;
             state.rank(&[[x, y, z], [x, y + 1.3, z]]);
@@ -460,12 +481,50 @@ mod tests {
         }
     }
     #[test]
+    fn spatial_opt_in_preserves_director_selection_across_camera_path() {
+        let lights=(0..48).map(|i|serde_json::json!({"position":[(i%8) as f32*2.-8.,3.,(i/8) as f32*6.-30.],"radius":9.,"color":[1,0.7,0.6],"lumens":100+i})).collect::<Vec<_>>();
+        let state = |selection| {
+            parse(
+                &serde_json::to_vec(
+                    &serde_json::json!({"version":1,"selection":selection,"lights":lights}),
+                )
+                .unwrap(),
+                [0.; 3],
+            )
+            .unwrap()
+            .1
+            .unwrap()
+        };
+        let mut normal = state("adaptive");
+        let mut grouped = state("spatial");
+        assert!(normal.spatial_report().is_none());
+        let info = grouped.spatial_report().unwrap();
+        assert_eq!(info["gpu_clustered"], false);
+        assert!(info["window"]["cells_over_eight"].as_u64().unwrap() > 0);
+        for x in -10..10 {
+            let hint = ViewHint {
+                basis: [
+                    [x as f32 * 3., 2., 0.],
+                    [1., 0., 0.],
+                    [0., 1., 0.],
+                    [0., 0., -1.],
+                ],
+                focal: 1.,
+                aspect: 16. / 9.,
+                water: Some(0.),
+            };
+            assert_eq!(normal.update_view(hint), grouped.update_view(hint));
+            assert_eq!(normal.active, grouped.active);
+        }
+    }
+    #[test]
     fn selects_eight_relevant_stable_then_changes_on_travel() {
         let mut a = Adaptive {
             pool: (0..18).map(|n| point(n as f32 * 2.)).collect(),
             active: vec![],
             last: None,
             last_view: None,
+            spatial: None,
         };
         assert!(a.update([2., 1., 0.], [1., 0., 0.]));
         assert!(a.active.len() <= 8);
@@ -500,12 +559,14 @@ mod tests {
             active: vec![],
             last: None,
             last_view: None,
+            spatial: None,
         };
         let mut view = Adaptive {
             pool,
             active: vec![],
             last: None,
             last_view: None,
+            spatial: None,
         };
         let hint = ViewHint {
             basis: [[0., 2., 0.], [1., 0., 0.], [0., 1., 0.], [0., 0., -1.]],
