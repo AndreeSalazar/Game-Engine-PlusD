@@ -1,8 +1,8 @@
 //! Optional, scene-declared animation presentation. Receives existing movement
 //! and traversal signals; never decides movement, damage or world state.
 use plusd_animation::{
-    ContactFrame, ContactSettings, FootContacts, FootSpec, GraphRecipe, GripContact, Interpolation,
-    PhaseLayer, PoseBridge, StateGraph,
+    ContactFrame, ContactSettings, FollowRecipe, FootContacts, FootSpec, GraphRecipe, GripContact,
+    Interpolation, PhaseLayer, PoseBridge, SecondaryPose, StateGraph,
 };
 use serde::Deserialize;
 
@@ -17,6 +17,7 @@ pub(super) struct PresentationRecipe {
     #[serde(default)]
     air_tail: Option<String>,
     traversal_fade: Option<f32>,
+    secondary_follow: Option<FollowRecipe>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -109,6 +110,7 @@ pub(super) struct Presentation {
     air_tail: Option<usize>,
     last_traversal: Option<usize>,
     traversal_bridge: Option<PoseBridge>,
+    secondary_motion: Option<SecondaryPose>,
     clock: f32,
     dt: f32,
     audit: bool,
@@ -137,6 +139,28 @@ impl Presentation {
         graph: &mut StateGraph,
         names: &[String],
     ) -> Result<Self, &'static str> {
+        let secondary_motion = c
+            .secondary_follow
+            .map(|mut follow| {
+                // The host may protect additional bones; IK chain and probe joints
+                // are always protected by the Director, even if omitted by art.
+                if let Some(contacts) = &c.contacts {
+                    for foot in &contacts.feet {
+                        follow.protected.extend(foot.chain);
+                        follow
+                            .protected
+                            .extend(foot.probes.iter().map(|probe| probe.joint));
+                    }
+                }
+                if let Some(grip) = &c.grip {
+                    follow.protected.extend(grip.chain);
+                    follow.protected.push(grip.driver);
+                }
+                follow.protected.sort_unstable();
+                follow.protected.dedup();
+                SecondaryPose::new(graph.director(), follow)
+            })
+            .transpose()?;
         let mut support = Vec::new();
         let mut contacts = None;
         if let Some(c) = c.contacts {
@@ -277,6 +301,7 @@ impl Presentation {
             air_tail,
             last_traversal: None,
             traversal_bridge,
+            secondary_motion,
             clock: 0.,
             dt: 0.,
             audit: std::env::var_os("PLUSD_ANIMATION_CONTACT_AUDIT").is_some(),
@@ -465,6 +490,15 @@ impl Presentation {
                     "Director presentation bridge key={:?} progress={:.3}",
                     traversal_sample.map(|(slot, _, _)| slot),
                     report.progress
+                );
+            }
+        }
+        if let Some(follow) = &mut self.secondary_motion {
+            let report = follow.apply(graph.director_mut(), dt)?;
+            if self.audit && self.count.is_multiple_of(60) {
+                eprintln!(
+                    "Director secondary joints={} max_lag={:.6}",
+                    report.filtered, report.max_lag
                 );
             }
         }

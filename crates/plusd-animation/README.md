@@ -274,3 +274,19 @@ Banco real 93 clips, 4.319 muestras, 8 slots PAC. Galeria 5.580 cuadros,
 1.844692 a 0.000000 segun sondas, cero VUID/SYNC. Pistas de travesia
 6/6 y 8/8 identicas, 9 puentes observados; 15/15 eventos de patio identicos.
 Resistencia de 30/60 minutos y contactos de accesorios complejos pendientes.
+### M62: seguimiento secundario amortiguado
+
+`SecondaryPose` es una capa opcional de rotaciones locales tras la composicion
+artística y antes del IK. `FollowRecipe` declara joints, vida media y limite
+angular; un contacto protegido y su cadena de ancestros no pueden filtrarse.
+Raiz, traslacion, escala, relojes, reglas y colisiones quedan intactos. Reserva
+estado por joint al construir; no asigna por tick. Reinicia ante una discontinuidad
+explicita o un salto temporal de 250 ms o mayor. La receta de presentacion
+`secondary_follow` agrega automaticamente los probes y cadenas de pies, el
+agarre y su driver a los protegidos. Sin receta, no cambia el comportamiento.
+
+La auditoria independiente con rig de 115 joints en M62 comprobo 360 ticks de
+joints filtrados, retraso maximo 0.049436 rad y 18 joints protegidos + raiz
+identicos. Banco candidato 100 clips y 4.686 muestras, 8 slots PAC; 6 nuevos
+clips no presentaron penetraciones segun sondas. No es un simulador de ropa ni
+un cambio de GameLogic. El seguimiento complementa, no sustituye al clip autoral.
