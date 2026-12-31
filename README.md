@@ -289,6 +289,8 @@ El [plan H0-H7](docs/PLAN-MADUREZ-HIBRIDA.md) documenta las rutas optativas de R
 
 [LVC V6](docs/LOADING-16-LVC-SCALE.md): escala virtual de 180 km, profundidad de largo alcance optativa, cámara humana y límites de validación.
 
+[LVC V6.1](docs/LOADING-17-LVC-SCREEN.md): cobertura recortada al viewport, anticipación de cámara, giro a 180 km y presupuesto gobernado.
+
 ## Prioridades
 
 1. Cerrar la línea base P0 de Costa con perfiles de día/noche, revisión visual y medición reproducible.

@@ -13,6 +13,40 @@ pub struct Projection {
     pub visible: bool,
     pub footprint: f64,
 }
+/// Camera-centred pixel rectangle clipped to the actual viewport.
+struct ScreenRect {
+    lo: [f64; 2],
+    hi: [f64; 2],
+}
+impl ScreenRect {
+    fn empty() -> Self {
+        Self {
+            lo: [f64::INFINITY; 2],
+            hi: [f64::NEG_INFINITY; 2],
+        }
+    }
+    fn empty_rect(&self) -> bool {
+        self.lo[0] > self.hi[0]
+    }
+    fn include(&mut self, point: [f64; 3], scale: f64) {
+        for (axis, coordinate) in point.into_iter().take(2).enumerate() {
+            let px = coordinate / point[2] * scale;
+            self.lo[axis] = self.lo[axis].min(px);
+            self.hi[axis] = self.hi[axis].max(px);
+        }
+    }
+    fn visible_area(&self, width: u32, height: u32) -> Option<f64> {
+        let half = [f64::from(width) * 0.5, f64::from(height) * 0.5];
+        let size: [f64; 2] = std::array::from_fn(|axis| {
+            self.hi[axis].min(half[axis]) - self.lo[axis].max(-half[axis])
+        });
+        // Treat a boundary-touching box as visible conservatively.
+        if self.empty_rect() || size.iter().any(|v| !v.is_finite() || *v < 0.) {
+            return None;
+        }
+        Some(size[0].max(1.) * size[1].max(1.))
+    }
+}
 impl Camera {
     pub fn project(self, bounds: [[f32; 3]; 2]) -> Option<Projection> {
         if self.width == 0
@@ -28,39 +62,73 @@ impl Camera {
         {
             return None;
         }
-        let mut lo = [f64::INFINITY; 3];
-        let mut hi = [f64::NEG_INFINITY; 3];
-        for i in 0..8 {
+        // Clip the transformed box against the eye plane before perspective
+        // division. The resulting screen rectangle is a conservative coverage
+        // bound, not a count of actually shaded pixels or a visibility query.
+        let corners: [[f64; 3]; 8] = std::array::from_fn(|i| {
             let d: [f64; 3] =
                 std::array::from_fn(|a| f64::from(bounds[(i >> a) & 1][a]) - self.basis[0][a]);
-            for a in 0..3 {
-                let v = (0..3).map(|j| d[j] * self.basis[a + 1][j]).sum::<f64>();
-                lo[a] = lo[a].min(v);
-                hi[a] = hi[a].max(v);
-            }
-        }
-        if lo.iter().chain(&hi).any(|v| !v.is_finite()) {
+            std::array::from_fn(|a| (0..3).map(|j| d[j] * self.basis[a + 1][j]).sum())
+        });
+        if corners.iter().flatten().any(|v| !v.is_finite()) {
             return None;
         }
-        let aspect = f64::from(self.width) / f64::from(self.height);
-        let ymax = hi[2] / self.focal;
-        let xmax = ymax * aspect;
-        let visible =
-            hi[2] > 0. && lo[0] <= xmax && hi[0] >= -xmax && lo[1] <= ymax && hi[1] >= -ymax;
+        let near_depth = corners.iter().map(|p| p[2]).fold(f64::INFINITY, f64::min);
+        let mut rect = ScreenRect::empty();
+        const EYE_PLANE: f64 = 0.01;
+        let scale = f64::from(self.height) * self.focal * 0.5;
+        for (i, &a) in corners.iter().enumerate() {
+            if a[2] >= EYE_PLANE {
+                rect.include(a, scale);
+            }
+            // Every AABB edge exactly once; intersections at positive depth
+            // avoid both negative-depth projection and division by zero.
+            for axis in 0..3 {
+                if i & (1 << axis) != 0 {
+                    continue;
+                }
+                let b = corners[i | (1 << axis)];
+                if (a[2] < EYE_PLANE) != (b[2] < EYE_PLANE) {
+                    let t = (EYE_PLANE - a[2]) / (b[2] - a[2]);
+                    let point = [
+                        a[0] + (b[0] - a[0]) * t,
+                        a[1] + (b[1] - a[1]) * t,
+                        EYE_PLANE,
+                    ];
+                    rect.include(point, scale);
+                }
+            }
+        }
+        // Extremely close geometry within the 1 cm guard must not demote.
+        // Preserve the conservative prior behaviour when no corner reaches
+        // the numerical clip but the box crosses the positive eye plane.
+        let tiny_depth =
+            rect.empty_rect() && corners.iter().any(|p| p[2] > 0.) && near_depth <= EYE_PLANE && {
+                let aspect = f64::from(self.width) / f64::from(self.height);
+                let horizontal = aspect / self.focal;
+                let vertical = 1. / self.focal;
+                [
+                    (0, -1., horizontal),
+                    (0, 1., horizontal),
+                    (1, -1., vertical),
+                    (1, 1., vertical),
+                ]
+                .into_iter()
+                .all(|(axis, sign, slope)| corners.iter().any(|p| sign * p[axis] <= slope * p[2]))
+            };
+        let coverage = if tiny_depth {
+            Some(f64::from(self.width) * f64::from(self.height))
+        } else {
+            rect.visible_area(self.width, self.height)
+        };
+        let visible = coverage.is_some();
         let view = View {
-            near_depth_m: if visible { lo[2] } else { 1e9 },
+            near_depth_m: if visible { near_depth } else { 1e9 },
             height_px: self.height,
             vertical_fov_rad: 2. * (1. / self.focal).atan(),
         };
-        let p = view.pixels_per_metre().ok()?;
-        let footprint = if !visible {
-            0.
-        } else if !p.is_finite() {
-            f64::from(self.width) * f64::from(self.height)
-        } else {
-            ((hi[0] - lo[0]) * p).clamp(1., f64::from(self.width))
-                * ((hi[1] - lo[1]) * p).clamp(1., f64::from(self.height))
-        };
+        view.pixels_per_metre().ok()?;
+        let footprint = coverage.unwrap_or(0.);
         Some(Projection {
             view,
             visible,
@@ -115,17 +183,23 @@ impl Demand {
         } else {
             3
         };
-        let (p, area) = if actual.visible {
-            (actual.view.pixels_per_metre().ok()?, actual.footprint)
-        } else if let Some(f) = prediction {
-            (f.view.pixels_per_metre().ok()?, f.footprint)
-        } else {
-            (0., 0.)
+        // Actual visibility always determines the admission class. Forecast
+        // can increase gain within that class, but discount its uncertainty.
+        // A visible giant about to enter the centre must not be ranked by its
+        // present sliver alone; an invisible forecast never outranks visible.
+        let score = |projection: Projection| -> Option<f64> {
+            let p = projection.view.pixels_per_metre().ok()?.min(1e9);
+            Some(p * projection.footprint.sqrt())
         };
-        let p = p.min(1e9);
+        let actual_score = if actual.visible { score(actual)? } else { 0. };
+        let forecast_score = match prediction {
+            Some(f) => score(f)? * 0.5,
+            None => 0.,
+        };
+        let gain_scale = actual_score.max(forecast_score);
         let error = chain.variant(active).error_m;
-        let gains = Tier::ALL
-            .map(|t| ((error - chain.variant(t).error_m).max(0.) * p).min(1e9) * area.sqrt());
+        let gains =
+            Tier::ALL.map(|t| ((error - chain.variant(t).error_m).max(0.) * gain_scale).min(1e15));
         Some(Self {
             id,
             active,
@@ -375,5 +449,135 @@ mod tests {
         x.desired = Tier::High;
         defer_demotion(&mut x, 0.);
         assert_eq!(x.desired, Tier::High);
+    }
+}
+
+#[cfg(test)]
+mod screen_tests {
+    use super::*;
+    fn camera() -> Camera {
+        Camera {
+            basis: [[0.; 3], [1., 0., 0.], [0., 1., 0.], [0., 0., -1.]],
+            focal: 1.,
+            width: 1280,
+            height: 720,
+        }
+    }
+    #[test]
+    fn edge_clipped_footprint_is_not_whole_object() {
+        let p = camera()
+            .project([[15., -5., -10.], [25., 5., -10.]])
+            .unwrap();
+        assert!(p.visible);
+        // This box spans 540..900 horizontal pixels relative to center.
+        // Only 100 px out of 360 are in the view, times 360 vertical px.
+        assert!((p.footprint - 36_000.).abs() < 1e-7, "{p:?}");
+    }
+    #[test]
+    fn giant_occupancy_changes_with_human_pitch() {
+        let mut c = camera();
+        c.basis[0] = [0., 1.7, 125_000.];
+        let b = [[-58_098., 0., -118_689.], [58_098., 180_000., 118_689.]];
+        let level = c.project(b).unwrap();
+        let pitch = 65_f64.to_radians();
+        let (s, cos) = pitch.sin_cos();
+        c.basis[2] = [0., cos, s];
+        c.basis[3] = [0., s, -cos];
+        let up = c.project(b).unwrap();
+        assert!(level.visible && up.visible);
+        assert!(up.footprint > 300_000.);
+        assert!(up.footprint <= 1280. * 720.);
+        c.basis[3] = [0., -s, cos];
+        c.basis[2] = [0., cos, s];
+        assert!(!c.project(b).unwrap().visible);
+    }
+    #[test]
+    fn camera_inside_box_is_high_priority_and_bounded() {
+        let p = camera()
+            .project([[-100., -100., -100.], [100., 100., 100.]])
+            .unwrap();
+        assert!(p.visible);
+        assert_eq!(p.footprint, 1280. * 720.);
+        assert!(p.view.pixels_per_metre().unwrap().is_infinite());
+    }
+    #[test]
+    fn behind_and_outside_edges_do_not_request_visibility() {
+        assert!(
+            !camera()
+                .project([[1., 1., 1.], [10., 10., 100.]])
+                .unwrap()
+                .visible
+        );
+        assert!(
+            !camera()
+                .project([[20., -4., -10.], [100., 4., -5.]])
+                .unwrap()
+                .visible
+        );
+    }
+    #[test]
+    fn near_eye_guard_does_not_promote_an_offscreen_object() {
+        let c = camera();
+        assert!(
+            !c.project([[1., 0., -0.005], [2., 0.002, -0.001]])
+                .unwrap()
+                .visible
+        );
+        assert!(
+            c.project([[-0.001, -0.001, -0.005], [0.001, 0.001, -0.001]])
+                .unwrap()
+                .visible
+        );
+    }
+    #[test]
+    fn farther_colossal_object_covers_more_than_small_near_object() {
+        let c = camera();
+        let near = c.project([[-1., -1., -21.], [1., 1., -19.]]).unwrap();
+        let big = c
+            .project([
+                [-60_000., -30_000., -200_000.],
+                [60_000., 150_000., -100_000.],
+            ])
+            .unwrap();
+        assert!(big.footprint > near.footprint * 30.);
+    }
+    #[test]
+    fn forecast_supports_edge_sliver_but_cannot_bypass_visibility() {
+        use crate::Variant;
+        let chain = Chain::new([
+            Variant {
+                key: 1,
+                error_m: 10.,
+                bytes: 10,
+            },
+            Variant {
+                key: 2,
+                error_m: 1.,
+                bytes: 30,
+            },
+            Variant {
+                key: 3,
+                error_m: 0.,
+                bytes: 100,
+            },
+        ])
+        .unwrap();
+        let p = Policy::new(2., 1., 0.2).unwrap();
+        let a = camera()
+            .project([[17., -5., -10.], [25., 5., -10.]])
+            .unwrap();
+        let centred = camera()
+            .project([[-5., -5., -10.], [5., 5., -10.]])
+            .unwrap();
+        let off = camera()
+            .project([[100., -5., -10.], [110., 5., -10.]])
+            .unwrap();
+        let base = Demand::make(0, chain, p, Tier::Low, a, None).unwrap();
+        let forecast = Demand::make(0, chain, p, Tier::Low, a, Some(centred)).unwrap();
+        let speculative = Demand::make(1, chain, p, Tier::Low, off, Some(centred)).unwrap();
+        assert!(forecast.gains[2] > base.gains[2]);
+        assert_eq!(forecast.class, 0);
+        assert_eq!(speculative.class, 1);
+        assert_eq!(choose(&[base, speculative], 20, 200, 10).unwrap().id, 0);
     }
 }

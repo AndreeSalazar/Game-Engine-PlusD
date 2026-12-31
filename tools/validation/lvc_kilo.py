@@ -34,7 +34,8 @@ def main():
     assets=list(a.glob("*"));before={str(f):hashlib.sha256(f.read_bytes()).hexdigest() for f in assets}
     validation=subprocess.run([str(exe),"--validate-lvc",str(project)],cwd=root,capture_output=True,text=True,encoding="utf8",errors="replace",check=True,timeout=30)
     (out/"validated.json").write_text(validation.stdout)
-    modes=[("half-albedo",False,True),("full-albedo",True,True)] if "--baseline" in sys.argv[5:] else [("full-normal",True,False)]
+    eye = "--eye" in sys.argv[5:]
+    modes=[("eye-albedo",True,True)] if eye else ([("half-albedo",False,True),("full-albedo",True,True)] if "--baseline" in sys.argv[5:] else [("full-normal",True,False)])
     results=[]
     for tag,full,diagnostic in modes:
         d=out/tag;d.mkdir()
@@ -42,6 +43,7 @@ def main():
         env.update(PLUSD_LVC="1",PLUSD_STREAM_ASYNC="1",PLUSD_LOADING_WORKERS="2",PLUSD_VK_FRAMES="320",PLUSD_LVC_QA="1",PLUSD_LVC_KILO_QA="1",
           PLUSD_VK_ENTRADA_FIJA="1",PLUSD_VK_VALIDATION="1",PLUSD_MAX_FPS="60",PLUSD_VK_FENCE_TRACE=str(d/"fence.csv"),PLUSD_LVC_QA_OUTPUT=str(d))
         if full:env["PLUSD_LONG_RANGE_GEOMETRY"]="1"
+        if eye:env["PLUSD_LVC_KILO_EYE"]="1"
         if diagnostic:env["PLUSD_LVC_KILO_ALBEDO"]="1"
         else:env["PLUSD_LVC_FADE"]="1"
         with (d/"run.log").open("wb") as f:
@@ -50,7 +52,11 @@ def main():
         assert "320 frames presentados" in log and not re.search(r"Validation Error|VUID-.*ERROR",log)
         checks=[{"frame":int(f),"indices":int(n),"depth":v,"covered":int(c),"camera_z":float(z)} for f,n,v,c,z in re.findall(r"LVC_KILO_QA frame=(\d+) indices=(\d+) depth=([^ ]+) covered=(\d+) camera_z=([^\n\r]+)",log)]
         assert [c["indices"] for c in checks]==[1116,2268,7452,1116],checks
-        if full:
+        if eye:
+            assert all(math.isfinite(float(c["depth"])) for c in checks),checks
+            assert checks[2]["covered"]>0 and float(checks[2]["depth"])>65504,checks
+            assert checks[2]["camera_z"]==checks[3]["camera_z"] and checks[3]["covered"]==0,checks
+        elif full:
             depths=[float(c["depth"]) for c in checks]
             assert all(math.isfinite(z) and z>65504 and abs(z-c["camera_z"])<30000 and c["covered"]>0 for z,c in zip(depths,checks)),checks
         else:assert all(float(c["depth"])>=65504 and c["covered"]>0 for c in checks),checks

@@ -14,10 +14,25 @@ pub(crate) fn prepare<W>(
         return ground(p, frame, v, out);
     }
     let phase = frame / 80;
-    let z = [4_000_000., 600_000., 120_000., 4_000_000.][phase as usize];
-    v.basis = [[0., 90_000., z], [1., 0., 0.], [0., 1., 0.], [0., 0., -1.]];
+    let mut z = [4_000_000., 600_000., 120_000., 4_000_000.][phase as usize];
+    let eye_test = std::env::var("PLUSD_LVC_KILO_EYE").as_deref() == Ok("1");
+    if eye_test {
+        // Last checkpoint turns away at the same location; no distance trick.
+        if phase == 3 {
+            z = 120_000.;
+        }
+        let pitch = (90_000_f32 / z).atan();
+        let (s, c) = pitch.sin_cos();
+        v.basis = if phase == 3 {
+            [[0., 1.7, z], [-1., 0., 0.], [0., c, -s], [0., s, c]]
+        } else {
+            [[0., 1.7, z], [1., 0., 0.], [0., c, s], [0., s, -c]]
+        };
+    } else {
+        v.basis = [[0., 90_000., z], [1., 0., 0.], [0., 1., 0.], [0., 0., -1.]];
+    }
     v.focal = 1.;
-    v.near = 2000.;
+    v.near = if eye_test { 0.5 } else { 2000. };
     v.far = 6_000_000.;
     let n = p.world_layer_indices(0).ok_or("kilo missing base")?;
     if ![1116, 2268, 7452].contains(&n) {
