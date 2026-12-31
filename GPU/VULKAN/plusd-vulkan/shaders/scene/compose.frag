@@ -657,7 +657,8 @@ void main(){
      float heat=smoothstep(.025,.27,color.r-max(color.g,color.b*.85));
      vec3 shade=color*vec3(.24,.39,.48)*(1.-dim*.65);
      vec3 hot=color*vec3(1.37,1.03,.87)+vec3(.16,.009,.002);
-     color=mix(color,mix(shade,hot,heat),clamp(-3.-probeData.refugeRoute[1].z,0.,1.));
+     float chargeBase=probeData.refugeRoute[1].z<=-5.?-5.:-3.;
+     color=mix(color,mix(shade,hot,heat),clamp(chargeBase-probeData.refugeRoute[1].z,0.,1.));
  }else if(settings.materialView==0. && probeData.refugeRoute[1].z<=-1. && probeData.refugeRoute[1].z>=-2.)
      color=inkImpact(color,gl_FragCoord.xy,vec2(size),-1.-probeData.refugeRoute[1].z);
  if(probeData.refugeRoute[1].z>0.5)

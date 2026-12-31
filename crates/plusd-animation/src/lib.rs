@@ -10,6 +10,8 @@ mod bank;
 pub use bank::DirectorBank;
 mod director;
 pub use director::{Director, PhasePolicy};
+mod presentation;
+pub use presentation::{BodyClock, Cadence, PresentationClock};
 mod skin;
 pub use skin::Skin;
 

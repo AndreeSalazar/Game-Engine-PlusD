@@ -757,13 +757,22 @@ void main() {
     }
     // Carve out the player silhouette while the charge is held, before fog.
     if(actorAnchor.w<0. && clock_data.material_view==0. && probeData.refugeRoute[1].z<-3.) {
-        float load=clamp(-3.-probeData.refugeRoute[1].z,0.,1.);
+        bool art=probeData.refugeRoute[1].z<=-5.;
+        float load=clamp((art?-5.:-3.)-probeData.refugeRoute[1].z,0.,1.);
         vec3 axis=normalize(surface_normal);
-        float edge=1.-smoothstep(.18,.68,abs(dot(axis,direction)));
+        // Facet-coherent, low-amplitude contour boil, not random screen noise.
+        // No vertex, depth, shadow or gameplay change. Only the artistic rim.
+        float variation=0.;
+        if(art){
+            float tick=floor(clock_data.seconds*12.);
+            variation=(hash(vec2(floor(axis.x*9.)+7.*floor(axis.z*9.),tick))-.5)*load;
+        }
+        float shift=.09*variation;
+        float edge=1.-smoothstep(.18+shift,.68+shift,abs(dot(axis,direction)));
         float crown=smoothstep(.54,.91,axis.y);
         float left=clamp(dot(axis,vec3(.71,.04,-.68))*.5+.5,0.,1.);
         vec3 rim=mix(vec3(.06,.31,.61),vec3(1.,.124,.024),left);
-        vec3 shadow=color*.175+rim*(.24*edge+.16*crown);
+        vec3 shadow=color*.175+rim*(.24*edge+.16*crown)*(1.+.10*variation);
         color=mix(color,shadow,load);
         sceneLight.rgb=mix(sceneLight.rgb,shadow,load);
     }

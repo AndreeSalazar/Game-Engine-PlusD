@@ -3,6 +3,7 @@ use crate::{
     coast,
     project::{Controller, Project},
 };
+use plusd_animation::{BodyClock, Cadence, PresentationClock};
 use plusd_scene::View;
 use plusd_vulkan::{Present, TerrainView};
 use plusd_window::{Key, Window};
@@ -25,6 +26,8 @@ pub(super) struct Session {
     free_eye: Option<[f32; 3]>,
     actor_delta: [f32; 4],
     walk_weight: f32,
+    pose_style: bool,
+    pose_clock: PresentationClock,
     idle_time: f32,
     authored_elapsed: f32,
     smoke_trail: Option<plusd_vulkan::SmokeTrail>,
@@ -151,6 +154,7 @@ impl Session {
         }
         self.velocity = [0.0; 2];
         self.walk_weight = 0.0;
+        self.pose_clock.reset();
         self.walk_time = 0.0;
         self.idle_time = 0.0;
         self.authored_elapsed = 0.0;
@@ -342,15 +346,21 @@ impl Session {
             .as_ref()
             .and_then(|c| c.outbreak.as_ref())
             .map_or((None, None), |m| m.actor_presentation());
-        present.set_actor_presentation(self.run.pose().or(action), meter);
+        let traversal = self.run.pose();
+        present.set_actor_presentation(traversal.or(action), meter);
         present.set_ink_impact(
             self.coast
                 .as_ref()
                 .and_then(|c| c.outbreak.as_ref())
                 .and_then(|m| m.ink_phase()),
         );
-        if let Some(m) = self.coast.as_ref().and_then(|c| c.outbreak.as_ref()) {
-            present.set_charge_intensity(m.charge());
+        let charge = self
+            .coast
+            .as_ref()
+            .and_then(|c| c.outbreak.as_ref())
+            .map_or(0., |m| m.charge());
+        if self.coast.as_ref().is_some_and(|c| c.outbreak.is_some()) {
+            present.set_charge_art(charge, self.pose_style);
         }
         if let Some(trail) = self.smoke_trail {
             present.set_smoke_trail(Some(trail))?;
@@ -362,15 +372,34 @@ impl Session {
         {
             present.set_actor_walk([0.0; 4], time);
         } else if self.coast.as_ref().is_some_and(|c| c.world_walk) {
-            present.set_actor_locomotion(
-                self.actor_delta,
-                self.walk_time,
-                self.walk_weight,
-                self.idle_time,
+            let body = self.presentation_body(
+                traversal.is_some() || (action.is_some() && charge < 0.45),
+                charge,
             );
+            present.set_actor_locomotion(self.actor_delta, body.travel, body.weight, body.idle);
         }
 
         Ok(view)
+    }
+
+    /// Render-only: authored actions, root, view and physics stay native.
+    fn presentation_body(&mut self, contact: bool, charge: f32) -> BodyClock {
+        let input = BodyClock {
+            travel: self.walk_time,
+            idle: self.idle_time,
+            weight: self.walk_weight,
+        };
+        if !self.pose_style {
+            return input;
+        }
+        let mode = if contact {
+            Cadence::Contact
+        } else if charge >= 0.6 && input.weight <= 0.08 {
+            Cadence::DramaticHold
+        } else {
+            Cadence::Expressive
+        };
+        self.pose_clock.sample(input, mode).unwrap_or(input)
     }
 
     fn night_vision_title(&self, window: &Window) {
@@ -509,6 +538,8 @@ impl Session {
             free_eye: None,
             actor_delta: [0.0; 4],
             walk_weight: 0.0,
+            pose_style: std::env::var_os("PLUSD_POSE_STYLE").is_some_and(|v| v == "1"),
+            pose_clock: Default::default(),
             idle_time: 0.0,
             authored_elapsed: 0.0,
             smoke_trail: None,
@@ -830,4 +861,55 @@ fn fixed_eye_camera_moves_actor_independently_and_returns_to_follow() {
     assert_ne!(s.advance(0.05).basis[0], initial);
     s.reset_camera();
     assert!(s.free_eye.is_none());
+}
+
+#[cfg(test)]
+#[test]
+fn expressive_presentation_keeps_root_controls_and_camera_exact() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("projects/Zona Cero");
+    let load = || {
+        let (project, scene) =
+            Project::open(&root, crate::project::graphics::Settings::default()).unwrap();
+        Session::from_scene(scene, Some(project))
+    };
+    let mut a = load();
+    let mut b = load();
+    a.pose_style = false;
+    b.pose_style = true;
+    a.click();
+    b.click();
+    let mut changed = 0;
+    for i in 0..240 {
+        let mut keys = [false; 8];
+        if i < 60 {
+            keys[3] = true;
+        }
+        if (60..120).contains(&i) {
+            keys[1] = true;
+            keys[4] = true;
+        }
+        if (180..210).contains(&i) {
+            keys[2] = true;
+        }
+        a.held = keys;
+        b.held = keys;
+        let va = a.advance(1. / 120.);
+        let vb = b.advance(1. / 120.);
+        let base = a.presentation_body(false, 0.);
+        let upper = b.presentation_body(false, if (120..180).contains(&i) { 0.9 } else { 0. });
+        assert_eq!(a.xz, b.xz);
+        assert_eq!(a.actor_delta, b.actor_delta);
+        assert_eq!(a.velocity, b.velocity);
+        assert_eq!(a.walk_time, b.walk_time);
+        assert_eq!(a.idle_time, b.idle_time);
+        assert_eq!(va.basis, vb.basis);
+        assert_eq!(va.focal, vb.focal);
+        if base != upper {
+            changed += 1;
+        }
+    }
+    assert!(changed > 60);
+    b.reset_camera();
+    let pose = b.presentation_body(false, 0.);
+    assert_eq!(pose, BodyClock::default());
 }

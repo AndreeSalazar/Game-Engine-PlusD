@@ -69,6 +69,8 @@ Balance: 1 verde local, 6 amarillos, 1 pendiente de cierre. No es un porcentaje 
 
 [Residencia de luces](docs/DIRECTOR-LUZ-RESIDENCIA.md): conserva el banco entero cuando cabe, giros y pase directo verificados.
 
+[M41 presentacion artistica](docs/M41-PRESENTACION-ARTISTICA.md): cadencia optativa de cuerpo, quietud dramatica y contorno NPR; banco Blender separado.
+
 [Sombras macro 0.1](docs/SOMBRAS-MACRO-01.md): alcance optativo 4096 m, sombra de panel a 900 m, conserva default 800 m. No certifica escala 180 km.
 
 [Vidrio 0.3 y humo](docs/GLASS-SMOKE-PANE.md): capa HDR posterior refractada, smoke frontal intacto, contribucion planar conservada. Prueba corta de 252 cuadros.

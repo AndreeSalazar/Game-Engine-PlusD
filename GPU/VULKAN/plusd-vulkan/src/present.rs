@@ -655,11 +655,16 @@ impl<W> Present<W> {
     /// Charge grade shares the optional display channel. Map and ink win.
     #[cfg(feature = "preview")]
     pub fn set_charge_intensity(&mut self, amount: f32) {
+        self.set_charge_art(amount, false);
+    }
+
+    #[cfg(feature = "preview")]
+    pub fn set_charge_art(&mut self, amount: f32, stylized: bool) {
         if let Some(t) = &mut self.terrain {
             let z = &mut t.refuge_route[1][2];
             if *z == 0. || *z <= -3. {
                 *z = if amount.is_finite() && amount > 0. {
-                    -3. - amount.min(1.)
+                    -(if stylized { 5. } else { 3. }) - amount.min(1.)
                 } else {
                     0.
                 };
