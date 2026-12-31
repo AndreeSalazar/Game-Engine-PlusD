@@ -114,7 +114,13 @@ vec3 cinePathDiffuse(vec3 p,vec3 n,vec3 diffuse){
 // the static BVH, then evaluates an emissive next-event sample from that hit.
 // One indirect diffuse bounce only; emissive hits are excluded here because
 // the primary next-event estimator already handles direct emission.
-vec3 cineDiffuseBounce(vec3 p,vec3 n,vec3 diffuse) {
+// Resolved detail follows receiver footprint AND range; telephoto retains
+// full quality. Direct emissive visibility, ray limits and BVH stay intact.
+float cineRayLodBudget(float footprint,float distanceMetres) {
+    float lowDetail=smoothstep(.025,.20,footprint)*smoothstep(8.,24.,distanceMetres);
+    return mix(16.,4.,lowDetail);
+}
+vec3 cineDiffuseBounce(vec3 p,vec3 n,vec3 diffuse,float footprint) {
     if(!swrtEnabled()||swrt.words[5]!=2u||(swrt.words[8]&48u)==0u)return vec3(0.);
     if(max(diffuse.r,max(diffuse.g,diffuse.b))<0.02)return vec3(0.);
 #ifdef PLUSD_CINE_PATH
@@ -124,7 +130,14 @@ vec3 cineDiffuseBounce(vec3 p,vec3 n,vec3 diffuse) {
     vec3 b=cross(n,t);
     vec3 sum=vec3(0.);
     uint bounceSamples=(swrt.words[8]&32u)!=0u?16u:2u;
-    for(uint i=0u;i<bounceSamples;i++){
+    bool adaptive=bounceSamples==16u && (swrt.words[8]&64u)!=0u;
+    float budget=adaptive?cineRayLodBudget(footprint,distance(p,clock_data.eye.xyz)):float(bounceSamples);
+    for(uint j=0u;j<bounceSamples;j++){
+        float sampleWeight=clamp(budget-float(j),0.,1.);
+        if(sampleWeight<=0.)break;
+        // A nested, fixed 16-direction sequence. The transitioning sample
+        // gets fractional weight, avoiding a hard sample-count pop.
+        uint i=adaptive && budget<16.0?(bitfieldReverse(j)>>28u):j;
         float u=(float(i)+0.5)/float(bounceSamples);
         float phi=2.39996323*float(i)+6.2831853*cineRandom(vec3(0.0),79u);
         vec3 ray=normalize(t*(sqrt(u)*cos(phi))+b*(sqrt(u)*sin(phi))+n*sqrt(1.-u));
@@ -140,10 +153,10 @@ vec3 cineDiffuseBounce(vec3 p,vec3 n,vec3 diffuse) {
         if(dot(hitN,ray)>0.)hitN=-hitN;
         float metal=kind==438.?clamp(uintBitsToFloat(swrt.words[tri+10u]),0.,1.):0.;
         vec3 nextDiffuse=clamp(swrtVec(tri+16u),0.,1.)*(1.-metal);
-        sum+=cineEmitterIntegral(hit,hitN,nextDiffuse,bounceSamples>2u?2u:1u,101u+i*13u,true);
+        sum+=sampleWeight*cineEmitterIntegral(hit,hitN,nextDiffuse,bounceSamples>2u?2u:1u,101u+i*13u,true);
     }
     // Cosine hemisphere PDF cancels the primary Lambert cosine/PI term.
-    return diffuse*sum/float(bounceSamples);
+    return diffuse*sum/budget;
 #endif
 }
 vec3 cineEmitterLight(vec3 p,vec3 n,vec3 diffuse){

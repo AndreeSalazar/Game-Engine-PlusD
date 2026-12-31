@@ -73,7 +73,12 @@ impl<W> Present<W> {
         pbr: &[[f32; 3]],
         samples: u32,
     ) -> Result<(), Error> {
-        let packet = software_rt::world_authored(vertices, indices, pbr, samples)?;
+        let mut packet = software_rt::world_authored(vertices, indices, pbr, samples)?;
+        let ray_lod = std::env::var("PLUSD_RT_LOD_RAYS").as_deref() == Ok("1");
+        packet[8] = ray_lod_flags(samples, ray_lod);
+        if packet[8] & 64 != 0 {
+            eprintln!("RT_LOD_RAYS active: diffuse secondary 16..4, direct visibility unchanged");
+        }
         let t = self
             .terrain
             .as_mut()
@@ -162,5 +167,26 @@ impl<W> Present<W> {
             packet.len() * 4
         );
         Ok(())
+    }
+}
+
+// Opt-in flag only for the 16-sample secondary diffuse mode; neither direct
+// NEE nor the two-path experimental fragment variant changes its contract.
+fn ray_lod_flags(samples: u32, enabled: bool) -> u32 {
+    if enabled && samples & 48 == 32 {
+        samples | 64
+    } else {
+        samples
+    }
+}
+#[test]
+fn ray_lod_only_affects_high_diffuse_secondary_mode() {
+    for n in [
+        0, 1, 2, 4, 8, 17, 18, 20, 24, 33, 34, 36, 40, 49, 50, 52, 56,
+    ] {
+        assert_eq!(ray_lod_flags(n, false), n);
+        let v = ray_lod_flags(n, true);
+        assert_eq!(v & 63, n);
+        assert_eq!(v & 64 != 0, n & 48 == 32);
     }
 }

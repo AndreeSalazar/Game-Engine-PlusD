@@ -139,6 +139,12 @@ void main() {
     pathAux=vec4(0.);
 #endif
     vec3 direction = normalize(ray);
+#ifdef PLUSD_SOFTWARE_RT
+    // Uniform packet flag and derivatives before receiver-dependent branches.
+    float rtFootprint=0.0;
+    if(swrtEnabled() && (swrt.words[8]&64u)!=0u)
+        rtFootprint=max(length(dFdx(ray)),length(dFdy(ray)));
+#endif
     // Compute before material-dependent branches so quad derivatives remain defined.
     localShadowGeometryNormal=normalize(surface_normal);
     if(probeData.localShadow[0].w>0.0){
@@ -248,7 +254,7 @@ void main() {
 #ifdef PLUSD_CINE_PATH
         vec3 pathSignal=vec3(0.);
         if(roughness>=0.35 && metal<0.55)
-            pathSignal=cineDiffuseBounce(p,n,diffuse);
+            pathSignal=cineDiffuseBounce(p,n,diffuse,rtFootprint);
         sceneLight.rgb+=pathSignal;
 #ifdef PLUSD_CINE_FILTER
         if(clock_data.material_view==0.0 && roughness>=.35 && metal<.55) pathAux=vec4(pathSignal,1.);
@@ -268,7 +274,7 @@ void main() {
         }
 #else
         if(roughness>=0.35 && metal<0.55)
-            sceneLight.rgb+=cineDiffuseBounce(p,n,diffuse);
+            sceneLight.rgb+=cineDiffuseBounce(p,n,diffuse,rtFootprint);
 #endif
 #endif
         localDirect=sampleLocalLightsWithF0(p,n,v,diffuse,roughness,false,1.0,f0);
