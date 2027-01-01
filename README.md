@@ -36,15 +36,15 @@ activan automaticamente. No equivale a Path Tracing ni certificacion AAA.
 
 ## Estado de cierre: alfa avanzada (30 de diciembre de 2026)
 
-**Corte de evidencia:** master f823281, Windows/Ryzen 5 5600X/RTX 3060 12 GB. Verde local significa contrato, pruebas y resultado reproducible dentro de un banco, no certificación del motor completo. Amarillo significa funcional o parcialmente implementado, con examen pendiente. El objetivo es una aventura 3D jugable; la beta no exige paridad AAA ni Path Tracing integral.
+**Corte de evidencia:** master f823281, Windows/Ryzen 5 5600X/RTX 3060 12 GB. Verde local significa contrato, pruebas y resultado reproducible dentro de un banco, no certificación del motor completo. Amarillo significa funcional o parcialmente implementado, con examen pendiente. El objetivo es una aventura 3D jugable; la beta no exige paridad AAA ni Path Tracing integral. H1/H2 revisados adicionalmente el 01/01/2027 contra MASTER 5880a68 ([evidencia y prioridades](docs/H1-H2-ESTADO-20270101.md)); el resto de la tabla conserva su corte histórico.
 
 ### Metas del motor (H0-H7)
 
 | Etapa | Estado | Qué queda para cerrar |
 | --- | --- | --- |
 | H0 Arquitectura | 🟢 Verde local | Crates, Vulkan nativo, contratos y controles de compilación consolidados; conservar las fronteras y el historial de evidencia. |
-| H1 Raster/PBR | 🟡 | Carta de materiales, iluminación día/noche, sombras, reflejos en suelo mojado y regresión al añadir más objetos. Reproducir el defecto de reflejos/suelo reportado; no asumir su causa ni degradar el arte. |
-| H2 RT selectivo | 🟡 | Software BVH y selector raster/selective funcionales. Medir el beneficio por material; CINE/PT real permanece experimental y no es requisito de beta raster. |
+| H1 Raster/PBR | 🟡 | **Actualizado 01/01:** agua/reflejos LVC, atlas húmedo de cuatro slots, vidrio/humo, residencia de luces al girar y sombras macro verificados en bancos. Cerrar carta PBR, transiciones y prueba combinada 1080p. [Estado y próximos exámenes H1](docs/H1-H2-ESTADO-20270101.md#h1-rasterpbr). |
+| H2 RT selectivo | 🟡 | **Actualizado 01/01:** BVH software y RT-LOD real (1208→68 triángulos RT, raster intacto), rayos secundarios optativos y transición RT→SSR estática. Falta barrido dinámico, coste por material y BVH por sector/instancia. PT completo experimental. [Estado y próximos exámenes H2](docs/H1-H2-ESTADO-20270101.md#h2-rt-software-selectivo). |
 | H3 Temporal | 🟡 | Reproyección, cambios de iluminación, lluvia, vidrio, humo, fractura y teletransporte en recorrido dinámico; comprobar ghosting, desoclusiones y bordes a 1080p. |
 | H4 GPU/CPU | 🟡 | LV-GPU, referencias sin copias intermedias, VRS regional y kernels CPU comprobados localmente. Falta matriz C02/C03/C06 de cuatro bancos y resultados sostenidos. |
 | H5 Loader/VRAM/SSD | 🟡 | Precarga de geometría y retiro por fence verificados; falta L08 por tipo, L09 transiciones y L10 carga extrema global. **Prioridad inmediata.** |
