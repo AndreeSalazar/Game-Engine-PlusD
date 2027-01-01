@@ -275,23 +275,21 @@ impl Session {
             .as_mut()
             .and_then(|c| c.animation_director.as_mut())
         {
+            // On the tower the feet face the trajectory instead of the camera.
+            let (s, c) = body.face.sin_cos();
+            let dx = self.xz[0] - previous[0];
+            let dz = self.xz[1] - previous[1];
+            let scale = (dt * 3.77).max(1e-5);
             d.tick(crate::coast::director::MotionInput {
                 dt,
                 side,
                 front,
                 turn,
-                speed: self.walk_weight,
-                run: self.run_held,
+                speed: (dist / scale).min(1.65),
+                run: self.run_held || self.run.grab,
                 turn_delta: turn * dt * self.controller.turn_speed,
-                velocity: [
-                    ((self.xz[0] - previous[0]) * view.forward[0]
-                        + (self.xz[1] - previous[1]) * view.forward[2])
-                        / (dt * 3.77).max(1e-5),
-                    ((self.xz[0] - previous[0]) * view.right[0]
-                        + (self.xz[1] - previous[1]) * view.right[2])
-                        / (dt * 3.77).max(1e-5),
-                ]
-                .map(|v| v.clamp(-1., 1.)),
+                velocity: [(-dx * s - dz * c) / scale, (dx * c - dz * s) / scale]
+                    .map(|v| v.clamp(-1., 1.)),
             });
         }
         self.follow_eye = Some(view.eye);

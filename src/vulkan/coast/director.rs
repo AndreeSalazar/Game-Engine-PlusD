@@ -16,6 +16,8 @@ use std::{error::Error, fs::File, io::Read, path::Path};
 #[serde(deny_unknown_fields)]
 pub(super) struct Recipe {
     #[serde(default)]
+    distance_cadence: bool,
+    #[serde(default)]
     pub(super) enabled_by_default: bool,
     bank: String,
     graph: String,
@@ -46,6 +48,26 @@ pub(crate) struct MotionInput {
     pub turn_delta: f32,
     pub velocity: [f32; 2],
 }
+impl MotionInput {
+    /// Use displacement in the displayed actor's basis, including the deceleration
+    /// after a key is released. Keep the input events for start/stop gestures.
+    fn direction(self, measured: bool) -> (f32, f32) {
+        let [forward, lateral] = self.velocity;
+        if measured && forward.hypot(lateral) > 0.001 {
+            let snap = |v: f32| if v.abs() < 0.025 { 0. } else { v };
+            (snap(lateral), snap(forward))
+        } else {
+            (self.side, self.front)
+        }
+    }
+    fn cadence(self, base: f32, moving: bool) -> f32 {
+        if moving {
+            (base * self.speed.clamp(0.08, 1.65)).clamp(0.05, 4.)
+        } else {
+            base
+        }
+    }
+}
 pub(super) struct PaletteInput {
     pub action: Option<f32>,
     pub travel: f32,
@@ -54,7 +76,30 @@ pub(super) struct PaletteInput {
     pub frame: Option<ContactFrame>,
     pub look: Option<[f32; 2]>,
 }
+
+#[test]
+fn measured_gait_keeps_lateral_and_reverse_braking_without_retiming_idle() {
+    let mut m = MotionInput {
+        dt: 1. / 60.,
+        side: 0.,
+        front: 0.,
+        turn: 0.,
+        speed: 0.4,
+        run: false,
+        turn_delta: 0.,
+        velocity: [0.001, -0.4],
+    };
+    assert_eq!(m.direction(true), (-0.4, 0.));
+    assert_eq!(m.direction(false), (0., 0.));
+    m.velocity = [-0.4, 0.];
+    assert_eq!(m.direction(true), (0., -0.4));
+    assert_eq!(m.cadence(2., true), 0.8);
+    assert_eq!(m.cadence(2., false), 2.);
+    m.speed = 1.65;
+    assert_eq!(m.cadence(3., true), 4.);
+}
 pub(crate) struct Runtime {
+    distance_cadence: bool,
     recipe: GraphRecipe,
     graph: StateGraph,
     palette: JointPalette,
@@ -173,6 +218,7 @@ impl Runtime {
         }
         eprintln!("Director Vulkan: {} states, {} joints", n, joints);
         Ok(Self {
+            distance_cadence: config.distance_cadence,
             recipe,
             graph,
             palette,
@@ -203,14 +249,13 @@ impl Runtime {
     pub(crate) fn tick(&mut self, input: MotionInput) {
         let MotionInput {
             dt,
-            side,
-            front,
             turn,
             speed,
             run,
             turn_delta,
-            velocity: _,
+            ..
         } = input;
+        let (side, front) = input.direction(self.distance_cadence);
         if dt <= 0. {
             return;
         }
@@ -231,11 +276,13 @@ impl Runtime {
             } else {
                 0
             }
-        } else if side.abs() > front.abs() {
+        } else if side.abs() > front.abs() + if self.distance_cadence { 0.025 } else { 0. } {
             if side < 0. { 3 } else { 4 }
         } else if front < 0. {
             2
-        } else if run && (speed >= 0.7 || (self.last == 7 && speed >= 0.55)) {
+        } else if (run && (speed >= 0.7 || (self.last == 7 && speed >= 0.55)))
+            || (self.distance_cadence && self.last == 7 && input.front == 0. && input.side == 0.)
+        {
             7
         } else {
             1
@@ -280,7 +327,17 @@ impl Runtime {
         };
         if let Some(target) = self.next[current][desired]
             && let Some(rate) = self.recipe.state_rate(target)
-            && self.graph.request(target, rate).is_ok()
+            && self
+                .graph
+                .request(
+                    target,
+                    input.cadence(
+                        rate,
+                        self.distance_cadence
+                            && [1, 2, 3, 4, 7].iter().any(|&i| self.slots[i] == target),
+                    ),
+                )
+                .is_ok()
             && self.graph.advance(dt).is_ok()
             && current != target
         {

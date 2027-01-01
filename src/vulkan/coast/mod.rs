@@ -249,7 +249,16 @@ impl Coast {
                         frame,
                         look,
                     },
-                    |xz| Some(self.walk_height(xz)),
+                    |xz: [f32; 2]| {
+                        // The analytic roof is not part of the flat height field.
+                        if let Some([radius, height]) = self.training_tower
+                            && xz[0].hypot(xz[1]) <= radius
+                        {
+                            Some(height)
+                        } else {
+                            Some(self.walk_height(xz))
+                        }
+                    },
                 )?;
                 present.set_director_palette(rows)?;
                 if let (Some(f), Some(m)) = (frame, self.outbreak.as_mut()) {

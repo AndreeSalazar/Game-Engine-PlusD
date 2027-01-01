@@ -14,6 +14,7 @@ pub(super) struct PresentationRecipe {
     hold: Option<HoldRecipe>,
     grip: Option<GripRecipe>,
     transitions: Option<TransitionsRecipe>,
+    transition_root: Option<usize>,
     traversal: Option<[Option<String>; 8]>,
     #[serde(default)]
     air_tail: Option<String>,
@@ -106,6 +107,7 @@ pub(super) struct Presentation {
     hold: Option<Hold>,
     grip: Option<Grip>,
     cues: Option<[(usize, f32); 8]>,
+    transition_mask: Option<JointMask>,
     switch_cues: bool,
     cue: Option<Cue>,
     previous: Option<Cue>,
@@ -265,6 +267,10 @@ impl Presentation {
                 weight: 0.,
             });
         }
+        let transition_mask = c
+            .transition_root
+            .map(|root| JointMask::subtrees(graph.director(), &[(root, 1.)], &[]))
+            .transpose()?;
         let mut cues = None;
         let mut switch_cues = false;
         if let Some(t) = c.transitions {
@@ -315,6 +321,7 @@ impl Presentation {
             .map(|seconds| PoseBridge::new(graph.director(), seconds))
             .transpose()?;
         Ok(Self {
+            transition_mask,
             contacts,
             support,
             hold,
@@ -487,8 +494,14 @@ impl Presentation {
                 let Some(q) = q else { continue };
                 let weight = q.weight();
                 if weight > 0.001 {
+                    // Authoring the start/brake as an upper layer keeps the
+                    // planted leg and its contact clock on the directional gait.
+                    let mask = self
+                        .transition_mask
+                        .as_ref()
+                        .map_or(full, JointMask::weights);
                     layers[len] =
-                        priority_layer(30 + order as i32, q.clip, q.phase(), weight, full);
+                        priority_layer(30 + order as i32, q.clip, q.phase(), weight, mask);
                     len += 1;
                 }
             }
@@ -574,7 +587,8 @@ impl Presentation {
                 f.dt = dt;
                 f.support = [None; 2];
                 if diagonal.is_none()
-                    && self.cue.is_none()
+                    && (self.transition_mask.is_some()
+                        || (self.cue.is_none() && self.previous.is_none()))
                     && let Some((_, off, fraction)) =
                         self.support.iter().find(|(i, _, _)| *i == graph.current())
                 {

@@ -263,32 +263,29 @@ impl Rig {
     }
     pub(super) fn pose(&self, e: &Enemy) -> Blend<'_> {
         let walk = self.sample(0, e.stride);
-        let reaction = |remaining: f32| {
-            (
-                2,
-                1. - remaining / e.recoil_duration,
-                (remaining / 0.12).min(1.),
-            )
-        };
-        let (clip, t, mix) = if let Some(fall) = &e.physics {
-            if fall.live_recoil > 0. {
-                reaction(fall.live_recoil)
-            } else {
-                (1, e.attack / 0.94, e.blend)
-            }
-        } else if e.health == 0 {
-            (3, e.fall / 0.78, (e.fall / 0.16).min(1.))
-        } else if e.recoil > 0. {
-            reaction(e.recoil)
+        // The physical fall keeps the exact pose used to bind its anchors.
+        // A hit during a lunge must return to that lunge, not a neutral walk.
+        let remaining = e.physics.as_ref().map_or(e.recoil, |f| f.live_recoil);
+        let overlay = if e.physics.is_none() && e.health == 0 {
+            Some((self.sample(3, e.fall / 0.78), ease(e.fall / 0.16)))
+        } else if remaining > 0. && e.recoil_duration > 0. {
+            let elapsed = e.recoil_duration - remaining;
+            let weight = ease(elapsed / 0.045) * ease(remaining / 0.12);
+            Some((self.sample(2, elapsed / e.recoil_duration), weight))
         } else {
-            (1, e.attack / 0.94, e.blend)
+            None
         };
         Blend {
             walk,
-            action: self.sample(clip, t),
-            mix,
+            action: self.sample(1, e.attack / 0.94),
+            mix: ease(e.blend),
+            overlay,
         }
     }
+}
+fn ease(t: f32) -> f32 {
+    let u = t.clamp(0., 1.);
+    u * u * (3. - 2. * u)
 }
 struct Sample<'a> {
     a: &'a [Pose],
@@ -307,15 +304,26 @@ pub(super) struct Blend<'a> {
     walk: Sample<'a>,
     action: Sample<'a>,
     mix: f32,
+    overlay: Option<(Sample<'a>, f32)>,
 }
 impl Blend<'_> {
     pub(super) fn vertex(&self, i: usize) -> Pose {
-        if self.mix <= 0. {
+        if let Some((clip, weight)) = &self.overlay
+            && *weight >= 1.
+        {
+            return clip.get(i);
+        }
+        let base = if self.mix <= 0. {
             self.walk.get(i)
         } else if self.mix >= 1. {
             self.action.get(i)
         } else {
             lerp(self.walk.get(i), self.action.get(i), self.mix)
+        };
+        if let Some((clip, weight)) = &self.overlay {
+            lerp(base, clip.get(i), *weight)
+        } else {
+            base
         }
     }
 }
@@ -376,6 +384,16 @@ mod tests {
         let rig_b = Rig::with_profile(&b, &v, Some(&profile2), usize::MAX, true).unwrap();
         let mut game = super::super::Game::default();
         game.spawn(&[[0., 0., 1.]]);
+        let mut lunging = game.enemies[0].clone();
+        lunging.blend = 1.;
+        lunging.attack = 0.44;
+        let reach = rig.pose(&lunging).vertex(0);
+        lunging.recoil = lunging.recoil_duration;
+        assert_eq!(rig.pose(&lunging).vertex(0), reach);
+        lunging.recoil -= 0.06;
+        assert_ne!(rig.pose(&lunging).vertex(0), reach);
+        lunging.recoil = 0.00001;
+        assert!((rig.pose(&lunging).vertex(0)[0] - reach[0]).abs() < 1e-5);
         let e = &game.enemies[0];
         let mut a = profile
             .start(e, &rig_a.pose(e), 1, [-2., 0.], true)
