@@ -63,8 +63,43 @@ pub(super) struct Spec {
     medium: Medium,
     reference_m: f32,
     activity_phase_s: f32,
+    #[serde(default)]
+    activity_marks: Vec<Mark>,
     voice_phase_s: f32,
     voice_cooldown_s: f32,
+}
+// Explicit contacts replace the single legacy activity cue for long clips.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Mark {
+    at_s: f32,
+    bone: String,
+    medium: Medium,
+    strength: f32,
+}
+fn valid_marks(marks: &[Mark], cycle: u64, known: impl Fn(&str) -> bool) -> bool {
+    let Some(first) = marks.first() else {
+        return true;
+    };
+    if marks.len() > 64 {
+        return false;
+    }
+    let gap = seconds(0.1);
+    let mut prev = None;
+    for m in marks {
+        let t = seconds(m.at_s);
+        if !(0.0..=60.).contains(&m.at_s)
+            || t >= cycle
+            || prev.is_some_and(|p| t < p + gap)
+            || !(0.05..=1.).contains(&m.strength)
+            || !matches!(m.medium, Medium::Spray | Medium::Dust | Medium::Pressure)
+            || !known(&m.bone)
+        {
+            return false;
+        }
+        prev = Some(t);
+    }
+    cycle - prev.unwrap_or(0) + seconds(first.at_s) >= gap
 }
 #[derive(Clone, Debug)]
 struct Emission {
@@ -177,6 +212,9 @@ impl Spec {
                 .any(|x| !(-1.0..=1.0).contains(x))
             || k.bone_position(&self.activity_bone).is_none()
             || k.bone_position(&self.voice_bone).is_none()
+            || !valid_marks(&self.activity_marks, k.cycle_ticks(), |n| {
+                k.bone_position(n).is_some()
+            })
         {
             return Err("invalid world effect cue or missing authored bone".into());
         }
@@ -275,10 +313,28 @@ impl Effects {
             return;
         };
         let phase = w.tick % k.cycle_ticks();
-        if phase == seconds(self.spec.activity_phase_s)
-            && let Some(p) = k.bone_surface(&self.spec.activity_bone, self.spec.activity_offset)
+        if self.spec.activity_marks.is_empty() {
+            if phase == seconds(self.spec.activity_phase_s)
+                && let Some(p) = k.bone_surface(&self.spec.activity_bone, self.spec.activity_offset)
+            {
+                self.emit(w.tick, p, self.spec.medium, "activity", 0, [0.42, 0.5]);
+            }
+        } else if let Ok(i) = self
+            .spec
+            .activity_marks
+            .binary_search_by_key(&phase, |m| seconds(m.at_s))
         {
-            self.emit(w.tick, p, self.spec.medium, "activity", 0, [0.42, 0.5]);
+            let m = &self.spec.activity_marks[i];
+            if let Some(p) = k.bone_surface(&m.bone, self.spec.activity_offset) {
+                self.emit(
+                    w.tick,
+                    p,
+                    m.medium,
+                    "activity",
+                    0,
+                    [0.5 * m.strength, m.strength],
+                );
+            }
         }
         if phase == seconds(self.spec.voice_phase_s)
             && self
@@ -469,6 +525,11 @@ impl Effects {
                     2.4
                 } else if e.source == "physical_contact" {
                     (self.spec.reference_m / 20.).clamp(1.5, 12.)
+                } else if e.source == "activity" && !self.spec.activity_marks.is_empty() {
+                    // Size a footfall for the limb, not the actor's audio range.
+                    // Bound the projected splash as the camera passes a contact.
+                    let size = 0.9 + 1.35 * e.strength;
+                    size.min((super::distance(e.origin, eye) * 0.19).max(0.3))
                 } else {
                     (self.spec.reference_m / 10.).clamp(2., 32.)
                 },
@@ -520,6 +581,34 @@ impl Drop for Effects {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn contacts_are_sorted_and_separated_in_simulation_time_including_wrap() {
+        let at = |at_s| Mark {
+            at_s,
+            bone: "toe".into(),
+            medium: Medium::Spray,
+            strength: 0.4,
+        };
+        let valid = |list: &[Mark]| valid_marks(list, seconds(35.), |n| n == "toe");
+        assert!(valid(&[]));
+        assert!(valid(&[at(0.), at(0.5), at(34.75)]));
+        assert!(!valid(&[at(1.), at(1.0001)]));
+        assert!(!valid(&[at(2.), at(1.)]));
+        assert!(!valid(&[at(0.), at(34.95)]));
+        assert!(!valid(&[at(35.)]));
+        assert!(!valid(&[at(f32::NAN)]));
+        assert!(!valid(&[Mark {
+            bone: "unknown".into(),
+            ..at(1.)
+        }]));
+        assert!(!valid(&[Mark {
+            strength: 1.2,
+            ..at(1.)
+        }]));
+        assert!(!valid(
+            &(0..65).map(|i| at(i as f32 * 0.25)).collect::<Vec<_>>()
+        ));
+    }
     fn synthetic() -> Effects {
         Effects {
             spec: Spec {
@@ -532,6 +621,7 @@ mod tests {
                 medium: Medium::Dust,
                 reference_m: 100.,
                 activity_phase_s: 0.1,
+                activity_marks: vec![],
                 voice_phase_s: 0.25,
                 voice_cooldown_s: 18.,
             },
@@ -553,6 +643,22 @@ mod tests {
             audio_rejected: 0,
             visual_peak: 0,
         }
+    }
+    #[test]
+    fn close_contacts_limit_splash_without_changing_emissions_or_legacy_scale() {
+        let mut fx = synthetic();
+        fx.emit(1, [0.; 3], Medium::Spray, "activity", 0, [0.4, 0.8]);
+        assert_eq!(fx.visuals(1, [0.; 3], |_| 0.)[0].scale, 10.);
+        fx.spec.activity_marks.push(Mark {
+            at_s: 1.,
+            bone: "toe".into(),
+            medium: Medium::Spray,
+            strength: 0.8,
+        });
+        let near = fx.visuals(1, [2., 0., 0.], |_| 0.)[0].scale;
+        let far = fx.visuals(1, [80., 0., 0.], |_| 0.)[0].scale;
+        assert!(near < 0.4 && (1.9..2.).contains(&far));
+        assert_eq!(fx.pending.len(), 1);
     }
     #[test]
     fn dispatch_is_exactly_once_and_visuals_are_bounded_independently() {

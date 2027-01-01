@@ -39,6 +39,41 @@ mantienen su comportamiento. No se introducen assets del juego en el motor.
   La inspección HOST mezcla 192000 cuadros estéreo a 48 kHz (4 s); solo
   exporta un archivo nuevo si se da PLUSD_WORLD_AUDIO_WAV explícitamente.
 
+## Contactos por hueso en clips largos
+
+En M82, `world_life.effects.activity_marks` permite programar varios apoyos
+en una sola vuelta del clip. Si se omite o está vacío, se usa la señal
+única de `activity_phase_s`. Los campos originales siguen siendo obligatorios
+y se validan al cargar. Para el clip largo se añade un arreglo de marcas
+como este.
+
+```json
+[
+  {"at_s":0.25,"bone":"pie.L","medium":"spray","strength":0.55},
+  {"at_s":1.50,"bone":"pie.R","medium":"dust","strength":0.40}
+]
+```
+
+Cada marca identifica un hueso con envolvente de contacto. El instante
+se expresa en segundos del clip, entre 0 y 60, y debe quedar antes del
+final al redondear a 120 Hz. Se admiten hasta 64 marcas en orden creciente,
+separadas al menos 12 ticks, incluido el paso de la última a la primera.
+Los medios permitidos son `dust`, `spray` y `pressure`. La intensidad
+admite valores entre 0,05 y 1.
+
+El simulador busca el tick por búsqueda binaria. En ese instante toma el
+origen del hueso indicado con `activity_offset`, emite el clip `activity`
+y registra la ráfaga con el mismo ID. El autor decide el material y el
+instante de apoyo. Las colisiones físicas y la voz conservan su propio
+reloj. La escala gráfica de esos apoyos se limita cerca de la cámara
+sin afectar a la mezcla espacial. Se conservan los límites de colas,
+voces y emisores indicados arriba.
+
+Para verificar, ejecutar `tools/plusd.ps1 -Offline -Backend ash` y comparar
+las emisiones de `--inspect-project` con los ticks del primer tramo de
+cuatro segundos. Para el cruce frente a cámara usar `-Run -Release` con
+el proyecto de prueba y comprobar que la salpicadura deja visible al actor.
+
 ## Evidencia
 
 Cuatro laboratorios independientes en el proyecto privado. 13 emisiones,
