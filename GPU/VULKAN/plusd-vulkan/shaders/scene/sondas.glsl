@@ -120,9 +120,13 @@ layout(set=0,binding=11,std140) uniform LocalAreaData { LocalAreaShape shape[8];
 // Isotropic practical lights use a finite-radius quadratic window and inverse-square
 // falloff. Their radiance is stored with the indirect channel so sun shadows do not
 // incorrectly suppress light from a lamp on the opposite side of an occluder.
-vec3 sampleLocalLightsWithF0(vec3 point, vec3 normal, vec3 view, vec3 albedo,
-                               float roughness, bool twoSided, float specWeight, vec3 f0) {
+vec3 sampleLocalLightsMaterial(vec3 point, vec3 normal, vec3 view, vec3 albedo,
+                               float roughness, bool twoSided, float specWeight, vec3 f0,
+                               bool energyBalanced) {
     vec3 sum = vec3(0.0);
+    // Only the world PBR path opts in. Artistic/refugio lighting remains
+    // byte-for-byte the same formula in the false specialization.
+    vec3 viewTransmission=energyBalanced?materialTransmission(dot(normal,view),f0):vec3(1.0);
     float nightPools=mod(probeData.winterMoonClock.w,4.0)>=2.0?smoothstep(0.24,0.94,probeData.winterNight.x):0.0;
     bool roomActive=dot(probeData.refugeDoor.zw,probeData.refugeDoor.zw)>0.5;
     vec3 q=point-probeData.refugeOriginLamp.xyz;
@@ -206,7 +210,9 @@ vec3 sampleLocalLightsWithF0(vec3 point, vec3 normal, vec3 view, vec3 albedo,
         float effectiveRoughness=finiteArea?sqrt(clamp(roughness*roughness+areaVariance/max(distanceSquared+areaVariance,0.25),0.002025,1.0)):roughness;
         vec3 specular = clamp(materialSpec(shadingNormal, view, direction, effectiveRoughness, f0), vec3(0.0), vec3(1.5));
         vec3 chroma=porch?light.colorLumens.rgb*mix(vec3(1),vec3(1.14,0.96,0.78),stormArt):light.colorLumens.rgb;
-        sum += (albedo * 0.318309886 + specular * specWeight)
+        vec3 diffuse=energyBalanced
+            ?albedo*viewTransmission*materialTransmission(ndl,f0):albedo;
+        sum += (diffuse * 0.318309886 + specular * specWeight)
              * chroma * (irradiance * ndl * visibility);
     }
     // This practical is confined to its room; the exterior proxy keeps its existing blockers.
@@ -353,6 +359,14 @@ vec3 sampleLocalLightsWithF0(vec3 point, vec3 normal, vec3 view, vec3 albedo,
     return sum;
 }
 
+vec3 sampleLocalLightsWithF0(vec3 point, vec3 normal, vec3 view, vec3 albedo,
+                               float roughness, bool twoSided, float specWeight, vec3 f0) {
+    return sampleLocalLightsMaterial(point,normal,view,albedo,roughness,twoSided,specWeight,f0,false);
+}
+vec3 sampleLocalLightsEnergy(vec3 point, vec3 normal, vec3 view, vec3 diffuse,
+                             float roughness, float specWeight, vec3 f0) {
+    return sampleLocalLightsMaterial(point,normal,view,diffuse,roughness,false,specWeight,f0,true);
+}
 vec3 sampleLocalLightsWithSpec(vec3 point, vec3 normal, vec3 view, vec3 albedo,
                                float roughness, bool twoSided, float specWeight) {
     return sampleLocalLightsWithF0(point,normal,view,albedo,roughness,twoSided,specWeight,vec3(0.04));

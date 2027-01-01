@@ -79,6 +79,13 @@ vec3 detailNormal(vec3 n, float height, vec3 dx, vec3 dy) {
 
 // A surface cannot reflect direct light to a viewer below its shading hemisphere.
  // Keep author roughness (including polished metals), with a numerical floor only.
+vec3 materialFresnel(float cosine, vec3 f0) {
+    vec3 reflectance=clamp(f0,vec3(0.0),vec3(1.0));
+    return reflectance+(1.0-reflectance)*pow(1.0-clamp(cosine,0.0,1.0),5.0);
+}
+vec3 materialTransmission(float cosine, vec3 f0) {
+    return 1.0-materialFresnel(cosine,f0);
+}
 vec3 materialSpec(vec3 n, vec3 view, vec3 sun, float roughness, vec3 f0) {
     float nv=dot(n,view), nl=dot(n,sun);
     vec3 halfDir=sun+view;
@@ -93,8 +100,7 @@ vec3 materialSpec(vec3 n, vec3 view, vec3 sun, float roughness, vec3 f0) {
     float visibility=0.5/(nl*sqrt(nv*nv*(1.0-alpha2)+alpha2)
                          +nv*sqrt(nl*nl*(1.0-alpha2)+alpha2));
     float vh=clamp(dot(view,h),0.0,1.0);
-    vec3 reflectance=clamp(f0,vec3(0.0),vec3(1.0));
-    return distribution*visibility*(reflectance+(1.0-reflectance)*pow(1.0-vh,5.0));
+    return distribution*visibility*materialFresnel(vh,f0);
 }
 float dielectricSpec(vec3 n, vec3 view, vec3 sun, float roughness) {
     return materialSpec(n,view,sun,roughness,vec3(0.04)).r;

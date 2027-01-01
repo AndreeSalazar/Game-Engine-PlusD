@@ -138,7 +138,7 @@ vec3 shadeWorldAtlas(vec3 point, inout vec3 n, vec3 uv, vec3 v, vec3 sun, float 
     indirect=(diffuse*skyLight()*hemi+spec)*base.a;
     // Reuse the same material Fresnel reflectance as the directional lobe.
     // The dielectric-only helper would erase the spectral response of metals.
-    localDirect=sampleLocalLightsWithF0(point,n,v,diffuse,rough,false,0.55+0.45*film,f0);
+    localDirect=sampleLocalLightsEnergy(point,n,v,diffuse,rough,0.55+0.45*film,f0);
     if(coated) {
         float contact=groundContact(point);
         if (rainfall>0.0 && pooling>0.0) {

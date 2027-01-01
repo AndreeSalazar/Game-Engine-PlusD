@@ -22,6 +22,8 @@ mod core;
 mod device;
 #[cfg(feature = "preview")]
 mod memory;
+#[cfg(test)]
+mod pbr_energy_reference;
 #[cfg(feature = "preview")]
 mod pipeline;
 mod present;
