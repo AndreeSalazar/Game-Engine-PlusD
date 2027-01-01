@@ -499,12 +499,14 @@ fn append_part(
 }
 
 #[cfg(test)]
+mod fixture;
+#[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn reads_the_demo_mesh_hierarchy_and_clips() {
-        let model = decode_glb(include_bytes!("../../../assets/demo/pup.glb")).unwrap();
+    fn reads_mesh_hierarchy_and_clips() {
+        let model = decode_glb(&fixture::glb(true)).unwrap();
         assert!(model.nodes.iter().any(|node| node.parent.is_some()));
         assert!(model.parts.len() > 4);
         assert_eq!(
@@ -524,9 +526,9 @@ mod tests {
 
     #[test]
     fn geometry_only_keeps_exact_mesh_and_uvs_without_texture_allocations() {
-        let bytes = include_bytes!("../../../assets/demo/log.glb");
-        let full = decode_glb(bytes).unwrap();
-        let mesh = decode_glb_inner(bytes, false, false).unwrap();
+        let bytes = fixture::glb(false);
+        let full = decode_glb(&bytes).unwrap();
+        let mesh = decode_glb_inner(&bytes, false, false).unwrap();
         assert_eq!(full.vertices, mesh.vertices);
         assert_eq!(full.indices, mesh.indices);
         assert_eq!(full.uvs, mesh.uvs);
@@ -541,7 +543,7 @@ mod tests {
 
     #[test]
     fn reads_uvs_and_embedded_base_color_for_a_static_prop() {
-        let model = decode_glb(include_bytes!("../../../assets/demo/log.glb")).unwrap();
+        let model = decode_glb(&fixture::glb(false)).unwrap();
         assert!(model.clips.is_empty());
         assert_eq!(model.parts[0].texture, Some(0));
         assert_eq!(model.uvs.len(), model.vertices.len());
