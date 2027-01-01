@@ -102,6 +102,11 @@ name = "pbr_chart_import"
 path = "tests/pbr_chart_import.rs"
 required-features = ["wgpu-game"]
 
+[[test]]
+name = "rt_baked_interaction"
+path = "tests/rt_baked_interaction.rs"
+required-features = ["vulkan-preview"]
+
 [dependencies]
 plusd-rvs = { path = "crates/plusd-rvs", optional = true }
 plusd-loading = { path = "crates/plusd-loading", optional = true }

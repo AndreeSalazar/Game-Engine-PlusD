@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 pub mod post_lod;
 pub mod priority;
+pub mod rt_baked;
 pub mod temporal;
 pub mod world_frame;
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
