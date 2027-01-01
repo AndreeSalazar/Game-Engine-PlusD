@@ -48,6 +48,23 @@ pub(crate) struct Controller {
     pub distance: f32,
     pub pitch: f32,
     pub vertical_fov_deg: f32,
+    pub focus_camera: Option<FocusCamera>,
+}
+
+/// Optional presentation-only close shoulder camera. Navigation stays unchanged.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct FocusCamera {
+    pub distance: f32,
+    pub shoulder: f32,
+    pub vertical_fov_deg: f32,
+}
+impl FocusCamera {
+    fn valid(self) -> bool {
+        (0.6..=5.0).contains(&self.distance)
+            && (-1.0..=1.0).contains(&self.shoulder)
+            && (35.0..=100.0).contains(&self.vertical_fov_deg)
+    }
 }
 
 impl Default for Controller {
@@ -60,6 +77,7 @@ impl Default for Controller {
             distance: 2.8,
             pitch: 0.08,
             vertical_fov_deg: 60.0,
+            focus_camera: None,
         }
     }
 }
@@ -82,6 +100,7 @@ impl Controller {
             && (0.6..=5.0).contains(&self.distance)
             && (-1.0..=1.0).contains(&self.pitch)
             && (35.0..=100.0).contains(&self.vertical_fov_deg)
+            && self.focus_camera.is_none_or(FocusCamera::valid)
     }
 }
 
