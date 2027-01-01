@@ -136,6 +136,7 @@ impl Pulse {
         let (sp, cp) = pose.pitch.sin_cos();
         let scale = pose.scale;
         let jaw = pose.jaw;
+        let attached = self.visual_weight();
         for (idx, part) in self.parts.iter().enumerate() {
             let base = v.len() as u32;
             let (st, ct) = ((idx as f32 - 1.) * TAU / 6.).sin_cos();
@@ -148,12 +149,32 @@ impl Pulse {
                     }
                     (y, z) = (ct * y - st * z, st * y + ct * z);
                 }
-                let (x, z) = (cp * x - sp * z, sp * x + cp * z);
-                [-x * s - y * c, z, -x * c + y * s]
+                [x, y, z]
             };
             for &[x, y, z, nx, ny, nz, r, a, b, hot] in &part.v {
-                let p = rotate(x, y, z, true);
-                let n = rotate(nx, ny, nz, false);
+                let local_p = rotate(x, y, z, true);
+                let local_n = rotate(nx, ny, nz, false);
+                let project = |[x, y, z]: V| {
+                    let (x, z) = (cp * x - sp * z, sp * x + cp * z);
+                    [-x * s - y * c, z, -x * c + y * s]
+                };
+                let p = project(local_p);
+                let p = self.visual_point(
+                    local_p,
+                    std::array::from_fn(|i| ctr[i] + scale * p[i]),
+                    1.,
+                    attached,
+                );
+                let mut n = self.visual_point(local_n, project(local_n), 0., attached);
+                if attached > 0. {
+                    let length = n.iter().map(|v| v * v).sum::<f32>().sqrt();
+                    if length > 1e-6 {
+                        for v in &mut n {
+                            *v /= length;
+                        }
+                    }
+                }
+
                 let organic = self.organic.as_ref().filter(|_| (0.2..0.3).contains(&hot));
                 let m = if hot > 0.5 {
                     436.
@@ -180,9 +201,9 @@ impl Pulse {
                 let w = if hot > 0.5 { warm } else { 0. };
                 let [r, a, b] = [r + (1.0 - r) * w, a + (0.50 - a) * w, b + (0.035 - b) * w];
                 v.push([
-                    ctr[0] + scale * p[0],
-                    ctr[1] + scale * p[1],
-                    ctr[2] + scale * p[2],
+                    p[0],
+                    p[1],
+                    p[2],
                     n[0],
                     n[1],
                     n[2],

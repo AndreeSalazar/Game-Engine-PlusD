@@ -123,6 +123,19 @@ impl State {
     }
 }
 impl Pulse {
+    pub(in super::super) fn companion_attachment_weight(&self) -> f32 {
+        if self.companion.is_none() {
+            return 0.;
+        }
+        let a = &self.state.autonomous;
+        let t = a.age as f32;
+        match a.mode {
+            Mode::Held => 1.,
+            Mode::Approach => 1. - smooth(t / 10.),
+            Mode::Return => smooth((t / a.return_time() as f32 - 0.54) / 0.46),
+            _ => 0.,
+        }
+    }
     pub(in super::super) fn companion_phase(&self) -> Option<f32> {
         self.companion.as_ref()?;
         let (slot, u) = self.state.autonomous.action()?;
@@ -164,7 +177,7 @@ impl Pulse {
             .state
             .autonomous
             .held(c, self.state.player, self.state.yaw);
-        let [x, y, z] = q.center;
+        let [x, y, z] = self.visual_point([0.; 3], q.center, 1., self.visual_weight());
         let (s, k) = self.state.yaw.sin_cos();
         // Two opposing amber arcs; the open center stays clear of the model.
         let organic = c.hunger_style == super::HungerStyle::Organic;
@@ -205,6 +218,11 @@ impl Pulse {
                 q.center[1] + (y * cs + z * sn) * q.scale,
                 (z * cs - y * sn) * q.scale,
             )
+        };
+        let original_point = point;
+        let weight = self.visual_weight();
+        let point = |x: f32, y: f32, z: f32| {
+            self.visual_point([z, -x, y], original_point(x, y, z), 1., weight)
         };
         let mouth = point(0., 0., 0.43);
         let red = [3.8, 0.027, 0.09];

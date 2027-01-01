@@ -252,10 +252,22 @@ impl Coast {
                     |xz| Some(self.walk_height(xz)),
                 )?;
                 present.set_director_palette(rows)?;
+                if let (Some(f), Some(m)) = (frame, self.outbreak.as_mut()) {
+                    m.visual_socket(rows, f.origin, f.yaw);
+                }
                 Ok(())
             })();
             self.animation_director = Some(d);
             result?;
+        }
+        Ok(())
+    }
+    pub(super) fn upload_encounter(
+        &mut self,
+        present: &mut Present<Window>,
+    ) -> Result<(), Box<dyn Error>> {
+        if let Some(m) = &mut self.outbreak {
+            m.upload(present)?;
         }
         Ok(())
     }

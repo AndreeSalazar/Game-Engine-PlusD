@@ -445,6 +445,7 @@ impl Session {
                 director_actor,
                 self.free_eye.is_none().then_some([self.yaw, self.pitch]),
             )?;
+            c.upload_encounter(present)?;
         }
         Ok(view)
     }

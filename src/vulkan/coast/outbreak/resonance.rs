@@ -8,6 +8,7 @@ mod grip;
 mod physics;
 mod presentation;
 mod visual;
+mod visual_socket;
 use super::{Enemy, Game, Point, Wall, clear, distance};
 use plusd_audio::{Clip, Output};
 use serde::Deserialize;
@@ -35,6 +36,8 @@ pub(super) struct Pulse {
     companion: Option<companion::Profile>,
     #[serde(skip)]
     grip: Option<grip::Track>,
+    #[serde(skip)]
+    visual_socket: Option<visual_socket::Snapshot>,
     #[serde(skip)]
     parts: Vec<bank::Part>,
     #[serde(skip)]

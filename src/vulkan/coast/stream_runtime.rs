@@ -213,9 +213,6 @@ impl Coast {
                 pilot.update(cache, present, !mandatory_upload, pos, forecast)?;
             }
         }
-        if let Some(mission) = &mut self.outbreak {
-            mission.upload(present)?;
-        }
         if let Some(mut life) = self.life.take() {
             let result = life.upload(pos, present, |p| self.ground(p));
             self.life = Some(life);

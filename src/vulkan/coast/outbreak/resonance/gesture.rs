@@ -50,6 +50,14 @@ fn motion_kind(w: &[u32]) -> Option<u32> {
 impl Pulse {
     pub(in super::super) fn bind_motion(&mut self, w: &[u32]) -> Result<(), &'static str> {
         let kind = motion_kind(w);
+        if self
+            .presentation
+            .as_ref()
+            .and_then(|p| p.visual_socket.as_ref())
+            .is_some_and(|r| !r.valid_for_joints(w.get(2).copied().unwrap_or(0) as usize))
+        {
+            return Err("invalid visual socket joint");
+        }
         if matches!(kind, Some(0x50414333 | 0x50414334)) != self.companion.is_some() {
             return Err("companion requires paired PAC3 or PAC4 actions");
         }

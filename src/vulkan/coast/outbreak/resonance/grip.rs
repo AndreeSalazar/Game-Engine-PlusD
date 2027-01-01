@@ -73,7 +73,7 @@ impl Track {
             ];
             let (s, c) = p.state.yaw.sin_cos();
             for (i, v) in row[6..].as_chunks::<3>().0.iter().enumerate() {
-                let hand = world(p, v[0], v[1], v[2]);
+                let hand = p.visual_palm(i, world(p, v[0], v[1], v[2]));
                 let sign = if i == 0 { 1. } else { -1. };
                 let red = [4.1, 0.015, 0.041];
                 let strand = |j: usize| {
@@ -152,7 +152,7 @@ impl Track {
         let (s, c) = pose.heading.sin_cos();
         let (sp, cp) = pose.pitch.sin_cos();
         for (id, xyz) in row[6..].as_chunks::<3>().0.iter().enumerate() {
-            let palm = world(p, xyz[0], xyz[1], xyz[2]);
+            let palm = p.visual_palm(id, world(p, xyz[0], xyz[1], xyz[2]));
             let dx = if id == 0 { -0.088 } else { 0.207 };
             let forward = (cp * dx + sp * 0.082) * pose.scale;
             let end = [

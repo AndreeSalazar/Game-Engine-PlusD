@@ -9,6 +9,7 @@ mod models;
 mod resonance;
 mod rig;
 mod shell;
+mod visual_fx;
 use super::Coast;
 use crate::project::Combat;
 use plusd_physics::gravity::WorldGravity;
@@ -59,6 +60,8 @@ pub struct Mission {
     render_indices: Vec<u32>,
     #[serde(skip)]
     render_rest: Vec<[f32; 3]>,
+    #[serde(skip)]
+    visual_fx: visual_fx::VisualFxLayer,
 }
 
 #[derive(Default)]
@@ -574,7 +577,19 @@ impl Mission {
         }
     }
 
+    pub(super) fn visual_socket(&mut self, rows: &[[f32; 12]], origin: [f32; 3], yaw: f32) {
+        if let Some(p) = self.resonance.as_mut() {
+            self.visual_fx.dirty |= p.update_visual_socket(rows, origin, yaw, self.game.ammo);
+        }
+    }
     pub(super) fn upload(&mut self, present: &mut Present<Window>) -> Result<(), Box<dyn Error>> {
+        let separate = self
+            .resonance
+            .as_ref()
+            .is_some_and(resonance::Pulse::separates_visuals);
+        if let Some(pulse) = self.resonance.as_ref().filter(|_| separate) {
+            self.visual_fx.upload(pulse, &self.game, present)?;
+        }
         let g = &mut self.game;
         if !g.dirty {
             return Ok(());
@@ -586,10 +601,11 @@ impl Mission {
             && g.fallen.is_empty()
             && g.debris.is_empty()
             && g.objects.is_empty()
-            && self
-                .resonance
-                .as_ref()
-                .is_none_or(|p| !p.has_visuals(g.ammo))
+            && (separate
+                || self
+                    .resonance
+                    .as_ref()
+                    .is_none_or(|p| !p.has_visuals(g.ammo)))
         {
             if g.visible {
                 present.release_world_layer(CROWD)?;
@@ -671,7 +687,7 @@ impl Mission {
             }
             let mut rest = std::mem::take(&mut self.render_rest);
             rest.clear();
-            if let Some(pulse) = &self.resonance {
+            if let Some(pulse) = self.resonance.as_ref().filter(|_| !separate) {
                 pulse.draw(g, &mut vertices, &mut indices, &mut rest);
             }
             for d in &g.debris {

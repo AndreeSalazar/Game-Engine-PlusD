@@ -6,6 +6,8 @@ use serde::Deserialize;
 pub(super) struct Profile {
     pub action: bool,
     pub grip_track: Option<String>,
+    #[serde(default)]
+    pub visual_socket: Option<super::visual_socket::Recipe>,
     pub gain_per_event: u16,
     pub aura_peak: f32,
     pub labels: [String; 6],
@@ -15,6 +17,10 @@ impl Profile {
         self.grip_track
             .as_ref()
             .is_none_or(|s| self.action && !s.is_empty() && s.len() <= 128)
+            && self
+                .visual_socket
+                .as_ref()
+                .is_none_or(super::visual_socket::Recipe::valid)
             && (1..=1000).contains(&self.gain_per_event)
             && (1.0..=2.0).contains(&self.aura_peak)
             && self
