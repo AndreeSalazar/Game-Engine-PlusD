@@ -526,11 +526,13 @@ impl Presentation {
                 self.rejected += stats.rejected;
                 self.before += stats.before;
                 self.after += stats.after;
-                self.floor_checked = self.floor_checked.saturating_add(stats.floor_checked);
-                self.floor_fixed = self.floor_fixed.saturating_add(stats.floor_fixed);
-                self.floor_rejected = self.floor_rejected.saturating_add(stats.floor_rejected);
-                self.floor_before += stats.floor_before;
-                self.floor_after += stats.floor_after;
+                if self.audit {
+                    self.floor_checked = self.floor_checked.saturating_add(stats.floor_checked);
+                    self.floor_fixed = self.floor_fixed.saturating_add(stats.floor_fixed);
+                    self.floor_rejected = self.floor_rejected.saturating_add(stats.floor_rejected);
+                    self.floor_before += stats.floor_before;
+                    self.floor_after += stats.floor_after;
+                }
             } else {
                 contacts.reset();
             }
@@ -567,6 +569,16 @@ impl Presentation {
                     self.grip_before,
                     self.grip_after
                 );
+                if self.floor_checked > 0 {
+                    eprintln!(
+                        "Director sole_guard checks={} fixed={} rejected={} depth_before={:.6} depth_after={:.6}",
+                        self.floor_checked,
+                        self.floor_fixed,
+                        self.floor_rejected,
+                        self.floor_before,
+                        self.floor_after
+                    );
+                }
             }
         }
         Ok((protection, traversal_sample.is_some()))

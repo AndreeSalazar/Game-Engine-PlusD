@@ -54,6 +54,7 @@ pub(crate) struct Runtime {
     diagonal_weight: f32,
     presentation: Option<Presentation>,
     collision: Option<CollisionGuard>,
+    contact_audit: bool,
 }
 fn bounded(dir: &Path, name: &str, limit: u64) -> Result<Vec<u8>, Box<dyn Error>> {
     if Path::new(name).file_name().and_then(|s| s.to_str()) != Some(name) {
@@ -154,6 +155,7 @@ impl Runtime {
             diagonal_weight: 0.,
             presentation,
             collision,
+            contact_audit: std::env::var_os("PLUSD_ANIMATION_CONTACT_AUDIT").is_some(),
         })
     }
     pub(crate) fn tick(&mut self, input: MotionInput) {
@@ -216,6 +218,14 @@ impl Runtime {
         let desired = self.slots[slot];
         let current = self.graph.current();
         let before_clip = self.graph.director().active_base();
+        let alignment = if self.contact_audit {
+            self.next[current][desired]
+                .filter(|&target| target != current)
+                .and_then(|target| self.graph.phase_alignment(target))
+                .map(|(phase, method)| (self.graph.director().base_phase(), phase, method))
+        } else {
+            None
+        };
         if let Some(target) = self.next[current][desired]
             && let Some(rate) = self.recipe.state_rate(target)
             && self.graph.request(target, rate).is_ok()
@@ -223,10 +233,15 @@ impl Runtime {
             && current != target
         {
             eprintln!("Director state: {}", self.graph.current_name());
+            if let Some((phase_before, phase, method)) = alignment {
+                eprintln!(
+                    "Director phase alignment: method={method:?} source={phase_before:.5} candidate={phase:.5}"
+                );
+            }
         }
         if current == self.graph.current()
             && before_clip != self.graph.director().active_base()
-            && std::env::var_os("PLUSD_ANIMATION_CONTACT_AUDIT").is_some()
+            && self.contact_audit
         {
             eprintln!(
                 "Director automatic variant: {} -> {}",

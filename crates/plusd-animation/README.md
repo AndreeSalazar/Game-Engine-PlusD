@@ -417,3 +417,26 @@ Faltan inspeccion visual y transiciones sobre terreno real antes de
 afirmar ausencia de patinaje en todo el juego.
 
     cargo run --offline --release -p plusd-animation --features recipe --example director_floor_audit -- BANK PATIO_RECIPE
+
+### M68: verificacion Vulkan de locomocion y guardia de suelas
+
+Copia independiente del fixture Patio, RTX 3060, 1280x720, banco candidato de
+100 clips con grafo M66 y guardia M67 A/B. Replays de 858 cuadros con entrada
+fija, navegacion multidireccional y efectos: 14/14 eventos externos
+identicos, secuencia de estados igual, cero VUID/SYNC. 7 consultas de cambio
+con alineacion de hitos; las fases candidatas se registran para inspeccion,
+no sobrescriben una transicion de reinicio. Guardia: 1680 comprobaciones
+en el resumen del cuadro 840, 112 correcciones, 0 rechazos, suma de profundidad
+de sondas 2.359519 -> 0.000222 m (suma temporal discreta, no pico por pie).
+183.94 y 182.81 FPS en la ventana de pacing (A/B una pasada con
+validacion), p95 7.217 -> 7.129 ms, sin cuadros tardios para 60 Hz; no es una
+prueba de resistencia ni garantia general. Capturas de framebuffer en una
+camara de inspeccion temporal muestran la misma escena con diferencias en
+piernas; no demuestran por si solas ausencia de deslizamiento continuo.
+Se restituyo la configuracion del fixture y no se toco Runtime oficial.
+
+La auditoria opcional guarda su flag al iniciar, sin consultar variables
+de entorno en cada tick. Repeticion de 858 cuadros con binario final:
+traza completa de estados, eventos, contactos y guardia identica, 0 VUID/SYNC.
+SHA256 binario final FB751A4391FD01DB9574DF651693294621947ADEB277DD5CC26DAC8B1C6149EC.
+228 pruebas del binario, Clippy y estructura aprobados.
