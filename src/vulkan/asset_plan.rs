@@ -271,12 +271,16 @@ fn report_inner(
     if let Some(director) = v.get("animation_director") {
         let recipe = field(director, "graph").ok_or("director graph missing")?;
         let bank = field(director, "bank").ok_or("director bank missing")?;
-        let demand =
-            if std::env::var_os("PLUSD_DIRECTOR").as_deref() == Some(std::ffi::OsStr::new("1")) {
-                Demand::Boot
-            } else {
-                Demand::Deferred
-            };
+        let demand = if crate::coast::director::enabled_by_scene(
+            director
+                .get("enabled_by_default")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        ) {
+            Demand::Boot
+        } else {
+            Demand::Deferred
+        };
         let recipe_id = b.file(&relative(base, recipe)?, Kind::Manifest, demand, &[scene])?;
         let _ = b.file(
             &relative(base, bank)?,

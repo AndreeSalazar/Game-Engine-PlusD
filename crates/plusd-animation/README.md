@@ -475,3 +475,28 @@ separada, runtime oficial intacto. Falta revision artistica de actuacion
 completa, pelvis, hombros y brazos en las acciones especiales.
 
     cargo run --offline --release -p plusd-animation --features recipe --example director_balance_audit -- BANK MANIFEST PATIO_RECIPE [CANDIDATE_OUT]
+
+### M70: giro superior incluso sobre acciones baked
+
+`UpperAim` recupera la pose affine final y gira subarboles anidados alrededor
+de sus pivotes, con pesos de yaw/pitch y amortiguacion. Se aplica despues de
+PAC y antes de la correccion visual de colision; conserva las filas ajenas
+a las ramas seleccionadas, raiz y piernas, sin reconstruir o mover la
+fisica. Los giros usan la orientacion de vista relativa al actor mas una
+anticipacion acotada del giro y contrapeso lateral. En galeria/travesia
+o camara libre se reinicia. No decide acciones ni cambia la direccion del
+disparo. La opcion `animation_director.upper_aim` es declarativa.
+
+`animation_director.enabled_by_default` activa la receta sin variable de
+entorno; si no se declara conserva la conducta anterior. PLUSD_DIRECTOR=0
+permite desactivar, =1 activar manualmente; el plan de carga comparte
+la decision. Evita que el lanzador normal siga usando la ruta antigua.
+
+Prueba de la copia del proyecto oficial: 100 clips, 115 joints, 8 PAC,
+858 cuadros Vulkan con PLUSD_DIRECTOR ausente, 14 eventos, cero VUID/SYNC.
+Giro observado hasta 0.3096 rad en muestras de auditoria, 83 matrices de
+rama superior incluidas durante PAC; guardia 113 correcciones sin
+rechazos, error residual 0.000222 m acumulado. Pacing 178.23 FPS con
+validacion (no certificacion general). 61 tests de Animation con recipe,
+59 sin, 228 del binario, Clippy y estructura aprobados. La instalacion
+del juego se verifica por separado con respaldo.

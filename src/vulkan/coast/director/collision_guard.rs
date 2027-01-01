@@ -35,12 +35,14 @@ impl CollisionGuard {
             after: 0.,
         })
     }
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn apply(
         &mut self,
         palette: &JointPalette,
         rows: &mut [[f32; 12]],
         base: &[Matrix],
         baked: bool,
+        upper_applied: bool,
         frame: Option<ContactFrame>,
         gallery: bool,
     ) {
@@ -48,7 +50,7 @@ impl CollisionGuard {
             return;
         }
         let result = (|| -> Result<_, &'static str> {
-            if baked {
+            if baked || upper_applied {
                 palette.recover_pose(rows, &mut self.pose)?;
             } else {
                 if self.pose.len() != base.len() {

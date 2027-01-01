@@ -40,6 +40,8 @@ mod recipe;
 pub use recipe::GraphRecipe;
 mod presentation;
 pub use presentation::{BodyClock, Cadence, PresentationClock};
+mod upper_aim;
+pub use upper_aim::{AimReport, AimSegment, UpperAim, UpperAimRecipe};
 mod skin;
 pub use skin::{JointPalette, Skin};
 

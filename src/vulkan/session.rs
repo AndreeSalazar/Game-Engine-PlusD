@@ -430,6 +430,7 @@ impl Session {
                 gallery,
                 traversal,
                 director_actor,
+                self.free_eye.is_none().then_some([self.yaw, self.pitch]),
             )?;
         }
         Ok(view)

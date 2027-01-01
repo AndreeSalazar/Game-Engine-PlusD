@@ -1,7 +1,8 @@
 //! Host-only optional scene adapter. The shared recipe and Director own animation;
 //! this adapter maps navigation signals to state IDs declared by the scene.
 use plusd_animation::{
-    BakedActions, DirectorBank, GraphRecipe, JointPalette, PhaseLayer, StateGraph,
+    BakedActions, DirectorBank, GraphRecipe, JointPalette, PhaseLayer, StateGraph, UpperAim,
+    UpperAimRecipe,
 };
 use serde::Deserialize;
 mod collision_guard;
@@ -14,6 +15,8 @@ use std::{error::Error, fs::File, io::Read, path::Path};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Recipe {
+    #[serde(default)]
+    pub(super) enabled_by_default: bool,
     bank: String,
     graph: String,
     states: [String; 8], // idle,forward,back,left,right,turn_left,turn_right,run
@@ -21,6 +24,14 @@ pub(super) struct Recipe {
     presentation: Option<PresentationRecipe>,
     #[serde(default)]
     collision: Option<plusd_animation::CollisionRecipe>,
+    #[serde(default)]
+    upper_aim: Option<UpperAimRecipe>,
+}
+pub(crate) fn enabled_by_scene(default: bool) -> bool {
+    match std::env::var_os("PLUSD_DIRECTOR").as_deref() {
+        None => default,
+        Some(flag) => flag == std::ffi::OsStr::new("1"),
+    }
 }
 pub(crate) struct MotionInput {
     pub dt: f32,
@@ -37,6 +48,7 @@ pub(super) struct PaletteInput {
     pub gallery: Option<u32>,
     pub traversal: Option<f32>,
     pub frame: Option<ContactFrame>,
+    pub look: Option<[f32; 2]>,
 }
 pub(crate) struct Runtime {
     recipe: GraphRecipe,
@@ -55,6 +67,11 @@ pub(crate) struct Runtime {
     presentation: Option<Presentation>,
     collision: Option<CollisionGuard>,
     contact_audit: bool,
+    upper_aim: Option<UpperAim>,
+    aim_dt: f32,
+    aim_side: f32,
+    aim_turn: f32,
+    aim_frames: u32,
 }
 fn bounded(dir: &Path, name: &str, limit: u64) -> Result<Vec<u8>, Box<dyn Error>> {
     if Path::new(name).file_name().and_then(|s| s.to_str()) != Some(name) {
@@ -92,6 +109,10 @@ impl Runtime {
             names.len()
         );
         let mut graph = recipe.bind(bank)?;
+        let upper_aim = config
+            .upper_aim
+            .map(|recipe| UpperAim::new(graph.director(), recipe))
+            .transpose()?;
         let presentation = config
             .presentation
             .map(|c| Presentation::new(c, &recipe, &mut graph, &names))
@@ -156,6 +177,11 @@ impl Runtime {
             presentation,
             collision,
             contact_audit: std::env::var_os("PLUSD_ANIMATION_CONTACT_AUDIT").is_some(),
+            upper_aim,
+            aim_dt: 0.,
+            aim_side: 0.,
+            aim_turn: 0.,
+            aim_frames: 0,
         })
     }
     pub(crate) fn tick(&mut self, input: MotionInput) {
@@ -170,6 +196,11 @@ impl Runtime {
         } = input;
         if dt <= 0. {
             return;
+        }
+        if self.upper_aim.is_some() {
+            self.aim_dt = (self.aim_dt + dt).min(0.25);
+            self.aim_side = side.clamp(-1., 1.) * speed.clamp(0., 1.);
+            self.aim_turn = (turn_delta / dt).clamp(-3., 3.);
         }
         let slot = if speed < 0.04 {
             if turn > 0.25 {
@@ -266,6 +297,7 @@ impl Runtime {
             gallery,
             traversal,
             frame,
+            look,
         } = input;
         let mut protection = 0.;
         let mut traversal_replaced = false;
@@ -329,12 +361,36 @@ impl Runtime {
             )?;
             baked = true;
         }
+        let mut upper_applied = false;
+        if let Some(upper) = &mut self.upper_aim {
+            let dt = std::mem::take(&mut self.aim_dt);
+            if gallery.is_some() || traversal.is_some() {
+                upper.reset();
+            } else if let (Some(look), Some(frame)) = (look, frame) {
+                let delta = look[0] - frame.yaw;
+                let yaw =
+                    delta.sin().atan2(delta.cos()) + self.aim_turn * 0.18 - self.aim_side * 0.12;
+                let report =
+                    upper.apply(&self.palette, &mut self.rows, dt, [yaw, look[1] * 0.7])?;
+                upper_applied = report.changed > 0;
+                self.aim_frames = self.aim_frames.saturating_add(1);
+                if self.contact_audit && self.aim_frames.is_multiple_of(60) {
+                    eprintln!(
+                        "Director upper_aim yaw={:.6} pitch={:.6} joints={} baked={baked}",
+                        report.yaw, report.pitch, report.changed
+                    );
+                }
+            } else {
+                upper.reset();
+            }
+        }
         if let Some(c) = self.collision.as_mut() {
             c.apply(
                 &self.palette,
                 &mut self.rows,
                 self.graph.director().pose(),
                 baked,
+                upper_applied,
                 frame,
                 gallery.is_some(),
             );

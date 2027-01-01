@@ -217,6 +217,7 @@ fn read_mesh(path: &Path, with_atlas: bool) -> Result<Props, Box<dyn Error>> {
 }
 
 impl Coast {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn queue_director(
         &mut self,
         present: &mut Present<Window>,
@@ -225,6 +226,7 @@ impl Coast {
         gallery: Option<u32>,
         traversal: Option<f32>,
         actor: Option<[f32; 4]>,
+        look: Option<[f32; 2]>,
     ) -> Result<(), Box<dyn Error>> {
         if let Some(mut d) = self.animation_director.take() {
             let frame = actor.map(|a| plusd_animation::ContactFrame {
@@ -245,6 +247,7 @@ impl Coast {
                         gallery,
                         traversal,
                         frame,
+                        look,
                     },
                     |xz| Some(self.walk_height(xz)),
                 )?;
@@ -375,7 +378,7 @@ impl Coast {
                     .collect();
             }
             if let Some(recipe) = coast.director_recipe.take()
-                && std::env::var_os("PLUSD_DIRECTOR").as_deref() == Some(std::ffi::OsStr::new("1"))
+                && director::enabled_by_scene(recipe.enabled_by_default)
             {
                 let joints = coast
                     .motion
