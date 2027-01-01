@@ -595,7 +595,8 @@ impl<W> Present<W> {
                     &views,
                     &previous_pose,
                     self._context.device().vrs_planar(),
-                    self._context.device().vrs_region(),
+                    self._context.device().vrs_region()
+                        && std::env::var("PLUSD_VRS_PLANAR").as_deref() == Ok("region"),
                 )
             })
             .transpose()?;

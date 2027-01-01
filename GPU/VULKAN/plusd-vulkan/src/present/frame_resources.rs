@@ -73,6 +73,7 @@ impl SceneFrame {
         let compatible = scale_compatible
             && !winter_enabled
             && !glass_enabled
+            && !super::pixel_rate::requested()
             && std::env::var_os("PLUSD_VRS_REGION_MASK").is_none()
             && !crate::cine_path_filter::frame_enabled()
             && !crate::rvs_live::enabled()
@@ -131,7 +132,10 @@ impl SceneFrame {
         let mut planar = planar_enabled
             .then(|| PlanarTarget::new(device, memory, extent))
             .transpose()?;
-        if vrs_region && let Some(target) = &mut planar {
+        if vrs_region
+            && std::env::var("PLUSD_VRS_PLANAR").as_deref() == Ok("region")
+            && let Some(target) = &mut planar
+        {
             target.region = super::vrs_region::load(device, memory, pool, queue, target.extent)?;
         }
         let hdr = FrameImage::new(device, memory, extent, HDR)?;
@@ -392,6 +396,33 @@ impl SceneFrame {
         } else {
             None
         };
+        let pixel_rate = if vrs_region
+            && super::pixel_rate::requested()
+            && output.is_none()
+            && !winter_enabled
+            && !wants_glass
+            && bloom.is_none()
+            && history_alias.is_none()
+            && path_frame.is_none()
+            && radiance_points.is_none()
+        {
+            match super::pixel_rate::PixelRate::new(
+                device,
+                memory,
+                format,
+                extent,
+                &inputs,
+                scene_probe,
+            ) {
+                Ok(r) => Some(r),
+                Err(error) => {
+                    eprintln!("PIXEL_VRS fallback: {error}");
+                    None
+                }
+            }
+        } else {
+            None
+        };
         let output_scale = output
             .map(|outer| {
                 super::spatial_scale::OutputScale::new(
@@ -406,6 +437,7 @@ impl SceneFrame {
             .transpose()?;
         Ok(Self {
             output_scale,
+            pixel_rate,
             render_extent: extent,
             glass_pipeline,
             glass_smoke,

@@ -100,6 +100,7 @@ fn main() {
         "external.frag",
         "external-overlay.frag",
         "spatial-upscale.frag",
+        "pixel-rate.frag",
         "compose.frag",
         "bloom-prefilter.frag",
         "preview.vert",

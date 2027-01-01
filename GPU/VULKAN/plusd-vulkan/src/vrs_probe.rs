@@ -192,3 +192,31 @@ pub(crate) fn supports_region(
             .optimal_tiling_features
             .contains(vk::FormatFeatureFlags::FRAGMENT_SHADING_RATE_ATTACHMENT_KHR))
 }
+
+#[cfg(feature = "preview")]
+pub(crate) fn supports_rate_color(instance: &Instance, physical: vk::PhysicalDevice) -> bool {
+    let raw = instance.raw();
+    // SAFETY: feature/image format queries do not submit work.
+    let f = unsafe { raw.get_physical_device_format_properties(physical, vk::Format::R8_UINT) }
+        .optimal_tiling_features;
+    if !f.contains(
+        vk::FormatFeatureFlags::COLOR_ATTACHMENT
+            | vk::FormatFeatureFlags::FRAGMENT_SHADING_RATE_ATTACHMENT_KHR
+            | vk::FormatFeatureFlags::TRANSFER_SRC,
+    ) {
+        return false;
+    }
+    unsafe {
+        raw.get_physical_device_image_format_properties(
+            physical,
+            vk::Format::R8_UINT,
+            vk::ImageType::TYPE_2D,
+            vk::ImageTiling::OPTIMAL,
+            vk::ImageUsageFlags::COLOR_ATTACHMENT
+                | vk::ImageUsageFlags::FRAGMENT_SHADING_RATE_ATTACHMENT_KHR
+                | vk::ImageUsageFlags::TRANSFER_SRC,
+            vk::ImageCreateFlags::empty(),
+        )
+    }
+    .is_ok()
+}

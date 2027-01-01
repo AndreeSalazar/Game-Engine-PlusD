@@ -79,6 +79,8 @@ enum Flavor {
     Composition,
     BloomPrefilter,
     SpatialUpscale,
+    CompositionRegion,
+    PixelRateClassifier,
     CineFilterPass,
     CineDeltaPass,
     GlassPane,
@@ -319,6 +321,7 @@ impl Pipeline {
             let probe_binding = if matches!(
                 flavor,
                 Flavor::Composition
+                    | Flavor::CompositionRegion
                     | Flavor::BloomPrefilter
                     | Flavor::CineFilterPass
                     | Flavor::CineDeltaPass
@@ -367,6 +370,8 @@ impl Pipeline {
             device,
             if snow {
                 include_bytes!(concat!(env!("OUT_DIR"), "/snow.frag.spv"))
+            } else if flavor == Flavor::PixelRateClassifier {
+                include_bytes!(concat!(env!("OUT_DIR"), "/pixel-rate.frag.spv"))
             } else if flavor == Flavor::SpatialUpscale {
                 include_bytes!(concat!(env!("OUT_DIR"), "/spatial-upscale.frag.spv"))
             } else if external_image && images.len() == 2 {
@@ -576,7 +581,7 @@ impl Pipeline {
                 height: 2,
             })
             .combiner_ops([vk::FragmentShadingRateCombinerOpKHR::KEEP; 2]);
-        if flavor == Flavor::PlanarRegion {
+        if matches!(flavor, Flavor::PlanarRegion | Flavor::CompositionRegion) {
             vrs = vrs
                 .fragment_size(vk::Extent2D {
                     width: 1,

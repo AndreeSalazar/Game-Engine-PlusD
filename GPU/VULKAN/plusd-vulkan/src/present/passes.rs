@@ -833,20 +833,17 @@ impl<W> Present<W> {
         self.post_timestamp(command, camera, PostMark::Bloom);
         let glass_smoke = self.record_glass_smoke(command, camera);
         self.post_timestamp(command, camera, PostMark::GlassSmoke);
-        // Composition reads the scene, shadows and prior history, and writes the swapchain.
-        // SAFETY: el attachment apunta a la vista de la imagen adquirida y el área cabe en ella.
-        unsafe { self.device.cmd_begin_rendering(command, &info) };
-        self.terrain
-            .as_ref()
-            .map_or(&self.pipeline, |t| &t.frame.compose)
-            .draw(
-                command,
-                render_extent,
-                &self.actor_walk,
-                &compose_params,
-                &compose_daylight,
-                None,
-            );
+        let use_rate = self.classify_pixel_rates(command, camera, attachment, info);
+        self.post_timestamp(command, camera, PostMark::Classifier);
+        self.record_composition_base(
+            command,
+            attachment,
+            info,
+            render_extent,
+            &compose_params,
+            &compose_daylight,
+            use_rate,
+        );
         self.post_timestamp(command, camera, PostMark::Base);
         if let Some(camera) = camera {
             self.record_glass(command, camera, compose_params[25] > 0.5, glass_smoke);

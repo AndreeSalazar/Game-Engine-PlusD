@@ -333,6 +333,8 @@ El [plan H0-H7](docs/PLAN-MADUREZ-HIBRIDA.md) documenta las rutas optativas de R
 
 [Escalas-Píxeles 0.1](docs/PIXEL-SCALES-01.md): perfiles 720/810/900p Ultra, RT QA, referencias 4K/8K y director CPU medido; 240p regional potencial.
 
+[Escalas-Píxeles GPU 0.1](docs/PIXEL-VRS-01.md): clasificador de guías actuales y VRS 2x2 en composición, fallback nativo en niebla y mejora medida.
+
 [Estabilidad dura](docs/ESTABILIDAD-DURA-01.md): examen continuo automatizado, presupuestos, percentiles y puerta de misión.
 
 [M42 Marcha viva](docs/M42-MARCHA-VIVA.md): pulido de locomocion equipada, banco Blender y comparacion Vulkan.

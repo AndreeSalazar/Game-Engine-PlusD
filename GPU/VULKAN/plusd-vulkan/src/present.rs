@@ -55,6 +55,8 @@ mod path_frame;
 #[cfg(feature = "preview")]
 mod path_fused;
 #[cfg(feature = "preview")]
+mod pixel_rate;
+#[cfg(feature = "preview")]
 mod post_bloom;
 #[cfg(feature = "preview")]
 mod radiance_temporal;
@@ -269,6 +271,7 @@ impl PlanarTarget {
 #[cfg(feature = "preview")]
 struct SceneFrame {
     output_scale: Option<spatial_scale::OutputScale>,
+    pixel_rate: Option<pixel_rate::PixelRate>,
     render_extent: vk::Extent2D,
     glass_pipeline: Option<Pipeline>,
     glass_smoke: Option<smoke_pane::SmokePaneLayer>,
@@ -853,6 +856,8 @@ impl<W> Drop for Present<W> {
         // SAFETY: se espera a que el dispositivo termine antes de destruir
         // semáforos, pool, vistas y swapchain, en ese orden de campos.
         if self.sync.device_idle().is_ok() {
+            #[cfg(feature = "preview")]
+            self.report_pixel_rates();
             if let Some(trace) = &mut self.budget_trace {
                 trace.phase(&self.instance, self.physical, &self.device, "closing_idle");
             }

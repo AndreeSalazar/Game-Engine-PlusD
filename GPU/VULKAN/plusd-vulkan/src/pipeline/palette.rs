@@ -312,6 +312,36 @@ impl PaletteSet {
     }
 }
 impl super::Pipeline {
+    pub(crate) fn new_pixel_rate(
+        device: &ash::Device,
+        images: &[vk::ImageView; 2],
+    ) -> Result<Self, Error> {
+        Self::create(
+            device,
+            vk::Format::R8_UINT,
+            None,
+            images,
+            None,
+            None,
+            super::Flavor::PixelRateClassifier,
+        )
+    }
+    pub(crate) fn new_composition_region(
+        device: &ash::Device,
+        format: vk::Format,
+        images: &[vk::ImageView],
+        probe: &Buffer,
+    ) -> Result<Self, Error> {
+        Self::create(
+            device,
+            format,
+            None,
+            images,
+            Some(probe),
+            None,
+            super::Flavor::CompositionRegion,
+        )
+    }
     pub(crate) fn new_spatial_upscale(
         device: &ash::Device,
         format: vk::Format,

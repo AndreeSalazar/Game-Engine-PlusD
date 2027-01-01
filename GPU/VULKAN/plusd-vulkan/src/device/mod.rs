@@ -156,7 +156,10 @@ impl Device {
             let mode = std::env::var("PLUSD_VRS_PLANAR").unwrap_or_default();
             let static_rate = mode == "1"
                 && crate::vrs_probe::supports_planar(instance, physical).unwrap_or(false);
-            let region = mode == "region"
+            let compose_region = mode.is_empty()
+                && std::env::var("PLUSD_PIXEL_VRS").as_deref() == Ok("1")
+                && crate::vrs_probe::supports_rate_color(instance, physical);
+            let region = (mode == "region" || compose_region)
                 && crate::vrs_probe::supports_region(instance, physical).unwrap_or(false);
             if static_rate || region {
                 extension_names.push(vk::KHR_FRAGMENT_SHADING_RATE_NAME);
@@ -165,7 +168,10 @@ impl Device {
                 } else {
                     eprintln!("VRS_PLANAR negotiated pipeline 2x2 sample1");
                 }
-            } else if mode == "1" || mode == "region" {
+            } else if mode == "1"
+                || mode == "region"
+                || std::env::var("PLUSD_PIXEL_VRS").as_deref() == Ok("1")
+            {
                 eprintln!("VRS_PLANAR fallback 1x1: unsupported or query failed");
             }
             (static_rate, region)
