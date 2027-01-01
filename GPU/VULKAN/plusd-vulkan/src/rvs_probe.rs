@@ -7,6 +7,9 @@ use crate::{
 use ash::vk;
 const SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rvs-reconstruct.comp.spv"));
 type Pixel = [f32; 4];
+#[path = "rvs_probe/edge_samples.rs"]
+mod edge_samples;
+pub use edge_samples::{EdgeSampleResult, run_edge_samples};
 struct Handles {
     device: ash::Device,
     layout: vk::DescriptorSetLayout,
@@ -51,6 +54,26 @@ pub fn run(
     {
         return Err(Error::Unsupported("RVS probe input dimensions"));
     }
+    dispatch(
+        w,
+        h,
+        anchors,
+        geo,
+        bytemuck::cast_slice(tags),
+        u32::from(fresh),
+        SPV,
+    )
+}
+fn dispatch(
+    w: u32,
+    h: u32,
+    anchors: &[Pixel],
+    geo: &[Pixel],
+    tags: &[u8],
+    parameter: u32,
+    shader_bytes: &[u8],
+) -> Result<(Vec<Pixel>, f64), Error> {
+    let n = extent(w, h)?;
     let context = Context::new(crate::validation_from_env())?;
     eprintln!("RVS adapter: {}", context.summary());
     let device = context.device().raw();
@@ -81,7 +104,7 @@ pub fn run(
         usage,
     )?;
     let g = Buffer::upload(device, memory, bytemuck::cast_slice(geo), usage)?;
-    let m = Buffer::upload(device, memory, bytemuck::cast_slice(tags), usage)?;
+    let m = Buffer::upload(device, memory, tags, usage)?;
     let mut handles = Handles {
         device: device.clone(),
         layout: vk::DescriptorSetLayout::null(),
@@ -148,7 +171,7 @@ pub fn run(
                 None,
             )
             .map_err(Error::Vulkan)?;
-        let code = ash::util::read_spv(&mut std::io::Cursor::new(SPV))
+        let code = ash::util::read_spv(&mut std::io::Cursor::new(shader_bytes))
             .map_err(|_| Error::Unsupported("RVS probe SPIR-V"))?;
         let shader = device
             .create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&code), None)
@@ -208,7 +231,7 @@ pub fn run(
             handles.pipeline_layout,
             vk::ShaderStageFlags::COMPUTE,
             0,
-            bytemuck::cast_slice(&[w, h, u32::from(fresh)]),
+            bytemuck::cast_slice(&[w, h, parameter]),
         );
         device.cmd_dispatch(cmd, w.div_ceil(8), h.div_ceil(8), 1);
         device.cmd_write_timestamp(

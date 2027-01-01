@@ -85,6 +85,7 @@ fn main() {
     for shader in [
         "eyes.comp",
         "rvs-reconstruct.comp",
+        "edge-samples.comp",
         "rvs-shade.comp",
         "rvs-shade-tile.comp",
         "rvs-shade-compact.comp",

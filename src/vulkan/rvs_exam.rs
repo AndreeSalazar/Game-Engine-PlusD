@@ -62,6 +62,9 @@ fn exam() {
 
 /// Compare every GPU acceptance flag and RGB against the CPU implementation.
 pub fn run_gpu() -> Result<String, Box<dyn std::error::Error>> {
+    if std::env::var("PLUSD_RVS_EDGE_SAMPLE_EXAM").as_deref() == Ok("1") {
+        return gpu_edge_exam();
+    }
     let mut lines = Vec::new();
     for (w, h, variant, fresh) in [
         (129usize, 73usize, 0, true),
@@ -147,6 +150,41 @@ pub fn run_gpu() -> Result<String, Box<dyn std::error::Error>> {
     }
     Ok(format!(
         "RVS GPU ORACLE: GPU executed; no renderer change\n{}",
+        lines.join("\n")
+    ))
+}
+
+fn gpu_edge_exam() -> Result<String, Box<dyn std::error::Error>> {
+    use plusd_vulkan::rvs_probe::run_edge_samples;
+    let mut lines = Vec::new();
+    for (w, h, phase) in [
+        (127, 73, 0),
+        (127, 73, 7),
+        (385, 217, 15),
+        (1920, 1080, 0),
+        (1920, 1080, 5),
+        (1920, 1080, 10),
+        (1920, 1080, 15),
+    ] {
+        let a = run_edge_samples(w, h, phase, true)?;
+        let b = run_edge_samples(w, h, phase, false)?;
+        let mut samples = 0u64;
+        for (i, (x, y)) in a.pixels.iter().zip(&b.pixels).enumerate() {
+            if x[..3] != y[..3] || x[3] != 16. || !matches!(y[3], 1. | 16.) {
+                return Err(
+                    format!("edge sample mismatch at {w}x{h} phase={phase} index={i}").into(),
+                );
+            }
+            samples += y[3] as u64;
+        }
+        let full = u64::from(w) * u64::from(h) * 16;
+        if samples >= full || samples <= full / 16 {
+            return Err("degenerate edge sample candidate".into());
+        }
+        lines.push(format!("{w}x{h} phase={phase} tiles={} bytes={} cpu_ms={:.6} sample_count={samples}/{full} full_gpu_ms={:.6} selective_gpu_ms={:.6} rgb_exact=true",b.selected_tiles,b.mask_bytes,b.cpu_ms,a.gpu_ms,b.gpu_ms));
+    }
+    Ok(format!(
+        "EDGE SAMPLE GPU ORACLE: analytic geometry, actual subpixel samples, not gameplay\n{}",
         lines.join("\n")
     ))
 }

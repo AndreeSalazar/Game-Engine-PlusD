@@ -1,0 +1,32 @@
+#version 450
+// Analytic geometry laboratory. Integer subpixel coordinates (1/16 pixel).
+// CPU supplies a conservative 16x16 tile mask, GPU evaluates real coverage.
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430,binding=1) writeonly buffer Result { vec4 results[]; };
+layout(std430,binding=3) readonly buffer Mask { uint tiles[]; };
+layout(push_constant) uniform Params { uint w; uint h; uint mode; } p;
+bool rect(ivec2 q,ivec4 b){return all(greaterThanEqual(q,b.xy))&&all(lessThan(q,b.zw));}
+vec3 shade(ivec2 q){
+    int w=int(p.w)*16,h=int(p.h)*16;
+    q.x-=int(p.mode>>1u);
+    vec3 c=vec3(.1875,.25,.3125);
+    if(rect(q,ivec4(w/10,h/8,w*4/10,h*7/8)))c=vec3(.6875,.75,.8125);
+    if(rect(q,ivec4(w*9/20,h/12,w*7/10,h*3/4)))c=vec3(.125,.1875,.25);
+    ivec2 d=q-ivec2(w*4/5,h*2/5);int r=h/5;
+    if(d.x*d.x+d.y*d.y<=r*r)c=vec3(.8125,.1875,.25);
+    if(q.x>=w/30&&q.x<w*2/3&&abs(2*q.y-q.x-h/5)<12)c=vec3(.0625,.75,.875);
+    if(rect(q,ivec4(w*3/4,h*3/4,w*19/20,h*9/10))){
+        c=((q.x/32)%4)<2?vec3(.875,.75,.1875):vec3(.1875,.1875,.1875);
+    }
+    return c;
+}
+void main(){
+    uvec2 xy=gl_GlobalInvocationID.xy;if(xy.x>=p.w||xy.y>=p.h)return;
+    uint i=xy.y*p.w+xy.x,tw=(p.w+15u)/16u,tile=(xy.y/16u)*tw+xy.x/16u;
+    ivec2 base=ivec2(xy)*16;
+    if((p.mode&1u)!=0u||tiles[tile]!=0u){
+        vec3 c=vec3(0.);
+        for(int y=2;y<16;y+=4)for(int x=2;x<16;x+=4)c+=shade(base+ivec2(x,y));
+        results[i]=vec4(c*(1./16.),16.);
+    }else results[i]=vec4(shade(base+ivec2(8)),1.);
+}
