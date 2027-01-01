@@ -26,9 +26,9 @@ pub use bank::DirectorBank;
 mod director;
 pub use director::{
     AdditiveComposer, AdditiveLayer, AdditiveReport, AnimationEvents, AnimationMarker,
-    BridgeReport, Director, FollowJoint, FollowRecipe, FollowReport, JointMask, LoopReport,
-    LoopVelocity, MarkerHit, MarkerReport, MarkerTrack, PhaseLayer, PhasePolicy, PoseBridge,
-    PriorityLayer, SecondaryPose,
+    BalanceJoint, BalanceReport, BodyBalance, BodyBalanceRecipe, BridgeReport, Director,
+    FollowJoint, FollowRecipe, FollowReport, JointMask, LoopReport, LoopVelocity, MarkerHit,
+    MarkerReport, MarkerTrack, PhaseLayer, PhasePolicy, PoseBridge, PriorityLayer, SecondaryPose,
 };
 mod cycle;
 pub use cycle::{AlignmentMethod, CycleLandmarks};

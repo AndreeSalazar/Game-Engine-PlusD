@@ -440,3 +440,38 @@ de entorno en cada tick. Repeticion de 858 cuadros con binario final:
 traza completa de estados, eventos, contactos y guardia identica, 0 VUID/SYNC.
 SHA256 binario final FB751A4391FD01DB9574DF651693294621947ADEB277DD5CC26DAC8B1C6149EC.
 228 pruebas del binario, Clippy y estructura aprobados.
+
+### M69: respuesta corporal coordinada
+
+`BodyBalance` recibe tres senales normalizadas elegidas por el anfitrion.
+Cada articulacion declara tres vectores de rotacion local, vida media y
+angulo maximo. Respuesta exponencial por segundos, contra-rotaciones
+autoralmente configurables y memoria independiente por joint. Reserva
+estado al construir; no asigna por cuadro. Valida raiz, paths protegidos,
+duplicados, rangos y senales. Solo rotaciones locales; no desplaza la raiz
+ni altera reloj, escala o reglas. La receta optativa
+`presentation.body_balance` recibe marcha frontal, lateral y giro,
+normalizados por los datos existentes, antes de IK de pies y agarre.
+Se desactiva durante acciones/travesias para no sustituir su actuacion.
+Las discontinuidades reinician el estado. No simula fisica del equilibrio.
+
+Candidato v2 del rig real M62: 10 joints de pelvis, columna, cuello,
+cabeza, claviculas y brazos; ejes de bind calibrados hacia -Z/+X.
+Cinco marchas, 60/120 Hz, 1500 raices y relojes identicos, 15000
+actualizaciones articulares, maximo 0.041 rad por joint. Integral horizontal
+0.069575 -> 0.070364 m*s (variacion +1.14%, dentro del presupuesto previa),
+penetracion residual 0/0, rechazos 5 -> 0. La capa da respuesta sutil,
+no reemplaza animacion creada en Blender. 59 tests con recipe, 57 sin,
+228 binario, Clippy y estructura.
+
+Replay Vulkan candidato M69 en copia de Patio, 858 cuadros, 14 eventos
+externos y todos los cambios de estado iguales a M68, 0 VUID/SYNC.
+10 joints activos; 113 correcciones de suela sin rechazos, residual
+2.364721 -> 0.000222 m acumulado, equivalente al residual M68.
+Error acumulado de contacto 3.03412 -> 3.06591; agarre 0.48244 -> 0.44569,
+muestras de una sola pasada, no certificacion universal. Pacing 178.28 FPS
+con validacion; el tiempo real varia por carga. Receta v2 queda candidata
+separada, runtime oficial intacto. Falta revision artistica de actuacion
+completa, pelvis, hombros y brazos en las acciones especiales.
+
+    cargo run --offline --release -p plusd-animation --features recipe --example director_balance_audit -- BANK MANIFEST PATIO_RECIPE [CANDIDATE_OUT]

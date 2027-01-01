@@ -1,8 +1,9 @@
 //! Optional, scene-declared animation presentation. Receives existing movement
 //! and traversal signals; never decides movement, damage or world state.
 use plusd_animation::{
-    ContactFrame, ContactSettings, FollowRecipe, FootContacts, FootSpec, GraphRecipe, GripContact,
-    Interpolation, JointMask, PhaseLayer, PoseBridge, PriorityLayer, SecondaryPose, StateGraph,
+    BodyBalance, BodyBalanceRecipe, ContactFrame, ContactSettings, FollowRecipe, FootContacts,
+    FootSpec, GraphRecipe, GripContact, Interpolation, JointMask, PhaseLayer, PoseBridge,
+    PriorityLayer, SecondaryPose, StateGraph,
 };
 use serde::Deserialize;
 
@@ -18,6 +19,7 @@ pub(super) struct PresentationRecipe {
     air_tail: Option<String>,
     traversal_fade: Option<f32>,
     secondary_follow: Option<FollowRecipe>,
+    body_balance: Option<BodyBalanceRecipe>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -113,6 +115,8 @@ pub(super) struct Presentation {
     last_traversal: Option<usize>,
     traversal_bridge: Option<PoseBridge>,
     secondary_motion: Option<SecondaryPose>,
+    body_balance: Option<BodyBalance>,
+    body_input: [f32; 3],
     clock: f32,
     dt: f32,
     audit: bool,
@@ -163,6 +167,10 @@ impl Presentation {
         graph: &mut StateGraph,
         names: &[String],
     ) -> Result<Self, &'static str> {
+        let body_balance = c
+            .body_balance
+            .map(|recipe| BodyBalance::new(graph.director(), recipe))
+            .transpose()?;
         let secondary_motion = c
             .secondary_follow
             .map(|mut follow| {
@@ -316,6 +324,8 @@ impl Presentation {
             last_traversal: None,
             traversal_bridge,
             secondary_motion,
+            body_balance,
+            body_input: [0.; 3],
             clock: 0.,
             dt: 0.,
             audit: std::env::var_os("PLUSD_ANIMATION_CONTACT_AUDIT").is_some(),
@@ -344,6 +354,15 @@ impl Presentation {
         run: bool,
     ) {
         self.dt = (self.dt + dt).min(0.25);
+        if self.body_balance.is_some() {
+            let magnitude = side.hypot(front).max(1.);
+            let motion = (speed / 0.5).clamp(0., 1.);
+            self.body_input = [
+                front / magnitude * motion,
+                side / magnitude * motion,
+                (turn_delta / dt.max(1e-5) / 2.).clamp(-1., 1.),
+            ];
+        }
         self.clock = (self.clock + dt).rem_euclid(3600.);
         if let Some(q) = &mut self.cue {
             q.age += dt;
@@ -496,6 +515,19 @@ impl Presentation {
                     traversal_sample.map(|(slot, _, _)| slot),
                     report.progress
                 );
+            }
+        }
+        if let Some(balance) = &mut self.body_balance {
+            if action.is_some() || traversal.is_some() {
+                balance.reset();
+            } else {
+                let report = balance.apply(graph.director_mut(), dt, self.body_input, 1.)?;
+                if self.audit && self.count.is_multiple_of(60) {
+                    eprintln!(
+                        "Director body_balance joints={} max_angle={:.6}",
+                        report.driven, report.max_angle
+                    );
+                }
             }
         }
         if let Some(follow) = &mut self.secondary_motion {
