@@ -406,12 +406,13 @@ impl Session {
             let mut visual_actor = self.actor_delta;
             if self.free_eye.is_none()
                 && traversal.is_none()
-                && self
+                && let Some(director) = self
                     .coast
-                    .as_ref()
-                    .is_some_and(|c| c.animation_director.is_some() && c.training_tower.is_none())
+                    .as_mut()
+                    .filter(|c| c.training_tower.is_none())
+                    .and_then(|c| c.animation_director.as_mut())
             {
-                visual_actor[3] = self.yaw;
+                visual_actor[3] = director.visual_facing(self.yaw);
             }
             travel_weight = body.weight;
             director_actor = Some(visual_actor);

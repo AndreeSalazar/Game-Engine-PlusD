@@ -500,3 +500,26 @@ rechazos, error residual 0.000222 m acumulado. Pacing 178.23 FPS con
 validacion (no certificacion general). 61 tests de Animation con recipe,
 59 sin, 228 del binario, Clippy y estructura aprobados. La instalacion
 del juego se verifica por separado con respaldo.
+
+### M71: pelvis visual independiente y ritmo de torso sobre PAC
+
+La orientacion visual inferior ya no queda fijada a la camara cuando una
+receta upper_aim declara `cadence`. El root visual conserva posicion y
+simulacion, amortigua la orientacion de giro y tiene un desfase lateral
+autoral acotado. El torso compensa la vista y superpone ocho claves
+periodicas de yaw, pitch y roll de marcha y ocho de reposo, con fundido
+segun peso de viaje. Cadencias interpoladas en bucle, no aleatorias.
+Se aplica sobre la paleta final incluso durante PAC; no altera el reloj
+de marcha o la direccion de combate. El ajuste de la escena oficial del
+candidato limita pelvis a 0.48 rad, torso a 0.85 rad, roll a 0.32 rad,
+y conserva la guardia de pies/colisiones.
+
+Replay Vulkan de 858 cuadros de una copia de la escena oficial: 14 eventos
+y estados identicos a M70, cero VUID/SYNC; 117 correcciones de suelo,
+0 rechazos, profundidad residual acumulada 0.000222 m. En muestras de
+auditoria se observo yaw superior de 0.527839 rad y roll 0.098115 rad
+sobre PAC. Comparacion framebuffer con misma entrada/camara: 75 capturas
+por variante, diferencia visible en pelvis, inclinacion del torso y
+hombros durante desplazamiento lateral. 62 tests Animation con recipe,
+60 sin, 228 binario, Clippy y estructura. Cambio presentacional; no es
+una nueva animacion Blender ni certificacion de cada clip por artista.

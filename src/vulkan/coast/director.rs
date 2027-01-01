@@ -70,6 +70,7 @@ pub(crate) struct Runtime {
     upper_aim: Option<UpperAim>,
     aim_dt: f32,
     aim_side: f32,
+    aim_speed: f32,
     aim_turn: f32,
     aim_frames: u32,
 }
@@ -180,6 +181,7 @@ impl Runtime {
             upper_aim,
             aim_dt: 0.,
             aim_side: 0.,
+            aim_speed: 0.,
             aim_turn: 0.,
             aim_frames: 0,
         })
@@ -199,7 +201,8 @@ impl Runtime {
         }
         if self.upper_aim.is_some() {
             self.aim_dt = (self.aim_dt + dt).min(0.25);
-            self.aim_side = side.clamp(-1., 1.) * speed.clamp(0., 1.);
+            self.aim_speed = speed.clamp(0., 1.);
+            self.aim_side = side.clamp(-1., 1.) * self.aim_speed;
             self.aim_turn = (turn_delta / dt).clamp(-3., 3.);
         }
         let slot = if speed < 0.04 {
@@ -285,6 +288,11 @@ impl Runtime {
             p.tick(dt, side, front, turn_delta, speed, run);
         }
     }
+    pub(crate) fn visual_facing(&mut self, camera: f32) -> f32 {
+        self.upper_aim.as_mut().map_or(camera, |upper| {
+            upper.visual_facing(camera, self.aim_side, self.aim_dt)
+        })
+    }
     pub(super) fn palette(
         &mut self,
         motion: &[u32],
@@ -369,15 +377,21 @@ impl Runtime {
             } else if let (Some(look), Some(frame)) = (look, frame) {
                 let delta = look[0] - frame.yaw;
                 let yaw =
-                    delta.sin().atan2(delta.cos()) + self.aim_turn * 0.18 - self.aim_side * 0.12;
-                let report =
-                    upper.apply(&self.palette, &mut self.rows, dt, [yaw, look[1] * 0.7])?;
+                    delta.sin().atan2(delta.cos()) + self.aim_turn * 0.12 - self.aim_side * 0.04;
+                let report = upper.apply_cadence(
+                    &self.palette,
+                    &mut self.rows,
+                    dt,
+                    [yaw, look[1] * 0.7],
+                    self.graph.director().base_phase(),
+                    travel.max(self.aim_speed).clamp(0., 1.),
+                )?;
                 upper_applied = report.changed > 0;
                 self.aim_frames = self.aim_frames.saturating_add(1);
                 if self.contact_audit && self.aim_frames.is_multiple_of(60) {
                     eprintln!(
-                        "Director upper_aim yaw={:.6} pitch={:.6} joints={} baked={baked}",
-                        report.yaw, report.pitch, report.changed
+                        "Director upper_aim yaw={:.6} pitch={:.6} roll={:.6} joints={} baked={baked}",
+                        report.yaw, report.pitch, report.roll, report.changed
                     );
                 }
             } else {
