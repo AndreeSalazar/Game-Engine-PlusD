@@ -1,6 +1,16 @@
 //! Owner-carril for sector streaming, activation and deferred Vulkan retirement.
 use super::{Coast, Error, Present, Window, WorldLighting, world_lighting_eligible};
 impl Coast {
+    pub(crate) fn prime_cold_stream(&mut self, pos: [f32; 2]) {
+        if self.world_walk
+            && self.lvc_pilot.is_none()
+            && let Some(cache) = &mut self.stream_cache
+            && cache.cold_pipeline()
+        {
+            cache.schedule_cold(&self.layers, pos);
+        }
+    }
+
     pub fn stream(
         &mut self,
         pos: [f32; 2],
@@ -18,13 +28,24 @@ impl Coast {
                 eprintln!("C07_GPU_REVOKE id={id}");
             }
         }
+        let cold = self.lvc_pilot.is_none()
+            && self.world_walk
+            && self
+                .stream_cache
+                .as_mut()
+                .is_some_and(|cache| cache.begin_stream());
         let mut mandatory_upload = false;
         if let Some(pilot) = &mut self.lvc_pilot
             && !pilot.ensure_base(&mut self.layers, present)?
         {
             self.lvc_pilot = None;
         }
-        for (id, layer) in self.layers.iter_mut().enumerate() {
+        for id in 0..self.layers.len() {
+            if cold && let Some(cache) = &mut self.stream_cache {
+                cache.poll(&self.layers, pos, forecast);
+                cache.schedule_cold(&self.layers, pos);
+            }
+            let layer = &mut self.layers[id];
             if self.lvc_pilot.as_ref().is_some_and(|p| p.contains(id)) {
                 continue;
             }
@@ -116,6 +137,9 @@ impl Coast {
                 }
                 eprintln!("Paseo · descargar {}", layer.file);
             }
+        }
+        if cold {
+            eprintln!("C07_COLD_PIPELINE completed initial residency pass");
         }
         self.refresh_cine_group(present)?;
         let temporal_view = if std::env::var("PLUSD_TEMPORAL_LOD").as_deref() == Ok("1") {

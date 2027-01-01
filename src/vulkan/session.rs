@@ -138,6 +138,9 @@ impl Session {
         session.project = project;
         session.coast = Some(scene);
         session.reset_camera();
+        if let Some(c) = &mut session.coast {
+            c.prime_cold_stream(session.xz);
+        }
         session
     }
 

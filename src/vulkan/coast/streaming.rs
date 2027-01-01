@@ -41,6 +41,7 @@ pub(super) struct Cache {
     deferred_speculation: BTreeSet<usize>,
     budget: Budget,
     connected: bool,
+    cold_pipeline: bool,
     vectorial_enabled: bool,
     vectorial_grace: bool,
     view_hint: Option<ViewHint>,
@@ -172,6 +173,7 @@ impl Cache {
             budget: Budget::new(LIMIT_BYTES, LIMIT_READY, workers)
                 .ok_or_else(|| io::Error::other("loading budget"))?,
             connected: true,
+            cold_pipeline: std::env::var("PLUSD_LOADING_COLD_PIPELINE").as_deref() == Ok("1"),
             vectorial_enabled: std::env::var("PLUSD_LOADING_VECTORIAL").as_deref() == Ok("1"),
             vectorial_grace: true,
             view_hint: None,
@@ -514,7 +516,19 @@ impl Cache {
         debug_assert_eq!(size, Some(bytes(&mesh)));
         Some(mesh)
     }
+    pub(super) fn cold_pipeline(&self) -> bool {
+        self.cold_pipeline
+    }
+    pub(super) fn begin_stream(&mut self) -> bool {
+        std::mem::take(&mut self.cold_pipeline)
+    }
+    pub(super) fn schedule_cold(&mut self, layers: &[Layer], pos: [f32; 2]) {
+        self.schedule_ranked(layers, pos, pos, true);
+    }
     pub(super) fn schedule(&mut self, layers: &[Layer], pos: [f32; 2], forecast: [f32; 2]) {
+        self.schedule_ranked(layers, pos, forecast, false);
+    }
+    fn schedule_ranked(&mut self, layers: &[Layer], pos: [f32; 2], forecast: [f32; 2], cold: bool) {
         if !self.connected || !self.budget.worker_available() {
             return;
         }
@@ -531,6 +545,11 @@ impl Cache {
                     && !self.gpu_stage.contains(*id)
                     && !self.budget.contains(*id)
                     && !self.failures.contains(id)
+            })
+            .filter(|(_, l)| {
+                !cold
+                    || plusd_loading::distance(l.bounds, pos)
+                        .is_some_and(|d| d < l.ambient.as_ref().map_or(64., |c| c.radius))
             })
             .filter_map(|(id, l)| rank(id, l, route))
             .filter(|r| !r.speculative() || !self.deferred_speculation.contains(&r.id))
@@ -564,7 +583,9 @@ impl Cache {
             candidates.retain(|(r, v)| !r.speculative() || *v != VisualRank::Deferred);
         }
         candidates.sort_by(|(a, av), (b, bv)| {
-            if a.speculative() && b.speculative() {
+            if cold {
+                a.id.cmp(&b.id)
+            } else if a.speculative() && b.speculative() {
                 av.cmp(bv).then_with(|| a.compare(b))
             } else {
                 a.compare(b)
@@ -714,6 +735,33 @@ mod tests {
         }
         assert_eq!(c.budget.usage().ready_bytes, 0);
         assert_eq!(c.budget.usage().reserved_bytes, 0);
+    }
+    #[test]
+    fn cold_pipeline_only_prepares_current_residency_in_upload_order() {
+        let layers = [
+            layer(fixture(), [50., 0., 51., 1.], surfaces::AUTHORED),
+            layer(fixture(), [0., 0., 1., 1.], surfaces::AUTHORED),
+            layer(fixture(), [64., 0., 65., 1.], surfaces::AUTHORED),
+            layer(fixture(), [90., 0., 91., 1.], surfaces::AUTHORED),
+        ];
+        let mut c = Cache::with_workers(1).unwrap();
+        c.cold_pipeline = true;
+        c.schedule_cold(&layers, [0.; 2]);
+        assert!(c.pending.contains_key(&0));
+        drain(&mut c, &layers, [0.; 2], [0.; 2]);
+        assert!(c.take(0).is_some());
+        let mut layers = layers;
+        layers[0].resident = true;
+        c.schedule_cold(&layers, [0.; 2]);
+        assert!(c.pending.contains_key(&1));
+        drain(&mut c, &layers, [0.; 2], [0.; 2]);
+        assert!(c.take(1).is_some());
+        layers[1].resident = true;
+        c.schedule_cold(&layers, [0.; 2]);
+        assert!(c.pending.is_empty());
+        assert!(c.begin_stream());
+        assert!(!c.begin_stream());
+        assert!(c.budget.peak_bytes() <= LIMIT_BYTES);
     }
     #[test]
     fn measured_loader_default_is_two_workers() {

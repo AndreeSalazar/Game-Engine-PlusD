@@ -315,6 +315,8 @@ El [plan H0-H7](docs/PLAN-MADUREZ-HIBRIDA.md) documenta las rutas optativas de R
 
 [LVC V6.4](docs/LOADING-20-LVC-WORLD.md): dependencias persistentes de sondas en el mundo, sombra fuera de cámara y puertas de calidad/rendimiento.
 
+[L21 precarga inicial](docs/LOADING-21-COLD.md): candidato optativo, 49/51 y 51/51 sectores listos en MERIDIAN frente a 0/51, sin cambiar el orden visible ni los limites de memoria.
+
 [Estabilidad dura](docs/ESTABILIDAD-DURA-01.md): examen continuo automatizado, presupuestos, percentiles y puerta de misión.
 
 [M42 Marcha viva](docs/M42-MARCHA-VIVA.md): pulido de locomocion equipada, banco Blender y comparacion Vulkan.
