@@ -35,6 +35,7 @@ pub(crate) fn enabled_by_scene(default: bool) -> bool {
         Some(flag) => flag == std::ffi::OsStr::new("1"),
     }
 }
+#[derive(Clone, Copy)]
 pub(crate) struct MotionInput {
     pub dt: f32,
     pub side: f32,
@@ -43,6 +44,7 @@ pub(crate) struct MotionInput {
     pub speed: f32,
     pub run: bool,
     pub turn_delta: f32,
+    pub velocity: [f32; 2],
 }
 pub(super) struct PaletteInput {
     pub action: Option<f32>,
@@ -207,6 +209,7 @@ impl Runtime {
             speed,
             run,
             turn_delta,
+            velocity: _,
         } = input;
         if dt <= 0. {
             return;
@@ -300,7 +303,7 @@ impl Runtime {
         }
         self.last = slot;
         if let Some(p) = self.presentation.as_mut() {
-            p.tick(dt, side, front, turn_delta, speed, run);
+            p.tick(input);
         }
     }
     pub(crate) fn visual_facing(&mut self, camera: f32) -> f32 {

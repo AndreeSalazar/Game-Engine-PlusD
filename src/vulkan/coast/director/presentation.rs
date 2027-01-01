@@ -20,6 +20,8 @@ pub(super) struct PresentationRecipe {
     traversal_fade: Option<f32>,
     secondary_follow: Option<FollowRecipe>,
     body_balance: Option<BodyBalanceRecipe>,
+    #[serde(default)]
+    momentum: Option<plusd_animation::MomentumRecipe>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -117,6 +119,7 @@ pub(super) struct Presentation {
     secondary_motion: Option<SecondaryPose>,
     body_balance: Option<BodyBalance>,
     body_input: [f32; 3],
+    momentum: Option<plusd_animation::MomentumResponse>,
     clock: f32,
     dt: f32,
     audit: bool,
@@ -167,6 +170,10 @@ impl Presentation {
         graph: &mut StateGraph,
         names: &[String],
     ) -> Result<Self, &'static str> {
+        let momentum = c
+            .momentum
+            .map(plusd_animation::MomentumResponse::new)
+            .transpose()?;
         let body_balance = c
             .body_balance
             .map(|recipe| BodyBalance::new(graph.director(), recipe))
@@ -326,6 +333,7 @@ impl Presentation {
             secondary_motion,
             body_balance,
             body_input: [0.; 3],
+            momentum,
             clock: 0.,
             dt: 0.,
             audit: std::env::var_os("PLUSD_ANIMATION_CONTACT_AUDIT").is_some(),
@@ -344,15 +352,17 @@ impl Presentation {
             floor_after: 0.,
         })
     }
-    pub(super) fn tick(
-        &mut self,
-        dt: f32,
-        side: f32,
-        front: f32,
-        turn_delta: f32,
-        speed: f32,
-        run: bool,
-    ) {
+    pub(super) fn tick(&mut self, input: super::MotionInput) {
+        let super::MotionInput {
+            dt,
+            side,
+            front,
+            turn_delta,
+            speed,
+            run,
+            velocity,
+            ..
+        } = input;
         self.dt = (self.dt + dt).min(0.25);
         if self.body_balance.is_some() {
             let magnitude = side.hypot(front).max(1.);
@@ -362,6 +372,16 @@ impl Presentation {
                 side / magnitude * motion,
                 (turn_delta / dt.max(1e-5) / 2.).clamp(-1., 1.),
             ];
+        }
+        if let Some(m) = &mut self.momentum {
+            self.body_input = m.sample(
+                dt,
+                [
+                    velocity[0],
+                    velocity[1],
+                    (turn_delta / dt.max(1e-5) / 2.).clamp(-1., 1.),
+                ],
+            );
         }
         self.clock = (self.clock + dt).rem_euclid(3600.);
         if let Some(q) = &mut self.cue {
@@ -520,9 +540,18 @@ impl Presentation {
         if let Some(balance) = &mut self.body_balance {
             if action.is_some() || traversal.is_some() {
                 balance.reset();
+                if let Some(m) = &mut self.momentum {
+                    m.reset();
+                }
             } else {
                 let report = balance.apply(graph.director_mut(), dt, self.body_input, 1.)?;
                 if self.audit && self.count.is_multiple_of(60) {
+                    if self.momentum.is_some() {
+                        eprintln!(
+                            "Director momentum front={:.5} side={:.5} turn={:.5}",
+                            self.body_input[0], self.body_input[1], self.body_input[2]
+                        );
+                    }
                     eprintln!(
                         "Director body_balance joints={} max_angle={:.6}",
                         report.driven, report.max_angle

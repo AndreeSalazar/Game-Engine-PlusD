@@ -778,6 +778,15 @@ impl Session {
                         speed: self.walk_weight,
                         run: self.run_held,
                         turn_delta: axis(4, 5) * dt * self.controller.turn_speed,
+                        velocity: [
+                            ((self.xz[0] - previous[0]) * flat.forward[0]
+                                + (self.xz[1] - previous[1]) * flat.forward[2])
+                                / (pace * dt),
+                            ((self.xz[0] - previous[0]) * flat.right[0]
+                                + (self.xz[1] - previous[1]) * flat.right[2])
+                                / (pace * dt),
+                        ]
+                        .map(|v| v.clamp(-1., 1.)),
                     });
                 }
             }
