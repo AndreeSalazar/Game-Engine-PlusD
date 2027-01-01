@@ -243,6 +243,7 @@ float winterSkyNoise(vec2 p){
 #include "refuge-room.glsl"
 #include "refuge-map.glsl"
 #include "ink-impact.glsl"
+#include "ink-contour.glsl"
 bool hasCycle(){return settings.lightDir!=0u;}
 vec3 skyLight(){vec4 s=unpackUnorm4x8(settings.skyAmbient);return hasCycle()?s.rgb*(5.0*s.a):vec3(1.0);}
 vec3 keyLight(){return hasCycle()?unpackUnorm4x8(settings.keyCloud).rgb*settings.strength:vec3(1.0);}
@@ -658,7 +659,10 @@ void main(){
      vec3 shade=color*vec3(.24,.39,.48)*(1.-dim*.65);
      vec3 hot=color*vec3(1.37,1.03,.87)+vec3(.16,.009,.002);
      float chargeBase=probeData.refugeRoute[1].z<=-5.?-5.:-3.;
-     color=mix(color,mix(shade,hot,heat),clamp(chargeBase-probeData.refugeRoute[1].z,0.,1.));
+     float tension=clamp(chargeBase-probeData.refugeRoute[1].z,0.,1.);
+     color=mix(color,mix(shade,hot,heat),tension);
+     if(chargeBase == -5. && tension>0.01)
+         color=inkContour(color,pixel,size,center.w,tension);
  }else if(settings.materialView==0. && probeData.refugeRoute[1].z<=-1. && probeData.refugeRoute[1].z>=-2.)
      color=inkImpact(color,gl_FragCoord.xy,vec2(size),-1.-probeData.refugeRoute[1].z);
  if(probeData.refugeRoute[1].z>0.5)

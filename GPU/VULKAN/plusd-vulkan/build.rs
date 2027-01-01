@@ -75,6 +75,7 @@ fn main() {
         "refuge-night.glsl",
         "refuge-map.glsl",
         "ink-impact.glsl",
+        "ink-contour.glsl",
     ] {
         println!("cargo:rerun-if-changed=shaders/scene/{include}");
     }

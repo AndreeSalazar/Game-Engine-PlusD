@@ -3,6 +3,8 @@ use super::{Session, TerrainView, View};
 use std::f32::consts::FRAC_PI_2;
 #[path = "traversal/impulse.rs"]
 mod impulse;
+#[path = "traversal/links.rs"]
+mod links;
 const OFFSET: f32 = 0.74;
 #[derive(Default, Debug, Clone, Copy, PartialEq)]
 enum Mode {
@@ -20,6 +22,7 @@ pub(super) struct Run {
     pub(super) grab: bool,
     pub(super) focus: bool,
     expressive: bool,
+    links: links::Links,
     charge: f32,
     angle: f32,
     punch_in: f32,
@@ -77,6 +80,7 @@ impl Run {
     }
     pub(super) fn pose(&self) -> Option<f32> {
         let (slot, u) = match self.mode {
+            Mode::Floor | Mode::Roof if self.links.sample().is_some() => (6, 0.),
             Mode::Floor | Mode::Roof if self.charge > 0. => {
                 let tail = 0.21 * (1. - ((self.charge - 1.75).max(0.) * 3.).cos());
                 (7, self.charge.min(1.75) / 1.75 - tail * 0.52)
@@ -127,6 +131,8 @@ impl Run {
             // Keep the same side on release, even if movement immediately reverses.
             self.angle = turn(yaw, body.face + 2.94, 1.) - yaw;
         }
+        self.links
+            .advance(dt, self.mode, self.charge, guard, front, side);
         self.charge = if guard { self.charge + dt } else { 0. };
         let space = self.mode == Mode::Roof || x.hypot(z) > r + 2.5;
         self.framing = (self.framing
@@ -170,6 +176,7 @@ impl Run {
                         self.approach = (1. - (radius - wall) / 1.94).clamp(0., 1.);
                     }
                     if radius <= wall && facing {
+                        self.links.cancel();
                         self.phase = 0.;
                         self.side = 0.;
                         self.enter(Mode::Rise);
@@ -186,6 +193,7 @@ impl Run {
                         return;
                     }
                     if next < self.height - 0.32 {
+                        self.links.cancel();
                         self.speed_y = 0.;
                         self.flight = 0.;
                         self.enter(Mode::Air);
@@ -204,6 +212,7 @@ impl Run {
             }
             Mode::Rise | Mode::Orbit => {
                 if !self.grab || front < 0. {
+                    self.links.cancel();
                     self.speed_y = 2.8;
                     self.flight = if self.expressive {
                         self.flight_time(wall, floor)
@@ -214,10 +223,11 @@ impl Run {
                     self.enter(Mode::Air);
                     return;
                 }
-                self.side = side;
+                let drive = self.links.drive(side);
+                self.side = drive;
                 let orbit = side.abs() > 0.1;
                 self.enter(if orbit { Mode::Orbit } else { Mode::Rise });
-                let horizontal = side * 8.65;
+                let horizontal = drive * 8.65;
                 let vertical = if orbit { 1.35 } else { 5.4 };
                 self.phase = (self.phase + dt * horizontal.hypot(vertical) / 2.48).fract();
                 self.theta += dt * horizontal / wall;
@@ -225,12 +235,13 @@ impl Run {
                 body.pos = self.polar(wall);
                 body.face = turn(
                     body.face,
-                    self.theta - side * FRAC_PI_2,
+                    self.theta - drive * FRAC_PI_2,
                     1. - (-21. * dt).exp(),
                 );
-                body.yaw = turn(body.yaw, self.theta - 0.24 * side, 1. - (-10. * dt).exp());
+                body.yaw = turn(body.yaw, self.theta - 0.24 * drive, 1. - (-10. * dt).exp());
                 if self.height >= h - 0.65 {
                     self.height = h - 0.65;
+                    self.links.cancel();
                     self.enter(Mode::Vault);
                 }
             }
@@ -296,6 +307,7 @@ impl Session {
         front: f32,
     ) -> TerrainView {
         let c = self.coast.as_ref().expect("tower sector");
+        self.run.links.enabled = c.animation_director.as_ref().is_some_and(|d| d.has_links());
         self.run.expressive = c
             .animation_director
             .as_ref()
@@ -387,6 +399,7 @@ impl Session {
             let dx = self.xz[0] - previous[0];
             let dz = self.xz[1] - previous[1];
             let scale = (dt * 3.77).max(1e-5);
+            d.set_link(self.run.links.sample());
             d.tick(crate::coast::director::MotionInput {
                 dt,
                 side,

@@ -354,26 +354,8 @@ impl Session {
                 .as_ref()
                 .is_some_and(|c| c.training_tower.is_some())
             {
-                self.held.fill(false);
                 let route = std::env::var("PLUSD_VK_ENCUENTRO").unwrap_or_default();
-                let intro = route == "entrada";
-                self.run.focus = intro && frames < 148;
-                let travel = if intro {
-                    frames.checked_sub(180)
-                } else {
-                    Some(frames)
-                };
-                let orbit = matches!(route.as_str(), "tower" | "kick" | "left" | "entrada");
-                self.held[3] = travel.is_some_and(|f| f < 354);
-                self.held[usize::from(route != "left")] =
-                    orbit && travel.is_some_and(|f| (149..315).contains(&f));
-                let release = match route.as_str() {
-                    "kick_low" => 99,
-                    "kick" | "entrada" => 201,
-                    "kick_high" => 200,
-                    _ => 354,
-                };
-                self.run.grab = travel.is_some_and(|f| f < release);
+                self.run.replay(&route, frames, &mut self.held);
             }
             self.advance(1.0 / hz)
         } else {
@@ -408,8 +390,13 @@ impl Session {
             .as_ref()
             .and_then(|c| c.outbreak.as_ref())
             .map_or(0., |m| m.charge());
-        if self.coast.as_ref().is_some_and(|c| c.outbreak.is_some()) {
-            present.set_charge_art(charge, self.pose_style);
+        if let Some(c) = self.coast.as_ref() {
+            let ink = c.animation_director.as_ref().is_some_and(|d| d.live_ink());
+            if c.training_tower.is_some() && ink {
+                present.set_charge_art(self.run.pressure(), true);
+            } else if c.outbreak.is_some() {
+                present.set_charge_art(charge, self.pose_style || ink);
+            }
         }
         if let Some(trail) = self.smoke_trail {
             present.set_smoke_trail(Some(trail))?;

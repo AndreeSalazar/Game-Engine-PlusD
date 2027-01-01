@@ -16,6 +16,9 @@ pub(super) struct PresentationRecipe {
     transitions: Option<TransitionsRecipe>,
     transition_root: Option<usize>,
     traversal: Option<[Option<String>; 8]>,
+    traversal_links: Option<[String; 4]>,
+    #[serde(default)]
+    live_ink: bool,
     #[serde(default)]
     air_tail: Option<String>,
     traversal_fade: Option<f32>,
@@ -115,6 +118,9 @@ pub(super) struct Presentation {
     running: bool,
     turn: f32,
     traversal: [Option<usize>; 8],
+    pub(super) links: Option<[usize; 4]>,
+    pub(super) link: Option<(super::TraversalLink, f32)>,
+    pub(super) live_ink: bool,
     air_tail: Option<usize>,
     last_traversal: Option<usize>,
     traversal_bridge: Option<PoseBridge>,
@@ -314,6 +320,21 @@ impl Presentation {
                 }
             }
         }
+        let links = if let Some(entries) = c.traversal_links {
+            if traversal.iter().any(Option::is_none) {
+                return Err("traversal_links requires eight traversal clips");
+            }
+            let mut clips = [0; 4];
+            for (dst, name) in clips.iter_mut().zip(entries) {
+                *dst = clip(names, &name)?;
+                graph
+                    .director_mut()
+                    .set_clip_interpolation(*dst, Interpolation::Linear)?;
+            }
+            Some(clips)
+        } else {
+            None
+        };
         let air_tail = c.air_tail.map(|name| clip(names, &name)).transpose()?;
         if let Some(i) = air_tail {
             graph
@@ -338,6 +359,9 @@ impl Presentation {
             running: false,
             turn: 0.,
             traversal,
+            links,
+            link: None,
+            live_ink: c.live_ink,
             air_tail,
             last_traversal: None,
             traversal_bridge,
@@ -468,6 +492,10 @@ impl Presentation {
             len += 1;
         }
         let traversal_sample = traversal.and_then(|v| {
+            if let (Some((gesture, phase)), Some(links)) = (self.link, self.links) {
+                let i = gesture as usize;
+                return Some((8 + i, links[i], phase.clamp(0., 1.)));
+            }
             let u = (v.clamp(0., 0.999999)) * 8.;
             let i = u as usize;
             self.traversal[i].map(|clip| (i, clip, ((u.fract() * 49. - 6.) / 36.).clamp(0., 1.)))

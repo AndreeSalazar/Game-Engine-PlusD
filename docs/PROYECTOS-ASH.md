@@ -28,8 +28,22 @@ La capa 260 de la torre aloja trazos temporales de hasta 408 vértices. Se liber
 | `kick_low` | 156 | Recepción corta sin giro |
 | `kick` | 282 | Salida a la plataforma lateral |
 | `kick_high` | 304 | Giro desde altura y caída al pie de la torre |
+| `switch` y `switch_left` | 545 | Guardia, salida directa, dos cambios de lado y llegada a la cubierta |
 
 La verificación de la aplicación incluye las transiciones con y sin los dos clips opcionales, cuatro alturas de lanzamiento y el límite de geometría. Las pruebas de vista requieren el contenido de una torre y el ejecutable ash en el equipo de destino.
+
+### Enlaces y trazo exterior
+
+Con las ocho entradas de recorrido se puede declarar `animation_director.presentation.traversal_links` como cuatro nombres de clip en este orden.
+
+1. Salida desde la guardia al avanzar tras mantener B más de 0,60 s.
+2. Recuperación en reposo al soltar B.
+3. Cambio de apoyo hacia la derecha.
+4. Cambio de apoyo hacia la izquierda.
+
+Un cambio de lado interpola la velocidad tangencial durante 0,34 s. Se admite un paso por neutro de hasta 65 ms. Soltar el muro o entrar en la cornisa cancela el gesto. El Director conserva el límite de 128 clips por banco. Una escena puede preparar su propia selección para reservar cuatro huecos sin cambiar el banco de otras escenas.
+
+El ajuste opcional `animation_director.presentation.live_ink` habilita la tinta de anticipación. En la torre sigue la carga, la salida, el impulso y el cambio de lado. En combate consume la tensión de la descarga. El shader marca los fragmentos visibles del actor principal con magnitud 8 en `sceneMotion.w` mientras dura el efecto. Conserva las tres componentes de movimiento y la prueba de validez temporal. El compositor consulta hasta ocho vecinos de cobertura y compara la profundidad antes de pintar fuera del actor. El ruido cambia a 12 Hz con el reloj de la escena. El trazo comparte la prioridad del efecto de carga frente al mapa y al golpe de tinta. No se reserva otra imagen de pantalla.
 
 ## Manifiesto
 

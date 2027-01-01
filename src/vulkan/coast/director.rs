@@ -141,7 +141,27 @@ fn bounded(dir: &Path, name: &str, limit: u64) -> Result<Vec<u8>, Box<dyn Error>
     }
     Ok(bytes)
 }
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum TraversalLink {
+    Push,
+    Stand,
+    BrakeRight,
+    BrakeLeft,
+}
 impl Runtime {
+    pub(crate) fn has_links(&self) -> bool {
+        self.presentation
+            .as_ref()
+            .is_some_and(|p| p.links.is_some())
+    }
+    pub(crate) fn live_ink(&self) -> bool {
+        self.presentation.as_ref().is_some_and(|p| p.live_ink)
+    }
+    pub(crate) fn set_link(&mut self, link: Option<(TraversalLink, f32)>) {
+        if let Some(p) = &mut self.presentation {
+            p.link = link;
+        }
+    }
     pub(crate) fn has_launch_pair(&self) -> bool {
         self.presentation
             .as_ref()
