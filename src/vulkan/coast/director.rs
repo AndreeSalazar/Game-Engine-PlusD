@@ -26,6 +26,8 @@ pub(super) struct Recipe {
     collision: Option<plusd_animation::CollisionRecipe>,
     #[serde(default)]
     upper_aim: Option<UpperAimRecipe>,
+    #[serde(default)]
+    muscle_skin: Option<plusd_animation::MuscleSkinRecipe>,
 }
 pub(crate) fn enabled_by_scene(default: bool) -> bool {
     match std::env::var_os("PLUSD_DIRECTOR").as_deref() {
@@ -73,6 +75,9 @@ pub(crate) struct Runtime {
     aim_speed: f32,
     aim_turn: f32,
     aim_frames: u32,
+    muscle_skin: Option<plusd_animation::MuscleSkin>,
+    muscle_dt: f32,
+    muscle_frames: u32,
 }
 fn bounded(dir: &Path, name: &str, limit: u64) -> Result<Vec<u8>, Box<dyn Error>> {
     if Path::new(name).file_name().and_then(|s| s.to_str()) != Some(name) {
@@ -113,6 +118,10 @@ impl Runtime {
         let upper_aim = config
             .upper_aim
             .map(|recipe| UpperAim::new(graph.director(), recipe))
+            .transpose()?;
+        let muscle_skin = config
+            .muscle_skin
+            .map(|r| plusd_animation::MuscleSkin::new(graph.director(), r))
             .transpose()?;
         let presentation = config
             .presentation
@@ -184,6 +193,9 @@ impl Runtime {
             aim_speed: 0.,
             aim_turn: 0.,
             aim_frames: 0,
+            muscle_skin,
+            muscle_dt: 0.,
+            muscle_frames: 0,
         })
     }
     pub(crate) fn tick(&mut self, input: MotionInput) {
@@ -198,6 +210,9 @@ impl Runtime {
         } = input;
         if dt <= 0. {
             return;
+        }
+        if self.muscle_skin.is_some() {
+            self.muscle_dt = (self.muscle_dt + dt).min(0.25);
         }
         if self.upper_aim.is_some() {
             self.aim_dt = (self.aim_dt + dt).min(0.25);
@@ -408,6 +423,17 @@ impl Runtime {
                 frame,
                 gallery.is_some(),
             );
+        }
+        if let Some(muscle) = &mut self.muscle_skin {
+            let dt = std::mem::take(&mut self.muscle_dt);
+            let report = muscle.apply(&self.palette, &mut self.rows, dt, travel.clamp(0., 1.))?;
+            self.muscle_frames = self.muscle_frames.saturating_add(1);
+            if self.contact_audit && self.muscle_frames.is_multiple_of(60) {
+                eprintln!(
+                    "Director muscle_skin segments={} radial={:.6}",
+                    report.segments, report.peak_radial
+                );
+            }
         }
         Ok(&self.rows)
     }
