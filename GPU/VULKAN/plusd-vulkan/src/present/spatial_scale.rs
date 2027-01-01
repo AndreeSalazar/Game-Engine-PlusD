@@ -14,6 +14,11 @@ pub(super) fn supported(
         .optimal_tiling_features;
     f.contains(vk::FormatFeatureFlags::COLOR_ATTACHMENT | vk::FormatFeatureFlags::SAMPLED_IMAGE)
 }
+// Actual software RT is admitted only under a separate bounded QA flag;
+// request() retains the explicit fixed-input/validation/profile guards.
+pub(super) fn ray_compatible(has_ray_geometry: bool) -> bool {
+    !has_ray_geometry || std::env::var("PLUSD_RVS_RT_SCALE_QA").as_deref() == Ok("1")
+}
 fn dimensions(output: vk::Extent2D, n: u32, d: u32) -> Option<vk::Extent2D> {
     if d == 0
         || n == 0
@@ -33,6 +38,8 @@ pub(super) fn request(output: vk::Extent2D, compatible: bool) -> Option<vk::Exte
     let mode = std::env::var("PLUSD_RVS_OUTPUT_SCALE").ok()?;
     let ratio = match mode.as_str() {
         "5/6" => (5, 6),
+        "3/4" => (3, 4),
+        "2/3" => (2, 3),
         "1/2" => (1, 2),
         _ => return None,
     };
@@ -87,6 +94,11 @@ impl Drop for OutputScale {
     }
 }
 impl<W> Present<W> {
+    /// Declare potential streamed ray geometry before creating frame resources.
+    pub fn configure_output_rt_possible(&mut self, possible: bool) {
+        self.scale_rt_possible = possible;
+    }
+
     pub(super) fn finish_spatial_scale(
         &self,
         command: vk::CommandBuffer,
@@ -156,6 +168,20 @@ mod tests {
                 6
             ),
             None
+        );
+        assert_eq!(
+            dimensions(a, 2, 3),
+            Some(vk::Extent2D {
+                width: 1280,
+                height: 720
+            })
+        );
+        assert_eq!(
+            dimensions(a, 3, 4),
+            Some(vk::Extent2D {
+                width: 1440,
+                height: 810
+            })
         );
         assert_eq!(dimensions(a, 1, 0), None);
         assert_eq!(dimensions(a, 1, 1), None);

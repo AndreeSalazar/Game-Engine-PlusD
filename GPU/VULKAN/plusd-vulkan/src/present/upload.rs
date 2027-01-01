@@ -550,7 +550,7 @@ impl<W> Present<W> {
             self.glass_enabled,
             self._context.device().vrs_region(),
             super::post_bloom::linear_supported(&self.instance, self.physical),
-            ray_geometry.is_none()
+            super::spatial_scale::ray_compatible(self.scale_rt_possible || ray_geometry.is_some())
                 && super::spatial_scale::supported(
                     &self.instance,
                     self.physical,

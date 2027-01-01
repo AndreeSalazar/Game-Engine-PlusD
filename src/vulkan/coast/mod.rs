@@ -663,6 +663,10 @@ impl Coast {
 
     pub fn upload(&self, present: &mut Present<Window>) -> Result<(), Box<dyn Error>> {
         present.configure_glass(self.glass_pane.is_some());
+        present.configure_output_rt_possible(
+            self.world_lighting == WorldLighting::Selective
+                && self.world_lighting_eligible_layers() > 0,
+        );
         if let Some(sun) = &self.daylight {
             present.set_daylight(sun.packed(true, true));
         }

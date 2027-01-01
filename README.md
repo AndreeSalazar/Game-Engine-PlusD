@@ -331,6 +331,8 @@ El [plan H0-H7](docs/PLAN-MADUREZ-HIBRIDA.md) documenta las rutas optativas de R
 
 [RVS salida espacial 0.1](docs/RVS-SCALE-01.md): 900p→1080p Ultra y salida 4K verificada; piloto opcional con referencia nativa.
 
+[Escalas-Píxeles 0.1](docs/PIXEL-SCALES-01.md): perfiles 720/810/900p Ultra, RT QA, referencias 4K/8K y director CPU medido; 240p regional potencial.
+
 [Estabilidad dura](docs/ESTABILIDAD-DURA-01.md): examen continuo automatizado, presupuestos, percentiles y puerta de misión.
 
 [M42 Marcha viva](docs/M42-MARCHA-VIVA.md): pulido de locomocion equipada, banco Blender y comparacion Vulkan.

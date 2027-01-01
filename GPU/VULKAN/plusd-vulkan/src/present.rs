@@ -353,6 +353,8 @@ pub struct Present<W> {
     #[cfg(feature = "preview")]
     glass_enabled: bool,
     #[cfg(feature = "preview")]
+    scale_rt_possible: bool,
+    #[cfg(feature = "preview")]
     night_vision_amount: f32,
     #[cfg(feature = "preview")]
     daylight: [u32; 5],
@@ -466,6 +468,8 @@ impl<W> Present<W> {
             planar_reflections: true,
             #[cfg(feature = "preview")]
             glass_enabled: false,
+            #[cfg(feature = "preview")]
+            scale_rt_possible: false,
             #[cfg(feature = "preview")]
             night_vision_amount: 0.0,
             #[cfg(feature = "preview")]
@@ -878,8 +882,14 @@ impl<W> Present<W> {
                 self.glass_enabled,
                 self._context.device().vrs_region(),
                 post_bloom::linear_supported(&self.instance, self.physical),
-                terrain._ray_geometry.is_none()
-                    && spatial_scale::supported(&self.instance, self.physical, next.format()),
+                spatial_scale::ray_compatible(
+                    self.scale_rt_possible
+                        || terrain._ray_geometry.is_some()
+                        || terrain
+                            .world_light
+                            .as_ref()
+                            .is_some_and(|l| l.rays.is_some()),
+                ) && spatial_scale::supported(&self.instance, self.physical, next.format()),
                 &terrain.previous_pose,
                 &self.pool,
                 self.queue,

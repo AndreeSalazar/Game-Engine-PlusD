@@ -125,6 +125,12 @@ impl<W> Present<W> {
             .terrain
             .as_mut()
             .ok_or(Error::Unsupported("luz sin escena"))?;
+        // Direct backend consumers must not introduce ray work after choosing
+        // a raster-only reduced scene. The project declares possible streamed
+        // BVHs *before* frame allocation so it selects native when required.
+        if t.frame.output_scale.is_some() && !super::spatial_scale::ray_compatible(true) {
+            return Err(Error::Unsupported("scaled RT requires explicit bounded QA"));
+        }
         let layer = t
             .world_light
             .as_mut()

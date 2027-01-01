@@ -3,6 +3,7 @@
 #![no_std]
 
 pub mod output_spatial;
+pub mod pixel_scales;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tier {
