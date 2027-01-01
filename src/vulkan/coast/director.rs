@@ -142,6 +142,12 @@ fn bounded(dir: &Path, name: &str, limit: u64) -> Result<Vec<u8>, Box<dyn Error>
     Ok(bytes)
 }
 impl Runtime {
+    pub(crate) fn has_launch_pair(&self) -> bool {
+        self.presentation
+            .as_ref()
+            .is_some_and(Presentation::has_launch_pair)
+    }
+
     pub(super) fn load(
         config: Recipe,
         dir: &Path,

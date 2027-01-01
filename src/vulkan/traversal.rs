@@ -1,6 +1,8 @@
 //! One opt-in tower sector. No root displacement from clips and no checkpoint writes.
 use super::{Session, TerrainView, View};
 use std::f32::consts::FRAC_PI_2;
+#[path = "traversal/impulse.rs"]
+mod impulse;
 const OFFSET: f32 = 0.74;
 #[derive(Default, Debug, Clone, Copy, PartialEq)]
 enum Mode {
@@ -16,6 +18,17 @@ enum Mode {
 #[derive(Default)]
 pub(super) struct Run {
     pub(super) grab: bool,
+    pub(super) focus: bool,
+    expressive: bool,
+    charge: f32,
+    angle: f32,
+    punch_in: f32,
+    approach: f32,
+    framing: f32,
+    lift: f32,
+    lean: f32,
+    flight: f32,
+    ink: impulse::Ink,
     mode: Mode,
     height: f32,
     theta: f32,
@@ -33,6 +46,25 @@ fn turn(a: f32, b: f32, k: f32) -> f32 {
     a + (b - a).sin().atan2((b - a).cos()) * k
 }
 impl Run {
+    fn spin(&self) -> bool {
+        self.flight >= 0.56
+    }
+    // Estimate the descending crossing of the landing plane from the same
+    // launch velocity and gravity as step(). Used only to time the pose.
+    fn flight_time(&self, wall: f32, floor: impl Fn([f32; 2]) -> f32) -> f32 {
+        let crossing = |surface: f32| {
+            let drop = (self.height - surface).max(0.);
+            (self.speed_y + (self.speed_y.powi(2) + 36. * drop).sqrt()) / 18.
+        };
+        let below = floor(self.polar(wall));
+        let ahead = floor(self.polar(wall + 5. * crossing(below)));
+        if ahead > self.height {
+            return crossing(below);
+        }
+        let t = crossing(ahead);
+        crossing(floor(self.polar(wall + 5. * t)).min(self.height))
+    }
+
     fn enter(&mut self, state: Mode) {
         if self.mode != state {
             self.mode = state;
@@ -45,10 +77,19 @@ impl Run {
     }
     pub(super) fn pose(&self) -> Option<f32> {
         let (slot, u) = match self.mode {
+            Mode::Floor | Mode::Roof if self.charge > 0. => {
+                let tail = 0.21 * (1. - ((self.charge - 1.75).max(0.) * 3.).cos());
+                (7, self.charge.min(1.75) / 1.75 - tail * 0.52)
+            }
+            Mode::Floor if self.approach > 0. => (6, self.approach),
             Mode::Floor | Mode::Roof => return None,
             Mode::Rise => (0, self.phase.fract()),
             Mode::Orbit => (if self.side > 0. { 1 } else { 2 }, self.phase.fract()),
             Mode::Vault => (3, self.age / 0.46),
+            Mode::Air if self.expressive && !self.spin() => {
+                (4, 0.87 + 0.13 * ease(-self.speed_y / 8.))
+            }
+            Mode::Air if self.expressive => (4, self.age / (self.flight * 1.06)),
             Mode::Air => (4, self.age / 0.82),
             Mode::Land => (5, self.age / 0.29),
         };
@@ -77,6 +118,28 @@ impl Run {
         let yaw = body.yaw;
         let wall = r + OFFSET;
         self.age += dt;
+        let guard = self.expressive
+            && self.focus
+            && matches!(self.mode, Mode::Floor | Mode::Roof)
+            && side.hypot(front) < 0.05
+            && body.v[0].hypot(body.v[1]) < 0.15;
+        if guard && self.framing == 0. {
+            // Keep the same side on release, even if movement immediately reverses.
+            self.angle = turn(yaw, body.face + 2.94, 1.) - yaw;
+        }
+        self.charge = if guard { self.charge + dt } else { 0. };
+        let space = self.mode == Mode::Roof || x.hypot(z) > r + 2.5;
+        self.framing = (self.framing
+            + if guard && space {
+                dt / 0.68
+            } else {
+                -dt / 0.46
+            })
+        .clamp(0., 1.);
+        let punch =
+            ease((self.charge - 0.875) / 0.235) * (1. - 0.59 * ease((self.charge - 1.51) / 0.75));
+        self.punch_in += (punch - self.punch_in) * (1. - (-23. * dt).exp());
+        self.approach = 0.;
         match self.mode {
             Mode::Floor | Mode::Roof => {
                 let roof = self.mode == Mode::Roof;
@@ -102,8 +165,11 @@ impl Run {
                     }
                     self.height = h;
                 } else {
-                    if radius <= wall && self.grab && front > 0. && (yaw - self.theta).cos() > 0.56
-                    {
+                    let facing = self.grab && front > 0. && (yaw - self.theta).cos() > 0.56;
+                    if self.expressive && facing {
+                        self.approach = (1. - (radius - wall) / 1.94).clamp(0., 1.);
+                    }
+                    if radius <= wall && facing {
                         self.phase = 0.;
                         self.side = 0.;
                         self.enter(Mode::Rise);
@@ -121,6 +187,7 @@ impl Run {
                     }
                     if next < self.height - 0.32 {
                         self.speed_y = 0.;
+                        self.flight = 0.;
                         self.enter(Mode::Air);
                     } else {
                         self.height = next;
@@ -138,6 +205,11 @@ impl Run {
             Mode::Rise | Mode::Orbit => {
                 if !self.grab || front < 0. {
                     self.speed_y = 2.8;
+                    self.flight = if self.expressive {
+                        self.flight_time(wall, floor)
+                    } else {
+                        0.
+                    };
                     body.v = self.polar(5.);
                     self.enter(Mode::Air);
                     return;
@@ -173,6 +245,13 @@ impl Run {
                 }
             }
             Mode::Air => {
+                if self.flight > 0. {
+                    body.face = turn(
+                        body.face,
+                        self.theta - std::f32::consts::PI,
+                        1. - (-11. * dt * ease(self.age / 0.4)).exp(),
+                    );
+                }
                 let old = self.height;
                 self.height += self.speed_y * dt - 9. * dt * dt;
                 self.speed_y -= 18. * dt;
@@ -217,6 +296,10 @@ impl Session {
         front: f32,
     ) -> TerrainView {
         let c = self.coast.as_ref().expect("tower sector");
+        self.run.expressive = c
+            .animation_director
+            .as_ref()
+            .is_some_and(|d| d.has_launch_pair());
         let mut body = Body {
             pos: self.xz,
             v: self.velocity,
@@ -255,9 +338,33 @@ impl Session {
             }
             _ => 0.,
         };
-        let mut view = View::from_eye([0.; 3], self.yaw, self.pitch - 0.19 * lift);
-        let eye = [self.xz[0], y + 1.03 + 0.30 * lift, self.xz[1]];
-        let length = self.orbit_distance + 0.8 * lift;
+        let response = 1. - (-10. * dt.min(0.1)).exp();
+        self.run.lift += (lift - self.run.lift) * response;
+        let lift = self.run.lift;
+        let bank = if self.run.mode == Mode::Orbit {
+            self.run.side
+        } else {
+            0.
+        };
+        self.run.lean += (bank - self.run.lean) * response;
+        let close = ease(self.run.framing);
+        let snap = self.run.punch_in;
+        let yaw = self.yaw + self.run.angle * close;
+        let pitch = (self.pitch - 0.19 * lift) * (1. - close) - (0.16 - 0.09 * snap) * close;
+        let mut view = View::from_eye([0.; 3], yaw, pitch);
+        let (sin, cos) = (0.071 * self.run.lean).sin_cos();
+        for i in 0..3 {
+            let (x, y) = (view.right[i], view.up[i]);
+            view.right[i] = cos * x + sin * y;
+            view.up[i] = cos * y - sin * x;
+        }
+        let eye = [
+            self.xz[0] + view.right[0] * 0.09 * close * snap,
+            y + 1.03 + 0.30 * lift + close * (-0.16 + 0.48 * snap),
+            self.xz[1] + view.right[2] * 0.09 * close * snap,
+        ];
+        let length =
+            (self.orbit_distance + 0.35 * lift) * (1. - close) + (1.67 - 0.90 * snap) * close;
         view.eye = eye;
         for j in 1..=32 {
             let d = length * j as f32 / 32.;
@@ -309,6 +416,70 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn time_to_surface_decides_spin_without_changing_launch_or_landing() {
+        for (start, deck, spin) in [
+            (0.2, 0., false),
+            (3.5, 3.2, false),
+            (6.29, 3.2, true),
+            (10., 0., true),
+        ] {
+            let mut run = Run {
+                expressive: true,
+                mode: Mode::Rise,
+                height: start,
+                ..Default::default()
+            };
+            let mut body = Body {
+                pos: [0., 4.94],
+                ..Default::default()
+            };
+            let floor = |[_, z]: [f32; 2]| if z >= 6. { deck } else { 0. };
+            let dt = 1. / 120.;
+            run.step(&mut body, [4.2, 11.5], [0.; 2], dt, floor);
+            assert_eq!(run.spin(), spin);
+            assert_eq!(body.v, [0., 5.]);
+            for i in 1..200 {
+                run.step(&mut body, [4.2, 11.5], [0.; 2], dt, floor);
+                if run.mode == Mode::Land {
+                    assert!((i as f32 * dt - run.flight).abs() <= dt);
+                    break;
+                }
+            }
+            assert_eq!(run.mode, Mode::Land);
+            assert_eq!(run.height, deck);
+        }
+    }
+    #[test]
+    fn guard_and_last_stride_require_matching_clips_and_release_without_root_motion() {
+        for enabled in [false, true] {
+            let mut run = Run {
+                expressive: enabled,
+                focus: true,
+                ..Default::default()
+            };
+            let mut body = Body {
+                pos: [0., 14.],
+                ..Default::default()
+            };
+            for _ in 0..240 {
+                run.step(&mut body, [4.2, 11.5], [0.; 2], 1. / 120., |_| 0.);
+            }
+            assert_eq!(body.pos, [0., 14.]);
+            assert_eq!(run.pose().map(|v| (v * 8.) as u32), enabled.then_some(7));
+            assert_eq!(run.framing, if enabled { 1. } else { 0. });
+            run.grab = true;
+            let mut loaded = false;
+            for _ in 0..220 {
+                run.step(&mut body, [4.2, 11.5], [0., 1.], 1. / 120., |_| 0.);
+                assert_eq!(run.charge, 0.);
+                loaded |= run.pose().is_some_and(|v| (v * 8.) as u32 == 6);
+            }
+            assert_eq!(run.framing, 0.);
+            assert_eq!(loaded, enabled);
+            assert_eq!(run.mode, Mode::Rise);
+        }
+    }
     fn simulate(direction: f32, kick: bool, hz: usize) -> (Run, Body) {
         let mut run = Run {
             grab: true,

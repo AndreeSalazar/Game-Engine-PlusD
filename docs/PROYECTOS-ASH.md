@@ -13,6 +13,24 @@ Una carpeta con un manifiesto y un sector puede vivir fuera del repositorio. El 
 
 El primer comando ejecuta los controles previos y pasa la carpeta a `plusd-vulkan --project`. El segundo verifica la ventana del ejecutable ya generado. Los selectores de arranque `-Project`, `-Sector`, `-Seed` y `-Model` son excluyentes en ash. Las opciones del sandbox WGPU se procesan por su propio lanzador.
 
+## Torre de entrenamiento y Director
+
+En el sector de torre, `W + F` inicia el ascenso, `A` y `D` desvían la carrera, soltar `F` separa al actor y `E` reinicia el recorrido. El proyecto puede asignar ocho entradas a `animation_director.presentation.traversal`. El orden es ascenso, órbita derecha, órbita izquierda, cornisa, salto, recepción, impulso y guardia. Los nombres pertenecen al banco del proyecto.
+
+Con los dos últimos clips asignados, mantener `B` en reposo activa la guardia. La cámara gira si dispone de espacio y vuelve al soltar la tecla o empezar a caminar. El impulso se toma de los últimos 1,94 m de aproximación frontal. Para el salto se estima la duración usando la velocidad inicial, la gravedad y la altura de la posible plataforma. Por debajo de 0,56 s el Director usa la cola de recepción del clip de salto. La colisión real sigue decidiendo dónde cae el actor. El proyecto puede dejar `air_tail` en `null` si ya recoge las piernas al final de su clip.
+
+La capa 260 de la torre aloja trazos temporales de hasta 408 vértices. Se libera al terminar el gesto. El coste incluye reemplazar la geometría visible en los cuadros con trazos. Para probar con entradas fijas se usan `PLUSD_VK_ENTRADA_FIJA=1`, `PLUSD_VK_VALIDATION=1`, `PLUSD_VK_FRAMES` y una ruta de `PLUSD_VK_ENCUENTRO` en el entorno de prueba.
+
+| Ruta | Cuadros | Comprobación |
+| --- | ---: | --- |
+| `entrada` | 462 | Guardia, vuelta al seguimiento y despegue lateral |
+| `tower` y `left` | 420 | Recorrido de ambos sentidos hasta la cubierta |
+| `kick_low` | 156 | Recepción corta sin giro |
+| `kick` | 282 | Salida a la plataforma lateral |
+| `kick_high` | 304 | Giro desde altura y caída al pie de la torre |
+
+La verificación de la aplicación incluye las transiciones con y sin los dos clips opcionales, cuatro alturas de lanzamiento y el límite de geometría. Las pruebas de vista requieren el contenido de una torre y el ejecutable ash en el equipo de destino.
+
 ## Manifiesto
 
 Ejemplo de `ProjectSettings/Project.json` para una escena caminable con combate. Se pueden omitir los dos bloques opcionales o campos individuales. La escena define sus mallas, colisiones, oleadas, punto de recogida y salida.

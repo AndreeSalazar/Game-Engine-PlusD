@@ -166,6 +166,10 @@ fn approach(old: f32, goal: f32, dt: f32) -> f32 {
     old + (goal - old).clamp(-dt * 8., dt * 8.)
 }
 impl Presentation {
+    pub(super) fn has_launch_pair(&self) -> bool {
+        self.traversal[6].is_some() && self.traversal[7].is_some()
+    }
+
     pub(super) fn new(
         c: PresentationRecipe,
         recipe: &GraphRecipe,

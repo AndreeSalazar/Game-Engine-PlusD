@@ -356,10 +356,24 @@ impl Session {
             {
                 self.held.fill(false);
                 let route = std::env::var("PLUSD_VK_ENCUENTRO").unwrap_or_default();
-                let orbit = matches!(route.as_str(), "tower" | "kick" | "left");
-                self.held[3] = frames < 354;
-                self.held[usize::from(route != "left")] = orbit && (149..315).contains(&frames);
-                self.run.grab = frames < if route == "kick" { 201 } else { 354 };
+                let intro = route == "entrada";
+                self.run.focus = intro && frames < 148;
+                let travel = if intro {
+                    frames.checked_sub(180)
+                } else {
+                    Some(frames)
+                };
+                let orbit = matches!(route.as_str(), "tower" | "kick" | "left" | "entrada");
+                self.held[3] = travel.is_some_and(|f| f < 354);
+                self.held[usize::from(route != "left")] =
+                    orbit && travel.is_some_and(|f| (149..315).contains(&f));
+                let release = match route.as_str() {
+                    "kick_low" => 99,
+                    "kick" | "entrada" => 201,
+                    "kick_high" => 200,
+                    _ => 354,
+                };
+                self.run.grab = travel.is_some_and(|f| f < release);
             }
             self.advance(1.0 / hz)
         } else {
@@ -446,6 +460,9 @@ impl Session {
                 self.free_eye.is_none().then_some([self.yaw, self.pitch]),
             )?;
             c.upload_encounter(present)?;
+            if c.training_tower.is_some() {
+                self.run.upload(present, self.xz, self.actor_delta[3])?;
+            }
         }
         Ok(view)
     }
@@ -583,6 +600,7 @@ impl Session {
         {
             match key {
                 Key::F => self.run.grab = pressed,
+                Key::B => self.run.focus = pressed,
                 Key::E if pressed => self.reset_camera(),
                 _ => {}
             }
@@ -599,6 +617,7 @@ impl Session {
 
     pub(super) fn focus_lost(&mut self) {
         self.run.grab = false;
+        self.run.focus = false;
         self.night_vision.focus_lost();
         self.held.fill(false);
         self.run_held = false;
