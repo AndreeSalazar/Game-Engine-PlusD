@@ -64,6 +64,7 @@ impl SceneFrame {
         winter_enabled: bool,
         glass_enabled: bool,
         vrs_region: bool,
+        bloom_filterable: bool,
         scene_probe: &crate::memory::Buffer,
         pool: &Pool,
         queue: vk::Queue,
@@ -194,6 +195,33 @@ impl SceneFrame {
             inputs.extend([hdr.view, hdr.view]);
         }
         let wants_glass = glass_enabled || std::env::var("PLUSD_GLASS_PANE").as_deref() == Ok("1");
+        // Only the otherwise-unused point-cache slots of plain coastal raster.
+        // Explicit feature conflicts retain their original path, not an invalid descriptor alias.
+        let mut bloom = if bloom_filterable
+            && std::env::var("PLUSD_POST_BLOOM_LOD").as_deref() == Ok("1")
+            && extent.height > 720
+            && !winter_enabled
+            && !wants_glass
+            && path_frame.is_none()
+            && radiance_points.is_none()
+            && !matches!(
+                std::env::var("PLUSD_HISTORY_ALIAS").as_deref(),
+                Ok("1" | "2")
+            ) {
+            match super::post_bloom::Pyramid::new(device, memory, extent, views, scene_probe) {
+                Ok(pyramid) => {
+                    inputs[10] = pyramid.half_view();
+                    inputs[11] = pyramid.quarter_or_half_view();
+                    Some(pyramid)
+                }
+                Err(error) => {
+                    eprintln!("POST_BLOOM fallback: {error}");
+                    None
+                }
+            }
+        } else {
+            None
+        };
         // Standard quality creates its particle pipeline lazily on the
         // first SmokeTrail. Reserve only for glass-enabled scenes, without
         // requiring winter/polished quality or a trail already present.
@@ -240,6 +268,15 @@ impl SceneFrame {
             None
         };
         let mut compose = Pipeline::new_composition(device, format, &inputs, scene_probe)?;
+        if bloom.is_some()
+            && let Err(error) = compose.enable_bloom_linear([inputs[10], inputs[11]])
+        {
+            eprintln!("POST_BLOOM linear sampler fallback: {error}");
+            inputs[10] = hdr.view;
+            inputs[11] = hdr.view;
+            compose = Pipeline::new_composition(device, format, &inputs, scene_probe)?;
+            bloom = None;
+        }
         let mut snow = winter_enabled
             .then(|| Pipeline::new_snow(device, format, geometry.view, scene_probe))
             .transpose()?;
@@ -300,6 +337,7 @@ impl SceneFrame {
             glass_pipeline,
             glass_smoke,
             compose,
+            bloom,
             radiance_points,
             path_frame,
             snow,

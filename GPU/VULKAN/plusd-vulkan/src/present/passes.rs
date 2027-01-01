@@ -812,6 +812,7 @@ impl<W> Present<W> {
             temporal_key,
             shadow_reused,
         );
+        let compose_daylight = self.prepare_post_bloom(command, attachment, info, &compose_params);
         let glass_smoke = self.record_glass_smoke(command, camera);
         // Composition reads the scene, shadows and prior history, and writes the swapchain.
         // SAFETY: el attachment apunta a la vista de la imagen adquirida y el área cabe en ella.
@@ -824,7 +825,7 @@ impl<W> Present<W> {
                 self.swapchain.extent(),
                 &self.actor_walk,
                 &compose_params,
-                &self.daylight,
+                &compose_daylight,
                 None,
             );
         if let Some(camera) = camera {

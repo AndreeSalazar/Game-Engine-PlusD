@@ -77,6 +77,7 @@ enum Flavor {
     Snow,
     SmokePaneBake,
     Composition,
+    BloomPrefilter,
     CineFilterPass,
     CineDeltaPass,
     GlassPane,
@@ -317,6 +318,7 @@ impl Pipeline {
             let probe_binding = if matches!(
                 flavor,
                 Flavor::Composition
+                    | Flavor::BloomPrefilter
                     | Flavor::CineFilterPass
                     | Flavor::CineDeltaPass
                     | Flavor::GlassPane
@@ -368,6 +370,8 @@ impl Pipeline {
                 include_bytes!(concat!(env!("OUT_DIR"), "/external-overlay.frag.spv"))
             } else if external_image {
                 include_bytes!(concat!(env!("OUT_DIR"), "/external.frag.spv"))
+            } else if flavor == Flavor::BloomPrefilter {
+                include_bytes!(concat!(env!("OUT_DIR"), "/bloom-prefilter.frag.spv"))
             } else if flavor == Flavor::GlassPane {
                 include_bytes!(concat!(env!("OUT_DIR"), "/glass-pane.frag.spv"))
             } else if flavor == Flavor::CineDeltaPass {

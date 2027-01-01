@@ -550,6 +550,7 @@ impl<W> Present<W> {
             polished,
             self.glass_enabled,
             self._context.device().vrs_region(),
+            super::post_bloom::linear_supported(&self.instance, self.physical),
             &previous_pose,
             &self.pool,
             self.queue,

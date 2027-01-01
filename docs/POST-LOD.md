@@ -61,7 +61,7 @@ la ruta crítica puede conservar el trabajo de referencia.
 La referencia Rust en plusd-lvc/post_lod prueba 1900 puntos de mezcla,
 pesos, protección y niveles de halo de Bloom; el shader AO es el
 consumidor conceptual de las mismas reglas y umbrales. La pirámide
-Bloom propuesta aún no está conectada a la composición Vulkan.
+Bloom dispone de un piloto Vulkan opcional: [Bloom-LOD 0.1](BLOOM-LOD-01.md).
 Pruebas de salida: LVC, Vulkan, Clippy, Release, captura y perfil A/B/B/A
 en MERIDIAN a 1080p. Si la diferencia perceptual resulta visible en
 primer plano o no se gana tiempo repetiblemente, conservar optativo.
@@ -92,6 +92,6 @@ Clippy y Release correctos. SG LVC 7 archivos/6 dependencias,
 sin ciclos en ese alcance; cache aviso 183. SG no resolvió includes
 GLSL y no se anuncia cobertura de shader por ese mapa.
 Evidencia privada No incluye/POST-LOD-20270101-110021.
-Modo experimental, apagado por defecto. La pirámide Bloom de halo,
-su presupuesto e historial son pasos abiertos de B04/B06/B08;
+Modo experimental, apagado por defecto. Existe un piloto de pirámide Bloom de halo;
+su promoción, presupuesto dinámico e historial siguen abiertos en B04/B06/B08;
 las 24 reglas no se marcan completas por estas pruebas.

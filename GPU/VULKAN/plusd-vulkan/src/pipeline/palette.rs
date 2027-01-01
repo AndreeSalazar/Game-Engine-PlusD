@@ -39,6 +39,7 @@ pub(super) struct PaletteSet {
     pub(super) layout: vk::DescriptorSetLayout,
     pool: vk::DescriptorPool,
     sampler: vk::Sampler,
+    bloom_sampler: vk::Sampler,
     pub(super) set: vk::DescriptorSet,
 }
 
@@ -151,6 +152,7 @@ impl PaletteSet {
             layout,
             pool: vk::DescriptorPool::null(),
             sampler: vk::Sampler::null(),
+            bloom_sampler: vk::Sampler::null(),
             set: vk::DescriptorSet::null(),
         };
         // SAFETY: the pool owns one set; the terrain owns the buffer until submitted draws complete.
@@ -271,10 +273,76 @@ impl PaletteSet {
     }
 }
 
+impl PaletteSet {
+    // Only composition's two explicit bloom pyramid slots use linear filtering.
+    // The caller checked format features and owns these live image views.
+    fn bloom_linear(&mut self, views: [vk::ImageView; 2]) -> Result<(), Error> {
+        if self.bloom_sampler != vk::Sampler::null() {
+            return Err(Error::Unsupported("duplicate bloom sampler"));
+        }
+        // SAFETY: new sampler and descriptor set are initialized before any submit.
+        unsafe {
+            self.bloom_sampler = self
+                .device
+                .create_sampler(
+                    &vk::SamplerCreateInfo::default()
+                        .min_filter(vk::Filter::LINEAR)
+                        .mag_filter(vk::Filter::LINEAR)
+                        .address_mode_u(vk::SamplerAddressMode::CLAMP_TO_EDGE)
+                        .address_mode_v(vk::SamplerAddressMode::CLAMP_TO_EDGE),
+                    None,
+                )
+                .map_err(Error::Vulkan)?;
+            for (i, view) in views.into_iter().enumerate() {
+                let info = [vk::DescriptorImageInfo::default()
+                    .image_view(view)
+                    .sampler(self.bloom_sampler)
+                    .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)];
+                self.device.update_descriptor_sets(
+                    &[vk::WriteDescriptorSet::default()
+                        .dst_set(self.set)
+                        .dst_binding(11 + i as u32)
+                        .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
+                        .image_info(&info)],
+                    &[],
+                );
+            }
+        }
+        Ok(())
+    }
+}
+impl super::Pipeline {
+    pub(crate) fn new_bloom_prefilter(
+        device: &ash::Device,
+        format: vk::Format,
+        images: &[vk::ImageView],
+        probe: &Buffer,
+    ) -> Result<Self, Error> {
+        Self::create(
+            device,
+            format,
+            None,
+            images,
+            Some(probe),
+            None,
+            super::Flavor::BloomPrefilter,
+        )
+    }
+    pub(crate) fn enable_bloom_linear(&mut self, views: [vk::ImageView; 2]) -> Result<(), Error> {
+        if self.flavor != super::Flavor::Composition || self.history_palette.is_some() {
+            return Err(Error::Unsupported("bloom composition sampler contract"));
+        }
+        self.palette
+            .as_mut()
+            .ok_or(Error::Unsupported("missing bloom palette"))?
+            .bloom_linear(views)
+    }
+}
 impl Drop for PaletteSet {
     fn drop(&mut self) {
         // SAFETY: Present waits for submitted work before replacing its pipeline.
         unsafe {
+            self.device.destroy_sampler(self.bloom_sampler, None);
             self.device.destroy_sampler(self.sampler, None);
             self.device.destroy_descriptor_pool(self.pool, None);
             self.device.destroy_descriptor_set_layout(self.layout, None);

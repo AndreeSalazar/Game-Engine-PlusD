@@ -52,6 +52,8 @@ mod path_frame;
 #[cfg(feature = "preview")]
 mod path_fused;
 #[cfg(feature = "preview")]
+mod post_bloom;
+#[cfg(feature = "preview")]
 mod radiance_temporal;
 #[cfg(feature = "preview")]
 mod retire;
@@ -264,6 +266,7 @@ struct SceneFrame {
     glass_pipeline: Option<Pipeline>,
     glass_smoke: Option<smoke_pane::SmokePaneLayer>,
     compose: Pipeline,
+    bloom: Option<post_bloom::Pyramid>,
     radiance_points: Option<RadiancePointCache>,
     path_frame: Option<path_frame::PathFrame>,
     snow: Option<Pipeline>,
@@ -869,6 +872,7 @@ impl<W> Present<W> {
                 terrain.winter_footprints.is_some() || terrain.frame.snow.is_some(),
                 self.glass_enabled,
                 self._context.device().vrs_region(),
+                post_bloom::linear_supported(&self.instance, self.physical),
                 &terrain.previous_pose,
                 &self.pool,
                 self.queue,

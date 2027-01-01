@@ -100,6 +100,7 @@ fn main() {
         "external.frag",
         "external-overlay.frag",
         "compose.frag",
+        "bloom-prefilter.frag",
         "preview.vert",
         "preview.frag",
         "terrain.vert",
@@ -115,6 +116,7 @@ fn main() {
             .args(["--target-env", &target])
             .arg(&output));
     }
+    println!("cargo:rerun-if-changed=shaders/scene/bloom-source.glsl");
     let lv_source = "shaders/scene/vector-lantern.comp";
     let lv_output = Path::new(&out).join("vector-lantern.comp.spv");
     println!("cargo:rerun-if-changed={lv_source}");

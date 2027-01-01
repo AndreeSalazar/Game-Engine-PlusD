@@ -112,18 +112,46 @@ vec3 resolveEdges(ivec2 p, ivec2 size, vec4 center, float depth, out float thinE
 #include "niebla.glsl"
 #include "rebote.glsl"
 
+#include "bloom-source.glsl"
+vec4 bloomCoarse(sampler2D level,ivec2 tap,ivec2 fullSize,int cell){
+    // Area-normalized numerator and denominator. Only these two samplers
+    // use hardware linear filtering; other composition bindings are unchanged.
+    vec2 uv=(vec2(tap)+.5)/(vec2(textureSize(level,0))*float(cell));
+    return textureLod(level,uv,0.);
+}
 // Compact HDR bloom for the native preview. Suppress isolated hot samples
 // with luminance weighting and gather at two screen-space scales.
 vec3 bloomHalo(ivec2 pixel,ivec2 size,float exposure,bool practicalOnly,bool studio){
     vec3 halo=vec3(0.0);
     float total=0.0;
     bool exactZeroBloom=mod(settings.oldLens.y,8388608.0)>=4194304.0;
+    bool pyramid=(settings.lightDir&0x40000000u)!=0u && !practicalOnly && !studio;
+    float wideRadius=8.0*float(size.y)/720.0;
+    float halfBlend=pyramid?smoothstep(8.,12.,wideRadius):0.;
+    float quarterBlend=pyramid?smoothstep(24.,48.,wideRadius):0.;
+    // A smaller quarter image at <=2160 lines exists only in bounded QA.
+    if(pyramid && wideRadius<=24. && textureSize(radianceTileHint,0).x<textureSize(radiancePointCache,0).x)
+        quarterBlend=1.;
     for(int i=0;i<16;++i){
         float radius=(i<8?3.0:8.0)*float(size.y)/720.0;
         vec2 axis=ring[i%8];
         if(i>=8) axis=mat2(0.92388,0.38268,-0.38268,0.92388)*axis;
         ivec2 tap=pixel+ivec2(round(axis*radius));
         if(any(lessThan(tap,ivec2(0)))||any(greaterThanEqual(tap,size))) continue;
+        if(i>=8 && halfBlend>0.){
+            // Nested four-tap wide ring; full-resolution nucleus is unchanged.
+            // Preserve total reference weight, not an exact per-pixel sum.
+            vec4 weighted=vec4(0.);
+            if(halfBlend<1.) weighted+=(1.-halfBlend)*bloomSource(pathScene(tap),exposure);
+            if(i%2==0){
+                vec4 coarse=bloomCoarse(radiancePointCache,tap,size,2);
+                if(quarterBlend>0.) coarse=mix(coarse,bloomCoarse(radianceTileHint,tap,size,4),quarterBlend);
+                weighted+=2.*halfBlend*coarse;
+            }
+            halo+=weighted.rgb*.45;
+            total+=weighted.a*.45;
+            continue;
+        }
         vec4 sampleHDR=pathScene(tap);
         if(sampleHDR.a<0.0) continue;
         vec3 light=max(sampleHDR.rgb*exposure,vec3(0.0));
