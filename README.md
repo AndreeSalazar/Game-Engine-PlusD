@@ -10,7 +10,7 @@
 
 RAGE, Unreal Engine y otros juegos AAA sirven como inspiración visual y como referencia de técnicas documentadas públicamente. PlusD implementa sus propios sistemas. No depende de código interno de esos motores ni ejecuta el binario de un juego comercial bajo Vulkan.
 
-**Auditor GPU 0.2:** [`plusd-gpu-audit`](docs/GPU-AUDIT-01.md) clasifica coste de pases y p95/p99 de consultas individuales optativas, conecta SUPER GRAFO. [RT-Baked híbrido](docs/RT-BAKED-01.md): política interior/exterior y colisión independiente probadas en CPU; render de irradiancia pendiente.
+**Auditor GPU 0.2:** [`plusd-gpu-audit`](docs/GPU-AUDIT-01.md) clasifica coste de pases y p95/p99 de consultas individuales optativas, conecta SUPER GRAFO. [RT-Baked híbrido](docs/RT-BAKED-01.md): política interior/exterior y colisión independiente probadas; piloto Vulkan válido visualmente, coste completo inferior con geometría dinámica mínima; siguiente lightmap independiente.
 
 ## Objetivo
 
