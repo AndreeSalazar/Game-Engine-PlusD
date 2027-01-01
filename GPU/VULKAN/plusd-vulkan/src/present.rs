@@ -13,6 +13,8 @@ mod ambient;
 mod area_lights;
 mod budget;
 #[cfg(feature = "preview")]
+mod compose_options;
+#[cfg(feature = "preview")]
 mod director_palette;
 #[cfg(feature = "preview")]
 mod eyes;
@@ -318,19 +320,13 @@ pub struct Present<W> {
     #[cfg(feature = "preview")]
     adaptive_bounce: u8,
     #[cfg(feature = "preview")]
-    compose_exact_sun: bool,
+    compose_exact: compose_options::Exact,
     #[cfg(feature = "preview")]
     wet_atlas_reflections: bool,
-    #[cfg(feature = "preview")]
-    compose_exact_pcf: bool,
-    #[cfg(feature = "preview")]
-    compose_pcf_rect: bool,
     #[cfg(feature = "preview")]
     compose_profile: u8,
     #[cfg(feature = "preview")]
     compose_ao: u8,
-    #[cfg(feature = "preview")]
-    compose_bounce_zero: bool,
     #[cfg(feature = "preview")]
     compose_coverage: u8,
     #[cfg(feature = "preview")]
@@ -474,18 +470,12 @@ impl<W> Present<W> {
                 _ => 0,
             },
             #[cfg(feature = "preview")]
-            compose_exact_sun: std::env::var("PLUSD_COMPOSE_EXACT_SUN").as_deref() == Ok("1"),
+            compose_exact: compose_options::Exact::from_env(),
             #[cfg(feature = "preview")]
             wet_atlas_reflections: std::env::var("PLUSD_WET_ATLAS_REFLECTIONS").as_deref()
                 == Ok("1"),
             #[cfg(feature = "preview")]
-            compose_exact_pcf: std::env::var("PLUSD_COMPOSE_EXACT_PCF").as_deref() == Ok("1"),
-            #[cfg(feature = "preview")]
-            compose_pcf_rect: std::env::var("PLUSD_COMPOSE_PCF_RECT").as_deref() == Ok("1"),
-            #[cfg(feature = "preview")]
             compose_coverage,
-            #[cfg(feature = "preview")]
-            compose_bounce_zero: std::env::var("PLUSD_COMPOSE_BOUNCE_ZERO").as_deref() == Ok("1"),
             #[cfg(feature = "preview")]
             compose_ao: match std::env::var("PLUSD_COMPOSE_AO").as_deref() {
                 Ok("1") => 1,

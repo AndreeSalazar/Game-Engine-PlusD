@@ -117,6 +117,7 @@ vec3 resolveEdges(ivec2 p, ivec2 size, vec4 center, float depth, out float thinE
 vec3 bloomHalo(ivec2 pixel,ivec2 size,float exposure,bool practicalOnly,bool studio){
     vec3 halo=vec3(0.0);
     float total=0.0;
+    bool exactZeroBloom=mod(settings.oldLens.y,8388608.0)>=4194304.0;
     for(int i=0;i<16;++i){
         float radius=(i<8?3.0:8.0)*float(size.y)/720.0;
         vec2 axis=ring[i%8];
@@ -138,7 +139,12 @@ vec3 bloomHalo(ivec2 pixel,ivec2 size,float exposure,bool practicalOnly,bool stu
             float signal=diode?light.r:y;
             if(i<8) halo+=light*smoothstep(diode?0.60:0.72,diode?1.22:1.32,signal)*w*(diode?0.30:0.68);
         }else if(!practicalOnly || practical){
-            halo+=light*(max(y-(practicalOnly?0.75:0.85),0.0)/max(y,0.001))*w;
+            float threshold=practicalOnly?0.75:0.85;
+            // Below threshold the numerator is exactly zero for finite HDR.
+            // Keep the denominator weight for EVERY original valid tap.
+            // !(y<=threshold) preserves the original path for unordered y.
+            if(!exactZeroBloom || !(y<=threshold))
+                halo+=light*(max(y-threshold,0.0)/max(y,0.001))*w;
         }
         total+=w;
     }

@@ -321,6 +321,8 @@ El [plan H0-H7](docs/PLAN-MADUREZ-HIBRIDA.md) documenta las rutas optativas de R
 
 [L23 cadencia MASTER](docs/LOADING-23-CADENCE.md): guardia optativa del trabajo GPU por tiempo, sin aplazar carga obligatoria y sin promover por FPS.
 
+[L24 composición y bloom exacto](docs/COMPOSE-BLOOM-ZERO-01.md): perfil diferencial a 1080p y salto de aportes nulos, optativo sin ganancia demostrada.
+
 [Estabilidad dura](docs/ESTABILIDAD-DURA-01.md): examen continuo automatizado, presupuestos, percentiles y puerta de misión.
 
 [M42 Marcha viva](docs/M42-MARCHA-VIVA.md): pulido de locomocion equipada, banco Blender y comparacion Vulkan.
