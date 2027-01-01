@@ -1,0 +1,9 @@
+[package]
+name = "plusd-gpu-audit"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Offline GPU pass budget audit and source navigation contract"
+
+[lints]
+workspace = true

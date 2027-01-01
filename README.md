@@ -10,6 +10,8 @@
 
 RAGE, Unreal Engine y otros juegos AAA sirven como inspiración visual y como referencia de técnicas documentadas públicamente. PlusD implementa sus propios sistemas. No depende de código interno de esos motores ni ejecuta el binario de un juego comercial bajo Vulkan.
 
+**Auditor GPU:** [`plusd-gpu-audit`](docs/GPU-AUDIT-01.md) clasifica coste de pases con timestamps existentes y conecta consultas locales de SUPER GRAFO. No altera el runtime.
+
 ## Objetivo
 
 Construir un motor modular que reciba escenas, assets y lógica de juego mediante formatos y APIs propios de PlusD; prepare los recursos de CPU y GPU; y dibuje una experiencia jugable con iluminación, materiales, animación, agua, atmósfera y streaming escalables.

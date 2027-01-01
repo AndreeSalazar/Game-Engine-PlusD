@@ -1457,6 +1457,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "plusd-gpu-audit"
+version = "0.1.0"
+
+[[package]]
 name = "plusd-host-port"
 version = "0.1.0"
 dependencies = [
