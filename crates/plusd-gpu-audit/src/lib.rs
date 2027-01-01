@@ -1,5 +1,6 @@
 //! Offline audit of GPU timestamp batches. No Vulkan queries, no frame changes.
 use std::collections::BTreeMap;
+pub mod frames;
 
 pub const PASSES: [&str; 8] = [
     "prepare",

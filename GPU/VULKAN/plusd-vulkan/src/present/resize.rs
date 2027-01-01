@@ -30,6 +30,10 @@ impl<W> Present<W> {
         // SAFETY: se espera a que no quede trabajo en vuelo antes de retirar la
         // swapchain anterior.
         self.sync.device_idle()?;
+        #[cfg(feature = "preview")]
+        if let Some(timer) = &mut self.timer {
+            timer.audit_discontinuity(self.timing_pending);
+        }
         if let Some(trace) = &mut self.budget_trace {
             trace.phase(&self.instance, self.physical, &self.device, "before_resize");
         }

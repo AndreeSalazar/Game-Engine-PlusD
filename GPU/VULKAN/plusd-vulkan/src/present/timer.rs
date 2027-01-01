@@ -2,6 +2,8 @@
 use super::graph::{COUNT, Pass};
 use crate::core::Error;
 use ash::vk;
+mod frame_audit;
+use frame_audit::FrameAudit;
 
 const QUERIES: usize = COUNT + 1;
 const POST_MARKS: usize = 6;
@@ -73,6 +75,7 @@ pub(super) struct GpuTimer {
     post_valid: u32,
     post_totals: [f64; POST_SLICES],
     sample: Option<[f64; 4]>,
+    audit: Option<FrameAudit>,
 }
 
 impl GpuTimer {
@@ -82,6 +85,12 @@ impl GpuTimer {
         physical: vk::PhysicalDevice,
         family: u32,
     ) -> Result<Option<Self>, Error> {
+        let audit = std::env::var("PLUSD_GPU_FRAME_AUDIT").as_deref() == Ok("1");
+        if audit && std::env::var_os("PLUSD_GPU_TIMINGS").is_none() {
+            return Err(Error::Unsupported(
+                "GPU frame audit requires PLUSD_GPU_TIMINGS",
+            ));
+        }
         if std::env::var_os("PLUSD_GPU_TIMINGS").is_none() {
             return Ok(None);
         }
@@ -89,6 +98,11 @@ impl GpuTimer {
             [family as usize]
             .timestamp_valid_bits;
         if bits == 0 {
+            if audit {
+                return Err(Error::Unsupported(
+                    "GPU frame audit requires timestamp support",
+                ));
+            }
             return Ok(None);
         }
         let props = unsafe { instance.get_physical_device_properties(physical) };
@@ -114,6 +128,7 @@ impl GpuTimer {
             post_valid: 0,
             post_totals: [0.0; POST_SLICES],
             sample: None,
+            audit: audit.then(FrameAudit::new),
         }))
     }
     pub(super) fn begin(&self, cmd: vk::CommandBuffer) {
@@ -159,6 +174,12 @@ impl GpuTimer {
         self.sample.take()
     }
 
+    pub(super) fn audit_discontinuity(&mut self, pending: bool) {
+        if let Some(audit) = &mut self.audit {
+            audit.discontinuity(pending);
+        }
+    }
+
     pub(super) fn read(&mut self) -> Result<(), Error> {
         let mut values = [0u64; QUERIES + POST_MARKS];
         unsafe {
@@ -173,19 +194,25 @@ impl GpuTimer {
         self.frames += 1;
         let base = std::array::from_fn(|i| values[i]);
         let times = intervals(base, self.mask, self.milliseconds);
-        if self.post_detail
-            && let Some(slices) = post_intervals(
+        let slices = if self.post_detail {
+            post_intervals(
                 values[Pass::PathFilter as usize + 1],
                 std::array::from_fn(|i| values[QUERIES + i]),
                 values[Pass::Compose as usize + 1],
                 self.mask,
                 self.milliseconds,
             )
-        {
+        } else {
+            None
+        };
+        if let Some(slices) = slices {
             self.post_valid += 1;
             for (sum, elapsed) in self.post_totals.iter_mut().zip(slices) {
                 *sum += elapsed;
             }
+        }
+        if let Some(audit) = &mut self.audit {
+            audit.push(base, self.mask, times, slices);
         }
         self.sample = Some(aggregate(times));
         for (sum, elapsed) in self.totals.iter_mut().zip(times) {
