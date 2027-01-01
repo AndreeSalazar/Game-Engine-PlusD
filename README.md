@@ -323,6 +323,8 @@ El [plan H0-H7](docs/PLAN-MADUREZ-HIBRIDA.md) documenta las rutas optativas de R
 
 [L24 composición y bloom exacto](docs/COMPOSE-BLOOM-ZERO-01.md): perfil diferencial a 1080p y salto de aportes nulos, optativo sin ganancia demostrada.
 
+[Post-LOD](docs/POST-LOD.md): 24 leyes AO/Bloom, política plusd-lvc, AO-L1 3/6/12 taps por huella optativo; pirámide Bloom pendiente.
+
 [Estabilidad dura](docs/ESTABILIDAD-DURA-01.md): examen continuo automatizado, presupuestos, percentiles y puerta de misión.
 
 [M42 Marcha viva](docs/M42-MARCHA-VIVA.md): pulido de locomocion equipada, banco Blender y comparacion Vulkan.

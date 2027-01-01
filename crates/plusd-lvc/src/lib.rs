@@ -1,5 +1,6 @@
 //! LVC: visual representation policy, not a renderer or physics authority.
 #![forbid(unsafe_code)]
+pub mod post_lod;
 pub mod priority;
 pub mod temporal;
 pub mod world_frame;

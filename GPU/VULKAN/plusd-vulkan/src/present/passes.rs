@@ -796,6 +796,10 @@ impl<W> Present<W> {
                 compose_params[22] += 2097152.0 * f32::from(self.wet_atlas_reflections);
             }
             compose_params[22] += self.compose_exact.bloom_word(self.night_vision_amount);
+            // Post-LOD approximation, independent of the exact AO modes.
+            if self.night_vision_amount == 0.0 && self.material_view == 0 {
+                compose_params[22] += 8_388_608.0 * f32::from(self.post_ao_lod);
+            }
             compose_params[23] = cam[0][1];
             compose_params[24] = level;
             compose_params[26] = f32::from_bits(pack_direction(view_axis([0.0, 1.0, 0.0])));

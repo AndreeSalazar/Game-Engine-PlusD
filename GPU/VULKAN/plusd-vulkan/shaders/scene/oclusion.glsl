@@ -30,10 +30,11 @@ const vec3 aoSpiralTable[24] = vec3[24](
 // Estimate the obscured hemisphere with two world-space neighbourhoods.
 // The plane bias suppresses self-occlusion from depth quantisation.
 float ambientVisibility(ivec2 pixel, ivec2 size, vec3 position, vec3 normal, float scale, float room,
-                        bool worldPracticals) {
+                        bool worldPracticals, bool critical) {
     vec2 slope = (vec2(pixel)+0.5-0.5*vec2(size))/scale;
     float obscurance = 0.0;
     int aoMode=int(mod(floor(settings.oldLens.y/2048.0),4.0));
+    bool postLod=mod(settings.oldLens.y,16777216.0)>=8388608.0 && !critical;
     // A fixed spiral copies a nearby silhouette once per tap. Decorrelate
     // neighbouring pixels, with no clock dependence or extra depth taps.
     float rotation=6.2831853*fract(52.982*fract(dot(vec2(pixel),vec2(.06711056,.00583715))));
@@ -49,9 +50,19 @@ float ambientVisibility(ivec2 pixel, ivec2 size, vec3 position, vec3 normal, flo
         float projected = radius*scale/position.z;
         float bandFade = smoothstep(1.0,3.0,projected);
         // For finite valid geometry a zero band contributes exactly nothing.
-        if (aoMode==1 && bandFade==0.0) continue;
+        if ((aoMode==1 || postLod) && bandFade==0.0) continue;
+        // Reference policy: crates/plusd-lvc/src/post_lod.rs.
+        // Use nested 3/6/12 taps; preserve total weight 12, not exact AO.
+        float medium=postLod?smoothstep(2.5,5.0,projected):1.0;
+        float high=postLod?smoothstep(6.0,12.0,projected):1.0;
         float sum = 0.0;
         for (int i=0; i<12; ++i) {
+            float tapWeight=1.0;
+            if(high<1.0){
+                float coarse=(i%4==0)?(4.0-2.0*medium):((i%2==0)?2.0*medium:0.0);
+                tapWeight=mix(coarse,1.0,high);
+                if(tapWeight==0.0) continue;
+            }
             float u = (float(i)+0.5)/12.0;
             float angle = (float(i)+0.5*float(band))*2.39996323;
             vec2 spiral;
@@ -81,7 +92,7 @@ float ambientVisibility(ivec2 pixel, ivec2 size, vec3 position, vec3 normal, flo
             }
             float falloff = max(1.0-distanceSquared/(radius*radius),0.0);
             float hemisphere = height * inversesqrt(distanceSquared+bias*bias);
-            sum += hemisphere*falloff*falloff;
+            sum += hemisphere*falloff*falloff*tapWeight;
         }
         obscurance += sum*bandFade*bandStrength;
     }
@@ -99,6 +110,7 @@ float materialAoWeight(float layer) {
 
 float materialAmbientVisibility(ivec2 pixel, ivec2 size, vec3 position,
                                 vec3 normal, float scale, float layer, float room, bool worldPracticals) {
-    float rawVisibility = ambientVisibility(pixel, size, position, normal, scale, room, worldPracticals);
+    bool critical=(layer>=3.0 && layer<=6.0) || layer==437.0 || room>0.01 || worldPracticals;
+    float rawVisibility = ambientVisibility(pixel, size, position, normal, scale, room, worldPracticals, critical);
     return mix(1.0, rawVisibility, materialAoWeight(layer));
 }

@@ -328,6 +328,8 @@ pub struct Present<W> {
     #[cfg(feature = "preview")]
     compose_ao: u8,
     #[cfg(feature = "preview")]
+    post_ao_lod: bool,
+    #[cfg(feature = "preview")]
     compose_coverage: u8,
     #[cfg(feature = "preview")]
     cpu_shadow_prep: bool,
@@ -476,6 +478,8 @@ impl<W> Present<W> {
                 == Ok("1"),
             #[cfg(feature = "preview")]
             compose_coverage,
+            #[cfg(feature = "preview")]
+            post_ao_lod: std::env::var("PLUSD_POST_AO_LOD").as_deref() == Ok("1"),
             #[cfg(feature = "preview")]
             compose_ao: match std::env::var("PLUSD_COMPOSE_AO").as_deref() {
                 Ok("1") => 1,
