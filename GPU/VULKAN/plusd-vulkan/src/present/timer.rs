@@ -4,6 +4,34 @@ use crate::core::Error;
 use ash::vk;
 
 const QUERIES: usize = COUNT + 1;
+const POST_MARKS: usize = 4;
+const POST_SLICES: usize = POST_MARKS + 1;
+
+#[derive(Clone, Copy)]
+#[repr(u32)]
+pub(super) enum PostMark {
+    Radiance,
+    Bloom,
+    GlassSmoke,
+    Base,
+}
+
+// Validate the subdivision against its enclosing interval in device ticks.
+// A missing or out-of-order mark cannot be reported as a real GPU cost.
+fn post_intervals(
+    start: u64,
+    marks: [u64; POST_MARKS],
+    end: u64,
+    mask: u64,
+    scale: f64,
+) -> Option<[f64; POST_SLICES]> {
+    let points = [start, marks[0], marks[1], marks[2], marks[3], end];
+    let ticks: [u64; POST_SLICES] =
+        std::array::from_fn(|i| points[i + 1].wrapping_sub(points[i]) & mask);
+    let total = end.wrapping_sub(start) & mask;
+    (ticks.iter().map(|x| u128::from(*x)).sum::<u128>() == u128::from(total))
+        .then(|| ticks.map(|x| x as f64 * scale))
+}
 
 fn intervals(values: [u64; QUERIES], mask: u64, scale: f64) -> [f64; COUNT] {
     std::array::from_fn(|i| ((values[i + 1].wrapping_sub(values[i])) & mask) as f64 * scale)
@@ -37,6 +65,9 @@ pub(super) struct GpuTimer {
     milliseconds: f64,
     frames: u32,
     totals: [f64; COUNT],
+    post_detail: bool,
+    post_valid: u32,
+    post_totals: [f64; POST_SLICES],
     sample: Option<[f64; 4]>,
 }
 
@@ -57,11 +88,13 @@ impl GpuTimer {
             return Ok(None);
         }
         let props = unsafe { instance.get_physical_device_properties(physical) };
+        let post_detail = std::env::var("PLUSD_GPU_POST_SLICES").as_deref() == Ok("1");
+        let count = QUERIES + if post_detail { POST_MARKS } else { 0 };
         let pool = unsafe {
             device.create_query_pool(
                 &vk::QueryPoolCreateInfo::default()
                     .query_type(vk::QueryType::TIMESTAMP)
-                    .query_count(QUERIES as u32),
+                    .query_count(count as u32),
                 None,
             )
         }
@@ -73,6 +106,9 @@ impl GpuTimer {
             milliseconds: f64::from(props.limits.timestamp_period) * 1e-6,
             frames: 0,
             totals: [0.0; COUNT],
+            post_detail,
+            post_valid: 0,
+            post_totals: [0.0; POST_SLICES],
             sample: None,
         }))
     }
@@ -84,13 +120,23 @@ impl GpuTimer {
         self.mark(cmd, pass as u32 + 1);
     }
 
+    fn post_mark(&self, cmd: vk::CommandBuffer, mark: PostMark) {
+        if self.post_detail {
+            self.mark(cmd, QUERIES as u32 + mark as u32);
+        }
+    }
+
+    fn query_count(&self) -> usize {
+        QUERIES + if self.post_detail { POST_MARKS } else { 0 }
+    }
+
     fn mark(&self, cmd: vk::CommandBuffer, i: u32) {
         // SAFETY: begin follows the frame fence. Each pass has a unique slot
         // in the pool, including empty stages in the fixed recording order.
         unsafe {
             if i == 0 {
                 self.device
-                    .cmd_reset_query_pool(cmd, self.pool, 0, QUERIES as u32);
+                    .cmd_reset_query_pool(cmd, self.pool, 0, self.query_count() as u32);
             }
             self.device.cmd_write_timestamp(
                 cmd,
@@ -110,18 +156,33 @@ impl GpuTimer {
     }
 
     pub(super) fn read(&mut self) -> Result<(), Error> {
-        let mut values = [0u64; QUERIES];
+        let mut values = [0u64; QUERIES + POST_MARKS];
         unsafe {
             self.device.get_query_pool_results(
                 self.pool,
                 0,
-                &mut values,
+                &mut values[..self.query_count()],
                 vk::QueryResultFlags::TYPE_64,
             )
         }
         .map_err(Error::Vulkan)?;
         self.frames += 1;
-        let times = intervals(values, self.mask, self.milliseconds);
+        let base = std::array::from_fn(|i| values[i]);
+        let times = intervals(base, self.mask, self.milliseconds);
+        if self.post_detail
+            && let Some(slices) = post_intervals(
+                values[Pass::PathFilter as usize + 1],
+                std::array::from_fn(|i| values[QUERIES + i]),
+                values[Pass::Compose as usize + 1],
+                self.mask,
+                self.milliseconds,
+            )
+        {
+            self.post_valid += 1;
+            for (sum, elapsed) in self.post_totals.iter_mut().zip(slices) {
+                *sum += elapsed;
+            }
+        }
         self.sample = Some(aggregate(times));
         for (sum, elapsed) in self.totals.iter_mut().zip(times) {
             *sum += elapsed;
@@ -147,6 +208,20 @@ impl GpuTimer {
             eprintln!(
                 "PlusD passes_ms prepare={prepare:.4} sun={sun:.4} spot={spot:.4} planar={planar:.4} scene={main:.4} compose={post:.4} history={history:.4} scene_geometry={geometry:.4} path_filter={path_filter:.4}"
             );
+            if self.post_detail {
+                if self.post_valid > 0 {
+                    let [radiance, bloom, glass_smoke, base, overlays] =
+                        self.post_totals.map(|x| x / f64::from(self.post_valid));
+                    let valid = self.post_valid;
+                    eprintln!(
+                        "PlusD post_slices_ms valid={valid}/60 radiance={radiance:.4} bloom={bloom:.4} glass_smoke={glass_smoke:.4} base={base:.4} overlays={overlays:.4}"
+                    );
+                } else {
+                    eprintln!("PlusD post_slices_ms valid=0/60");
+                }
+                self.post_valid = 0;
+                self.post_totals = [0.0; POST_SLICES];
+            }
             self.frames = 0;
             self.totals = [0.0; COUNT];
         }
@@ -154,6 +229,20 @@ impl GpuTimer {
     }
 }
 impl<W> super::Present<W> {
+    pub(super) fn post_timestamp(
+        &self,
+        command: vk::CommandBuffer,
+        camera: Option<&super::CameraData>,
+        mark: PostMark,
+    ) {
+        if camera.is_some()
+            && self.terrain.is_some()
+            && let Some(timer) = &self.timer
+        {
+            timer.post_mark(command, mark);
+        }
+    }
+
     /// Wall time spent in frame-fence waits since the previous read.
     /// Enabled only by PLUSD_FRAME_PACING. Recreating the swapchain resets it.
     pub fn take_frame_fence_wait(&mut self) -> std::time::Duration {
@@ -172,6 +261,19 @@ impl Drop for GpuTimer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn post_slices_conserve_parent_across_wrap_and_reject_wrong_order() {
+        assert_eq!(
+            post_intervals(250, [252, 254, 2, 4], 6, 255, 0.25),
+            Some([0.5, 0.5, 1., 0.5, 0.5])
+        );
+        assert_eq!(post_intervals(10, [15, 13, 19, 21], 25, 255, 1.), None);
+        assert_eq!(
+            post_intervals(10, [10, 10, 10, 10], 10, 255, 1.),
+            Some([0.; 5])
+        );
+    }
 
     #[test]
     fn wraps_valid_bits_and_counts_each_interval_once() {

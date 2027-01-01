@@ -2,6 +2,7 @@ use super::{
     CameraData, Present,
     frame_history::FrameHistory,
     graph::{Pass, Plan},
+    timer::PostMark,
 };
 use ash::vk;
 impl<W> Present<W> {
@@ -812,8 +813,11 @@ impl<W> Present<W> {
             temporal_key,
             shadow_reused,
         );
+        self.post_timestamp(command, camera, PostMark::Radiance);
         let compose_daylight = self.prepare_post_bloom(command, attachment, info, &compose_params);
+        self.post_timestamp(command, camera, PostMark::Bloom);
         let glass_smoke = self.record_glass_smoke(command, camera);
+        self.post_timestamp(command, camera, PostMark::GlassSmoke);
         // Composition reads the scene, shadows and prior history, and writes the swapchain.
         // SAFETY: el attachment apunta a la vista de la imagen adquirida y el área cabe en ella.
         unsafe { self.device.cmd_begin_rendering(command, &info) };
@@ -828,6 +832,7 @@ impl<W> Present<W> {
                 &compose_daylight,
                 None,
             );
+        self.post_timestamp(command, camera, PostMark::Base);
         if let Some(camera) = camera {
             self.record_glass(command, camera, compose_params[25] > 0.5, glass_smoke);
         }
