@@ -19,6 +19,10 @@ mod streaming;
 mod surfaces;
 mod voxels;
 mod world_life;
+// Two vegetation slots, three encounter slots, then structures, effects and creature.
+const SECTOR_SLOTS: usize = 256;
+const ENCOUNTER_BASE: usize = SECTOR_SLOTS + 2;
+const LIFE_BASE: usize = ENCOUNTER_BASE + 3;
 use crate::project::graphics::WorldLighting;
 use plusd_vulkan::Present;
 use plusd_window::Window;
@@ -306,6 +310,7 @@ impl Coast {
 
     pub fn fight(&mut self, dt: f32, player: [f32; 2], yaw: f32) {
         if let Some(mission) = &mut self.outbreak {
+            mission.track_world(self.life.as_ref().and_then(world_life::World::anchor_xz));
             mission.advance(dt, player, yaw, &self.obstacles);
         }
     }
@@ -428,7 +433,7 @@ impl Coast {
                 .ok_or("escena sin directorio")?
                 .to_owned();
             let limit = if std::env::var_os("PLUSD_STREAM_ASYNC").is_some() {
-                256
+                SECTOR_SLOTS
             } else {
                 32
             };

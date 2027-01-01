@@ -6,6 +6,7 @@ mod fall;
 use behavior::Behavior;
 mod front;
 mod models;
+mod relay;
 mod resonance;
 mod rig;
 mod shell;
@@ -20,11 +21,14 @@ use std::{error::Error, path::Path};
 
 type Point = [f32; 2];
 type Wall = [f32; 4];
-const CROWD: usize = 258; // 0..256 sector layers, then grass and palms; front is 259.
+const CROWD: usize = super::ENCOUNTER_BASE;
+// Four visibility nodes per wall, at most 512. Shared across the whole wave.
+const MAX_WALLS: usize = 128;
 const STEP: f32 = 1.0 / 15.0;
 
 #[derive(Deserialize)]
 pub struct Mission {
+    relay: Option<relay::Relay>,
     resonance: Option<resonance::Pulse>,
     front: Option<front::Front>,
     mesh: String,
@@ -158,7 +162,7 @@ impl Mission {
         };
         if !coast.world_walk
             || coast.motion.is_empty()
-            || coast.obstacles.len() > 48
+            || coast.obstacles.len() > MAX_WALLS
             || !inside(self.exit)
             || self.pickup.is_some_and(|p| !inside(p))
             || self.title.as_ref().is_some_and(|s| {
@@ -174,11 +178,25 @@ impl Mission {
         {
             return Err("configuración de oleadas inválida".into());
         }
+        if let Some(r) = &self.relay {
+            if self.front.is_some()
+                || self.waves.len() != 2
+                || !coast.world_life.as_ref().is_some_and(|w| w.has_creature())
+            {
+                return Err(
+                    "relay requires two waves and a roaming creature, without a front".into(),
+                );
+            }
+            r.validate(self.pickup.ok_or("relay requires a pickup")?, inside)?;
+        }
         let directory = path
             .canonicalize()?
             .parent()
             .ok_or("sector sin carpeta")?
             .to_owned();
+        if let Some(r) = &mut self.relay {
+            r.load_audio(&directory)?;
+        }
         if let Some(pulse) = &mut self.resonance {
             pulse.load(&directory)?;
             pulse.bind_motion(&coast.motion)?;
@@ -339,6 +357,9 @@ impl Mission {
     }
 
     pub fn restart(&mut self) {
+        if let Some(r) = &mut self.relay {
+            r.reset();
+        }
         if let Some(pulse) = &mut self.resonance {
             pulse.reset();
         }
@@ -390,6 +411,12 @@ impl Mission {
             .map_or([0.; 3], |p| p.framing(self.game.accumulator / STEP))
     }
 
+    pub(super) fn track_world(&mut self, anchor: Option<Point>) {
+        if let (Some(r), Some(p)) = (&mut self.relay, self.pickup) {
+            r.track(anchor, p);
+        }
+    }
+
     pub fn advance(&mut self, dt: f32, player: Point, yaw: f32, walls: &[Wall]) {
         let g = &mut self.game;
         if !g.playing() {
@@ -434,6 +461,9 @@ impl Mission {
             {
                 g.collected = true;
             }
+            if let Some(r) = &mut self.relay {
+                r.visit(player, g.collected);
+            }
             if let Some(f) = &mut self.front {
                 g.dirty = true;
                 if !f.step(g, player, &self.waves) {
@@ -451,7 +481,12 @@ impl Mission {
                 }
             }
             if g.enemies.is_empty() && before == g.fallen.len() {
-                if g.wave + 1 == self.waves.len() {
+                if self.relay.is_some() && !g.collected {
+                    continue;
+                }
+                if g.wave + 1 == self.waves.len()
+                    || self.relay.as_ref().is_some_and(relay::Relay::quiet)
+                {
                     g.won = (self.pickup.is_none() || g.collected)
                         && distance(player, self.exit) < self.rules.exit_radius;
                 } else {
@@ -548,6 +583,8 @@ impl Mission {
             "Clic o F para jugar"
         } else if let Some(label) = self.front.as_ref().and_then(front::Front::label) {
             label
+        } else if let Some(r) = &self.relay {
+            r.label(g)
         } else if self.pickup.is_some() && !g.collected {
             "Recoge la unidad en la señal violeta"
         } else if g.enemies.is_empty() && g.wave + 1 == self.waves.len() {
@@ -562,13 +599,16 @@ impl Mission {
             .as_ref()
             .filter(|p| g.playing() && (!g.enemies.is_empty() || p.presentation_enabled()))
             .map_or_else(String::new, |p| p.hud_cue(g.ammo));
+        let wave = if self.relay.is_some() {
+            String::new()
+        } else {
+            format!(" · Oleada {}/{}", g.wave + 1, self.waves.len())
+        };
         let text = format!(
-            "{}{cue} · {label} · Vida {} · Munición {} · Oleada {}/{} · {} infectados",
+            "{}{cue} · {label} · Vida {} · Munición {}{wave} · {} infectados",
             self.title.as_deref().unwrap_or("PlusD"),
             g.life,
             g.ammo,
-            g.wave + 1,
-            self.waves.len(),
             g.enemies.len()
         );
         if text != g.last_title {
@@ -583,6 +623,9 @@ impl Mission {
         }
     }
     pub(super) fn upload(&mut self, present: &mut Present<Window>) -> Result<(), Box<dyn Error>> {
+        if let (Some(r), Some(p)) = (&mut self.relay, self.pickup) {
+            r.upload(&self.game, present, p, self.exit)?;
+        }
         let separate = self
             .resonance
             .as_ref()
@@ -836,7 +879,12 @@ impl Game {
                 return;
             }
         }
-        let costs = self.distances(p, walls);
+        // In a clear street no enemy needs the shared corner graph.
+        let costs = if self.enemies.iter().any(|e| !clear(e.pos, p, walls, 0.17)) {
+            self.distances(p, walls)
+        } else {
+            Vec::new()
+        };
         for (i, e) in self.enemies.iter_mut().enumerate() {
             let direct = clear(e.pos, p, walls, 0.17);
             if direct && distance(e.pos, p) < 0.95 * e.size * e.behavior.attack_reach {

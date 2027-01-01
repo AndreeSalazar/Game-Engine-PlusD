@@ -15,7 +15,7 @@ use std::{
     path::{Path, PathBuf},
 };
 mod surface;
-const SLOT: usize = 38;
+const SLOT: usize = super::SLOT + 2;
 const GAME_FORCE_SCALE: f64 = 0.001;
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -319,6 +319,12 @@ impl Kaiju {
     }
     pub(super) fn id(&self) -> u32 {
         self.spec.id
+    }
+    pub(super) fn anchor_xz(&self) -> [f32; 2] {
+        [
+            self.anchor[0] + self.offset[0],
+            self.anchor[2] + self.offset[2],
+        ]
     }
     fn update_boxes(&mut self, tick: u64) {
         let t = (tick as f64 * DT / f64::from(self.spec.period)).rem_euclid(2.);

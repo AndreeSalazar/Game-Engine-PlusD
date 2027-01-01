@@ -40,9 +40,11 @@ impl Daylight {
             "shower" | "rain" | "hurricane" => 5,
             _ => 0,
         };
+        // Bit 31 is independent of bits 27..29 (screen-space precipitation).
+        let ground_fog = u32::from(self.weather == "ground_fog") << 31;
         [
-            // Keep the three output flags below the precipitation bits.
             rgba(self.dir.map(|x| 0.5 * x + 0.5), 0.0)
+                | ground_fog
                 | ((1 + u32::from(tone_map) + 4 * u32::from(!composition) + (rain << 3)) << 24),
             rgba(self.dir_col, self.cloud_cover),
             rgba(
@@ -69,4 +71,26 @@ impl Daylight {
 fn smoothstep(edge0: f32, edge1: f32, value: f32) -> f32 {
     let t = ((value - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
+}
+
+#[test]
+fn ground_fog_does_not_request_screen_rain_or_change_the_sun() {
+    let mut sky = Daylight {
+        weather: "clear".into(),
+        hour: 20,
+        dir: [0., 1., 0.],
+        dir_col: [1.; 3],
+        sky_col: [0.4; 3],
+        dir_strength: 1.,
+        ambient: 0.5,
+        cloud_cover: 0.9,
+        exposure_ev: 0.,
+    };
+    let clear = sky.packed(true, true)[0];
+    sky.weather = "ground_fog".into();
+    let mist = sky.packed(true, true)[0];
+    assert_eq!(mist ^ clear, 1 << 31);
+    assert_eq!((mist >> 27) & 7, 0);
+    sky.weather = "rain".into();
+    assert_eq!(sky.packed(true, true)[0] >> 27, 5);
 }

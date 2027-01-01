@@ -17,8 +17,8 @@ fn default_version() -> u8 {
     1
 }
 const DT: f64 = 1.0 / STEP_HZ as f64;
-const SLOT: usize = 36;
-const FX_SLOT: usize = 37;
+const SLOT: usize = super::LIFE_BASE;
+const FX_SLOT: usize = SLOT + 1;
 const MAX_EVENTS: usize = 128;
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -135,6 +135,9 @@ impl Actor {
     }
 }
 impl Recipe {
+    pub(super) fn has_creature(&self) -> bool {
+        self.kaiju.is_some()
+    }
     pub(super) fn set_root(&mut self, path: &std::path::Path) {
         self.root = Some(path.to_path_buf());
     }
@@ -276,6 +279,9 @@ fn sweep(start: V, end: V, half: V, b: Bounds) -> Option<f32> {
     Some(enter)
 }
 impl World {
+    pub(super) fn anchor_xz(&self) -> Option<[f32; 2]> {
+        self.kaiju.as_ref().map(kaiju::Kaiju::anchor_xz)
+    }
     pub(super) fn advance(&mut self, dt: f32, ground: impl Fn([f32; 2]) -> Option<f32>) {
         if !dt.is_finite() || dt <= 0.0 {
             return;

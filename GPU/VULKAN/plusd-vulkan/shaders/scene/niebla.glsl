@@ -8,7 +8,7 @@ float coastalFog(float eyeHeight, float hitHeight, float distance, float sea, ui
         return 1.0-exp(-depth*(0.0020+0.0041*lowLayer));
     }
 
-    float rain = float(weather>>27)/5.0;
+    float rain = float((weather>>27)&7u)/5.0;
     float falloff = mix(0.081,0.044,rain);
     float bottom = min(eyeHeight,hitHeight)-sea;
     float top = max(eyeHeight,hitHeight)-sea;
@@ -34,6 +34,16 @@ float coastalFog(float eyeHeight, float hitHeight, float distance, float sea, ui
         background*=span<0.0001?density:(max(span-highSpan,0.0)+highSpan*density*mean)/span;
     }
     float extinction = background+layer*mix(0.0026,0.0070,rain);
+    if ((weather & 0x80000000u) != 0u) {
+        // Keep the shoulder camera clear. Upper silhouettes break through the street bank.
+        float lo=max(bottom-6.0,0.0), hi=max(top-6.0,0.0);
+        float h=(hi-lo)*0.18;
+        float density=exp(-lo*0.18);
+        float avg=h<0.01 ? 1.0-0.5*h : (1.0-exp(-h))/h;
+        float weighted=span<0.0001 ? density :
+            (max(span-(hi-lo),0.0)+(hi-lo)*density*avg)/span;
+        return 1.0-exp(-distance*extinction-max(distance-4.0,0.0)*(0.0045+0.024*weighted));
+    }
 
     return 1.0-exp(-distance*extinction);
 }

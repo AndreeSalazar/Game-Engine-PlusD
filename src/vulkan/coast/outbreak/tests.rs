@@ -259,3 +259,44 @@ fn enemies_navigate_to_the_guard_and_exit_unlocks_after_three_waves() {
     m.advance(STEP, m.exit, 0.0, &c.obstacles);
     assert!(m.game.won);
 }
+
+#[test]
+fn signal_defers_the_second_wave_and_uses_the_crossing_at_pickup() {
+    let mut c = sector();
+    let m = c.outbreak.as_mut().unwrap();
+    let p = [0., 9.];
+    let station = [0., 19.];
+    m.waves.truncate(2);
+    m.pickup = Some(p);
+    m.relay = Some(
+        serde_json::from_value(serde_json::json!({
+            "stations":[station], "station_radius":1.5, "cover_radius":3.,
+            "cues":["a","b","c","d","e","f"]
+        }))
+        .unwrap(),
+    );
+    for mode in 0..3 {
+        m.restart();
+        m.game.running = true;
+        m.game.enemies.clear();
+        m.advance(5., m.exit, 0., &c.obstacles);
+        assert!(m.game.enemies.is_empty() && !m.game.won && !m.game.collected);
+        if mode == 0 {
+            m.advance(STEP, station, 0., &c.obstacles);
+        }
+        m.track_world((mode == 1).then_some(p));
+        m.advance(STEP, p, 0., &c.obstacles);
+        m.track_world(None);
+        assert!(m.game.collected);
+        m.advance(STEP, m.exit, 0., &c.obstacles);
+        if mode == 2 {
+            assert_eq!(m.game.wave, 1);
+            assert!(!m.game.enemies.is_empty() && !m.game.won);
+            m.game.enemies.clear();
+            m.advance(STEP, m.exit, 0., &c.obstacles);
+        } else {
+            assert_eq!(m.game.wave, 0);
+        }
+        assert!(m.game.won);
+    }
+}

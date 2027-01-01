@@ -42,7 +42,7 @@ vec3 keyLight() { return hasCycle()?unpackUnorm4x8(clock_data.keyCloud).rgb*cloc
 vec3 skyLight() { vec4 s=unpackUnorm4x8(clock_data.skyAmbient); return hasCycle()?s.rgb*(5.0*s.a):vec3(1.0); }
 #include "weather-field.glsl"
 
-float precipitation(){return float(clock_data.lightDir>>27)/5.0;}
+float precipitation(){return float((clock_data.lightDir>>27)&7u)/5.0;}
 
 // Radial gradients in overlapping cells give falling rain independent impact times.
 vec2 rainSlopes(vec2 metres) {

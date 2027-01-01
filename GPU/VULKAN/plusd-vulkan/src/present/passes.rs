@@ -155,7 +155,7 @@ impl<W> Present<W> {
                 // Also expose the world basis and render clock to rainy sectors.
                 // The camera occupies the same four reserved vec4s on every map.
                 if t.winter_footprints.is_none()
-                    && (self.daylight[0] >> 27 != 0 || t.world_light.is_some())
+                    && ((self.daylight[0] >> 27) & 7 != 0 || t.world_light.is_some())
                 {
                     let offset = (crate::pipeline::WINTER_CLOUD_WORD * 4) as u64;
                     let mut sky = [[0.0; 4], cam[0], cam[1], cam[2], cam[3]];

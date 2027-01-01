@@ -601,7 +601,7 @@ void main(){
     color=stormPorchAir(color,probeData.winterSkyCamera[0].xyz,winterWorldRay(slope),
                        center.w>0.0?length(position):128.0);
  }
- float rainRate=clamp(float(settings.lightDir>>27)/5.0,0.0,1.0);
+ float rainRate=clamp(float((settings.lightDir>>27)&7u)/5.0,0.0,1.0);
  if(settings.materialView==27. || settings.materialView==28. || settings.materialView==47. || settings.materialView==48. || (effects && ssrFilm>.12 && ssrResidual>0.)){
     float atlasFaceHit;
     bool atlasDiagnostic=settings.materialView==47. || settings.materialView==48.;

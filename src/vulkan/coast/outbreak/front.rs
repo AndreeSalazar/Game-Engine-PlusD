@@ -443,23 +443,23 @@ impl Front {
     }
 }
 #[derive(Default)]
-struct Batch {
-    v: Vec<[f32; 10]>,
+pub(super) struct Batch {
+    pub(super) v: Vec<[f32; 10]>,
     i: Vec<u32>,
 }
 impl Batch {
     // Each emitted face always uses the same two triangles. Only extend
     // the index cache at its high-water mark and submit the live prefix.
-    fn finish(&mut self) {
+    pub(super) fn finish(&mut self) {
         for face in self.i.len() / 6..self.v.len() / 4 {
             let base = (face * 4) as u32;
             self.i.extend([0, 1, 2, 0, 2, 3].map(|n| base + n));
         }
     }
-    fn indices(&self) -> &[u32] {
+    pub(super) fn indices(&self) -> &[u32] {
         &self.i[..self.v.len() / 4 * 6]
     }
-    fn add(&mut self, p: V, d: V, t: V) {
+    pub(super) fn add(&mut self, p: V, d: V, t: V) {
         let mat = if t.iter().any(|v| *v > 1.) { 436. } else { 9. };
         for axis in 0..3 {
             let a = (axis + 1) % 3;
