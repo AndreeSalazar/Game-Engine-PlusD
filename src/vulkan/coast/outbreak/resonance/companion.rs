@@ -22,6 +22,10 @@ pub(super) struct Profile {
     #[serde(default)]
     charge_tension: bool,
     #[serde(default)]
+    continuous_grip: bool,
+    #[serde(default)]
+    pressure_waves: bool,
+    #[serde(default)]
     hunger_threshold: Option<u8>,
     #[serde(default)]
     hunger_style: HungerStyle,
@@ -73,6 +77,8 @@ pub(super) struct State {
     full: u8,
     shot: u16,
     reload: f32,
+    reload_start: f32,
+    reload_step: f32,
     seed: u32,
     source: Point,
     scraps: [Point; 8],
@@ -187,6 +193,12 @@ impl Pulse {
             self.state.autonomous.called = true;
         }
     }
+    pub(super) fn continuous_grip(&self) -> bool {
+        self.companion.as_ref().is_some_and(|c| c.continuous_grip)
+    }
+    pub(super) fn pressure_waves(&self) -> bool {
+        self.companion.as_ref().is_some_and(|c| c.pressure_waves)
+    }
     pub(in super::super) fn observe(&mut self, g: &mut Game, before: usize) {
         if std::mem::take(&mut g.fired) {
             self.state.autonomous.shot = 8;
@@ -220,7 +232,16 @@ impl Pulse {
             if g.reload > 0. && a.reload == 0. {
                 cue = Some(6);
             }
-            a.reload = (g.reload / rules.reload_seconds.max(0.001)).clamp(0., 1.);
+            let duration = rules.reload_seconds.max(0.001);
+            a.reload = (g.reload / duration).clamp(0., 1.);
+            a.reload_step = super::super::STEP / duration;
+            // Recoil can cover the first part of the reload. Play the whole
+            // hand adjustment in the remaining interval without delaying ammo.
+            if a.reload == 0. || a.shot > 0 || active {
+                a.reload_start = 0.;
+            } else if a.reload_start == 0. {
+                a.reload_start = a.reload;
+            }
             if active {
                 a.shot = 0;
             }
@@ -266,7 +287,7 @@ impl Pulse {
                     && (expired
                         || (a.mode == Mode::Wait && a.delayed.is_none() && a.age >= a.wait)))
             {
-                let current = a.pose(c, p, self.state.yaw);
+                let current = a.pose(c, p, self.state.yaw, 0.);
                 a.remember(current);
                 a.giant = expired && !a.called;
                 a.peak = if a.giant {

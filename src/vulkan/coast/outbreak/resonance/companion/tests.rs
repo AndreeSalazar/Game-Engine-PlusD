@@ -15,6 +15,8 @@ fn setup() -> (Pulse, Game) {
         giant_metres: 30.,
         ink_impact: true,
         charge_tension: true,
+        continuous_grip: false,
+        pressure_waves: false,
         hunger_threshold: None,
         hunger_style: HungerStyle::Arcs,
         span: 0.85,
@@ -38,9 +40,9 @@ fn setup() -> (Pulse, Game) {
 fn advance(p: &mut Pulse, g: &mut Game, n: usize) {
     for _ in 0..n {
         p.advance_companion(g, Combat::default());
-        if let Some(q) = p.companion_pose() {
+        if let Some(q) = p.companion_pose(0.) {
             let (mut v, mut i) = (Vec::new(), Vec::new());
-            p.companion_effects(&q, &mut super::super::fx::Batch(&mut v, &mut i));
+            p.companion_effects(&q, &mut super::super::fx::Batch(&mut v, &mut i), 0.);
             assert!(v.len() < 2000 && v.iter().flatten().all(|x| x.is_finite()));
             assert!(i.iter().all(|&x| (x as usize) < v.len()));
         }
@@ -66,8 +68,9 @@ fn charge_is_bounded_and_does_not_leak_into_recall() {
             let (mut vertices, mut indices) = (vec![], vec![]);
             track.tethers(
                 &p,
-                &p.pose(p.pullback(), 0.),
+                &p.pose(p.pullback(0.), 0., 0.),
                 &mut super::super::fx::Batch(&mut vertices, &mut indices),
+                0.,
             );
             assert_eq!(!vertices.is_empty(), (5..22).contains(&t));
             assert!(vertices.len() < 1280 && vertices.iter().flatten().all(|x| x.is_finite()));
@@ -95,7 +98,7 @@ fn eats_each_contact_once_refills_and_resets() {
     assert!(!p.away());
     assert_eq!(p.state.autonomous.count, 0);
     p.reset();
-    assert!(p.companion_phase().is_none());
+    assert!(p.companion_phase(0.).is_none());
 }
 #[test]
 fn manual_call_interrupts_without_granting_uneaten_food() {
@@ -125,13 +128,113 @@ fn distance_schedules_one_measured_return() {
     let delay = p.state.autonomous.delayed.unwrap();
     assert!((11..=35).contains(&delay));
     advance(&mut p, &mut g, delay as usize + 20);
-    let pose = p.companion_pose().unwrap();
+    let pose = p.companion_pose(0.).unwrap();
     assert!((pose.scale * 0.85 - 30.).abs() < 0.001);
     assert!(p.ink_phase(0.5).is_some());
     p.companion.as_mut().unwrap().ink_impact = false;
     assert!(p.ink_phase(0.).is_none());
     advance(&mut p, &mut g, 32);
     assert!(!p.away());
+}
+#[test]
+fn recoil_and_reload_meet_inside_their_slots_without_touching_ammo() {
+    let (mut p, mut g) = setup();
+    p.state.autonomous.count = 0;
+    p.state.autonomous.shot = 8;
+    let legacy = p.companion_phase(0.).unwrap();
+    assert_eq!(legacy, (4. + 0.16) / 8.);
+    p.companion.as_mut().unwrap().continuous_grip = true;
+    let ammo = g.ammo;
+    let mut last = 0.;
+    for shot in (1..=8).rev() {
+        p.state.autonomous.shot = shot;
+        for a in [0., 0.25, 0.5, 0.75, 0.999] {
+            let u = p.companion_phase(a).unwrap() * 8. - 4.;
+            assert!(u > last && u < 1.);
+            last = u;
+        }
+    }
+    assert!(last > 0.999);
+    g.reload = 0.55;
+    advance(&mut p, &mut g, 1);
+    let start = p.companion_phase(0.).unwrap() * 8.;
+    assert_eq!(start, 6.);
+    assert!(p.companion_phase(0.5).unwrap() * 8. > start);
+    assert_eq!(g.ammo, ammo);
+    g.reload = 0.;
+    advance(&mut p, &mut g, 1);
+    assert!(p.companion_phase(0.).is_none());
+}
+#[test]
+fn all_pressure_fronts_are_bounded_and_have_distinct_silhouettes() {
+    use super::super::{IMPACT, fx::Batch};
+    let (mut p, g) = setup();
+    p.companion.as_mut().unwrap().pressure_waves = true;
+    p.quartet = true;
+    for _ in 0..8 {
+        p.state.gesture.contact(&g.fallen[0]);
+    }
+    let mut samples = Vec::new();
+    for slot in 0..4 {
+        p.state.gesture.slot = slot;
+        for tick in 1..=49 {
+            p.state.tick = tick;
+            for alpha in [0., 0.5, 0.99] {
+                let q = p.pose(p.pullback(alpha), 0., alpha);
+                let (mut v, mut i) = (Vec::new(), Vec::new());
+                p.wave(&q, &mut Batch(&mut v, &mut i), alpha);
+                assert!(v.len() <= 4096 && i.len() <= 12288);
+                assert!(v.iter().flatten().all(|x| x.is_finite()));
+                assert!(i.iter().all(|&j| (j as usize) < v.len()));
+                if tick == IMPACT + 3 && alpha == 0.5 {
+                    let mut front = Vec::new();
+                    super::super::pressure::front(
+                        &mut Batch(&mut front, &mut Vec::new()),
+                        &p.state.gesture,
+                        p.range,
+                        2.5,
+                    );
+                    assert!(!front.is_empty() && !samples.contains(&front));
+                    samples.push(front);
+                }
+            }
+        }
+    }
+    assert_eq!(samples.len(), 4);
+}
+#[test]
+fn pressure_is_visual_only_and_stays_within_the_prop_budget() {
+    use super::super::fx::Batch;
+    let (mut p, mut g) = setup();
+    let cfg = p.companion.as_mut().unwrap();
+    cfg.continuous_grip = true;
+    cfg.pressure_waves = true;
+    p.state.autonomous.count = 0;
+    p.state.autonomous.shot = 8;
+    let before = p.center();
+    for t in 0..31 {
+        if t == 7 {
+            g.reload = 1.47;
+        }
+        if t > 7 {
+            g.reload = (g.reload - super::super::super::STEP).max(0.);
+        }
+        for alpha in [0., 0.25, 0.5, 0.75] {
+            let Some(pose) = p.companion_pose(alpha) else {
+                continue;
+            };
+            let (mut v, mut indices) = (vec![], vec![]);
+            p.companion_effects(&pose, &mut Batch(&mut v, &mut indices), alpha);
+            assert!(v.len() < 1024 && v.iter().flatten().all(|x| x.is_finite()));
+            assert!(indices.iter().all(|&i| (i as usize) < v.len()));
+            if t == 0 {
+                assert!(v.len() > 13 * 8);
+            }
+            assert_eq!(p.center(), before);
+        }
+        advance(&mut p, &mut g, 1);
+    }
+    assert_eq!(g.ammo, 5);
 }
 #[test]
 fn invalid_track_and_reversed_delay_are_rejected() {

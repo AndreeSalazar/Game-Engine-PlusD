@@ -19,13 +19,23 @@ impl State {
     pub(super) fn return_time(&self) -> u16 {
         if self.giant { 48 } else { 21 }
     }
-    fn action(&self) -> Option<(usize, f32)> {
-        let t = self.age as f32;
+    fn action(&self, c: &Profile, alpha: f32) -> Option<(usize, f32)> {
+        let t = self.age as f32 + alpha;
         Some(match self.mode {
+            Mode::Held if c.continuous_grip && self.shot > 0 => {
+                // The first and third tick coincide at the ready pose. A burst
+                // can restart after two ticks without resetting the wrists.
+                let age = f32::from(8 - self.shot) + alpha;
+                (0, (age + 0.7) / 8.7)
+            }
             Mode::Held if self.shot > 0 => (
                 0,
                 [0., 0.92, 0.79, 0.64, 0.54, 0.44, 0.31, 0.23, 0.16][self.shot as usize],
             ),
+            Mode::Held if c.continuous_grip && self.reload > 0. && self.reload_start > 0. => {
+                let left = (self.reload - self.reload_step * alpha).max(0.);
+                (2, (1. - left / self.reload_start).clamp(0., 1.))
+            }
             Mode::Held if self.reload > 0. => (2, 1. - self.reload),
             Mode::Held => return None,
             Mode::Approach => (1, (t / 20.).min(0.5)),
@@ -33,9 +43,24 @@ impl State {
             _ => (1, 0.5),
         })
     }
-    fn held(&self, c: &Profile, p: Point, yaw: f32) -> Pose {
-        let (slot, u) = self.action().unwrap_or((0, 0.));
-        let [x, y, z, h, v] = c.paths[slot][(u * 49.).round().clamp(0., 49.) as usize];
+    fn held(&self, c: &Profile, p: Point, yaw: f32, alpha: f32) -> Pose {
+        let (slot, u) = self.action(c, alpha).unwrap_or((0, 0.));
+        let sample = (u * 49.).clamp(0., 49.);
+        let path = &c.paths[slot];
+        let [x, y, z, h, v] = if c.continuous_grip {
+            let lo = sample as usize;
+            let a = path[lo];
+            let b = path[(lo + 1).min(49)];
+            std::array::from_fn(|i| {
+                if i == 3 {
+                    angle(a[i], b[i], sample.fract())
+                } else {
+                    mix(a[i], b[i], sample.fract())
+                }
+            })
+        } else {
+            path[sample.round() as usize]
+        };
         Pose {
             center: local(p, yaw, x, y, z),
             heading: yaw + h,
@@ -43,7 +68,7 @@ impl State {
             scale: 0.976,
             jaw: 0.05
                 + if self.shot > 0 {
-                    0.32 * (self.shot as f32 / 8.).powi(3)
+                    0.32 * ((self.shot as f32 - alpha) / 8.).powi(3)
                 } else {
                     0.22 * (u * TAU * 3.).sin().abs()
                 },
@@ -60,12 +85,12 @@ impl State {
     fn growth(&self, c: &Profile) -> f32 {
         1.15 + 1.16 * (self.full as f32 / c.capacity as f32)
     }
-    pub(super) fn pose(&self, c: &Profile, p: Point, yaw: f32) -> Pose {
-        let mut q = self.held(c, p, yaw);
+    pub(super) fn pose(&self, c: &Profile, p: Point, yaw: f32, alpha: f32) -> Pose {
+        let mut q = self.held(c, p, yaw, alpha);
         if self.mode == Mode::Held {
             return q;
         }
-        let t = self.age as f32;
+        let t = self.age as f32 + alpha;
         if self.mode == Mode::Return {
             let u = t / self.return_time() as f32;
             let lift = smooth(u / 0.37);
@@ -123,12 +148,12 @@ impl State {
     }
 }
 impl Pulse {
-    pub(in super::super) fn companion_attachment_weight(&self) -> f32 {
+    pub(in super::super) fn companion_attachment_weight(&self, alpha: f32) -> f32 {
         if self.companion.is_none() {
             return 0.;
         }
         let a = &self.state.autonomous;
-        let t = a.age as f32;
+        let t = a.age as f32 + alpha;
         match a.mode {
             Mode::Held => 1.,
             Mode::Approach => 1. - smooth(t / 10.),
@@ -136,9 +161,9 @@ impl Pulse {
             _ => 0.,
         }
     }
-    pub(in super::super) fn companion_phase(&self) -> Option<f32> {
-        self.companion.as_ref()?;
-        let (slot, u) = self.state.autonomous.action()?;
+    pub(in super::super) fn companion_phase(&self, alpha: f32) -> Option<f32> {
+        let c = self.companion.as_ref()?;
+        let (slot, u) = self.state.autonomous.action(c, alpha)?;
         Some((4. + slot as f32 + u.min(0.9999)) / 8.)
     }
     pub(in super::super) fn companion_frame(&self, alpha: f32) -> Option<V> {
@@ -156,14 +181,14 @@ impl Pulse {
         let sky = if a.giant { smooth(t / 18.) * w } else { 0. };
         Some([1.1 * w + 2.5 * sky, 0.29 * w + 2.12 * sky, 0.25 * w])
     }
-    pub(in super::super) fn companion_pose(&self) -> Option<Pose> {
+    pub(in super::super) fn companion_pose(&self, alpha: f32) -> Option<Pose> {
         let c = self.companion.as_ref()?;
         if self.active() {
             return None;
         }
         let a = &self.state.autonomous;
-        a.action()?;
-        Some(a.pose(c, self.state.player, self.state.yaw))
+        a.action(c, alpha)?;
+        Some(a.pose(c, self.state.player, self.state.yaw, alpha))
     }
     /// A compact yellow status glyph, not a change to the model or its actions.
     pub(in super::super) fn hunger_marker(&self, ammo: u8, b: &mut Batch<'_>) {
@@ -176,8 +201,8 @@ impl Pulse {
         let q = self
             .state
             .autonomous
-            .held(c, self.state.player, self.state.yaw);
-        let [x, y, z] = self.visual_point([0.; 3], q.center, 1., self.visual_weight());
+            .held(c, self.state.player, self.state.yaw, 0.);
+        let [x, y, z] = self.visual_point([0.; 3], q.center, 1., self.visual_weight(0.));
         let (s, k) = self.state.yaw.sin_cos();
         // Two opposing amber arcs; the open center stays clear of the model.
         let organic = c.hunger_style == super::HungerStyle::Organic;
@@ -205,10 +230,10 @@ impl Pulse {
             }
         }
     }
-    pub(in super::super) fn companion_effects(&self, q: &Pose, b: &mut Batch<'_>) {
+    pub(in super::super) fn companion_effects(&self, q: &Pose, b: &mut Batch<'_>, alpha: f32) {
         let Some(c) = &self.companion else { return };
         let a = &self.state.autonomous;
-        let t = a.age as f32;
+        let t = a.age as f32 + alpha;
         let (sn, cs) = q.pitch.sin_cos();
         let point = |x: f32, y: f32, z: f32| {
             local(
@@ -220,7 +245,7 @@ impl Pulse {
             )
         };
         let original_point = point;
-        let weight = self.visual_weight();
+        let weight = self.visual_weight(alpha);
         let point = |x: f32, y: f32, z: f32| {
             self.visual_point([z, -x, y], original_point(x, y, z), 1., weight)
         };
@@ -229,6 +254,9 @@ impl Pulse {
         let gold = [5.1, 1.33, 0.34];
         let cyan = [0.12, 1.65, 2.2];
         if a.mode == Mode::Held {
+            if c.pressure_waves && a.shot > 0 {
+                super::super::pressure::muzzle(b, point, f32::from(8 - a.shot) + alpha);
+            }
             if a.shot >= 7 {
                 let k = if a.shot == 8 { 1. } else { 0.33 };
                 for j in 0..13 {
@@ -237,10 +265,31 @@ impl Pulse {
                     b.filament(mouth, tip, 0.024 * k, if j % 2 == 0 { gold } else { red });
                 }
                 b.filament(mouth, point(0., 0., 0.47 + k * 0.78), 0.054 * k, gold);
-            } else if a.reload > 0. {
+            } else if a.reload > 0. && (!c.continuous_grip || a.shot == 0) {
+                let reload = if c.continuous_grip {
+                    1. - a.action(c, alpha).map_or(0., |(_, u)| u)
+                } else {
+                    a.reload
+                };
+                if c.pressure_waves {
+                    // A small pressure lock crosses the sliding palm on contact.
+                    let lock = ((1. - reload) * 49. - 33.) / 7.;
+                    if (0.0..1.).contains(&lock) {
+                        let r = 0.084 + 0.15 * lock;
+                        let ring = |j: usize| {
+                            let (sn, cs) = (j as f32 * TAU / 26. + lock).sin_cos();
+                            point(r * cs, r * sn, 0.205 + lock * 0.08)
+                        };
+                        for j in 0..26 {
+                            if j % 13 < 10 {
+                                b.filament(ring(j), ring(j + 1), 0.011 * (1. - lock), gold);
+                            }
+                        }
+                    }
+                }
                 for j in 0..28 {
-                    let u = (j as f32 / 28. - a.reload * 1.5).rem_euclid(1.);
-                    let (s, v) = (u * TAU * 2. + a.reload * 11.).sin_cos();
+                    let u = (j as f32 / 28. - reload * 1.5).rem_euclid(1.);
+                    let (s, v) = (u * TAU * 2. + reload * 11.).sin_cos();
                     b.spark(
                         point(s * 0.119, v * 0.119, 0.36 - 0.56 * u),
                         [0.; 3],

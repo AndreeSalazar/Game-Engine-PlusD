@@ -536,7 +536,7 @@ impl Mission {
     pub(crate) fn actor_presentation(&self) -> (Option<f32>, Option<f32>) {
         self.resonance
             .as_ref()
-            .map_or((None, None), resonance::Pulse::presentation)
+            .map_or((None, None), |p| p.presentation(&self.game))
     }
     pub fn hud(&mut self, window: &Window) {
         let g = &mut self.game;

@@ -37,7 +37,7 @@ fn cover_cone_range_and_recovery() {
         p.tick(&mut g, [0.; 2], 0., &walls, 3.);
     }
     assert_eq!(p.state.tick, 0);
-    assert_eq!(p.pullback(), 0.);
+    assert_eq!(p.pullback(0.), 0.);
     p.reset();
     assert!(p.state.deaths.is_empty());
 }

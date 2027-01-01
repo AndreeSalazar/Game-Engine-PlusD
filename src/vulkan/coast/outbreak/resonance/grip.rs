@@ -34,15 +34,25 @@ fn world(p: &Pulse, x: f32, y: f32, z: f32) -> V {
     ]
 }
 impl Track {
-    fn sample(&self, p: &Pulse) -> &[f32; 12] {
+    fn sample(&self, p: &Pulse, alpha: f32) -> [f32; 12] {
         let tick = if p.active() { p.state.tick } else { 0 };
-        &self.clips[p.state.gesture.slot][usize::from(tick)]
+        let clip = &self.clips[p.state.gesture.slot];
+        let a = clip[usize::from(tick)];
+        let b = clip[usize::from((tick + 1).min(RETURN))];
+        if alpha == 0. {
+            return a;
+        }
+        std::array::from_fn(|j| {
+            let d = b[j] - a[j];
+            let d = if j == 3 { d.sin().atan2(d.cos()) } else { d };
+            a[j] + d * alpha
+        })
     }
-    pub(super) fn free(&self, p: &Pulse) -> f32 {
-        self.sample(p)[5]
+    pub(super) fn free(&self, p: &Pulse, alpha: f32) -> f32 {
+        self.sample(p, alpha)[5]
     }
-    pub(super) fn attach(&self, p: &Pulse, pose: &mut Pose) {
-        let &[x, y, z, heading, pitch, f, ..] = self.sample(p);
+    pub(super) fn attach(&self, p: &Pulse, pose: &mut Pose, alpha: f32) {
+        let [x, y, z, heading, pitch, f, ..] = self.sample(p, alpha);
         if f == 1. {
             return;
         }
@@ -56,10 +66,10 @@ impl Track {
         pose.scale = mix(self.scale, pose.scale);
         pose.jaw = mix(0.05, pose.jaw);
     }
-    pub(super) fn tethers(&self, p: &Pulse, pose: &Pose, b: &mut Batch<'_>) {
-        let row = self.sample(p);
+    pub(super) fn tethers(&self, p: &Pulse, pose: &Pose, b: &mut Batch<'_>, alpha: f32) {
+        let row = self.sample(p, alpha);
         let f = row[5];
-        let t = f32::from(p.state.tick);
+        let t = f32::from(p.state.tick) + alpha;
         let pull = p.tension(t) * f;
         if pull > 0. {
             // Asymmetric arcs from the actual finger anchors to the living chamber.

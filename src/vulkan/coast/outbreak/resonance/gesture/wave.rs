@@ -6,9 +6,9 @@ const CORE: V = [4.2, 0.48, 0.19];
 const BLOOD: V = [3.1, 0.019, 0.084];
 const ICE: V = [0.09, 2.25, 2.9];
 impl Pulse {
-    pub(in super::super) fn wave(&self, p: &Pose, b: &mut Batch<'_>) {
+    pub(in super::super) fn wave(&self, p: &Pose, b: &mut Batch<'_>, alpha: f32) {
         let g = &self.state.gesture;
-        let t = f32::from(self.state.tick);
+        let t = f32::from(self.state.tick) + alpha;
         let age = t - f32::from(IMPACT + 1);
         let (s, c) = p.heading.sin_cos();
         let (sp, cp) = p.pitch.sin_cos();
@@ -21,7 +21,7 @@ impl Pulse {
             ]
         };
         // Six tendons unfurl from the jaw plane. On return they wind in reverse.
-        let k = self.pullback();
+        let k = self.pullback(alpha);
         let tight = smooth((t - 12.) / 6.) * (1. - smooth(age / 5.));
         for arm in 0..6 {
             let angle = arm as f32 * TAU / 6.;
@@ -41,6 +41,10 @@ impl Pulse {
                     if arm % 3 == 0 { ICE } else { BLOOD },
                 );
             }
+        }
+        let shaped = self.pressure_waves();
+        if shaped {
+            super::super::pressure::front(b, g, self.range, age);
         }
         if !(0.0..16.).contains(&age) {
             return;
@@ -81,7 +85,7 @@ impl Pulse {
             }
         }
         // A focused wedge, travelling crescent, opposed pressure fronts or a crown.
-        let bands = [1, 2, 2, 3][g.slot];
+        let bands = if shaped { 0 } else { [1, 2, 2, 3][g.slot] };
         for band in 0..bands {
             let u = (age + 1. - band as f32 * 2.) / 14.;
             if !(0.0..1.).contains(&u) {

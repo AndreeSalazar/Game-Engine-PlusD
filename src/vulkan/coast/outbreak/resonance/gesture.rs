@@ -8,11 +8,11 @@ pub(super) struct Gesture {
     pub(super) slot: usize,
     casts: u32,
     size: f32,
-    bias: f32,
+    pub(super) bias: f32,
     pub(super) origin: Point,
     pub(super) heading: f32,
-    contacts: [V; 8],
-    count: usize,
+    pub(super) contacts: [V; 8],
+    pub(super) count: usize,
 }
 pub(super) fn in_cone(p: Point, s: f32, c: f32, q: Point, range: f32, walls: &[Wall]) -> bool {
     let d = distance(p, q);
@@ -68,8 +68,8 @@ impl Pulse {
         }
         Ok(())
     }
-    pub(super) fn phase(&self) -> f32 {
-        let u = f32::from(self.state.tick) / f32::from(RETURN);
+    pub(super) fn phase(&self, alpha: f32) -> f32 {
+        let u = (f32::from(self.state.tick) + alpha).min(f32::from(RETURN)) / f32::from(RETURN);
         if self.quartet {
             (self.state.gesture.slot as f32 + u.min(0.9999))
                 / if self.companion.is_some() { 8. } else { 4. }
@@ -135,7 +135,7 @@ impl Pulse {
             return frame;
         }
         if !self.quartet {
-            let k = self.pullback();
+            let k = self.pullback(0.);
             return [2.45 * k, 0.52 * k, 0.];
         }
         if !self.active() {
@@ -168,9 +168,9 @@ impl Pulse {
             k * (pan + q.bias * 0.6),
         ]
     }
-    pub(super) fn pose(&self, k: f32, beat: f32) -> Pose {
+    pub(super) fn pose(&self, k: f32, beat: f32, alpha: f32) -> Pose {
         let q = &self.state.gesture;
-        let t = f32::from(self.state.tick);
+        let t = f32::from(self.state.tick) + alpha;
         let u = smooth((t - 9.) / 14.);
         let snap = smooth((t - 17.) / 3.) * (1. - smooth((t - 20.) / 6.));
         let recoil = smooth((t - 19.) / 2.) * (1. - smooth((t - 21.) / 7.));
@@ -243,8 +243,8 @@ impl Pulse {
             jaw: 0.05 + beat * 0.105 + k * jaw,
         };
         if let Some(track) = &self.grip {
-            track.attach(self, &mut pose);
-            let effort = self.tension(t) * track.free(self);
+            track.attach(self, &mut pose, alpha);
+            let effort = self.tension(t) * track.free(self, alpha);
             pose.pitch += effort * (0.043 * (2.27 * t).sin() - 0.06);
             pose.jaw += effort * (0.12 * (2.68 * t).sin() - 0.25);
             pose.center[1] += effort * (0.051 * (2.04 * t).cos() - 0.21);

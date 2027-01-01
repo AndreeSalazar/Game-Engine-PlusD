@@ -103,7 +103,7 @@ impl Batch<'_> {
 }
 impl Pulse {
     pub(super) fn center(&self) -> V {
-        self.pose(self.pullback(), 0.).center
+        self.pose(self.pullback(0.), 0., 0.).center
     }
     pub(in super::super) fn draw(
         &self,
@@ -120,23 +120,24 @@ impl Pulse {
             rest.resize(v.len(), [-1., -1., 0.]);
         }
         // A skinned compact prop is already visible in the actor pass outside the cast.
-        let extra = self.companion_pose();
+        let alpha = self.render_alpha(g);
+        let extra = self.companion_pose(alpha);
         if extra.is_none() && !self.active() && (self.grip.is_some() || g.enemies.is_empty()) {
             return;
         }
-        let k = self.pullback();
+        let k = self.pullback(alpha);
         let time = g.clock;
         let beat = (time * 8.).sin().max(0.).powi(4);
         let t = f32::from(self.state.tick);
         let independent = extra.is_some();
         let warm = if independent { self.feeding_tint() } else { 0. };
-        let pose = extra.unwrap_or_else(|| self.pose(k, beat));
+        let pose = extra.unwrap_or_else(|| self.pose(k, beat, alpha));
         let ctr = pose.center;
         let (s, c) = pose.heading.sin_cos();
         let (sp, cp) = pose.pitch.sin_cos();
         let scale = pose.scale;
         let jaw = pose.jaw;
-        let attached = self.visual_weight();
+        let attached = self.visual_weight(alpha);
         for (idx, part) in self.parts.iter().enumerate() {
             let base = v.len() as u32;
             let (st, ct) = ((idx as f32 - 1.) * TAU / 6.).sin_cos();
@@ -216,12 +217,12 @@ impl Pulse {
             i.extend(part.i.iter().map(|n| base + n));
         }
         if independent {
-            self.companion_effects(&pose, &mut Batch(v, i));
+            self.companion_effects(&pose, &mut Batch(v, i), alpha);
             return;
         }
         if let Some(track) = &self.grip {
-            track.tethers(self, &pose, &mut Batch(v, i));
-            if track.free(self) < 0.05 {
+            track.tethers(self, &pose, &mut Batch(v, i), alpha);
+            if track.free(self, alpha) < 0.05 {
                 return;
             }
         }
@@ -230,7 +231,7 @@ impl Pulse {
         }
         let mut fx = Batch(v, i);
         if self.quartet {
-            self.wave(&pose, &mut fx);
+            self.wave(&pose, &mut fx, alpha);
         }
         let (s, c) = self.state.yaw.sin_cos();
         for arm in 0..6 {

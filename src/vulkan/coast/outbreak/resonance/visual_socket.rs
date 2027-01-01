@@ -100,19 +100,22 @@ impl Pulse {
             .and_then(|r| Snapshot::from_palette(r, rows, origin, yaw));
         let changed = self.visual_socket != next;
         self.visual_socket = next;
-        changed
-            && (self.active()
-                || (self.companion_phase().is_some() && self.visual_weight() > 0.)
-                || self.hungry(ammo))
+        // A detached prop can still be moving while the support pose is held.
+        // Only refresh this independent layer, never the resident crowd.
+        (self.continuous_grip() && (self.active() || self.companion_phase(0.).is_some()))
+            || changed
+                && (self.active()
+                    || (self.companion_phase(0.).is_some() && self.visual_weight(0.) > 0.)
+                    || self.hungry(ammo))
     }
-    pub(super) fn visual_weight(&self) -> f32 {
+    pub(super) fn visual_weight(&self, alpha: f32) -> f32 {
         if self.visual_socket.is_none() {
             return 0.;
         }
         if self.active() {
-            return self.grip.as_ref().map_or(0., |g| 1. - g.free(self));
+            return self.grip.as_ref().map_or(0., |g| 1. - g.free(self, alpha));
         }
-        self.companion_attachment_weight()
+        self.companion_attachment_weight(alpha)
     }
     pub(super) fn visual_point(&self, authored: V, original: V, w: f32, weight: f32) -> V {
         let Some(s) = self.visual_socket else {

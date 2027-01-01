@@ -78,15 +78,15 @@ fn pose_ranges_and_wave_budget_hold_through_recovery() {
         assert_eq!(p.state.gesture.count, 8);
         for t in 1..=RETURN {
             p.state.tick = t;
-            let phase = ((1. + p.phase()) - 1.) * 4.;
+            let phase = ((1. + p.phase(0.)) - 1.) * 4.;
             assert_eq!(phase.floor() as usize, slot);
-            let pose = p.pose(p.pullback(), 0.);
+            let pose = p.pose(p.pullback(0.), 0., 0.);
             if t == 20 {
                 heights.push(pose.center[1]);
             }
             assert!(p.framing(0.5).iter().all(|x| x.is_finite()));
             let (mut v, mut i) = (Vec::new(), Vec::new());
-            p.wave(&pose, &mut Batch(&mut v, &mut i));
+            p.wave(&pose, &mut Batch(&mut v, &mut i), 0.);
             assert!(v.len() <= 4096 && i.len() <= 12288);
             assert!(v.iter().flatten().all(|x| x.is_finite()));
             assert!(i.iter().all(|&j| (j as usize) < v.len()));

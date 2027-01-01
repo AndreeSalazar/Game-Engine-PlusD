@@ -7,6 +7,7 @@ mod gesture;
 mod grip;
 mod physics;
 mod presentation;
+mod pressure;
 mod visual;
 mod visual_socket;
 use super::{Enemy, Game, Point, Wall, clear, distance};
@@ -154,7 +155,7 @@ impl Pulse {
     pub(super) fn has_visuals(&self, ammo: u8) -> bool {
         self.active()
             || self.state.physical.visible()
-            || self.companion_phase().is_some()
+            || self.companion_phase(0.).is_some()
             || self.hungry(ammo)
     }
     pub(super) fn organic_enabled(&self) -> bool {
@@ -163,14 +164,24 @@ impl Pulse {
     pub(super) fn presentation_enabled(&self) -> bool {
         self.presentation.is_some()
     }
-    pub(super) fn presentation(&self) -> (Option<f32>, Option<f32>) {
+    // Interpolate presentation only. The contact/physics queries always sample
+    // an integer tick and never depend on the monitor refresh rate.
+    fn render_alpha(&self, game: &Game) -> f32 {
+        if self.continuous_grip() {
+            (game.accumulator / super::STEP).clamp(0., 1.)
+        } else {
+            0.
+        }
+    }
+    pub(super) fn presentation(&self, game: &Game) -> (Option<f32>, Option<f32>) {
         let Some(p) = &self.presentation else {
             return (None, None);
         };
+        let alpha = self.render_alpha(game);
         (
             (p.action && self.active())
-                .then(|| self.phase())
-                .or_else(|| self.companion_phase()),
+                .then(|| self.phase(alpha))
+                .or_else(|| self.companion_phase(alpha)),
             Some(self.state.meter.fraction()),
         )
     }
@@ -215,8 +226,8 @@ impl Pulse {
             _ => " · Recuperando",
         }
     }
-    pub(super) fn pullback(&self) -> f32 {
-        let t = f32::from(self.state.tick);
+    pub(super) fn pullback(&self, alpha: f32) -> f32 {
+        let t = f32::from(self.state.tick) + alpha;
         smooth(t / 16.) * (1. - smooth((t - 30.) / 19.))
     }
     pub(super) fn tick(&mut self, g: &mut Game, p: Point, yaw: f32, walls: &[Wall], delay: f32) {
