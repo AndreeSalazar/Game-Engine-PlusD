@@ -327,6 +327,8 @@ El [plan H0-H7](docs/PLAN-MADUREZ-HIBRIDA.md) documenta las rutas optativas de R
 
 [Director temporal GPU 0.1](docs/DIRECTOR-TEMPORAL-01.md): cinco intervalos de composición, contratos de fallback y RVS sin duplicar motor.
 
+[RVS-AO 0.1](docs/RVS-AO-01.md): tres candidatos auditados, fallback exacto en zonas rechazadas; no promovidos por coste.
+
 [Estabilidad dura](docs/ESTABILIDAD-DURA-01.md): examen continuo automatizado, presupuestos, percentiles y puerta de misión.
 
 [M42 Marcha viva](docs/M42-MARCHA-VIVA.md): pulido de locomocion equipada, banco Blender y comparacion Vulkan.
