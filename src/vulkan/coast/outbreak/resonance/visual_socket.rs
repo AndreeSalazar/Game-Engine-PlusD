@@ -50,15 +50,12 @@ fn world(v: V, origin: V, yaw: f32, w: f32) -> V {
 impl Snapshot {
     fn from_palette(r: &Recipe, rows: &[[f32; 12]], origin: V, yaw: f32) -> Option<Self> {
         let row = rows.get(r.joint)?;
-        let mut out = [[0.; 4]; 3];
-        for j in 0..4 {
+        let columns: [V; 4] = std::array::from_fn(|j| {
             let w = if j == 3 { 1. } else { 0. };
             let v = std::array::from_fn(|i| r.mount[i][j]);
-            let v = world(point(row, v, w), origin, yaw, w);
-            for i in 0..3 {
-                out[i][j] = v[i];
-            }
-        }
+            world(point(row, v, w), origin, yaw, w)
+        });
+        let out: [[f32; 4]; 3] = std::array::from_fn(|i| std::array::from_fn(|j| columns[j][i]));
         let mut hands = [[0.; 3]; 2];
         for (i, v) in hands.iter_mut().enumerate() {
             *v = world(
