@@ -1,5 +1,9 @@
 //! Owner-carril for sector streaming, activation and deferred Vulkan retirement.
 use super::{Coast, Error, Present, Window, WorldLighting, world_lighting_eligible};
+
+fn stream_phase(frame: u32) -> &'static str {
+    if frame == 0 { "initial" } else { "travel" }
+}
 impl Coast {
     pub(crate) fn prime_cold_stream(&mut self, pos: [f32; 2]) {
         if self.world_walk
@@ -16,7 +20,9 @@ impl Coast {
         pos: [f32; 2],
         forecast: [f32; 2],
         present: &mut Present<Window>,
+        frame: u32,
     ) -> Result<(), Box<dyn Error>> {
+        let phase = stream_phase(frame);
         if let Some(cache) = &mut self.stream_cache {
             if cache.vectorial_enabled() {
                 cache.observe_previous_view(pos, present.previous_scene_view());
@@ -25,7 +31,7 @@ impl Coast {
             for id in cache.gpu_expired(&self.layers, pos, forecast) {
                 present.release_world_layer(id)?;
                 cache.gpu_revoke(id);
-                eprintln!("C07_GPU_REVOKE id={id}");
+                eprintln!("C07_GPU_REVOKE id={id} frame={frame} phase={phase}");
             }
         }
         let cold = self.lvc_pilot.is_none()
@@ -61,14 +67,14 @@ impl Coast {
                     cache.gpu_release(id);
                     layer.resident = true;
                     eprintln!(
-                        "C07_GPU_ACTIVATE id={id} activate_us={} pos_x={} pos_z={}",
+                        "C07_GPU_ACTIVATE id={id} activate_us={} pos_x={} pos_z={} frame={frame} phase={phase}",
                         timer.elapsed().as_micros(),
                         pos[0],
                         pos[1]
                     );
                     if self.loading_audit {
                         eprintln!(
-                            "C07_STREAM id={id} hit=true prepare_us=0 upload_us=0 pos_x={} pos_z={}",
+                            "C07_STREAM id={id} hit=true prepare_us=0 upload_us=0 pos_x={} pos_z={} frame={frame} phase={phase}",
                             pos[0], pos[1]
                         );
                     }
@@ -116,7 +122,7 @@ impl Coast {
                 }
                 if let Some(t) = upload {
                     eprintln!(
-                        "C07_STREAM id={id} hit={hit} prepare_us={prepare_us} upload_us={} pos_x={} pos_z={}",
+                        "C07_STREAM id={id} hit={hit} prepare_us={prepare_us} upload_us={} pos_x={} pos_z={} frame={frame} phase={phase}",
                         t.elapsed().as_micros(),
                         pos[0],
                         pos[1]
@@ -136,6 +142,9 @@ impl Coast {
                     c.reset_temporal();
                 }
                 eprintln!("Paseo · descargar {}", layer.file);
+                if self.loading_audit {
+                    eprintln!("C07_RELEASE id={id} frame={frame} phase={phase}");
+                }
             }
         }
         if cold {
@@ -218,7 +227,7 @@ impl Coast {
                             eprintln!("C07_GPU_STAGE_DISABLED: {e}");
                         } else {
                             eprintln!(
-                                "C07_GPU_STAGE id={id} upload_us={} pos_x={} pos_z={}",
+                                "C07_GPU_STAGE id={id} upload_us={} pos_x={} pos_z={} frame={frame} phase={phase}",
                                 timer.elapsed().as_micros(),
                                 pos[0],
                                 pos[1]
@@ -243,5 +252,17 @@ impl Coast {
             result?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stream_phase;
+
+    #[test]
+    fn classification_uses_frame_not_camera_position() {
+        assert_eq!(stream_phase(0), "initial");
+        assert_eq!(stream_phase(1), "travel");
+        assert_eq!(stream_phase(u32::MAX), "travel");
     }
 }

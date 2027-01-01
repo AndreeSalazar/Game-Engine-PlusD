@@ -706,7 +706,8 @@ fn run() -> Result<(), Box<dyn Error>> {
                         let mut view = session.prepare_frame(
                             &mut current.present,
                             window,
-                            replay.then_some(current.frames),
+                            current.frames,
+                            replay,
                             lv_lifecycle.is_some() || cine_temporal.is_some(),
                         )?;
                         if load_audit.enabled() {

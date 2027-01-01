@@ -223,9 +223,11 @@ impl Session {
         &mut self,
         present: &mut Present<Window>,
         window: &Window,
-        replay: Option<u32>,
+        frame: u32,
+        replay: bool,
         lifecycle_fixture: bool,
     ) -> Result<TerrainView, Box<dyn Error>> {
+        let replay = replay.then_some(frame);
         let view = if lifecycle_fixture {
             // This fixture has no walking actor or authored animation. The
             // lifecycle script changes its geometry and camera by frame number.
@@ -370,7 +372,7 @@ impl Session {
             c.listen_world_life(view.basis[0], view.basis[1], replay.is_some());
             let pos = [view.basis[0][0], view.basis[0][2]];
             let forecast = core::array::from_fn(|i| pos[i] + self.velocity[i] * 2.0);
-            c.stream(pos, forecast, present)?;
+            c.stream(pos, forecast, present, frame)?;
             if let Some(mission) = &mut c.outbreak {
                 mission.hud(window);
             }
