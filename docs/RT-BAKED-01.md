@@ -38,3 +38,11 @@ Comandos `cargo test --offline --locked -p plusd-lvc`, `cargo clippy --offline -
 ## 0.3: primer bake Vulkan, resultado y control de geometría (laboratorio)
 
 Rama `lab/rt-baked-probe-01` b57aff3: bake CPU del campo de 16 sondas con oclusión por AABB, material óptico mate, 10 capturas 1080p, A/B máximo 2 RGB8, noche/lejos e híbrido máximo 1. Control cero modifica 434.204 píxeles, cero VUID. Regresión 437 máximo 1. A/B/B/A con malla idéntica: GPU total 7.78895→7.15865 ms (-8.09%), escena 3.63735→2.9598 ms. Pero el control de 4 triángulos dinámico reproduce el resultado y es más barato que el bake por vértice denso (6.7519→7.04825 ms, +4.39%). El coste geométrico consume el beneficio: conservar el piloto en rama local, NO promover shader temporal. Siguiente ruta: lightmap lineal independiente con UV2 sobre geometría mínima. [Informe detallado en esa rama: RT-BAKED-PROBE-01.md].
+
+## 0.4/0.5: lightmap y difusa fija, cuatro triángulos (laboratorio)
+
+`lab/rt-baked-lightmap-01` 7318a69: textura RGBA8 512x256, 4 mips, 680 KiB payload/684 KiB local añadido, 4 triángulos. A/B calidad día/lejos/noche max2/1/1 RGB8 (A/A inicial un pixel max2, repetición max1). GPU base 6.613→6.540 ms con textura idéntica; vs sin textura 6.582→6.542 ms, p95 no consistente. 16 bloqueadores estáticos, mismo campo: 6.881→6.610 ms (-3.94%), escena 2.826→2.556 (-9.54%), max2 RGB8. Válido visualmente, no activar globalmente.
+
+`lab/rt-baked-static-diffuse-8bit` 2d9f8e9: clase material mate con aportación especular de lámparas locales explícitamente cero, ocho luces fijas; campo difuso fijo separado del campo de sondas. GPU 7.052→6.690 ms, pero dos píxeles de borde max8 -> gate visual fallido.
+
+`lab/rt-baked-static-diffuse-16bit` 81d702d: dos lightmaps RGBA16, cuatro triángulos, ocho lámparas, 16 bloqueadores. 10 capturas, todos los píxeles dentro de 1 RGB8 A/B, híbrido/lejos/noche. GPU 7.122→6.632 ms (-6.88%), escena 3.067→2.614 (-14.76%). P95 y P99 bajan en las dos repeticiones, no se certifica estabilidad general. 2.67 MiB de asignaciones reales de las dos imágenes locales. 112 backend + 1 ignorada y 246 app, Clippy con lints preexistentes delimitados. Los tres candidatos están aislados: aún se requiere descriptor dedicado, Loader de lightmaps por sector, versión y activación LVC real; no se instala el Runtime. Informes respectivos en sus ramas de lab.
