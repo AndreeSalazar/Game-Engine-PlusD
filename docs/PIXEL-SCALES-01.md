@@ -116,3 +116,7 @@ Evidencia privada No incluye/PIXEL-SCALES-20270101-121700.
 Siguiente: clasificar guías actuales y proteger durante giro y
 disocclusion; probar un efecto regional real con costo neto y A/B/B/A.
 No afirmar 480/240 en tiempo real por el mapa. Mantener 30/60 al final.
+## Estructura
+Resize separado del coordinador (present.rs 935 líneas) y constructor de escala
+movido a palette.rs (pipeline/mod.rs 985). 105 tests backend, Clippy preview y
+check sin preview correcto (dos avisos previos de budget), sin cambio funcional.

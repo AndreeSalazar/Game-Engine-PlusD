@@ -312,6 +312,22 @@ impl PaletteSet {
     }
 }
 impl super::Pipeline {
+    pub(crate) fn new_spatial_upscale(
+        device: &ash::Device,
+        format: vk::Format,
+        images: &[vk::ImageView; 2],
+    ) -> Result<Self, Error> {
+        Self::create(
+            device,
+            format,
+            None,
+            images,
+            None,
+            None,
+            super::Flavor::SpatialUpscale,
+        )
+    }
+
     pub(crate) fn new_bloom_prefilter(
         device: &ash::Device,
         format: vk::Format,

@@ -102,22 +102,6 @@ impl Pipeline {
         )
     }
 
-    pub(crate) fn new_spatial_upscale(
-        device: &ash::Device,
-        format: vk::Format,
-        images: &[vk::ImageView; 2],
-    ) -> Result<Self, Error> {
-        Self::create(
-            device,
-            format,
-            None,
-            images,
-            None,
-            None,
-            Flavor::SpatialUpscale,
-        )
-    }
-
     pub(crate) fn new_software_ray(
         device: &ash::Device,
         format: vk::Format,
