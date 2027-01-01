@@ -53,6 +53,9 @@ pub(super) struct Cache {
     gpu_cap: usize,
     last_gpu_denied: Option<usize>,
     gpu_stage: plusd_loading::gpu::GpuStage,
+    gpu_cadence: Option<plusd_loading::gpu::OptionalCadence>,
+    cadence_previous: Option<(u32, Instant)>,
+    cadence_counts: [u64; 2],
 }
 fn bytes(mesh: &Prepared) -> usize {
     size_of_val(mesh.vertices.as_slice())
@@ -163,6 +166,16 @@ impl Cache {
                     }
                 })?;
         }
+        let gpu_cadence = match std::env::var("PLUSD_LOADING_GPU_CADENCE_HZ") {
+            Ok(raw) => Some(
+                raw.parse::<u16>()
+                    .ok()
+                    .and_then(plusd_loading::gpu::OptionalCadence::new)
+                    .ok_or_else(|| io::Error::other("invalid GPU cadence Hz"))?,
+            ),
+            Err(std::env::VarError::NotPresent) => None,
+            Err(e) => return Err(io::Error::other(e)),
+        };
         Ok(Self {
             jobs,
             results,
@@ -190,6 +203,9 @@ impl Cache {
                 * 1024,
             last_gpu_denied: None,
             gpu_stage: plusd_loading::gpu::GpuStage::new(64 * 1024 * 1024, 24, 8 * 1024 * 1024),
+            gpu_cadence,
+            cadence_previous: None,
+            cadence_counts: [0; 2],
         })
     }
     // Host-only LVC validation using the exact existing queue/reservation/decode.
@@ -388,6 +404,33 @@ impl Cache {
                     break;
                 }
             }
+        }
+    }
+    pub(super) fn observe_cadence(&mut self, frame: u32) {
+        let Some(gate) = &mut self.gpu_cadence else {
+            return;
+        };
+        let now = Instant::now();
+        let interval = self
+            .cadence_previous
+            .replace((frame, now))
+            .filter(|(id, _)| id.checked_add(1) == Some(frame))
+            .and_then(|(_, old)| now.checked_duration_since(old))
+            .and_then(|d| u32::try_from(d.as_micros()).ok());
+        gate.observe(interval);
+    }
+    pub(super) fn gpu_time_admitted(&mut self) -> bool {
+        let Some(gate) = &self.gpu_cadence else {
+            return true;
+        };
+        let allowed = gate.allows();
+        self.cadence_counts[usize::from(allowed)] =
+            self.cadence_counts[usize::from(allowed)].saturating_add(1);
+        allowed
+    }
+    pub(super) fn record_gpu_upload(&mut self, elapsed: std::time::Duration) {
+        if let Some(gate) = &mut self.gpu_cadence {
+            gate.record_upload(u32::try_from(elapsed.as_micros()).ok());
         }
     }
     pub(super) fn gpu_contains(&self, id: usize) -> bool {
@@ -677,6 +720,12 @@ impl Drop for Cache {
             eprintln!(
                 "C07_LV_LOADING_SUMMARY ranked_observations={} deferred_observations={}",
                 self.vectorial_ranked, self.vectorial_deferred
+            );
+        }
+        if self.gpu_cadence.is_some() {
+            eprintln!(
+                "C07_GPU_CADENCE admitted={} deferred={}",
+                self.cadence_counts[1], self.cadence_counts[0]
             );
         }
         if self.gpu_stage.peak() > 0 {

@@ -71,6 +71,56 @@ impl GpuStage {
         self.peak
     }
 }
+/// Time admission for OPTIONAL GPU staging. The caller supplies consecutive
+/// presented-frame intervals, not simulated dt nor a bottleneck diagnosis.
+pub struct OptionalCadence {
+    deadline_us: u32,
+    last_us: Option<u32>,
+    upload_us: u32,
+    safe: u8,
+    open: bool,
+}
+impl OptionalCadence {
+    pub fn new(hz: u16) -> Option<Self> {
+        (30..=240).contains(&hz).then(|| Self {
+            deadline_us: 1_000_000u32.div_ceil(u32::from(hz)),
+            last_us: None,
+            upload_us: 1500,
+            safe: 0,
+            open: false,
+        })
+    }
+    pub fn observe(&mut self, interval_us: Option<u32>) {
+        self.last_us = interval_us.filter(|&v| v > 0);
+        let Some(t) = self.last_us else {
+            self.safe = 0;
+            self.open = false;
+            return;
+        };
+        let scaled = u64::from(t) * 100;
+        let deadline = u64::from(self.deadline_us);
+        if scaled >= deadline * 90 {
+            self.open = false;
+            self.safe = 0;
+        } else if scaled <= deadline * 75 {
+            self.safe = self.safe.saturating_add(1).min(4);
+            self.open |= self.safe == 4;
+        } else {
+            self.safe = 0;
+        }
+    }
+    pub fn allows(&self) -> bool {
+        self.open
+            && self.last_us.is_some_and(|t| {
+                (u64::from(t) + u64::from(self.upload_us)) * 100 <= u64::from(self.deadline_us) * 90
+            })
+    }
+    pub fn record_upload(&mut self, elapsed_us: Option<u32>) {
+        // Retain observed worst cost for this session; no optimistic retry
+        // after an invalid measurement. Mandatory activation is unaffected.
+        self.upload_us = self.upload_us.max(elapsed_us.unwrap_or(u32::MAX));
+    }
+}
 /// Vulkan packed vertex payload (17 floats) and 32-bit indices.
 pub fn packed_geometry_bytes(vertices: usize, indices: usize) -> Option<usize> {
     vertices
@@ -80,6 +130,37 @@ pub fn packed_geometry_bytes(vertices: usize, indices: usize) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cadence_needs_margin_and_closes_on_missing_or_late_frame() {
+        assert!(OptionalCadence::new(0).is_none());
+        let mut g = OptionalCadence::new(60).unwrap();
+        for _ in 0..3 {
+            g.observe(Some(10000));
+            assert!(!g.allows());
+        }
+        g.observe(Some(10000));
+        assert!(g.allows());
+        g.observe(Some(15100));
+        assert!(!g.allows());
+        for _ in 0..4 {
+            g.observe(Some(10000));
+        }
+        assert!(g.allows());
+        g.observe(None);
+        assert!(!g.allows());
+        for _ in 0..4 {
+            g.observe(Some(12000));
+        }
+        assert!(g.allows());
+        g.record_upload(Some(4000));
+        assert!(!g.allows());
+        for _ in 0..4 {
+            g.observe(Some(10000));
+        }
+        assert!(g.allows());
+        g.record_upload(None);
+        assert!(!g.allows());
+    }
     #[test]
     fn bounded_and_single_release() {
         let mut b = GpuStage::new(16, 2, 8);

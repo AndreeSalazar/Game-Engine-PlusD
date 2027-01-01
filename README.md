@@ -319,6 +319,8 @@ El [plan H0-H7](docs/PLAN-MADUREZ-HIBRIDA.md) documenta las rutas optativas de R
 
 [L22 recorrido y telemetría](docs/LOADING-22-TRAVEL.md): 10/10 precargas durante viaje, etiquetas de fotograma y evaluación de anticipación GPU sin promover por FPS.
 
+[L23 cadencia MASTER](docs/LOADING-23-CADENCE.md): guardia optativa del trabajo GPU por tiempo, sin aplazar carga obligatoria y sin promover por FPS.
+
 [Estabilidad dura](docs/ESTABILIDAD-DURA-01.md): examen continuo automatizado, presupuestos, percentiles y puerta de misión.
 
 [M42 Marcha viva](docs/M42-MARCHA-VIVA.md): pulido de locomocion equipada, banco Blender y comparacion Vulkan.

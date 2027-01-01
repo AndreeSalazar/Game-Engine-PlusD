@@ -24,6 +24,7 @@ impl Coast {
     ) -> Result<(), Box<dyn Error>> {
         let phase = stream_phase(frame);
         if let Some(cache) = &mut self.stream_cache {
+            cache.observe_cadence(frame);
             if cache.vectorial_enabled() {
                 cache.observe_previous_view(pos, present.previous_scene_view());
             }
@@ -210,6 +211,7 @@ impl Coast {
         if let Some(cache) = &mut self.stream_cache {
             if !mandatory_upload
                 && let Some((id, n)) = cache.gpu_candidate(&self.layers, pos, forecast)
+                && cache.gpu_time_admitted()
                 && let Some(mesh) = cache.gpu_admit(id, n, present.loading_geometry_headroom())
             {
                 let timer = std::time::Instant::now();
@@ -226,6 +228,7 @@ impl Coast {
                             cache.gpu_disable();
                             eprintln!("C07_GPU_STAGE_DISABLED: {e}");
                         } else {
+                            cache.record_gpu_upload(timer.elapsed());
                             eprintln!(
                                 "C07_GPU_STAGE id={id} upload_us={} pos_x={} pos_z={} frame={frame} phase={phase}",
                                 timer.elapsed().as_micros(),
