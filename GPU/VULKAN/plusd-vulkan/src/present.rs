@@ -46,6 +46,8 @@ mod local_shadow;
 #[cfg(feature = "preview")]
 mod lvc;
 #[cfg(feature = "preview")]
+mod pass_helpers;
+#[cfg(feature = "preview")]
 mod passes;
 #[cfg(feature = "preview")]
 mod path_frame;
@@ -57,6 +59,8 @@ mod post_bloom;
 mod radiance_temporal;
 #[cfg(feature = "preview")]
 mod retire;
+#[cfg(feature = "preview")]
+mod spatial_scale;
 #[cfg(feature = "preview")]
 mod vrs_region;
 #[cfg(feature = "preview")]
@@ -263,6 +267,8 @@ impl PlanarTarget {
 }
 #[cfg(feature = "preview")]
 struct SceneFrame {
+    output_scale: Option<spatial_scale::OutputScale>,
+    render_extent: vk::Extent2D,
     glass_pipeline: Option<Pipeline>,
     glass_smoke: Option<smoke_pane::SmokePaneLayer>,
     compose: Pipeline,
@@ -862,7 +868,6 @@ impl<W> Present<W> {
         )?;
         #[cfg(feature = "preview")]
         if let Some(terrain) = &mut self.terrain {
-            let depth = FrameImage::new(&self.device, terrain.memory, next.extent(), DEPTH_FORMAT)?;
             let frame = SceneFrame::new(
                 &self.device,
                 terrain.memory,
@@ -873,11 +878,18 @@ impl<W> Present<W> {
                 self.glass_enabled,
                 self._context.device().vrs_region(),
                 post_bloom::linear_supported(&self.instance, self.physical),
+                terrain._ray_geometry.is_none()
+                    && spatial_scale::supported(&self.instance, self.physical, next.format()),
                 &terrain.previous_pose,
                 &self.pool,
                 self.queue,
             )?;
-            terrain.depth = depth;
+            terrain.depth = FrameImage::new(
+                &self.device,
+                terrain.memory,
+                frame.render_extent,
+                DEPTH_FORMAT,
+            )?;
             terrain.frame = frame;
         } else if self.pipeline.format != next.format() {
             let views: Vec<_> = self

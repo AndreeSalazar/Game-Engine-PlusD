@@ -4,7 +4,7 @@ use crate::core::Error;
 use ash::vk;
 
 const QUERIES: usize = COUNT + 1;
-const POST_MARKS: usize = 4;
+const POST_MARKS: usize = 5;
 const POST_SLICES: usize = POST_MARKS + 1;
 
 #[derive(Clone, Copy)]
@@ -14,6 +14,7 @@ pub(super) enum PostMark {
     Bloom,
     GlassSmoke,
     Base,
+    Overlay,
 }
 
 // Validate the subdivision against its enclosing interval in device ticks.
@@ -25,7 +26,7 @@ fn post_intervals(
     mask: u64,
     scale: f64,
 ) -> Option<[f64; POST_SLICES]> {
-    let points = [start, marks[0], marks[1], marks[2], marks[3], end];
+    let points = [start, marks[0], marks[1], marks[2], marks[3], marks[4], end];
     let ticks: [u64; POST_SLICES] =
         std::array::from_fn(|i| points[i + 1].wrapping_sub(points[i]) & mask);
     let total = end.wrapping_sub(start) & mask;
@@ -210,11 +211,11 @@ impl GpuTimer {
             );
             if self.post_detail {
                 if self.post_valid > 0 {
-                    let [radiance, bloom, glass_smoke, base, overlays] =
+                    let [radiance, bloom, glass_smoke, base, overlays, upscale] =
                         self.post_totals.map(|x| x / f64::from(self.post_valid));
                     let valid = self.post_valid;
                     eprintln!(
-                        "PlusD post_slices_ms valid={valid}/60 radiance={radiance:.4} bloom={bloom:.4} glass_smoke={glass_smoke:.4} base={base:.4} overlays={overlays:.4}"
+                        "PlusD post_slices_ms valid={valid}/60 radiance={radiance:.4} bloom={bloom:.4} glass_smoke={glass_smoke:.4} base={base:.4} overlays={overlays:.4} upscale={upscale:.4}"
                     );
                 } else {
                     eprintln!("PlusD post_slices_ms valid=0/60");
@@ -265,13 +266,13 @@ mod tests {
     #[test]
     fn post_slices_conserve_parent_across_wrap_and_reject_wrong_order() {
         assert_eq!(
-            post_intervals(250, [252, 254, 2, 4], 6, 255, 0.25),
-            Some([0.5, 0.5, 1., 0.5, 0.5])
+            post_intervals(250, [252, 254, 2, 4, 5], 6, 255, 0.25),
+            Some([0.5, 0.5, 1., 0.5, 0.25, 0.25])
         );
-        assert_eq!(post_intervals(10, [15, 13, 19, 21], 25, 255, 1.), None);
+        assert_eq!(post_intervals(10, [15, 13, 19, 21, 23], 25, 255, 1.), None);
         assert_eq!(
-            post_intervals(10, [10, 10, 10, 10], 10, 255, 1.),
-            Some([0.; 5])
+            post_intervals(10, [10, 10, 10, 10, 10], 10, 255, 1.),
+            Some([0.; 6])
         );
     }
 

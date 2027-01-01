@@ -2,6 +2,8 @@
 //! No API/driver dependencies. A rejected pixel must be drawn natively.
 #![no_std]
 
+pub mod output_spatial;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tier {
     Native,

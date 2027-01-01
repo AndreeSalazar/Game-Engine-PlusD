@@ -2,6 +2,7 @@ use super::{
     CameraData, Present,
     frame_history::FrameHistory,
     graph::{Pass, Plan},
+    pass_helpers::{continuous_view, pack_direction, render_seconds},
     timer::PostMark,
 };
 use ash::vk;
@@ -13,6 +14,20 @@ impl<W> Present<W> {
         attachment: vk::RenderingAttachmentInfo<'_>,
         info: vk::RenderingInfo<'_>,
     ) {
+        let output_info = info;
+        let scale = self
+            .terrain
+            .as_ref()
+            .and_then(|t| t.frame.output_scale.as_ref());
+        let render_extent = scale.map_or(self.swapchain.extent(), |s| s.inner);
+        let color = [scale.map_or(attachment, |s| attachment.image_view(s.color.view))];
+        if let Some(s) = scale {
+            s.color.color_transition(command, false);
+        }
+        let attachment = color[0];
+        let info = info
+            .render_area(vk::Rect2D::default().extent(render_extent))
+            .color_attachments(&color);
         let prepared = self
             .shadow_prepared
             .take()
@@ -727,7 +742,7 @@ impl<W> Present<W> {
             }
             rays.map_or(&self.pipeline, |rt| &rt.pipeline).draw(
                 command,
-                self.swapchain.extent(),
+                render_extent,
                 &self.actor_walk,
                 &compose_params,
                 &self.daylight,
@@ -764,7 +779,7 @@ impl<W> Present<W> {
                 path.record(
                     &self.device,
                     command,
-                    self.swapchain.extent(),
+                    render_extent,
                     attachment,
                     info,
                     (&cam, self.material_view),
@@ -826,7 +841,7 @@ impl<W> Present<W> {
             .map_or(&self.pipeline, |t| &t.frame.compose)
             .draw(
                 command,
-                self.swapchain.extent(),
+                render_extent,
                 &self.actor_walk,
                 &compose_params,
                 &compose_daylight,
@@ -940,13 +955,15 @@ impl<W> Present<W> {
         }
         // SAFETY: el mismo command buffer tiene una instancia de rendering abierta.
         unsafe { self.device.cmd_end_rendering(command) };
-        // Publish this frame as history after composition finishes reading it.
+        self.post_timestamp(command, camera, PostMark::Overlay);
+        self.finish_spatial_scale(command, output_info);
+        // Publish history after composition and output reconstruction read the scene.
         if let Some(t) = &self.terrain {
             if let Some(timer) = &self.timer {
                 timer.end(command, Pass::Compose);
             }
             t.frame
-                .publish_history(command, self.swapchain.extent(), camera.is_some());
+                .publish_history(command, render_extent, camera.is_some());
         }
         if self.terrain.is_some()
             && let Some(timer) = &self.timer
@@ -955,42 +972,5 @@ impl<W> Present<W> {
         }
     }
 }
-fn render_seconds(
-    frame: Option<u32>,
-    replay: bool,
-    actor_seconds: f32,
-    wall: impl FnOnce() -> f32,
-) -> f32 {
-    if let Some(frame) = frame {
-        frame as f32 / 60.0
-    } else if replay {
-        actor_seconds
-    } else {
-        wall()
-    }
-}
-
-fn pack_direction([x, y, z]: [f32; 3]) -> u32 {
-    let inverse = (x.abs() + y.abs() + z.abs()).recip();
-    let [mut u, mut v] = [x * inverse, y * inverse];
-    if z < 0.0 {
-        let sign = |value: f32| if value < 0.0 { -1.0 } else { 1.0 };
-        (u, v) = ((1.0 - v.abs()) * sign(u), (1.0 - u.abs()) * sign(v));
-    }
-    let words = [u, v].map(|value| (value.clamp(-1.0, 1.0) * 32767.0).round() as i16 as u16);
-    u32::from(words[0]) | (u32::from(words[1]) << 16)
-}
-
-fn continuous_view(current: &CameraData, previous: &CameraData) -> bool {
-    let travel_sq: f32 = (0..3)
-        .map(|axis| (current[0][axis] - previous[0][axis]).powi(2))
-        .sum();
-    let alignment: f32 = (0..3)
-        .map(|axis| current[3][axis] * previous[3][axis])
-        .sum();
-    let zoom_change = (current[1][3] - previous[1][3]).abs();
-    travel_sq <= 4.0 && alignment >= 0.866 && zoom_change <= 0.1 * previous[1][3]
-}
-
 #[cfg(test)]
 mod tests;

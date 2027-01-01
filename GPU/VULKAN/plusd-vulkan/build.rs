@@ -99,6 +99,7 @@ fn main() {
         "external.vert",
         "external.frag",
         "external-overlay.frag",
+        "spatial-upscale.frag",
         "compose.frag",
         "bloom-prefilter.frag",
         "preview.vert",

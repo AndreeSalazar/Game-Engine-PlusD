@@ -422,7 +422,6 @@ impl<W> Present<W> {
             return Err(Error::Unsupported("HDR RGBA16F"));
         }
         let extent = self.swapchain.extent();
-        let depth = FrameImage::new(&self.device, memory, extent, DEPTH_FORMAT)?;
         let mut levels = vertices.iter().filter(|v| v[6] == 1.0).map(|v| v[1]);
         let water_level = levels
             .next()
@@ -551,10 +550,17 @@ impl<W> Present<W> {
             self.glass_enabled,
             self._context.device().vrs_region(),
             super::post_bloom::linear_supported(&self.instance, self.physical),
+            ray_geometry.is_none()
+                && super::spatial_scale::supported(
+                    &self.instance,
+                    self.physical,
+                    self.swapchain.format(),
+                ),
             &previous_pose,
             &self.pool,
             self.queue,
         )?;
+        let depth = FrameImage::new(&self.device, memory, frame.render_extent, DEPTH_FORMAT)?;
         let pipeline = if let Some(ray_geometry) = &ray_geometry {
             Pipeline::new_software_ray(
                 &self.device,

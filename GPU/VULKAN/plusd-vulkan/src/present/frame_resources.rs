@@ -65,9 +65,68 @@ impl SceneFrame {
         glass_enabled: bool,
         vrs_region: bool,
         bloom_filterable: bool,
+        scale_compatible: bool,
         scene_probe: &crate::memory::Buffer,
         pool: &Pool,
         queue: vk::Queue,
+    ) -> Result<Self, Error> {
+        let compatible = scale_compatible
+            && !winter_enabled
+            && !glass_enabled
+            && std::env::var_os("PLUSD_VRS_REGION_MASK").is_none()
+            && !crate::cine_path_filter::frame_enabled()
+            && !crate::rvs_live::enabled()
+            && std::env::var_os("PLUSD_RADIANCE_HINT").is_none()
+            && std::env::var_os("PLUSD_GLASS_PANE").is_none()
+            && !matches!(
+                std::env::var("PLUSD_HISTORY_ALIAS").as_deref(),
+                Ok("1" | "2")
+            )
+            && std::env::var("PLUSD_POST_BLOOM_LOD").as_deref() != Ok("1");
+        let make = |inner, output| {
+            Self::new_sized(
+                device,
+                memory,
+                inner,
+                format,
+                planar_enabled,
+                winter_enabled,
+                glass_enabled,
+                vrs_region,
+                bloom_filterable,
+                scene_probe,
+                pool,
+                queue,
+                output,
+            )
+        };
+        if let Some(inner) = super::spatial_scale::request(extent, compatible) {
+            match make(inner, Some(extent)) {
+                Ok(frame) => return Ok(frame),
+                Err(error) => eprintln!("RVS_SCALE allocation fallback: {error}"),
+            }
+        }
+        make(extent, None)
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "explicit frame resource ownership"
+    )]
+    fn new_sized(
+        device: &ash::Device,
+        memory: MemoryInfo,
+        extent: vk::Extent2D,
+        format: vk::Format,
+        planar_enabled: bool,
+        winter_enabled: bool,
+        glass_enabled: bool,
+        vrs_region: bool,
+        bloom_filterable: bool,
+        scene_probe: &crate::memory::Buffer,
+        pool: &Pool,
+        queue: vk::Queue,
+        output: Option<vk::Extent2D>,
     ) -> Result<Self, Error> {
         let mut planar = planar_enabled
             .then(|| PlanarTarget::new(device, memory, extent))
@@ -333,7 +392,21 @@ impl SceneFrame {
         } else {
             None
         };
+        let output_scale = output
+            .map(|outer| {
+                super::spatial_scale::OutputScale::new(
+                    device,
+                    memory,
+                    format,
+                    extent,
+                    outer,
+                    geometry.view,
+                )
+            })
+            .transpose()?;
         Ok(Self {
+            output_scale,
+            render_extent: extent,
             glass_pipeline,
             glass_smoke,
             compose,

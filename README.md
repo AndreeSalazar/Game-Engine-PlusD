@@ -329,6 +329,8 @@ El [plan H0-H7](docs/PLAN-MADUREZ-HIBRIDA.md) documenta las rutas optativas de R
 
 [RVS-AO 0.1](docs/RVS-AO-01.md): tres candidatos auditados, fallback exacto en zonas rechazadas; no promovidos por coste.
 
+[RVS salida espacial 0.1](docs/RVS-SCALE-01.md): 900p→1080p Ultra y salida 4K verificada; piloto opcional con referencia nativa.
+
 [Estabilidad dura](docs/ESTABILIDAD-DURA-01.md): examen continuo automatizado, presupuestos, percentiles y puerta de misión.
 
 [M42 Marcha viva](docs/M42-MARCHA-VIVA.md): pulido de locomocion equipada, banco Blender y comparacion Vulkan.

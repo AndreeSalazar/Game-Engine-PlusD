@@ -78,6 +78,7 @@ enum Flavor {
     SmokePaneBake,
     Composition,
     BloomPrefilter,
+    SpatialUpscale,
     CineFilterPass,
     CineDeltaPass,
     GlassPane,
@@ -98,6 +99,22 @@ impl Pipeline {
             previous_pose,
             None,
             Flavor::Standard,
+        )
+    }
+
+    pub(crate) fn new_spatial_upscale(
+        device: &ash::Device,
+        format: vk::Format,
+        images: &[vk::ImageView; 2],
+    ) -> Result<Self, Error> {
+        Self::create(
+            device,
+            format,
+            None,
+            images,
+            None,
+            None,
+            Flavor::SpatialUpscale,
         )
     }
 
@@ -366,6 +383,8 @@ impl Pipeline {
             device,
             if snow {
                 include_bytes!(concat!(env!("OUT_DIR"), "/snow.frag.spv"))
+            } else if flavor == Flavor::SpatialUpscale {
+                include_bytes!(concat!(env!("OUT_DIR"), "/spatial-upscale.frag.spv"))
             } else if external_image && images.len() == 2 {
                 include_bytes!(concat!(env!("OUT_DIR"), "/external-overlay.frag.spv"))
             } else if external_image {
