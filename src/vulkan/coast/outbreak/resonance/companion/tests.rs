@@ -49,6 +49,85 @@ fn advance(p: &mut Pulse, g: &mut Game, n: usize) {
     }
 }
 #[test]
+fn each_bite_meets_the_next_motion_at_the_same_pose() {
+    let (mut p, mut g) = setup();
+    p.companion.as_mut().unwrap().continuous_grip = true;
+    advance(&mut p, &mut g, 1);
+    let mut transitions = 0;
+    for _ in 0..66 {
+        let prev = p.companion_pose(1.).unwrap();
+        let old = (p.state.autonomous.mode, p.state.autonomous.next);
+        advance(&mut p, &mut g, 1);
+        let next = p.companion_pose(0.).unwrap();
+        if old != (p.state.autonomous.mode, p.state.autonomous.next) {
+            transitions += 1;
+        }
+        for i in 0..3 {
+            assert!((prev.center[i] - next.center[i]).abs() < 1e-4);
+        }
+        assert!((prev.scale - next.scale).abs() < 1e-4);
+        assert!((prev.pitch - next.pitch).abs() < 1e-4);
+        assert!((prev.jaw - next.jaw).abs() < 1e-4);
+    }
+    assert_eq!(transitions, 5);
+    assert_eq!(p.state.autonomous.mode, Mode::Wait);
+}
+#[test]
+fn release_holds_the_wrist_and_giant_contracts_before_catch() {
+    let (mut p, mut g) = setup();
+    p.companion.as_mut().unwrap().continuous_grip = true;
+    advance(&mut p, &mut g, 1);
+    for _ in 0..2 {
+        assert_eq!(p.companion_attachment_weight(1.), 1.);
+        advance(&mut p, &mut g, 1);
+    }
+    advance(&mut p, &mut g, 8);
+    assert_eq!(p.companion_attachment_weight(0.), 0.);
+    let a = &mut p.state.autonomous;
+    a.mode = Mode::Return;
+    a.giant = true;
+    a.peak = 30. / 0.85;
+    a.from_scale = 1.15;
+    a.age = 22;
+    assert!((p.companion_pose(0.).unwrap().scale * 0.85 - 30.).abs() < 1e-4);
+    p.state.autonomous.age = 45;
+    assert!((p.companion_pose(0.).unwrap().scale - 0.976).abs() < 1e-4);
+    assert!(p.companion_attachment_weight(0.) < 1.);
+    p.state.autonomous.age = 47;
+    assert_eq!(p.companion_attachment_weight(1.), 1.);
+    assert_eq!(p.companion_frame(1.), Some([0.; 3]));
+}
+#[test]
+fn calling_during_takeoff_keeps_the_same_wrists_and_camera() {
+    for tick in 1..=9 {
+        let (mut p, mut g) = setup();
+        p.companion.as_mut().unwrap().continuous_grip = true;
+        advance(&mut p, &mut g, tick);
+        let arm = p.companion_phase(1.).unwrap();
+        let grip = p.companion_attachment_weight(1.);
+        let camera = p.companion_frame(1.);
+        p.recall();
+        advance(&mut p, &mut g, 1);
+        assert_eq!(p.state.autonomous.mode, Mode::Return);
+        assert_eq!(p.companion_phase(0.), Some(arm));
+        assert_eq!(p.companion_attachment_weight(0.), grip);
+        assert_eq!(p.companion_frame(0.), camera);
+        advance(&mut p, &mut g, 21);
+        assert!(!p.away());
+        assert_eq!(g.ammo, 5);
+    }
+}
+#[test]
+fn recoil_camera_returns_to_neutral_before_another_shot() {
+    let (mut p, _) = setup();
+    p.companion.as_mut().unwrap().continuous_grip = true;
+    p.state.autonomous.shot = 8;
+    assert_eq!(p.companion_frame(0.), Some([0.; 3]));
+    assert!(p.companion_frame(0.56).unwrap()[0] > 0.05);
+    p.state.autonomous.shot = 6;
+    assert_eq!(p.companion_frame(0.), Some([0.; 3]));
+}
+#[test]
 fn charge_is_bounded_and_does_not_leak_into_recall() {
     let (mut p, _) = setup();
     let mut clip = vec![[0.; 12]; 50];

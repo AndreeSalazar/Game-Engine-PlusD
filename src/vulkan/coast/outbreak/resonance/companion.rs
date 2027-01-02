@@ -74,6 +74,7 @@ enum Mode {
 pub(super) struct State {
     mode: Mode,
     age: u16,
+    flight_age: u16,
     full: u8,
     shot: u16,
     reload: f32,
@@ -227,6 +228,9 @@ impl Pulse {
             g.dirty = true;
         }
         a.age = a.age.saturating_add(1);
+        if a.mode != Mode::Held {
+            a.flight_age = a.flight_age.saturating_add(1);
+        }
         a.shot = a.shot.saturating_sub(1);
         if a.mode == Mode::Held {
             if g.reload > 0. && a.reload == 0. {
@@ -256,6 +260,7 @@ impl Pulse {
                     };
                 }
                 a.source = p;
+                a.flight_age = 0;
                 a.delayed = None;
                 a.giant = false;
                 a.called = false;

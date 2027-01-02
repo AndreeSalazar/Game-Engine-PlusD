@@ -1,7 +1,55 @@
 //! Preserve an artist-authored secondary grip relative to a primary hand.
 //! No object, aiming, collision or gameplay events are owned by animation.
 use crate::{Director, PhaseLayer};
-use glam::{Mat4, Vec3};
+use glam::{Mat3, Mat4, Quat, Vec3};
+
+/// Orient a rigid prop between its flight frame and a bone socket. Columns
+/// are local axes in world space. The caller owns translation and uniform
+/// scale, so a half turn cannot shorten the barrel or collapse its normals.
+/// Reject degenerate or reflected input instead of feeding it to slerp.
+pub fn blend_grip_basis(
+    flight: [[f32; 3]; 3],
+    socket: [[f32; 3]; 3],
+    weight: f32,
+) -> Option<[[f32; 3]; 3]> {
+    fn rotation(cols: [[f32; 3]; 3]) -> Option<Quat> {
+        let [x, y, z] = cols.map(Vec3::from_array);
+        let x = x.try_normalize()?;
+        let z_hint = z.try_normalize()?;
+        let z = x.cross(y.try_normalize()?).try_normalize()?;
+        if z.dot(z_hint) < 0.95 {
+            return None;
+        }
+        Some(Quat::from_mat3(&Mat3::from_cols(x, z.cross(x), z)).normalize())
+    }
+    if !(0.0..=1.0).contains(&weight) {
+        return None;
+    }
+    let q = rotation(flight)?.slerp(rotation(socket)?, weight);
+    Some(Mat3::from_quat(q.normalize()).to_cols_array_2d())
+}
+
+#[cfg(test)]
+#[test]
+fn grip_half_turn_keeps_a_right_handed_frame_across_scale_changes() {
+    let a = Mat3::IDENTITY.to_cols_array_2d();
+    let b = [[-0.98, 0., 0.], [0., 0.98, 0.], [0., 0., -0.98]];
+    for i in 0..=60 {
+        let result = blend_grip_basis(a, b, i as f32 / 60.).unwrap();
+        let m = Mat3::from_cols_array_2d(&result);
+        assert!((m.determinant() - 1.).abs() < 1e-5);
+        assert!((m.transpose() * m).abs_diff_eq(Mat3::IDENTITY, 1e-5));
+        if i == 30 {
+            assert!(m.x_axis.x.abs() < 1e-5);
+        }
+    }
+    assert!(blend_grip_basis(a, b, f32::NAN).is_none());
+    assert!(blend_grip_basis(a, [[0.; 3]; 3], 0.5).is_none());
+    let mut reflected = a;
+    reflected[1][1] = -1.;
+    assert!(blend_grip_basis(a, reflected, 0.5).is_none());
+}
+
 pub struct GripContact {
     chain: [usize; 3],
     driver: usize,

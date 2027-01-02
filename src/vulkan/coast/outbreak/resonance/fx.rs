@@ -132,16 +132,12 @@ impl Pulse {
         let independent = extra.is_some();
         let warm = if independent { self.feeding_tint() } else { 0. };
         let pose = extra.unwrap_or_else(|| self.pose(k, beat, alpha));
-        let ctr = pose.center;
-        let (s, c) = pose.heading.sin_cos();
-        let (sp, cp) = pose.pitch.sin_cos();
-        let scale = pose.scale;
-        let jaw = pose.jaw;
-        let attached = self.visual_weight(alpha);
+        let mount = self.placement(&pose, alpha);
+        let ctr = mount.center;
+        let (sa, ca) = pose.jaw.sin_cos();
         for (idx, part) in self.parts.iter().enumerate() {
             let base = v.len() as u32;
             let (st, ct) = ((idx as f32 - 1.) * TAU / 6.).sin_cos();
-            let (sa, ca) = jaw.sin_cos();
             let rotate = |mut x: f32, mut y: f32, mut z: f32, point: bool| {
                 if idx > 0 {
                     (x, z) = (ca * x - sa * z, sa * x + ca * z);
@@ -155,26 +151,8 @@ impl Pulse {
             for &[x, y, z, nx, ny, nz, r, a, b, hot] in &part.v {
                 let local_p = rotate(x, y, z, true);
                 let local_n = rotate(nx, ny, nz, false);
-                let project = |[x, y, z]: V| {
-                    let (x, z) = (cp * x - sp * z, sp * x + cp * z);
-                    [-x * s - y * c, z, -x * c + y * s]
-                };
-                let p = project(local_p);
-                let p = self.visual_point(
-                    local_p,
-                    std::array::from_fn(|i| ctr[i] + scale * p[i]),
-                    1.,
-                    attached,
-                );
-                let mut n = self.visual_point(local_n, project(local_n), 0., attached);
-                if attached > 0. {
-                    let length = n.iter().map(|v| v * v).sum::<f32>().sqrt();
-                    if length > 1e-6 {
-                        for v in &mut n {
-                            *v /= length;
-                        }
-                    }
-                }
+                let p = mount.point(local_p);
+                let n = mount.direction(local_n);
 
                 let organic = self.organic.as_ref().filter(|_| (0.2..0.3).contains(&hot));
                 let m = if hot > 0.5 {

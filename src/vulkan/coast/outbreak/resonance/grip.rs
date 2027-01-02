@@ -51,6 +51,10 @@ impl Track {
     pub(super) fn free(&self, p: &Pulse, alpha: f32) -> f32 {
         self.sample(p, alpha)[5]
     }
+    pub(super) fn anchor(&self, p: &Pulse, alpha: f32) -> (V, f32) {
+        let [x, y, z, ..] = self.sample(p, alpha);
+        (world(p, x, y, z), self.scale)
+    }
     pub(super) fn attach(&self, p: &Pulse, pose: &mut Pose, alpha: f32) {
         let [x, y, z, heading, pitch, f, ..] = self.sample(p, alpha);
         if f == 1. {
@@ -73,14 +77,7 @@ impl Track {
         let pull = p.tension(t) * f;
         if pull > 0. {
             // Asymmetric arcs from the actual finger anchors to the living chamber.
-            let (sn, cs) = pose.heading.sin_cos();
-            let (sp, cp) = pose.pitch.sin_cos();
-            let tip = 0.39 * pose.scale;
-            let core = [
-                pose.center[0] - sn * cp * tip,
-                pose.center[1] + sp * tip,
-                pose.center[2] - cs * cp * tip,
-            ];
+            let core = p.placement(pose, alpha).point([0.39, 0., 0.]);
             let (s, c) = p.state.yaw.sin_cos();
             for (i, v) in row[6..].as_chunks::<3>().0.iter().enumerate() {
                 let hand = p.visual_palm(i, world(p, v[0], v[1], v[2]));
@@ -158,23 +155,42 @@ impl Track {
         if f <= 0. || f >= 1. {
             return;
         }
-        let weight = 4. * f * (1. - f);
-        let (s, c) = pose.heading.sin_cos();
-        let (sp, cp) = pose.pitch.sin_cos();
-        for (id, xyz) in row[6..].as_chunks::<3>().0.iter().enumerate() {
-            let palm = p.visual_palm(id, world(p, xyz[0], xyz[1], xyz[2]));
+        let fallback = std::array::from_fn(|i| {
+            let x = 6 + i * 3;
+            world(p, row[x], row[x + 1], row[x + 2])
+        });
+        p.grip_lines(&p.placement(pose, alpha), fallback, f, b);
+    }
+}
+impl Pulse {
+    /// During a cast the two hands oppose each other. During flight the
+    /// right glove leads alone and the support hand takes the final load.
+    pub(super) fn grip_lines(
+        &self,
+        mount: &super::visual_socket::Placement,
+        fallback: [V; 2],
+        f: f32,
+        b: &mut Batch<'_>,
+    ) {
+        for (id, hand) in fallback.into_iter().enumerate() {
+            let palm = self.visual_palm(id, hand);
             let dx = if id == 0 { -0.088 } else { 0.207 };
-            let forward = (cp * dx + sp * 0.082) * pose.scale;
-            let end = [
-                pose.center[0] - s * forward,
-                pose.center[1] + (sp * dx - cp * 0.082) * pose.scale,
-                pose.center[2] - c * forward,
-            ];
+            let end = mount.point([dx, 0., -0.082]);
+            let reach = if self.active() || id == 0 {
+                f
+            } else {
+                (f * 3.).min(1.)
+            };
+            let weight = 4. * reach * (1. - reach);
+            if weight <= 0. {
+                continue;
+            }
+            let span = (end[1] - palm[1]).abs().min(6.);
             let curve = |j: usize| {
                 let t = j as f32 / 10.;
                 let a = 4. * t * (1. - t) * weight;
                 let mut q: V = std::array::from_fn(|i| palm[i] + (end[i] - palm[i]) * t);
-                q[1] += a * (0.046 + 0.018 * (t * 9. + f * 5.).sin());
+                q[1] += a * (0.046 + span * 0.055 + 0.018 * (t * 9. + f * 5.).sin());
                 q
             };
             let tint = if id == 0 {
@@ -183,9 +199,23 @@ impl Track {
                 [0.06, 1.8, 2.7]
             };
             for j in 0..10 {
-                b.filament(curve(j), curve(j + 1), weight * 0.006, tint);
+                b.filament(
+                    curve(j),
+                    curve(j + 1),
+                    weight * (0.006 + span * 0.002),
+                    tint,
+                );
             }
             b.spark(palm, [0.; 3], weight * 0.023, tint);
+            if !self.active() && id == 0 {
+                let head = (10. * f).clamp(0., 9.) as usize;
+                b.filament(
+                    curve(head),
+                    curve(head + 1),
+                    weight * (0.019 + span * 0.004),
+                    [5.6, 1.45, 0.38],
+                );
+            }
         }
     }
 }

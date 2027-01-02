@@ -1,5 +1,5 @@
 //! Visual attachment from the actual displayed skin palette. No simulation input.
-use super::{Pulse, V};
+use super::{Pulse, V, gesture::Pose};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -33,6 +33,23 @@ impl Recipe {
 pub(super) struct Snapshot {
     rows: [[f32; 4]; 3],
     hands: [V; 2],
+}
+
+/// One transform per rendered prop, including its muzzle and wake. A bone
+/// matrix is never blended per vertex. A closed grip retains the exact socket.
+pub(super) struct Placement {
+    pub center: V,
+    axes: [V; 3],
+    scale: f32,
+}
+impl Placement {
+    pub fn direction(&self, [x, y, z]: V) -> V {
+        std::array::from_fn(|i| self.axes[0][i] * x + self.axes[1][i] * y + self.axes[2][i] * z)
+    }
+    pub fn point(&self, local: V) -> V {
+        let d = self.direction(local);
+        std::array::from_fn(|i| self.center[i] + self.scale * d[i])
+    }
 }
 fn point(row: &[f32; 12], p: V, w: f32) -> V {
     std::array::from_fn(|i| {
@@ -117,15 +134,53 @@ impl Pulse {
         }
         self.companion_attachment_weight(alpha)
     }
-    pub(super) fn visual_point(&self, authored: V, original: V, w: f32, weight: f32) -> V {
-        let Some(s) = self.visual_socket else {
-            return original;
+    pub(super) fn socket_center(&self, fallback: V) -> V {
+        self.visual_socket
+            .map_or(fallback, |s| s.transform([0.; 3], 1.))
+    }
+    pub(super) fn placement(&self, pose: &Pose, alpha: f32) -> Placement {
+        let (s, c) = pose.heading.sin_cos();
+        let (sp, cp) = pose.pitch.sin_cos();
+        let mut out = Placement {
+            center: pose.center,
+            axes: [[-s * cp, sp, -c * cp], [-c, 0., s], [s * sp, cp, c * sp]],
+            scale: pose.scale,
         };
+        let Some(hand) = self.visual_socket else {
+            return out;
+        };
+        let weight = self.visual_weight(alpha);
         if weight <= 0. {
-            return original;
+            return out;
         }
-        let next = s.transform(authored, w);
-        std::array::from_fn(|i| original[i] + (next[i] - original[i]) * weight)
+        let axes: [V; 3] = std::array::from_fn(|j| std::array::from_fn(|i| hand.rows[i][j]));
+        let span = axes[0].iter().map(|v| v * v).sum::<f32>().sqrt();
+        if !span.is_finite() || span < 1e-6 {
+            return out;
+        }
+        if weight >= 1. {
+            out.center = self.socket_center(out.center);
+            out.axes = axes.map(|a| a.map(|v| v / span));
+            out.scale = span;
+        } else if let Some(basis) = plusd_animation::blend_grip_basis(out.axes, axes, weight) {
+            out.axes = basis;
+            // The flight already eases from the authored attachment. Correct
+            // only the difference from the animated wrist, never ease twice.
+            let (home, scale) = if self.active() {
+                self.grip
+                    .as_ref()
+                    .map_or((pose.center, pose.scale), |g| g.anchor(self, alpha))
+            } else {
+                self.companion_anchor(alpha)
+                    .unwrap_or((pose.center, pose.scale))
+            };
+            let palm = self.socket_center(home);
+            for i in 0..3 {
+                out.center[i] += weight * (palm[i] - home[i]);
+            }
+            out.scale += weight * (span - scale);
+        }
+        out
     }
     pub(super) fn visual_palm(&self, i: usize, original: V) -> V {
         self.visual_socket

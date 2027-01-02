@@ -11,6 +11,13 @@ fn blend(a: V, b: V, w: f32) -> V {
 fn angle(a: f32, b: f32, w: f32) -> f32 {
     a + (b - a).sin().atan2((b - a).cos()) * w
 }
+// Leave two simulation ticks for the wrist to open before casting off.
+fn release(t: f32) -> f32 {
+    smooth((t - 2.) / 8.)
+}
+fn receive(u: f32) -> f32 {
+    smooth((u - 0.54) / 0.46)
+}
 fn local(p: Point, yaw: f32, side: f32, up: f32, ahead: f32) -> V {
     let (s, c) = yaw.sin_cos();
     [p[0] + side * c - ahead * s, up, p[1] - side * s - ahead * c]
@@ -39,6 +46,15 @@ impl State {
             Mode::Held if self.reload > 0. => (2, 1. - self.reload),
             Mode::Held => return None,
             Mode::Approach => (1, (t / 20.).min(0.5)),
+            // A call can interrupt the first ten ticks, while the support
+            // hand is still opening. Finish Offer at its shared waiting pose
+            // before handing over to the empty-handed part of Receive.
+            Mode::Return
+                if c.continuous_grip && self.flight_age.saturating_sub(self.age) < 10 && t < 6. =>
+            {
+                let start = self.flight_age.saturating_sub(self.age) as f32 / 20.;
+                (1, mix(start, 0.5, smooth(t / 6.)))
+            }
             Mode::Return => (3, 0.3 + 0.7 * t / self.return_time() as f32),
             _ => (1, 0.5),
         })
@@ -82,9 +98,6 @@ impl State {
         };
         self.scraps[index.min(self.count.saturating_sub(1))]
     }
-    fn growth(&self, c: &Profile) -> f32 {
-        1.15 + 1.16 * (self.full as f32 / c.capacity as f32)
-    }
     pub(super) fn pose(&self, c: &Profile, p: Point, yaw: f32, alpha: f32) -> Pose {
         let mut q = self.held(c, p, yaw, alpha);
         if self.mode == Mode::Held {
@@ -94,21 +107,29 @@ impl State {
         if self.mode == Mode::Return {
             let u = t / self.return_time() as f32;
             let lift = smooth(u / 0.37);
-            let catch = smooth((u - 0.54) / 0.46);
+            let catch = receive(u);
+            // A large weapon folds before reaching the shoulder. Its jaw and
+            // yaw settle while the last part of the arc is still visible.
+            let fold = if self.peak > 1. {
+                smooth((u - 0.51) / 0.425)
+            } else {
+                catch
+            };
             let peak = if self.giant {
                 local(p, yaw, 2., 13.2, 29.)
             } else {
                 local(p, yaw, 1.2, 1.85 + self.peak * 0.46, 2.6)
             };
             q.center = blend(blend(self.from, peak, lift), q.center, catch);
-            q.scale = mix(mix(self.from_scale, self.peak, lift), q.scale, catch);
-            q.heading = angle(angle(self.from_heading, yaw + 1.48, lift), q.heading, catch);
-            q.pitch = mix(mix(self.from_pitch, 0.16, lift), q.pitch, catch);
-            q.jaw = mix(mix(self.from_jaw, OPEN, lift), 0.05, catch);
+            q.center[1] += catch * (1. - catch) * 1.14;
+            q.scale = mix(mix(self.from_scale, self.peak, lift), q.scale, fold);
+            q.heading = angle(angle(self.from_heading, yaw + 1.48, lift), q.heading, fold);
+            q.pitch = mix(mix(self.from_pitch, 0.16, lift), q.pitch, fold);
+            q.jaw = mix(mix(self.from_jaw, OPEN, lift), 0.05, fold);
             return q;
         }
         let fly = if self.mode == Mode::Approach {
-            smooth(t / 10.)
+            release(t)
         } else {
             1.
         };
@@ -127,21 +148,28 @@ impl State {
         } else {
             0.
         };
-        let drop = (u * std::f32::consts::PI).sin();
+        let drop = (u * std::f32::consts::PI).sin().powi(2);
+        // Feed changes the visible volume before the bite commits. Inventory
+        // still changes exactly once, on the fixed step in advance_companion.
+        let fullness = (self.full as f32 + smooth((u - 0.42) / 0.58)) / c.capacity as f32;
         let size = if self.mode == Mode::Belch {
-            mix(2.6, 1.15, smooth((t - 4.) / 13.))
+            mix(2.31 + 0.29 * belch, 1.15, smooth((t - 4.) / 13.))
         } else {
-            self.growth(c) + 0.35 * drop
+            1.15 + 1.16 * fullness + 0.35 * drop
         };
+        let bob = 0.1 * ((self.flight_age as f32 + alpha) * 0.58).sin();
         let at = [
             target[0] + size * 0.32,
-            1.43 + 0.1 * (t * 0.58).sin() - drop * 0.38 + 0.62 * belch,
+            1.43 + bob - drop * 0.38 + 0.62 * belch,
             target[1] + 0.21,
         ];
         q.center = blend(q.center, at, fly);
-        q.center[1] += fly * (1. - fly) * 3.;
+        let bow = 4. * fly * (1. - fly);
+        q.center[0] += 0.48 * bow * yaw.cos();
+        q.center[2] -= 0.48 * bow * yaw.sin();
+        q.center[1] += bow * 0.84;
         q.heading = angle(q.heading, 1.13, fly);
-        q.pitch = mix(q.pitch, -0.42 - 0.43 * drop + belch, fly);
+        q.pitch = mix(q.pitch, -0.42 - 0.43 * drop + belch, fly) + 0.29 * bow;
         q.scale = mix(q.scale, size, fly);
         q.jaw = mix(0.05, 0.32 + 0.91 * drop + 0.84 * belch, fly);
         q
@@ -156,8 +184,12 @@ impl Pulse {
         let t = a.age as f32 + alpha;
         match a.mode {
             Mode::Held => 1.,
-            Mode::Approach => 1. - smooth(t / 10.),
-            Mode::Return => smooth((t / a.return_time() as f32 - 0.54) / 0.46),
+            Mode::Approach => 1. - release(t),
+            Mode::Return => {
+                let start = a.flight_age.saturating_sub(a.age) as f32;
+                let opening = (1. - release(start)) * (1. - smooth(t / 6.));
+                opening + receive(t / a.return_time() as f32)
+            }
             _ => 0.,
         }
     }
@@ -173,13 +205,30 @@ impl Pulse {
         }
         let t = a.age as f32 + alpha.clamp(0., 1.);
         let w = match a.mode {
+            Mode::Held if a.shot > 0 && self.continuous_grip() => {
+                let u = f32::from(8 - a.shot) + alpha.clamp(0., 1.);
+                let drive = smooth(u / 0.56) * (1. - smooth((u - 0.56) / 1.44));
+                return Some([0.057 * drive, 0.013 * drive, 0.]);
+            }
             Mode::Held => return None,
             Mode::Approach => smooth(t / 10.),
-            Mode::Return => 1. - smooth((t / a.return_time() as f32 - 0.54) / 0.46),
+            Mode::Return => {
+                smooth((a.flight_age as f32 + alpha) / 10.)
+                    * (1. - receive(t / a.return_time() as f32))
+            }
             _ => 1.,
         };
         let sky = if a.giant { smooth(t / 18.) * w } else { 0. };
         Some([1.1 * w + 2.5 * sky, 0.29 * w + 2.12 * sky, 0.25 * w])
+    }
+    pub(in super::super) fn companion_anchor(&self, alpha: f32) -> Option<(V, f32)> {
+        let q = self.state.autonomous.held(
+            self.companion.as_ref()?,
+            self.state.player,
+            self.state.yaw,
+            alpha,
+        );
+        Some((q.center, q.scale))
     }
     pub(in super::super) fn companion_pose(&self, alpha: f32) -> Option<Pose> {
         let c = self.companion.as_ref()?;
@@ -202,7 +251,7 @@ impl Pulse {
             .state
             .autonomous
             .held(c, self.state.player, self.state.yaw, 0.);
-        let [x, y, z] = self.visual_point([0.; 3], q.center, 1., self.visual_weight(0.));
+        let [x, y, z] = self.socket_center(q.center);
         let (s, k) = self.state.yaw.sin_cos();
         // Two opposing amber arcs; the open center stays clear of the model.
         let organic = c.hunger_style == super::HungerStyle::Organic;
@@ -234,22 +283,20 @@ impl Pulse {
         let Some(c) = &self.companion else { return };
         let a = &self.state.autonomous;
         let t = a.age as f32 + alpha;
-        let (sn, cs) = q.pitch.sin_cos();
-        let point = |x: f32, y: f32, z: f32| {
-            local(
-                [q.center[0], q.center[2]],
-                q.heading,
-                x * q.scale,
-                q.center[1] + (y * cs + z * sn) * q.scale,
-                (z * cs - y * sn) * q.scale,
-            )
-        };
-        let original_point = point;
-        let weight = self.visual_weight(alpha);
-        let point = |x: f32, y: f32, z: f32| {
-            self.visual_point([z, -x, y], original_point(x, y, z), 1., weight)
-        };
+        let mount = self.placement(q, alpha);
+        let point = |x: f32, y: f32, z: f32| mount.point([z, -x, y]);
         let mouth = point(0., 0., 0.43);
+        if matches!(a.mode, Mode::Approach | Mode::Return)
+            && self.visual_socket.is_some()
+            && c.continuous_grip
+        {
+            self.grip_lines(
+                &mount,
+                [mount.center; 2],
+                1. - self.companion_attachment_weight(alpha),
+                b,
+            );
+        }
         let red = [3.8, 0.027, 0.09];
         let gold = [5.1, 1.33, 0.34];
         let cyan = [0.12, 1.65, 2.2];
@@ -258,7 +305,8 @@ impl Pulse {
                 super::super::pressure::muzzle(b, point, f32::from(8 - a.shot) + alpha);
             }
             if a.shot >= 7 {
-                let k = if a.shot == 8 { 1. } else { 0.33 };
+                let elapsed = f32::from(8 - a.shot) + alpha;
+                let k = (1. - smooth(elapsed / 2.)).powi(2);
                 for j in 0..13 {
                     let (s, v) = (TAU * j as f32 / 13.).sin_cos();
                     let tip = point(s * 0.22 * k, v * 0.22 * k, 0.44 + 0.12 * (j % 4) as f32 * k);
@@ -322,7 +370,7 @@ impl Pulse {
             }
         }
         let air = a.mode == Mode::Belch && t >= 3.;
-        if air || (a.mode == Mode::Return && a.giant) {
+        if air || (a.mode == Mode::Return && a.giant && t < 0.84 * a.return_time() as f32) {
             for band in 0..3 {
                 let u = if air {
                     (t - 3. - band as f32 * 2.) / 10.
@@ -345,10 +393,15 @@ impl Pulse {
                     if j % 9 == 0 {
                         continue;
                     }
+                    let fade = if air {
+                        1.
+                    } else {
+                        1. - smooth((t / a.return_time() as f32 - 0.67) / 0.17)
+                    };
                     b.filament(
                         ring(j),
                         ring(j + 1),
-                        q.scale * 0.011 * (1. - u),
+                        fade * q.scale * 0.011 * (1. - u),
                         if air {
                             [0.71, 1.84, 0.16]
                         } else if band == 0 {

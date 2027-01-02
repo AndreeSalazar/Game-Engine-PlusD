@@ -9,7 +9,7 @@ use glam::{Mat4, Quat, Vec3};
 mod retarget;
 pub use retarget::{JointAlias, RetargetPlan, RetargetScratch};
 mod grip;
-pub use grip::GripContact;
+pub use grip::{GripContact, blend_grip_basis};
 mod collision;
 pub use collision::{
     BodyCapsule, CollisionFrame, CollisionRecipe, CollisionReport, LimbCollision, LimbPair,
